@@ -63,7 +63,7 @@ def build(sh, TAB, ADD=(), WEEK=None, DEST=None, GO=True, FORCE=False, OPEN=Fals
     cardof=lambda lab: (lambda m: {'AMEX':'1009','BOFA':'0049'}.get(m.group(),m.group()) if m else None)(re.search(r'\d{4}|AMEX|BOFA',str(lab)))
 
     # ---------- parse (old or new layout) ----------
-    end=next(i for i,r in enumerate(v) if i>2 and (norm(r[3]) in ('TOTAL LOSS','CATEGORY') or norm(r[1]) in ('LOCAL OFFICE EXPENSES','CATEGORY') or norm(r[2])=='CATEGORY'))
+    end=next(i for i,r in enumerate(v) if i>2 and (norm(r[3]) in ('TOTAL LOSS','CATEGORY') or norm(r[1]) in ('LOCAL OFFICE EXPENSES','CATEGORY') or norm(r[2]) in ('CATEGORY','TOTAL LOSS')))
     accts=[]; items=[]; acct=None
     for i,r in enumerate(v[:end]):
         row=i+1
@@ -175,7 +175,7 @@ def build(sh, TAB, ADD=(), WEEK=None, DEST=None, GO=True, FORCE=False, OPEN=Fals
         cols=WKV[lab]+[f'=E{row}'+''.join(f'-{col(j)}{row}' for j in range(latest))]
         return (cols+['']*5)[:5]
     # board (Maud 2026-12-17): category merged B:D | TOTAL | Weekly AVG | one column per week. No Profits/Expenses, no Parents.
-    hb=end+3; br=hb+1; R={}
+    b0=end+3; hb=b0+4; br=hb+1; R={}      # b0 = Total Loss / Profit / TOTAL box, on top of the board (Maud 2026-12-17)
     m0=hb+len(BOARD)+5; L0=m0+10; NW=f'$G${L0+13}'
     board=[(hb,['','','Category','','TOTAL','Weekly AVG']+(WEEKS+['']*5)[:5])]
     WKV[SUBT]=[round(sum(WKV[lab][j] for lab,_ in BOARD[:NBUS]),2) for j in range(latest)]
@@ -190,8 +190,7 @@ def build(sh, TAB, ADD=(), WEEK=None, DEST=None, GO=True, FORCE=False, OPEN=Fals
           (m0+1,['','',SUBT,'',f'=E{R[SUBT]}']),(m0+2,['','','Maudy - Bonus %','',0.025]),   # base = Business Total (Maud 2026-12-17)
           (m0+3,['','','Maudy - Pay','',f'=E{m0+1}*E{m0+2}']),(m0+4,['','','Maudy - Payroll Tax','',0]),
           (m0+5,['','','Maudy - Total','',f'=SUM(E{m0+3}:E{m0+4})']),
-          # Total Loss / Total Profit / TOTAL box stays visible (Maud 2026-12-17)
-          (m0+7,['','','Total Loss','',f'=E{L0+10}']),(m0+8,['','','Total Profit','',f'=E{L0+11}']),(m0+9,['','','TOTAL','',f'=E{L0+12}'])]
+          (b0,['','','Total Loss','',f'=E{L0+10}']),(b0+1,['','','Total Profit','',f'=E{L0+11}']),(b0+2,['','','TOTAL','',f'=E{L0+12}'])]
     E_=lambda lab: f'E{R[lab]}'; PP=f'G{L0+15}'
     leg=[(L0,['','','','Running TOTALS feed (old categories, hidden)']),
          (L0+1,['','','','Local Office/ORG','','',f"={E_('TOTAL')}-{E_('Raf MISC / Personal')}-{E_('STR Carrollton')}-{E_('ARS')}+{PP}"]),
@@ -239,8 +238,8 @@ def build(sh, TAB, ADD=(), WEEK=None, DEST=None, GO=True, FORCE=False, OPEN=Fals
     def pf(k,a,b,c0=0,c1=16): return {'copyPaste':{'source':{**T(park+keys.index(k)),'startColumnIndex':c0,'endColumnIndex':c1},'destination':{'sheetId':sid,'startRowIndex':a-1,'endRowIndex':b,'startColumnIndex':c0,'endColumnIndex':c1},'pasteType':'PASTE_FORMAT'}}
     reqs=[pf(k,n,n) for k in ('acct','sec','item') for n in fmt[k]]
     for a,b in merges: reqs+=[pf('acct',a,b,0,1),{'mergeCells':{'range':{'sheetId':sid,'startRowIndex':a-1,'endRowIndex':b,'startColumnIndex':0,'endColumnIndex':1},'mergeType':'MERGE_ALL'}}]
-    reqs.append({'unmergeCells':{'range':{'sheetId':sid,'startRowIndex':hb-1,'endRowIndex':LAST,'startColumnIndex':0,'endColumnIndex':ws.col_count}}})
-    reqs+=style(sid,hb,br,m0,len([w for w in WEEKS if w]),R.get(SUBT))
+    reqs.append({'unmergeCells':{'range':{'sheetId':sid,'startRowIndex':b0-1,'endRowIndex':LAST,'startColumnIndex':0,'endColumnIndex':ws.col_count}}})
+    reqs+=style(sid,hb,br,m0,len([w for w in WEEKS if w]),R.get(SUBT),b0)
     sh.batch_update({'requests':reqs})
     W=[{'range':f'A{n}:{rowcol_to_a1(1,len(x))[:-1]}{n}','values':[x]} for n,x in rows+board+maud+leg]
     ws.batch_update(W,value_input_option='USER_ENTERED')
@@ -263,7 +262,8 @@ def build(sh, TAB, ADD=(), WEEK=None, DEST=None, GO=True, FORCE=False, OPEN=Fals
 
 def _rgb(h): h=h.lstrip('#'); return {'red':int(h[0:2],16)/255,'green':int(h[2:4],16)/255,'blue':int(h[4:6],16)/255}
 MONEY='"$"#,##0.00;[Red]-"$"#,##0.00'
-def style(sid, hb, tot, m0, nweeks, sub=None):
+def style(sid, hb, tot, m0, nweeks, sub=None, b0=None):
+    b0=b0 or hb-4
     """Look of the category board + Maud's bonus block (Maud 2026-12-17). Labels sit in C:D (next to the
     numbers, not in the wide description column B); E = TOTAL (bold, blue), F = Weekly AVG (italic, amber)."""
     c1=6+max(nweeks,1)                       # C..F + one column per week
@@ -274,8 +274,8 @@ def style(sid, hb, tot, m0, nweeks, sub=None):
     W={'foregroundColor':_rgb('#ffffff'),'bold':True,'fontSize':10}
     q=[{'updateDimensionProperties':{'range':{'sheetId':sid,'dimension':'COLUMNS','startIndex':2,'endIndex':3},'properties':{'pixelSize':125},'fields':'pixelSize'}}]   # C:D fits the longest label
     # wipe the old look of the whole area first (old board was B:K)
-    q.append(cell(hb,m0+9,1,12,{},'backgroundColor,textFormat,borders,horizontalAlignment'))
-    q.append({'updateBorders':{'range':rng(hb,m0+9,1,12),'top':{'style':'NONE'},'bottom':{'style':'NONE'},'left':{'style':'NONE'},'right':{'style':'NONE'},'innerHorizontal':{'style':'NONE'},'innerVertical':{'style':'NONE'}}})
+    q.append(cell(b0,m0+9,1,12,{},'backgroundColor,textFormat,borders,horizontalAlignment'))
+    q.append({'updateBorders':{'range':rng(b0,m0+9,1,12),'top':{'style':'NONE'},'bottom':{'style':'NONE'},'left':{'style':'NONE'},'right':{'style':'NONE'},'innerHorizontal':{'style':'NONE'},'innerVertical':{'style':'NONE'}}})
     # ---- category board ----
     q+=[{'mergeCells':{'range':rng(r,r,2,4),'mergeType':'MERGE_ALL'}} for r in range(hb,tot+1)]
     q.append(cell(hb,tot,2,c1,{'verticalAlignment':'MIDDLE','textFormat':{'fontSize':10}},'verticalAlignment,textFormat'))
@@ -311,12 +311,12 @@ def style(sid, hb, tot, m0, nweeks, sub=None):
     q.append({'updateBorders':{'range':rng(m0,m0+5,2,5),'top':med,'bottom':med,'left':med,'right':med,'innerHorizontal':thin}})
     q.append({'updateBorders':{'range':rng(m0+5,m0+5,2,5),'top':med,'bottom':med}})
     # ---- Total Loss / Total Profit / TOTAL ----
-    q+=[{'mergeCells':{'range':rng(r,r,2,4),'mergeType':'MERGE_ALL'}} for r in range(m0+7,m0+10)]
-    q.append(cell(m0+7,m0+9,2,4,{'backgroundColor':_rgb('#d9d9d9'),'horizontalAlignment':'CENTER','verticalAlignment':'MIDDLE','textFormat':{'fontSize':11,'bold':False}},'backgroundColor,horizontalAlignment,verticalAlignment,textFormat'))
-    q.append(cell(m0+7,m0+9,4,5,{'backgroundColor':_rgb('#ffffff'),'numberFormat':{'type':'NUMBER','pattern':MONEY},'horizontalAlignment':'CENTER','verticalAlignment':'MIDDLE','textFormat':{'fontSize':11,'bold':False}},'backgroundColor,numberFormat,horizontalAlignment,verticalAlignment,textFormat'))
-    q.append(cell(m0+9,m0+9,2,5,{'textFormat':{'fontSize':11,'bold':True}},'textFormat'))
-    q.append(cell(m0+9,m0+9,4,5,{'backgroundColor':_rgb('#76f55a')},'backgroundColor'))
-    q.append({'updateBorders':{'range':rng(m0+7,m0+9,2,5),'top':med,'bottom':med,'left':med,'right':med,'innerHorizontal':bd('#000000'),'innerVertical':bd('#000000')}})
+    q+=[{'mergeCells':{'range':rng(r,r,2,4),'mergeType':'MERGE_ALL'}} for r in range(b0,b0+3)]
+    q.append(cell(b0,b0+2,2,4,{'backgroundColor':_rgb('#d9d9d9'),'horizontalAlignment':'CENTER','verticalAlignment':'MIDDLE','textFormat':{'fontSize':11,'bold':False}},'backgroundColor,horizontalAlignment,verticalAlignment,textFormat'))
+    q.append(cell(b0,b0+2,4,5,{'backgroundColor':_rgb('#ffffff'),'numberFormat':{'type':'NUMBER','pattern':MONEY},'horizontalAlignment':'CENTER','verticalAlignment':'MIDDLE','textFormat':{'fontSize':11,'bold':False}},'backgroundColor,numberFormat,horizontalAlignment,verticalAlignment,textFormat'))
+    q.append(cell(b0+2,b0+2,2,5,{'textFormat':{'fontSize':11,'bold':True}},'textFormat'))
+    q.append(cell(b0+2,b0+2,4,5,{'backgroundColor':_rgb('#76f55a')},'backgroundColor'))
+    q.append({'updateBorders':{'range':rng(b0,b0+2,2,5),'top':med,'bottom':med,'left':med,'right':med,'innerHorizontal':bd('#000000'),'innerVertical':bd('#000000')}})
     return q
 
 def rt_feed(sh, TAB, GO=True):
