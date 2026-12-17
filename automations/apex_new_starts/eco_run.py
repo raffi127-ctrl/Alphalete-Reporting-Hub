@@ -1782,11 +1782,22 @@ def _answer_job(args) -> int:
             return bool(ok)
 
     def ceiling() -> None:
+        # CARRY THE LOG OUT WITH IT. A run that hits the ceiling used to
+        # answer with one sentence and `os._exit`, so a 110-minute run that
+        # really had added people reported NOTHING about which ones -- and
+        # "check Apex before pressing again" is not checkable when the run
+        # will not say who it touched (2026-12-17). Everything said so far
+        # is already in `said`; the tail of it is what names them.
+        done = [ln for ln in said
+                if ("saved (" in ln or "created" in ln or "ACTIVE" in ln
+                    or "triage:" in ln or "added" in ln.lower())]
         answer({"status": "error",
                 "error": "new starts -> Apex was still going after %d minutes, "
                          "so it was stopped. Some people may already be in "
                          "Apex -- check Apex before pressing again."
-                         % (OJ.APEX_RUN_MAX_S // 60)})
+                         % (OJ.APEX_RUN_MAX_S // 60),
+                "log_tail": said[-400:],
+                "got_somewhere": done[-80:]})
         _drop_our_lock()
         os._exit(3)
 

@@ -1366,3 +1366,26 @@ def test_the_create_section_reads_no_name_it_never_set():
                     if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
                     and n.id not in known})
     assert not unset, "fill_week reads names nothing sets: %s" % unset
+
+
+def test_a_run_that_hits_the_ceiling_still_says_what_it_did():
+    """110 minutes of work must not be reported as one sentence.
+
+    The ceiling answered with "some people may already be in Apex --
+    check Apex before pressing again" and then `os._exit`, carrying no
+    log at all, so a run that really had created and saved people named
+    none of them (2026-12-17). Everything it said is already collected;
+    the answer has to take it along.
+    """
+    import ast, io
+    src = io.open(eco_run.__file__, encoding="utf-8").read()
+    tree = ast.parse(src)
+    fn = next(n for n in ast.walk(tree)
+              if isinstance(n, ast.FunctionDef) and n.name == "ceiling")
+    sent = next(n for n in ast.walk(fn)
+                if isinstance(n, ast.Call)
+                and getattr(n.func, "id", "") == "answer")
+    keys = {k.value for a in sent.args if isinstance(a, ast.Dict)
+            for k in a.keys if isinstance(k, ast.Constant)}
+    assert "log_tail" in keys, (
+        "the ceiling answers without the log: %s" % sorted(keys))
