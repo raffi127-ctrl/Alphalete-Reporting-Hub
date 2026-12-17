@@ -278,5 +278,42 @@ class TestAlreadyResponded(unittest.TestCase):
         self.assertEqual(R.already_responded(replies, []), set())
 
 
+
+class OfficeSheetsTest(unittest.TestCase):
+    def setUp(self):
+        from automations.cancel_feedback import office_sheets as O
+        self.O = O
+        self.vals = [
+            ["Rep", "Customer Name", "Status Date", "Customer Phone", "Feedback"],
+            ["A", "X", "11/20/2026", "919-222-3333", ""],
+            ["B", "X", "12/10/2026", "(919) 222-3333", ""],       # newer row, same phone
+            ["C", "Y", "12/01/2026", "919-444-5555", "typed by hand"],
+            ["D", "Z", "12/01/2026", "919-666-7777", ""],
+        ]
+
+    def test_fills_newest_row_and_keeps_typed_text(self):
+        reps = {"+19192223333": ["Text reply 12/17: too pricey"],
+                "+19194445555": ["Text reply 12/17: moved"]}
+        got = {(r, c): t for r, c, t in self.O.plan_updates(self.vals, reps)}
+        self.assertEqual(got, {(3, 5): "Text reply 12/17: too pricey",
+                               (4, 5): "typed by hand\nText reply 12/17: moved"})
+
+    def test_rerun_changes_nothing(self):
+        self.vals[2][4] = "Text reply 12/17: too pricey"
+        reps = {"+19192223333": ["Text reply 12/17: too pricey"]}
+        self.assertEqual(self.O.plan_updates(self.vals, reps), [])
+
+    def test_replies_by_owner_skips_optouts_and_other_offices(self):
+        rows = [
+            {"Owner": "Sahil Multani", "Phone": "919-222-3333", "Feedback": "STOP",
+             "Opted Out": "yes", "Received At": "2026-12-17T10:00:00"},
+            {"Owner": "Sahil Multani", "Phone": "919-222-3333", "Feedback": "too  pricey",
+             "Opted Out": "", "Received At": "2026-12-17T11:00:00"},
+            {"Owner": "Rafael Hidalgo", "Phone": "919-888-2222", "Feedback": "meh",
+             "Opted Out": "", "Received At": "2026-12-17T11:00:00"},
+        ]
+        got = self.O.replies_by_owner(rows)
+        self.assertEqual(got, {"Sahil Multani": {"+19192223333": ["Text reply 12/17: too pricey"]}})
+
 if __name__ == "__main__":
     unittest.main()

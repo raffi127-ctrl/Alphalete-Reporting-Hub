@@ -195,6 +195,16 @@ def collect_responses(since: Optional[dt.date] = None, *, dry_run: bool = True,
     if not dry_run:
         flog.record_responses(new, log=log)
 
+    # Copy every logged reply into the office's own cancels sheet, where one
+    # exists (Sahil's "Sahils Cancels" Feedback column). Idempotent: a reply
+    # already in the cell is never written twice. A failure here never stops
+    # the reply log itself.
+    try:
+        from automations.cancel_feedback import office_sheets
+        office_sheets.sync(dry_run=dry_run, log=log)
+    except Exception as e:                                 # noqa: BLE001
+        log("  (office feedback sheet sync failed: %s: %s)" % (type(e).__name__, str(e)[:160]))
+
     # Mark read every reply we've LOGGED (new + previously-logged) that is still
     # unread — keeps Dylan's inbox clean once the feedback is captured. Only
     # messages we logged as feedback are touched, never a personal text. A reply
