@@ -177,6 +177,7 @@ SPECIAL_PCT = {
     "Amjad Malhas": 0.85,
     "Algemar Kennel": 0.70,         # Maud 11/24: commission too, if he has sales
     "Jay Turnage": 0.70,            # Maud 12/3: always 70% (Credico: "James")
+    "Samajai Hoy": 0.70,            # Maud 12/17: "Sosa", 70% every week
 }
 #: A fixed % that beats every other rule (LinkedIn, special deals, levels) —
 #: Maud 2026-12-09: Lance and Thomas C 35%, no 70% special deal any more.
@@ -798,6 +799,9 @@ NO_BONUS_IF_T = ("kickstart bonus", "converged bonus")
 T_NOT_PAID = " (T — not paid)"
 #: ... unless Maud says to pay it anyway for that DD week (rep -> DD Sunday).
 T_BONUS_PAID = {"Ayodele Soneye": dt.date(2026, 12, 6)}
+#: Always paid their commission (and DD bonuses), T on the board or not —
+#: Maud 2026-12-17: Jordan Sullivan, every week.
+ALWAYS_PAID = {"Jordan Sullivan"}
 
 
 def read_board(dd_sunday, run_date=None):
@@ -964,6 +968,10 @@ def read_board(dd_sunday, run_date=None):
             b.guarantee[k] = (amt, "set by Maud")
             b.worked[k] = days
             b.held.discard(k)                     # a guarantee is never held
+    for rep_ in ALWAYS_PAID:                      # T doesn't stop their pay
+        k = _name_key(rep_)
+        b.off.pop(k, None)
+        b.t_marked.discard(k)
     return b
 
 
