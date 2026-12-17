@@ -39,6 +39,9 @@ BOARD=[('Recruiting','RECRUITING'),('Local Office','LOCAL OFFICE'),('Promotion',
        ('Payroll','PAYROLL'),('Fees','BANK FEES'),('Direct Deposits','DIRECT DEPOSITS'),('Overrides','OVERRIDES'),
        ('STR Carrollton','*STR C'),('ARS','ARS')]
 PARENTS='Parents (info, not in TOTAL)'
+# Maud's bonus base (Maud 2026-12-17): these board categories only (not Raf MISC / Personal, AT&T Gear, STR, ARS)
+BONUS=['Recruiting','Local Office','Promotion','Money Sent to owners Not Security','Money sent to owners from Security',
+       'Claude/AI/Lucy','Org','Payroll','Fees','Direct Deposits','Overrides']
 grab=lambda w,rng,n,how='FORMULA': [(r+['']*n)[:n] for r in w.get(rng,value_render_option=how)]
 cardof=lambda lab: (lambda m: {'AMEX':'1009','BOFA':'0049'}.get(m.group(),m.group()) if m else None)(re.search(r'\d{4}|AMEX|BOFA',str(lab)))
 def same(a,b):
@@ -177,7 +180,7 @@ def build(sh, TAB, ADD=(), WEEK=None, DEST=None, GO=True, FORCE=False, OPEN=Fals
     R['TOTAL']=br; board.append((br,['','TOTAL','','',f'=SUM(E{first_cat}:E{last_cat})',f'=IFERROR(E{br}/{NW},0)']+wk5('TOTAL',br)))
     # Maud's bonus block (same math as before, fed by the hidden block)
     maud=[(m0,['',"MAUD'S BONUS  -  Local Office & Org (Monthly)"]),
-          (m0+1,['','Local Office PNL Total','','',f'=G{L0+1}']),(m0+2,['','Maudy - Bonus %','','',0.025]),
+          (m0+1,['','Local Office PNL Total','','','='+'+'.join(f'E{R[x]}' for x in BONUS)]),(m0+2,['','Maudy - Bonus %','','',0.025]),
           (m0+3,['','Maudy - Pay','','',f'=E{m0+1}*E{m0+2}']),(m0+4,['','Maudy - Payroll Tax','','',0]),
           (m0+5,['','Maudy - Total','','',f'=SUM(E{m0+3}:E{m0+4})']),(m0+6,['',"Parents' Pay",'','',f'=G{L0+15}']),
           (m0+7,['','TOTAL NET PROFIT after paying Parents','','',f'=E{m0+1}-E{m0+6}'])]
