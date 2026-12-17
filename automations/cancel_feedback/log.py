@@ -114,6 +114,41 @@ def outreach_meta_map(log=print) -> Dict[str, Dict[str, str]]:
         return {}
 
 
+def explained_phones(log=print) -> Set[str]:
+    """Every phone we've already sent an auto-explanation to whose send didn't
+    fail — the guard that stops a customer being explained to twice."""
+    if not configured():
+        return set()
+    try:
+        ws = _ws(C.EXPLAIN_TAB, C.EXPLAIN_HEADERS)
+        out = set()
+        for r in ws.get_all_records():
+            if str(r.get("Status", "")).lower() != "failed":
+                p = normalize_phone(str(r.get("Phone", "")))
+                if p:
+                    out.add(p)
+        return out
+    except Exception as e:                                 # noqa: BLE001
+        log("  (couldn't read Explanations: %s: %s)" % (type(e).__name__, str(e)[:120]))
+        return set()
+
+
+def record_explanations(entries: List[Dict], log=print) -> int:
+    if not entries:
+        return 0
+    if not configured():
+        log("  (log sheet not wired — %d explanation row(s) NOT persisted)" % len(entries))
+        return 0
+    ws = _ws(C.EXPLAIN_TAB, C.EXPLAIN_HEADERS)
+    rows = [[e.get("sent_at", ""), e.get("phone", ""), e.get("customer", ""),
+             e.get("status_explained", ""), e.get("trigger_reply", ""),
+             e.get("reply_message_id", ""), e.get("message_id", ""),
+             e.get("owner", ""), e.get("kind", ""), e.get("status", "")]
+            for e in entries]
+    ws.append_rows(rows, value_input_option="RAW")
+    return len(rows)
+
+
 def logged_reply_ids(log=print) -> Set[str]:
     """Message IDs already written to Responses, so re-runs don't double-log."""
     if not configured():

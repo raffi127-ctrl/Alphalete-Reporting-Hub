@@ -43,6 +43,65 @@ def render(first: str) -> str:
     return MESSAGE_TEMPLATE.format(first=(first or "there").strip() or "there")
 
 
+# --- Auto-explanation reply --------------------------------------------------
+# When a customer writes back confused ("what do you mean it didn't go as
+# planned?"), reply once explaining their account showed up on our end as
+# cancelled / disconnected. The wording differs by kind:
+#
+#  CANCELLED (Dylan, 2026-12-17): point at the most common real cause — an order
+#  cancels on AT&T's side when there's ALREADY existing AT&T service at the
+#  address — and ask them to confirm that, so we learn why it fell through.
+EXPLAIN_TEMPLATE_CANCEL = (
+    "Hi {first}, sorry for the confusion — I just meant that the AT&T internet "
+    "you set up with the local Door to Door reps showed up on our end as "
+    "cancelled for some reason. If you initiated this, please share your "
+    "feedback when you have a moment. If it cancelled and you weren't aware, "
+    "usually the culprit is that there's already existing AT&T internet in some "
+    "way at the address used on the order. Is there already existing service "
+    "there?"
+)
+
+#  DISCONNECTED: a simpler acknowledgement + open-ended ask (no cancel-specific
+#  "existing service" cause).
+EXPLAIN_TEMPLATE_DISCONNECT = (
+    "Hi {first}, sorry for the confusion — I just meant that your AT&T internet "
+    "account showed up on our end as disconnected. If that's not right, or "
+    "you'd like a hand getting it sorted out, just let me know and I'll point "
+    "you in the right direction. And if you have a quick second, what was the "
+    "main reason it didn't work out? It genuinely helps us do better. Thanks "
+    "{first}!"
+)
+
+
+def _status_phrase(kind: str) -> str:
+    """Map an Outreach Kind ('cancel', 'disconnect', 'cancel+disconnect', or
+    blank) to the words used for the ledger's 'Status Explained' column."""
+    kinds = {k for k in (kind or "").strip().split("+") if k}
+    has_c, has_d = "cancel" in kinds, "disconnect" in kinds
+    if has_c and has_d:
+        return "cancelled and then disconnected"
+    if has_d:
+        return "disconnected"
+    if has_c:
+        return "cancelled"
+    return "cancelled or disconnected"   # unknown kind: stay honest, don't guess
+
+
+def render_explanation(kind: str, first: str) -> str:
+    """Pick the template by kind. Anything with a cancel gets the cancel wording
+    (the 'existing service' cause is the actionable one); disconnect-only gets
+    the disconnect wording; an unknown/blank kind falls back to cancel."""
+    name = (first or "there").strip() or "there"
+    kinds = {k for k in (kind or "").strip().split("+") if k}
+    if "disconnect" in kinds and "cancel" not in kinds:
+        return EXPLAIN_TEMPLATE_DISCONNECT.format(first=name)
+    return EXPLAIN_TEMPLATE_CANCEL.format(first=name)
+
+
+# Only ever send one explanation to a given number, like the outreach ledger.
+ONE_EXPLANATION_PER_CUSTOMER = True
+
+
 # --- Compliance / sending guards ---------------------------------------------
 # Only send during local daytime (TCPA quiet hours are 8am-9pm). Hours are the
 # recipient-local clock; we approximate with the account's local time.
@@ -64,6 +123,12 @@ OUTREACH_HEADERS = ["Texted At", "Customer", "Phone", "Kind", "Reason", "Rep",
                     "Owner", "Status", "Message ID"]
 RESPONSES_HEADERS = ["Received At", "Phone", "Customer", "Feedback", "Opted Out",
                      "Message ID", "Owner", "Kind", "Rep"]
+# Ledger of auto-explanation replies we've sent, so a customer is explained to
+# at most once. "Reply Message ID" is the inbound reply that triggered it.
+EXPLAIN_TAB = "Cancel Feedback - Explanations"
+EXPLAIN_HEADERS = ["Sent At", "Phone", "Customer", "Status Explained",
+                   "Trigger Reply", "Reply Message ID", "Message ID",
+                   "Owner", "Kind", "Status"]
 
 # --- Source window -----------------------------------------------------------
 # Status Date == the target day (yesterday). The crosstab URL still pulls a wide

@@ -126,5 +126,149 @@ class TestOptOut(unittest.TestCase):
             self.assertFalse(rc.is_opt_out(no), no)
 
 
+class TestConfusedClassifier(unittest.TestCase):
+    def test_confused_questions_match(self):
+        from automations.cancel_feedback import classify
+        for yes in (
+            "what do you mean it didn't go as planned",
+            "What does that mean?",
+            "wdym",
+            "I didn't cancel anything",
+            "we never disconnected our service",
+            "I still have internet though",
+            "my wifi is working fine",
+            "huh?",
+            "who is this",
+            "I'm confused, what order?",
+            "I don't understand this text",
+        ):
+            self.assertTrue(classify.looks_confused(yes), yes)
+
+    def test_real_feedback_does_not_match(self):
+        from automations.cancel_feedback import classify
+        for no in (
+            "it didn't go as planned because the installer never showed",
+            "the price was too high",
+            "found a better deal with spectrum",
+            "nobody ever came to install it",
+            "too expensive for what you get",
+            "",
+            "   ",
+            "thanks for checking in",
+        ):
+            self.assertFalse(classify.looks_confused(no), no)
+
+
+class TestExplanationWording(unittest.TestCase):
+    def test_status_phrase_by_kind(self):
+        self.assertEqual(C._status_phrase("cancel"), "cancelled")
+        self.assertEqual(C._status_phrase("disconnect"), "disconnected")
+        self.assertEqual(C._status_phrase("cancel+disconnect"),
+                         "cancelled and then disconnected")
+        self.assertEqual(C._status_phrase(""), "cancelled or disconnected")
+
+    def test_cancel_wording_asks_about_existing_service(self):
+        msg = C.render_explanation("cancel", "Maurice")
+        self.assertIn("Hi Maurice,", msg)
+        self.assertIn("cancelled", msg)
+        self.assertIn("existing", msg)          # the "already existing service" cause
+        self.assertIn("{first}", C.EXPLAIN_TEMPLATE_CANCEL)  # template still a template
+        self.assertNotIn("{first}", msg)        # ...but rendered has no placeholder
+
+    def test_disconnect_wording_is_the_simpler_one(self):
+        msg = C.render_explanation("disconnect", "Maria")
+        self.assertIn("Hi Maria,", msg)
+        self.assertIn("disconnected", msg)
+        self.assertNotIn("existing AT&T", msg)  # no cancel-specific cause
+
+    def test_cancel_plus_disconnect_uses_cancel_wording(self):
+        msg = C.render_explanation("cancel+disconnect", "Sam")
+        self.assertIn("existing", msg)          # a cancel present -> cancel wording
+
+    def test_unknown_kind_falls_back_to_cancel(self):
+        msg = C.render_explanation("", "Dana")
+        self.assertIn("existing", msg)
+
+    def test_render_explanation_blank_name(self):
+        msg = C.render_explanation("cancel", "")
+        self.assertIn("Hi there,", msg)
+
+
+class TestSelectExplanations(unittest.TestCase):
+    def _reply(self, phone, text, mid, t="2026-12-10T10:00:00.000Z"):
+        return {"phone": phone, "text": text, "id": mid, "time": t, "read": False}
+
+    def _meta(self):
+        return {
+            "+12148450001": {"customer": "Ann A", "owner": "Rafael Hidalgo",
+                             "kind": "cancel", "rep": "R"},
+            "+12148450002": {"customer": "Bob B", "owner": "Rafael Hidalgo",
+                             "kind": "disconnect", "rep": "R"},
+        }
+
+    def test_picks_only_confused_texted_not_opted_not_explained(self):
+        from automations.cancel_feedback import run as R
+        replies = [
+            self._reply("+12148450001", "what do you mean?", "m1"),      # confused -> yes
+            self._reply("+12148450002", "price was too high", "m2"),     # feedback  -> no
+            self._reply("+19999999999", "what do you mean?", "m3"),      # not texted -> no
+        ]
+        out = R.select_explanations(replies, self._meta(), opted=set(), explained=set())
+        self.assertEqual([r["phone"] for r in out], ["+12148450001"])
+
+    def test_skips_opted_and_already_explained(self):
+        from automations.cancel_feedback import run as R
+        replies = [self._reply("+12148450001", "huh? I didn't cancel", "m1"),
+                   self._reply("+12148450002", "what does that mean", "m2")]
+        out = R.select_explanations(replies, self._meta(),
+                                    opted={"+12148450001"},
+                                    explained={"+12148450002"})
+        self.assertEqual(out, [])
+
+    def test_skips_phones_dylan_already_replied_to(self):
+        from automations.cancel_feedback import run as R
+        replies = [self._reply("+12148450001", "what do you mean", "m1"),
+                   self._reply("+12148450002", "huh? I didn't cancel", "m2")]
+        responded = {"+12148450001"}   # Dylan already texted this one back
+        out = R.select_explanations(replies, self._meta(), opted=set(),
+                                    explained=set(), responded=responded)
+        self.assertEqual([r["phone"] for r in out], ["+12148450002"])
+
+    def test_one_per_phone_latest_wins(self):
+        from automations.cancel_feedback import run as R
+        replies = [
+            self._reply("+12148450001", "what do you mean", "m1", "2026-12-10T09:00:00.000Z"),
+            self._reply("+12148450001", "no really I'm confused", "m2", "2026-12-10T12:00:00.000Z"),
+        ]
+        out = R.select_explanations(replies, self._meta(), opted=set(), explained=set())
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["id"], "m2")   # latest confused reply kept
+
+
+class TestAlreadyResponded(unittest.TestCase):
+    def _in(self, phone, t):
+        return {"phone": phone, "text": "x", "id": "i"+t, "time": t, "read": False}
+
+    def _out(self, phone, t):
+        return {"phone": phone, "text": "y", "id": "o"+t, "time": t}
+
+    def test_last_message_outbound_means_responded(self):
+        from automations.cancel_feedback import run as R
+        replies = [self._in("+12148450001", "2026-12-10T09:00:00.000Z")]
+        outbound = [self._out("+12148450001", "2026-12-10T10:00:00.000Z")]
+        self.assertEqual(R.already_responded(replies, outbound), {"+12148450001"})
+
+    def test_newer_inbound_than_reply_means_not_responded(self):
+        from automations.cancel_feedback import run as R
+        replies = [self._in("+12148450001", "2026-12-10T11:00:00.000Z")]   # after his reply
+        outbound = [self._out("+12148450001", "2026-12-10T10:00:00.000Z")]
+        self.assertEqual(R.already_responded(replies, outbound), set())
+
+    def test_no_outbound_means_not_responded(self):
+        from automations.cancel_feedback import run as R
+        replies = [self._in("+12148450001", "2026-12-10T09:00:00.000Z")]
+        self.assertEqual(R.already_responded(replies, []), set())
+
+
 if __name__ == "__main__":
     unittest.main()

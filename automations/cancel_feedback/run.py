@@ -124,11 +124,51 @@ def run(scope: str = "test", day: Optional[dt.date] = None, *,
     return 1 if failed else 0
 
 
-def collect_responses(since: Optional[dt.date] = None, *, dry_run: bool = True,
-                      log=print) -> int:
-    """Read inbound replies, match them to customers we texted, and log the
-    feedback (flagging STOP-style opt-outs)."""
+def already_responded(replies: List[dict], outbound: List[dict]) -> set:
+    """Phones where Dylan has already replied himself: the conversation's last
+    message is OUTBOUND (his reply came at or after the customer's latest inbound
+    text). Those are 'handled' and must be left alone. Pure, unit-tested."""
+    last_in: Dict[str, str] = {}
+    for r in replies:
+        if r["time"] >= last_in.get(r["phone"], ""):
+            last_in[r["phone"]] = r["time"]
+    last_out: Dict[str, str] = {}
+    for o in outbound:
+        if o["time"] >= last_out.get(o["phone"], ""):
+            last_out[o["phone"]] = o["time"]
+    return {p for p, t_in in last_in.items()
+            if p in last_out and last_out[p] >= t_in}
+
+
+def select_explanations(replies: List[dict], meta: Dict[str, dict], *,
+                        opted: set, explained: set, responded: set = frozenset()
+                        ) -> List[dict]:
+    """The inbound replies that warrant an auto-explanation: from a customer we
+    texted, reading as confused about why we reached out, not opted out, not
+    already explained to, and NOT one Dylan has already replied to himself
+    (`responded`). One per phone — the LATEST such reply (replies come in
+    oldest-first, so the last write wins). Pure, so it is unit-tested offline."""
+    from automations.cancel_feedback import classify
     from automations.cancel_feedback import ringcentral as rc
+    cand: Dict[str, dict] = {}
+    for r in replies:
+        p = r["phone"]
+        if p not in meta or p in opted or p in explained or p in responded:
+            continue
+        if rc.is_opt_out(r["text"]) or not classify.looks_confused(r["text"]):
+            continue
+        cand[p] = r
+    return list(cand.values())
+
+
+def collect_responses(since: Optional[dt.date] = None, *, dry_run: bool = True,
+                      explain: bool = True, log=print) -> int:
+    """Read inbound replies, match them to customers we texted, and log the
+    feedback (flagging STOP-style opt-outs). When `explain` is on, a reply that
+    reads as confused ("what do you mean it didn't go as planned?") gets a single
+    automatic reply saying their account showed up as cancelled / disconnected."""
+    from automations.cancel_feedback import ringcentral as rc
+    from automations.cancel_feedback import source as _src
     if not flog.configured():
         log("response collection needs the log sheet wired (LOG_SHEET_ID) — skipped")
         return 0
@@ -168,6 +208,51 @@ def collect_responses(since: Optional[dt.date] = None, *, dry_run: bool = True,
         if not dry_run:
             done = sum(rc.mark_read(token, r["id"], log=log) for r in to_mark)
             log("marked read: %d/%d" % (done, len(to_mark)))
+
+    # Auto-explain: reply once to anyone confused about why we reached out.
+    if explain:
+        opted = flog.opted_out_phones(log=log)
+        explained = flog.explained_phones(log=log) if C.ONE_EXPLANATION_PER_CUSTOMER else set()
+        outbound = rc.outbound_since(creds, since, token=token, log=log)
+        responded = already_responded(replies, outbound)
+        log("already replied to by Dylan (left alone): %d" % len(responded))
+        to_explain = select_explanations(replies, meta, opted=opted,
+                                          explained=explained, responded=responded)
+        log("confused replies to explain: %d" % len(to_explain))
+        within_quiet = _within_quiet_hours()
+        if to_explain and not dry_run and not within_quiet:
+            log("outside quiet hours %s — holding all explanations this run"
+                % (C.QUIET_HOURS,))
+        exp_entries: List[Dict] = []
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        for r in to_explain:
+            m = meta[r["phone"]]
+            first = _src.first_name(m.get("customer", ""))
+            status_phrase = C._status_phrase(m.get("kind", ""))
+            msg = C.render_explanation(m.get("kind", ""), first)
+            if dry_run:
+                log("  [dry-run explain] -> %s  %s  [%s]\n      trigger: %r\n      %s"
+                    % (r["phone"], m.get("customer", ""), status_phrase,
+                       r["text"][:100], msg))
+                continue
+            if not within_quiet:
+                break
+            ok, mid, _ = rc.send(token, creds["send_from"], r["phone"], msg, log=log)
+            exp_entries.append({
+                "sent_at": now_iso, "phone": r["phone"],
+                "customer": m.get("customer", ""), "status_explained": status_phrase,
+                "trigger_reply": r["text"], "reply_message_id": r["id"],
+                "message_id": mid or "", "owner": m.get("owner", ""),
+                "kind": m.get("kind", ""), "status": "sent" if ok else "failed"})
+            log("  %s explanation -> %s  %s"
+                % ("sent" if ok else "FAILED", r["phone"], m.get("customer", "")))
+            time.sleep(1.2)       # same gentle spacing as the outreach send
+        if not dry_run and exp_entries:
+            flog.record_explanations(exp_entries, log=log)
+            log("explanations sent: %d, failed: %d"
+                % (sum(1 for e in exp_entries if e["status"] == "sent"),
+                   sum(1 for e in exp_entries if e["status"] == "failed")))
+
     print("=== done ===", flush=True)
     return 0
 
@@ -182,6 +267,9 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="the default: print, send nothing")
     ap.add_argument("--collect-responses", action="store_true",
                     help="read + log inbound replies instead of sending")
+    ap.add_argument("--no-explain", action="store_true",
+                    help="responses: don't auto-reply to confused customers "
+                         "(explaining their account showed up cancelled/disconnected)")
     ap.add_argument("--since", default=None, help="responses: look back from this YYYY-MM-DD")
     ap.add_argument("--from-date", default=None,
                     help="send a date RANGE: sweep status dates from this YYYY-MM-DD")
@@ -196,7 +284,7 @@ def main(argv=None) -> int:
     day = dt.datetime.strptime(args.date, "%Y-%m-%d").date() if args.date else None
     if args.collect_responses:
         since = dt.datetime.strptime(args.since, "%Y-%m-%d").date() if args.since else None
-        return collect_responses(since, dry_run=not args.live)
+        return collect_responses(since, dry_run=not args.live, explain=not args.no_explain)
     window = None
     if args.from_date or args.to_date:
         if not args.from_date:

@@ -105,6 +105,38 @@ def replies_since(creds: Dict[str, str], since: dt.date,
     return out
 
 
+def outbound_since(creds: Dict[str, str], since: dt.date,
+                   *, token: Optional[str] = None, log=print) -> List[dict]:
+    """All OUTBOUND SMS on the line since `since` (date, inclusive). Each:
+    {phone (+1... recipient), text, time, id}. Used to tell whether Dylan has
+    already replied to a customer, so the auto-explanation never talks over a
+    message he sent himself. phone is normalized to match the outreach keys."""
+    tok = token or get_access_token(creds, log=log)
+    hdr = {"Authorization": "Bearer %s" % tok}
+    url = C.RC_BASE_URL + "/restapi/v1.0/account/~/extension/~/message-store"
+    params = {"messageType": "SMS", "direction": "Outbound",
+              "dateFrom": since.isoformat() + "T00:00:00.000Z", "perPage": 1000}
+    out: List[dict] = []
+    while url:
+        r = requests.get(url, headers=hdr, params=params, timeout=30)
+        if r.status_code != 200:
+            log("  ✗ reading outbound failed: HTTP %s %s"
+                % (r.status_code, r.text[:160]))
+            break
+        j = r.json()
+        for m in j.get("records", []):
+            tos = m.get("to", []) or []
+            phone = normalize_phone((tos[0] or {}).get("phoneNumber", "")) if tos else None
+            if not phone:
+                continue
+            out.append({"phone": phone, "text": (m.get("subject") or "").strip(),
+                        "time": m.get("creationTime", ""), "id": str(m.get("id") or "")})
+        nxt = (j.get("navigation", {}).get("nextPage", {}) or {}).get("uri")
+        url, params = (nxt, None) if nxt else (None, None)
+    out.sort(key=lambda x: x["time"])
+    return out
+
+
 def mark_read(token: str, msg_id: str, *, log=print) -> bool:
     """Mark one inbound message Read (same endpoint the wrap-up auto-read uses),
     429-aware. Returns True on success. Extension `~` = the feedback JWT's own
