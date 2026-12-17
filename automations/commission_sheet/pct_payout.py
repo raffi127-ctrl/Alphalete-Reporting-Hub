@@ -192,6 +192,10 @@ MIN_PAY = {"Amjad Malhas": 1000.0,
 RAF_CODE_NAMES = ("Rafael Hidalgo",)
 SPECTRUM_FORM_TAB = "Spectrum Sales"
 RAF_MOVED_NOTE = "Raf's code — Spectrum Sales form: "
+RAF_NO_REP = "Raf's code (no rep)"      # unclaimed -> Extra on DD
+#: ...but Maud always wants to hear about them to find the rep (2026-12-17):
+#: listed on that row's cell note, printed, and in the Spectrum DM.
+RAF_UNCLAIMED = []                       # [(customer, product, sale date, $)] of the last build
 #: Special deals for a set number of paychecks: rep -> (%, last DD Sunday it
 #: applies to). Maud 2026-12-02: Mason Odonnell 70% for his first 2 paychecks
 #: (WE 11.29 + WE 12.6). Maud 2026-12-03: Pranish 70% for WE 11.29 + WE 12.6.
@@ -481,6 +485,11 @@ def _extra_type(label):
     label = str(label or "")
     return next((t for t in EXTRA_TYPES
                  if label == t or label.startswith(t + " - ")), None)
+
+
+def raf_unclaimed_text(sep="; "):
+    """'L BROWN Spectrum 1 Gig (12/3/2026) $205.00; ...' for the last build."""
+    return sep.join(f"{c} {pr} ({sd}) ${a:,.2f}" for c, pr, sd, a in RAF_UNCLAIMED)
 
 
 def final_pay_formula(i):
@@ -1886,6 +1895,18 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             hit += 1
         print(f"   moved by hand: {mv['customer']} -> {mv['to']} ({hit} line(s))"
               + ("" if hit else "  !! no DD line matched"))
+    # Raf's-code lines nobody claimed (after the hand moves): no rep -> the
+    # office keeps them, PNL "Extra on DD" (Maud 2026-12-17: L Brown)
+    raf_keys = {_name_key(n) for n in RAF_CODE_NAMES}
+    del RAF_UNCLAIMED[:]
+    for d in edited:
+        if _name_key(d["Rep Full Name"]) in raf_keys:
+            RAF_UNCLAIMED.append((str(d["Customer Name"]), str(d["Product"]),
+                                  str(d["Sale Date"]), float(d["Total $ to ICD"] or 0)))
+            d[NOTE_COL] = _add_note(d[NOTE_COL], f"{d['Rep Full Name']}'s code — no rep")
+            d["Rep Full Name"] = RAF_NO_REP
+            if RAF_NO_REP not in extra_labels:
+                extra_labels.append(RAF_NO_REP)
     for d in edited:                             # T on the board: no Kickstart / Converged
         if (_name_key(d["Rep Full Name"]) in board.t_marked
                 and {_name_key(n): w for n, w in T_BONUS_PAID.items()}.get(
@@ -1990,8 +2011,14 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     for d in edited:
         srcs.setdefault(_name_key(d["Rep Full Name"]), set()).add(
             "Spectrum" if d.get("_src") == "Spectrum" else "AT&T")
+    if RAF_UNCLAIMED:
+        print("!! Raf's code — FIND WHO these belong to (Extra on DD until then): "
+              + raf_unclaimed_text())
     for i, name in enumerate(reps + extras, 2):
         key = _name_key(name)
+        if name == RAF_NO_REP and RAF_UNCLAIMED:
+            from openpyxl.comments import Comment
+            wr.cell(i, 1).comment = Comment("Find who these belong to:\n" + raf_unclaimed_text("\n"), "Lucy")
         if name in extras:
             pct, kind, note, lost, lvl = None, KIND_EXTRA, NOTE_EXTRA, "", None
         else:

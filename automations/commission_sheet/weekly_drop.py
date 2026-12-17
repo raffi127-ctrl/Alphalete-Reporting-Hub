@@ -267,6 +267,10 @@ def dm_spectrum_ready(sheet_name: str, sheet_id: str, env: dict, log=_log) -> No
     text = (f":white_check_mark: Spectrum DD is in — {env.get('filename')} "
             f"({env.get('lines')} lines). *{sheet_name}* was re-made with it "
             f"(your typed entries kept): https://docs.google.com/spreadsheets/d/{sheet_id}/edit")
+    from automations.commission_sheet import pct_payout
+    if pct_payout.RAF_UNCLAIMED:              # Maud 2026-12-17: always tell her
+        text += ("\n:mag: *Raf's code, no rep yet* (Extra on DD until you find who): "
+                 + pct_payout.raf_unclaimed_text())
     try:
         from automations.shared.slack_metrics_post import _bot_client
         cl = _bot_client()
