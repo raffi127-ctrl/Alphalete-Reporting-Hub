@@ -184,6 +184,10 @@ class WhenTheTickFires(unittest.TestCase):
         q = mock.patch.object(OL, "morning_over", return_value=False)
         q.start()
         self.addCleanup(q.stop)
+        # the slots themselves, for an office that still uses them (SweepOnly has Carlos's)
+        so = mock.patch.object(OL, "SWEEP_ONLY_OFFICES", set())
+        so.start()
+        self.addCleanup(so.stop)
 
     def test_the_five_am_and_half_past_three_slots(self):
         d = dt.datetime

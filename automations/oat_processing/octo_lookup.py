@@ -118,6 +118,13 @@ NIGHT_OFFICES = {"11580"}
 NIGHT_SLOTS = (("night1", (1, 20), (2, 0), True),
                ("night2", (2, 20), (3, 0), True),
                ("night3", (3, 20), (3, 50), True))
+# THE SWEEP ONLY (Carlos 2026-12-17: "moving forward lets do 4:00am and 9:00PM.
+# lets stop the number look up. it can do it 4 and 9 if needed"). For these
+# offices no slot above opens anything -- not the night lookups, not 5am, not
+# 3:30pm. The ad ledger's sweep (4am and 9pm) reads the billing and looks the
+# no-number people up in its own opening, and that is every time the accounts
+# are opened. A run-now request (octo_kick.json) still runs: somebody asked.
+SWEEP_ONLY_OFFICES = {"11580"}
 # OFF HIS SCREEN ONCE THE PUSH STARTS (Carlos 2026-12-16: "once that time starts,
 # then you stop grabbing numbers and everything from Octobrowser every hour,
 # because then at that point I'll be using my computer"). No account is opened in
@@ -153,7 +160,7 @@ def morning_over(office_id, now: Optional[dt.datetime] = None) -> bool:
 # opened five times a day -- this run at 5am and 1pm, the ad ledger at 6:15,
 # 2:15 and 9:15: "why so often? lets do once at 4am, once at 12pm, and then
 # 7pm"; 2026-12-02: "lets move the 12pm to 230pm and the 7pm to 8pm"). The ad
-# ledger's sweep (ad_ledger.run --billing: 4am, 2:30pm, 8pm) has
+# ledger's sweep (ad_ledger.run --billing: 4am and 9pm since 12/17) has
 # every account open anyway, so it reads the billing in that same opening and
 # says so here (mark_billing_swept). A slot that starts within this many hours
 # of that read does not open the accounts again: 5am keeps its lookups (which
@@ -1987,6 +1994,12 @@ def maybe_kick(log=print) -> bool:
     if not offices:
         return False
     slot = due()
+    if slot:
+        left = [o for o in offices if o not in SWEEP_ONLY_OFFICES]
+        if left:
+            offices = left
+        else:
+            slot = None                 # the ad ledger's two sweeps are the only openings
     kick = None if slot else kick_request()
     if not slot and not kick:
         return False

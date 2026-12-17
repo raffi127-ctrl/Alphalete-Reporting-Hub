@@ -7,7 +7,7 @@ Maddie Buck and I on Slack together when something like this happens".
 
 WHAT IT COMPARES, per open ad on the newest block of 'carlos' live ads':
 
-  Indeed's side          'Ad Ledger' (applicants on the jobs list, read 3x a
+  Indeed's side          'Ad Ledger' (applicants on the jobs list, read 2x a
                          day) and 'Ad Daily' (applies per posting per day)
   ApplicantStream's side the tracker's own Ad Pull, and the per-day pull on
                          'Ad Sales Data' (columns AC..AI, Monday..Sunday)
@@ -21,7 +21,7 @@ TWO WAYS AN AD IS BROKEN:
           far today.
 
 Both compare an OLDER Indeed number with a NEWER ApplicantStream number (the
-ledger reads Indeed at 6:15 / 2:15 / 9:15; the board refreshes every half hour
+ledger reads Indeed at 4am and 9pm; the board refreshes every half hour
 7:05am-9:35pm), so the lag between them can only hide a problem for a few
 hours, never invent one. Run it after the ledger, not before.
 
@@ -58,7 +58,7 @@ TRACKER_TAB, DATA_TAB = "carlos' live ads", "Ad Sales Data"
 NEW_MIN = 5          # applicants on Indeed before "none arrived" means something
 NEW_HOURS = 3        # ...and the ad has to be at least this old when Indeed was read
 DAY_MIN = 5          # applies on Indeed in one day before "none that day" means something
-STALE_HOURS = 12     # an Indeed read older than this is not judged against (the sweeps are 4am, 2:30pm, 8pm: 10.5 h apart at most)
+STALE_HOURS = 18     # an Indeed read older than this is not judged against (the sweeps are 4am and 9pm since 12/17: 17 h apart at most)
 DAY_COL0 = 28        # 'Ad Sales Data' column AC = Monday's pull; AI = Sunday's
 SEND_FROM_HOUR = 8   # the board's first pass is 7:05am; nobody is pinged before 8
 # THE GROUP: Carlos and Maddie Buck. There are TWO Slack accounts named Maddie

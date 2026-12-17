@@ -59,6 +59,12 @@ class NightPush(unittest.TestCase):
 
 
 class NightLookup(unittest.TestCase):
+    def setUp(self):
+        # the slots themselves, for an office that still uses them (SweepOnly has Carlos's)
+        so = mock.patch.object(O, "SWEEP_ONLY_OFFICES", set())
+        so.start()
+        self.addCleanup(so.stop)
+
     def test_slots(self):
         self.assertIsNone(O.slot_now(at(1, 10)))
         self.assertEqual(O.slot_now(at(1, 20)), "night1")
@@ -93,6 +99,12 @@ class NightLookup(unittest.TestCase):
 
 class OffHisScreen(unittest.TestCase):
     """Carlos 2026-12-16: no Octo windows once the 5:30 push starts."""
+
+    def setUp(self):
+        # the slots themselves, for an office that still uses them (SweepOnly has Carlos's)
+        so = mock.patch.object(O, "SWEEP_ONLY_OFFICES", set())
+        so.start()
+        self.addCleanup(so.stop)
 
     def test_the_stop_is_ten_minutes_before_the_first_push(self):
         self.assertEqual(O.hands_off_at("11580", at(4, 0)), at(5, 20))
@@ -132,6 +144,37 @@ class OffHisScreen(unittest.TestCase):
         self.assertEqual(self._kick_at(at(5, 0)), 1)
         for h, m in ((5, 20), (5, 30), (6, 15), (6, 59), (9, 0), (12, 0)):
             self.assertEqual(self._kick_at(at(h, m)), 0, (h, m))
+
+
+class SweepOnly(unittest.TestCase):
+    """Carlos 2026-12-17: 4am and 9pm (the ad ledger's sweep) and no other opening."""
+
+    def _kick(self, slot, offices, request=None):
+        got, saved = [], []
+        with mock.patch.object(O, "enabled", lambda: list(offices)), \
+             mock.patch.object(O, "due", lambda now=None: slot), \
+             mock.patch.object(O, "kick_request", lambda now=None: request), \
+             mock.patch.object(O, "morning_over", lambda o, now=None: False), \
+             mock.patch.object(O, "billing_swept_recently", lambda now=None: False), \
+             mock.patch.object(O, "_state", dict), \
+             mock.patch.object(O, "_save_state", saved.append), \
+             mock.patch.object(O, "_log_path", lambda: "/dev/null"), \
+             mock.patch.object(O.subprocess, "Popen", lambda argv, **k: got.append(argv)):
+            O.maybe_kick(log=lambda m: None)
+        return got, saved
+
+    def test_no_slot_opens_his_accounts(self):
+        for slot in [s[0] for s in O.SLOTS + O.NIGHT_SLOTS]:
+            self.assertEqual(self._kick(slot, ["11580"]), ([], []), slot)
+
+    def test_another_office_keeps_its_slots(self):
+        (argv,), _ = self._kick("pm", ["11280", "11580"])
+        self.assertEqual(argv[-2:], ["--office", "11280"])
+
+    def test_a_run_somebody_asked_for_still_runs(self):
+        for slot in (None, "night1"):
+            (argv,), _ = self._kick(slot, ["11580"], {"id": "x", "lookups": True, "billing": False})
+            self.assertEqual(argv[-2:], ["--office", "11580"])
 
 
 class Email(unittest.TestCase):

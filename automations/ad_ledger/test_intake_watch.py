@@ -116,9 +116,13 @@ class Stopped(unittest.TestCase):
 
 class Guards(unittest.TestCase):
     def test_an_old_indeed_read_is_not_judged(self):
-        r = W.judge(*sheets(read="2026-11-30 21:26"), {}, NOW)
+        r = W.judge(*sheets(read="2026-11-30 14:26"), {}, NOW)
         self.assertEqual(r["alerts"], [])
         self.assertEqual(len(r["skipped"]), 2)
+
+    def test_the_4am_read_still_counts_until_the_9pm_one(self):
+        """Two reads a day since 2026-12-17: the alert must not go quiet from 4pm to 9pm."""
+        self.assertGreaterEqual(W.STALE_HOURS, 21 - 4 + 1)
 
     def test_a_loading_tracker_is_not_judged(self):
         tr, le, da, sd = sheets()

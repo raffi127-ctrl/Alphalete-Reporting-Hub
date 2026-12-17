@@ -106,6 +106,10 @@ class Swept(unittest.TestCase):
         over = mock.patch.object(O, "morning_over", return_value=False)
         over.start()
         self.addCleanup(over.stop)
+        # the slots themselves, for an office that still uses them (SweepOnly has Carlos's)
+        so = mock.patch.object(O, "SWEEP_ONLY_OFFICES", set())
+        so.start()
+        self.addCleanup(so.stop)
 
     def test_fresh_then_stale(self):
         self.assertFalse(O.billing_swept_recently(NOW))
@@ -119,16 +123,16 @@ class Swept(unittest.TestCase):
         self.assertEqual(O._state().get("last_day_pm"), "2026-12-03")
         self.assertNotIn("last_day_am", O._state())
 
-    def test_every_slot_opens_after_its_sweep_and_inside_the_fresh_window(self):
-        """Move a sweep and its slot has to move with it: a slot that opens
-        before the sweep reads the billing itself (the accounts open twice)."""
+    def test_the_sweep_runs_at_4am_and_9pm(self):
+        """Carlos 2026-12-17. The Octo run's slots are off for his office
+        (test_night_prefill.SweepOnly); the 5am one would still fit a 4am sweep."""
         plist = (Path(__file__).resolve().parents[2] / "deploy" / "com.alphalete.carlos-ad-ledger.plist").read_text()
         import re
         sweeps = [(int(h), int(m)) for h, m in re.findall(
             r"<key>Hour</key><integer>(\d+)</integer><key>Minute</key><integer>(\d+)</integer>", plist)]
-        self.assertEqual(sweeps, [(4, 0), (14, 30), (20, 0)])
+        self.assertEqual(sweeps, [(4, 0), (21, 0)])
         day = dt.datetime(2026, 12, 3)
-        for name, start, until, _ in O.SLOTS:
+        for name, start, until, _ in O.SLOTS[:1]:
             opens = day.replace(hour=start[0], minute=start[1])
             before = [day.replace(hour=h, minute=m) for h, m in sweeps if day.replace(hour=h, minute=m) < opens]
             self.assertTrue(before, name)
@@ -136,8 +140,8 @@ class Swept(unittest.TestCase):
             self.assertGreaterEqual(opens - sweep, dt.timedelta(minutes=50), name)          # --max-min 50
             self.assertLessEqual(opens - sweep, dt.timedelta(hours=O.BILLING_FRESH_H), name)
 
-    def test_4am_and_8pm_leave_the_slots_alone(self):
-        for when in (dt.datetime(2026, 12, 3, 4, 28), dt.datetime(2026, 12, 3, 20, 25)):
+    def test_4am_and_9pm_leave_the_slots_alone(self):
+        for when in (dt.datetime(2026, 12, 3, 4, 28), dt.datetime(2026, 12, 3, 21, 25)):
             self.p.write_text("{}")
             O.mark_billing_swept(when)
             self.assertEqual(sorted(O._state()), ["billing_swept_at"])

@@ -98,7 +98,7 @@ shapes is left alone and the log says so.
 ```
 
 Scheduled on the office Mac by `deploy/com.alphalete.carlos-ad-ledger.plist`
-(4:00am, 2:30pm and 8:00pm — see "One sweep, three times a day" below) through `deploy/ad_ledger.sh`.
+(4:00am and 9:00pm — see "One sweep" below) through `deploy/ad_ledger.sh`.
 About 20–40 seconds per account. Local copy of everything read:
 `output/ad_ledger/office_11580.json` — a Google outage loses nothing, and
 `--sheet-only` writes it up later.
@@ -136,18 +136,25 @@ got none.
   silent one.
 * Not judged: an ad that is not on the ledger yet (posted since the last
   ledger run, or its Octo profile is open on another computer), an Indeed read
-  over 12 hours old, a tracker whose Ad Pull column is still loading.
+  over 18 hours old, a tracker whose Ad Pull column is still loading.
 * State: `output/ad_ledger/intake_watch.json` on Lucy 2. Tests: `test_intake_watch.py`.
 * On this Mac (no Slack sign-in) run it with no flag: it prints what it would say.
 
-## One sweep, three times a day, billing included (2026-12-01)
+## One sweep, billing included (2026-12-01; 4am and 9pm only since 2026-12-17)
+
+**Since 2026-12-17 his accounts are opened at 4:00 and 21:00 and at no other
+time.** Carlos: "moving forward lets do 4:00am and 9:00PM. lets stop the number
+look up. it can do it 4 and 9 if needed". `octo_lookup.SWEEP_ONLY_OFFICES` keeps
+every slot of the Octo run (1:20 / 2:20 / 3:20, 5:00, 15:30) shut for his office;
+the sweep does the phone lookups in its own opening. A sweep that fails is not
+made up for by a slot: the next sweep is. What follows is how it got here.
 
 Carlos, told his accounts were opened five times a day (the Octo run's billing
 check at 5am and 1pm, this ledger at 6:15, 2:15 and 9:15): "why so often? lets
 do once at 4am, once at 12pm, and then 7pm". The next day (2026-12-02): "lets
 move the 12pm to 230pm and the 7pm to 8pm".
 
-* launchd `com.alphalete.carlos-ad-ledger` fires at **4:00, 14:30, 20:00**
+* launchd `com.alphalete.carlos-ad-ledger` fires at **4:00 and 21:00**
   and runs `run --billing`.
 * `--billing` reads each account's billing in the SAME opening the ledger
   uses: `octo_lookup.billing_on(ctx, ...)` is the Octo run's own read (All
@@ -215,7 +222,7 @@ yesterday's list, so anyone the day's walks flagged "no number" waited a day
   computer leaves its people "account in use" for the next sweep.
 * So the lookups run at whatever times the sweep runs. `--no-lookups` turns
   them off for one run; a backfill (`--from`) never looks anyone up;
-  `--no-report` reads but writes no CSV. The 5am Octo slot still looks up too.
+  `--no-report` reads but writes no CSV. (The 5am Octo slot looked up too until 2026-12-17.)
 * Tests: `test_billing_sweep.Lookups`.
 
 ## The live-ads picture, on request (`live_ads_post.py`)

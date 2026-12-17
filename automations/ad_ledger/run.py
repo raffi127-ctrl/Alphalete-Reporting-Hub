@@ -26,14 +26,15 @@ ONE OPENING PER ACCOUNT (Carlos 2026-12-01). His accounts were being opened
 five times a day by two jobs -- the Octo run's billing check at 5am and 1pm,
 this ledger at 6:15, 2:15 and 9:15. "why so often? lets do once at 4am, once
 at 12pm, and then 7pm" (2026-12-02: "lets move the 12pm to 230pm and the 7pm
-to 8pm"). So this sweep runs at 4:00, 14:30 and 20:00 and, with
+to 8pm"; 2026-12-17: "moving forward lets do 4:00am and 9:00PM. lets stop the
+number look up. it can do it 4 and 9 if needed"). So this sweep runs at 4:00
+and 21:00, they are the only times his accounts are opened, and, with
 --billing (what the schedule passes), reads each account's billing in the
 SAME opening: octo_lookup.billing_on, the Octo run's own read, on the context
 this sweep already holds. It files the same tally the Octo run files, so Lucy
 1's 'Billing Holds' and its Slack notes go on unchanged, and it tells the
-Octo run it has been done (mark_billing_swept), so 5am keeps only its phone
-lookups and 3:30pm opens nothing. If this sweep does not run, the Octo run's
-slots are still there and do the billing check as before.
+Octo run it has been done (mark_billing_swept). The Octo run's own slots open
+nothing for his office any more (octo_lookup.SWEEP_ONLY_OFFICES).
 
 THE PHONE LOOKUPS RIDE THE SAME OPENING (Carlos 2026-12-02: "why don't you
 see what indeed account the ad came from and go straight to the octobrowser
@@ -447,7 +448,7 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
             elif whole:
                 O.mark_billing_swept()
             else:
-                _log("billing: not a whole sweep -- the Octo run's own billing slot stays on")
+                _log("billing: not a whole sweep -- the unread accounts wait for the next one (4am / 9pm)")
     bad = [a for a, r in result.items() if not r.startswith("ok")]
     _log("done in %.1f min -- %d of %d accounts read%s" % (
         (time.time() - t0) / 60, len(result) - len(bad), len(result),
