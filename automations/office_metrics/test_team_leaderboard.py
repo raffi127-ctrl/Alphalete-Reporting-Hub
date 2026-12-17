@@ -85,11 +85,12 @@ class Board(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
-    def test_khalil_gets_it_and_other_nds_owners_do_not(self):
+    def test_khalil_colten_jairo_get_it_and_other_nds_owners_do_not(self):
         from automations.office_metrics import offices as OFF
-        self.assertIn("khalil", OFF.TEAM_LEADERBOARD_OFFICES)
-        self.assertIn("team_leaderboard", OFF.SECTION_OVERRIDES["khalil"])
-        for key in ("colten", "jairo"):
+        for key in ("khalil", "colten", "jairo"):
+            self.assertIn(key, OFF.TEAM_LEADERBOARD_OFFICES)
+            self.assertIn("team_leaderboard", OFF.SECTION_OVERRIDES[key])
+        for key in ("isaiah", "drew", "maxamad"):
             if key in OFF.SECTION_OVERRIDES:
                 self.assertNotIn("team_leaderboard", OFF.SECTION_OVERRIDES[key])
 

@@ -349,8 +349,9 @@ NDS_OFFICES: set = {"isaiah", "drew"}
 # NDS offices whose thread carries the 🏆 Team Leaderboard (runner slug
 # team_leaderboard), next to Rep Activations. Khalil 2026-12-17, with a photo
 # of his page in Carlos's NDS Metrics thread: "Where I can get it in my
-# metrics?" Add a key here to give another NDS owner the same board.
-TEAM_LEADERBOARD_OFFICES: set = {"khalil"}
+# metrics?" Colten + Jairo the same day (Megan 2026-12-17: "add it for colten
+# and jairo too"). Add a key here to give another NDS owner the same board.
+TEAM_LEADERBOARD_OFFICES: set = {"khalil", "colten", "jairo"}
 
 # Offices whose Slack channel lives in a DIFFERENT workspace than AO, so their
 # metrics must post with a workspace-specific BOT token instead of the machine's
