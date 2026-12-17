@@ -701,14 +701,19 @@ def paid_before(dd_sunday):
 FULL_WEEK_DAYS = 6
 
 
-#: Guarantees Maud gives by hand (not on the board): rep -> (weekly $, days
+#: Guarantees Maud gives by hand (not on the board): (rep, weekly $, days
 #: worked, DD Sunday). 2026-12-09: new starts paid 1 day like Lance.
-GUARANTEE_SET = {
-    "Gage Schemet": (1600.0, 1, dt.date(2026, 12, 6)),
-    "Anushree Natesh": (1000.0, 1, dt.date(2026, 12, 6)),
-    "Troy Cogdell": (1200.0, 1, dt.date(2026, 12, 6)),
-    "Brandon Allen": (1000.0, 1, dt.date(2026, 12, 6)),
-}
+#: 2026-12-16: same reps for WE 12.13, days from that board's attendance.
+GUARANTEE_SET = [
+    ("Gage Schemet", 1600.0, 1, dt.date(2026, 12, 6)),
+    ("Anushree Natesh", 1000.0, 1, dt.date(2026, 12, 6)),
+    ("Troy Cogdell", 1200.0, 1, dt.date(2026, 12, 6)),
+    ("Brandon Allen", 1000.0, 1, dt.date(2026, 12, 6)),
+    ("Gage Schemet", 1600.0, 6, dt.date(2026, 12, 13)),
+    ("Anushree Natesh", 1000.0, 6, dt.date(2026, 12, 13)),
+    ("Troy Cogdell", 1200.0, 6, dt.date(2026, 12, 13)),
+    ("Brandon Allen", 1000.0, 5, dt.date(2026, 12, 13)),
+]
 
 
 #: Training Bonus for new starts (Maud's Loom 2026-12-10, from WE 12/13 on):
@@ -953,7 +958,7 @@ def read_board(dd_sunday, run_date=None):
                   for r in _box_rows(BD, grid, lay)}
     else:
         print("!! no board tab for the DD week — no new starts held")
-    for rep_, (amt, days, week) in GUARANTEE_SET.items():
+    for rep_, amt, days, week in GUARANTEE_SET:
         if week == dd_sunday:
             k = _name_key(rep_)
             b.guarantee[k] = (amt, "set by Maud")
