@@ -39,7 +39,7 @@ BOARD=[('Recruiting','RECRUITING'),('Local Office','LOCAL OFFICE'),('Promotion',
        ('Payroll','PAYROLL'),('Fees','BANK FEES'),('Direct Deposits','DIRECT DEPOSITS'),('Overrides','OVERRIDES'),
        ('Raf MISC / Personal','RAF MISC / PERSONAL'),('STR Carrollton','*STR C'),('ARS','ARS')]
 NBUS=12          # first 12 = Business (Maud's bonus categories + AT&T Gear) -> 'Business Subtotal' row after them (Maud 2026-12-17)
-SUBT='Business Subtotal'
+SUBT='BUSINESS TOTAL'
 PARENTS='Parents (info, not in TOTAL)'
 # Maud's bonus base (Maud 2026-12-17): these board categories only (not Raf MISC / Personal, AT&T Gear, STR, ARS)
 BONUS=['Recruiting','Local Office','Promotion','Money Sent to owners Not Security','Money sent to owners from Security',
@@ -184,13 +184,14 @@ def build(sh, TAB, ADD=(), WEEK=None, DEST=None, GO=True, FORCE=False, OPEN=Fals
         if k==NBUS-1:
             R[SUBT]=br; board.append((br,['','',SUBT,'',f'=SUM(E{hb+1}:E{br-1})',f'=IFERROR(E{br}/{NW},0)']+wk5(SUBT,br))); br+=1
     cats=','.join(f'E{R[lab]}' for lab,_ in BOARD)
-    R['TOTAL']=br; board.append((br,['','','TOTAL','',f'=SUM({cats})',f'=IFERROR(E{br}/{NW},0)']+wk5('TOTAL',br)))
+    R['TOTAL']=br; board.append((br,['','','OVERALL TOTAL','',f'=SUM({cats})',f'=IFERROR(E{br}/{NW},0)']+wk5('TOTAL',br)))
     # Maud's bonus block (same math as before, fed by the hidden block)
-    maud=[(m0,['','',"MAUD'S BONUS  -  Local Office & Org (Monthly)"]),
-          (m0+1,['','','Local Office PNL Total','','='+'+'.join(f'E{R[x]}' for x in BONUS)]),(m0+2,['','','Maudy - Bonus %','',0.025]),
+    maud=[(m0,['','',"MAUDY'S BONUS"]),
+          (m0+1,['','',SUBT,'',f'=E{R[SUBT]}']),(m0+2,['','','Maudy - Bonus %','',0.025]),   # base = Business Total (Maud 2026-12-17)
           (m0+3,['','','Maudy - Pay','',f'=E{m0+1}*E{m0+2}']),(m0+4,['','','Maudy - Payroll Tax','',0]),
-          (m0+5,['','','Maudy - Total','',f'=SUM(E{m0+3}:E{m0+4})']),(m0+6,['','',"Parents' Pay",'',f'=G{L0+15}']),
-          (m0+7,['','','Net Profit after Parents','',f'=E{m0+1}-E{m0+6}'])]
+          (m0+5,['','','Maudy - Total','',f'=SUM(E{m0+3}:E{m0+4})']),
+          # Total Loss / Total Profit / TOTAL box stays visible (Maud 2026-12-17)
+          (m0+7,['','','Total Loss','',f'=E{L0+10}']),(m0+8,['','','Total Profit','',f'=E{L0+11}']),(m0+9,['','','TOTAL','',f'=E{L0+12}'])]
     E_=lambda lab: f'E{R[lab]}'; PP=f'G{L0+15}'
     leg=[(L0,['','','','Running TOTALS feed (old categories, hidden)']),
          (L0+1,['','','','Local Office/ORG','','',f"={E_('TOTAL')}-{E_('Raf MISC / Personal')}-{E_('STR Carrollton')}-{E_('ARS')}+{PP}"]),
@@ -273,8 +274,8 @@ def style(sid, hb, tot, m0, nweeks, sub=None):
     W={'foregroundColor':_rgb('#ffffff'),'bold':True,'fontSize':10}
     q=[{'updateDimensionProperties':{'range':{'sheetId':sid,'dimension':'COLUMNS','startIndex':2,'endIndex':3},'properties':{'pixelSize':125},'fields':'pixelSize'}}]   # C:D fits the longest label
     # wipe the old look of the whole area first (old board was B:K)
-    q.append(cell(hb,m0+7,1,12,{},'backgroundColor,textFormat,borders,horizontalAlignment'))
-    q.append({'updateBorders':{'range':rng(hb,m0+7,1,12),'top':{'style':'NONE'},'bottom':{'style':'NONE'},'left':{'style':'NONE'},'right':{'style':'NONE'},'innerHorizontal':{'style':'NONE'},'innerVertical':{'style':'NONE'}}})
+    q.append(cell(hb,m0+9,1,12,{},'backgroundColor,textFormat,borders,horizontalAlignment'))
+    q.append({'updateBorders':{'range':rng(hb,m0+9,1,12),'top':{'style':'NONE'},'bottom':{'style':'NONE'},'left':{'style':'NONE'},'right':{'style':'NONE'},'innerHorizontal':{'style':'NONE'},'innerVertical':{'style':'NONE'}}})
     # ---- category board ----
     q+=[{'mergeCells':{'range':rng(r,r,2,4),'mergeType':'MERGE_ALL'}} for r in range(hb,tot+1)]
     q.append(cell(hb,tot,2,c1,{'verticalAlignment':'MIDDLE','textFormat':{'fontSize':10}},'verticalAlignment,textFormat'))
@@ -289,8 +290,8 @@ def style(sid, hb, tot, m0, nweeks, sub=None):
     q.append(cell(hb+1,tot,4,5,{'backgroundColor':_rgb('#e3ebf7'),'textFormat':{'bold':True,'fontSize':10}},'backgroundColor,textFormat'))
     q.append(cell(hb+1,tot,5,6,{'backgroundColor':_rgb('#fdf1e3'),'textFormat':{'italic':True,'fontSize':10,'foregroundColor':_rgb('#7f4a00')}},'backgroundColor,textFormat'))
     if sub:
-        q.append(cell(sub,sub,2,c1,{'backgroundColor':_rgb('#e2efda'),'textFormat':{'bold':True,'fontSize':10}},'backgroundColor,textFormat'))
-        q.append(cell(sub,sub,5,6,{'textFormat':{'bold':True,'italic':True,'fontSize':10,'foregroundColor':_rgb('#7f4a00')}},'textFormat'))
+        q.append(cell(sub,sub,2,c1,{'backgroundColor':_rgb('#1f3864'),'textFormat':W},'backgroundColor,textFormat'))
+        q.append(cell(sub,sub,5,6,{'textFormat':{**W,'italic':True}},'textFormat'))
     q.append(cell(tot,tot,2,c1,{'backgroundColor':_rgb('#1f3864'),'textFormat':W},'backgroundColor,textFormat'))
     q.append(cell(tot,tot,5,6,{'textFormat':{**W,'italic':True}},'textFormat'))
     q.append({'updateBorders':{'range':rng(hb,tot,2,c1),'top':med,'bottom':med,'left':med,'right':med,'innerHorizontal':thin}})
@@ -299,18 +300,23 @@ def style(sid, hb, tot, m0, nweeks, sub=None):
     if sub: q.append({'updateBorders':{'range':rng(sub,sub,2,c1),'top':med,'bottom':med}})
     # ---- Maud's bonus ----
     q.append({'mergeCells':{'range':rng(m0,m0,2,5),'mergeType':'MERGE_ALL'}})
-    q+=[{'mergeCells':{'range':rng(r,r,2,4),'mergeType':'MERGE_ALL'}} for r in range(m0+1,m0+8)]
-    q.append(cell(m0,m0+7,2,5,{'verticalAlignment':'MIDDLE','backgroundColor':_rgb('#ffffff'),'textFormat':{'fontSize':10}},'verticalAlignment,backgroundColor,textFormat'))
+    q+=[{'mergeCells':{'range':rng(r,r,2,4),'mergeType':'MERGE_ALL'}} for r in range(m0+1,m0+6)]
+    q.append(cell(m0,m0+5,2,5,{'verticalAlignment':'MIDDLE','backgroundColor':_rgb('#ffffff'),'textFormat':{'fontSize':10}},'verticalAlignment,backgroundColor,textFormat'))
     q.append(cell(m0,m0,2,5,{'backgroundColor':_rgb('#274e13'),'horizontalAlignment':'CENTER','textFormat':W},'backgroundColor,horizontalAlignment,textFormat'))
-    q.append(cell(m0+1,m0+7,2,4,{'horizontalAlignment':'LEFT','padding':{'left':8},'wrapStrategy':'CLIP'},'horizontalAlignment,padding,wrapStrategy'))
-    q.append(cell(m0+1,m0+7,4,5,{'numberFormat':{'type':'NUMBER','pattern':MONEY},'horizontalAlignment':'RIGHT'},'numberFormat,horizontalAlignment'))
+    q.append(cell(m0+1,m0+5,2,4,{'horizontalAlignment':'LEFT','padding':{'left':8},'wrapStrategy':'CLIP'},'horizontalAlignment,padding,wrapStrategy'))
+    q.append(cell(m0+1,m0+5,4,5,{'numberFormat':{'type':'NUMBER','pattern':MONEY},'horizontalAlignment':'RIGHT'},'numberFormat,horizontalAlignment'))
     q.append(cell(m0+2,m0+2,4,5,{'numberFormat':{'type':'PERCENT','pattern':'0.0%'}},'numberFormat'))
     q.append(cell(m0+1,m0+1,2,5,{'backgroundColor':_rgb('#f5f7fa'),'textFormat':{'bold':True,'fontSize':10}},'backgroundColor,textFormat'))
     q.append(cell(m0+5,m0+5,2,5,{'backgroundColor':_rgb('#b6d7a8'),'textFormat':{'bold':True,'fontSize':11}},'backgroundColor,textFormat'))
-    q.append(cell(m0+7,m0+7,2,5,{'backgroundColor':_rgb('#d9ead3'),'textFormat':{'bold':True,'fontSize':10}},'backgroundColor,textFormat'))
-    q.append({'updateBorders':{'range':rng(m0,m0+7,2,5),'top':med,'bottom':med,'left':med,'right':med,'innerHorizontal':thin}})
+    q.append({'updateBorders':{'range':rng(m0,m0+5,2,5),'top':med,'bottom':med,'left':med,'right':med,'innerHorizontal':thin}})
     q.append({'updateBorders':{'range':rng(m0+5,m0+5,2,5),'top':med,'bottom':med}})
-    q.append({'updateBorders':{'range':rng(m0+7,m0+7,2,5),'top':med}})
+    # ---- Total Loss / Total Profit / TOTAL ----
+    q+=[{'mergeCells':{'range':rng(r,r,2,4),'mergeType':'MERGE_ALL'}} for r in range(m0+7,m0+10)]
+    q.append(cell(m0+7,m0+9,2,4,{'backgroundColor':_rgb('#d9d9d9'),'horizontalAlignment':'CENTER','verticalAlignment':'MIDDLE','textFormat':{'fontSize':11,'bold':False}},'backgroundColor,horizontalAlignment,verticalAlignment,textFormat'))
+    q.append(cell(m0+7,m0+9,4,5,{'backgroundColor':_rgb('#ffffff'),'numberFormat':{'type':'NUMBER','pattern':MONEY},'horizontalAlignment':'CENTER','verticalAlignment':'MIDDLE','textFormat':{'fontSize':11,'bold':False}},'backgroundColor,numberFormat,horizontalAlignment,verticalAlignment,textFormat'))
+    q.append(cell(m0+9,m0+9,2,5,{'textFormat':{'fontSize':11,'bold':True}},'textFormat'))
+    q.append(cell(m0+9,m0+9,4,5,{'backgroundColor':_rgb('#76f55a')},'backgroundColor'))
+    q.append({'updateBorders':{'range':rng(m0+7,m0+9,2,5),'top':med,'bottom':med,'left':med,'right':med,'innerHorizontal':bd('#000000'),'innerVertical':bd('#000000')}})
     return q
 
 def rt_feed(sh, TAB, GO=True):
@@ -321,7 +327,7 @@ def rt_feed(sh, TAB, GO=True):
     v=[(r+['']*6) for r in ws.get('A1:F3000',value_render_option='FORMULA')]
     L0=next(i+1 for i,r in enumerate(v) if str(r[3]).startswith('Running TOTALS feed'))
     hb=next(i+1 for i,r in enumerate(v) if 'Category' in (str(r[1]),str(r[2])))
-    tot=next(i+1 for i,r in enumerate(v) if i+1>hb and 'TOTAL' in (str(r[1]),str(r[2])))
+    tot=next(i+1 for i,r in enumerate(v) if i+1>hb and {'TOTAL','OVERALL TOTAL'}&{str(r[1]),str(r[2])})
     ov=next(i for i,r in enumerate(v) if str(r[1]).strip().upper()=='OVERRIDES')
     caps=[i+1 for i,r in enumerate(v) if i>ov and i+1<hb and str(r[1]).startswith('Captain Overrides')]
     q=lambda a: f"'{TAB}'!{a}"
