@@ -733,6 +733,23 @@ def real_seller(rules: Sequence[dict], rep: str, order_date, customer: str) -> s
     return ""
 
 
+def speller(names):
+    """-> f(to): a rule's To Rep the way `names` already spell that person
+    ("Jacob Ortega" -> "Jacob Isaiah Ortega"), else as the rule has it."""
+    known = {}
+    for nm in names:
+        if nm:
+            known.setdefault(frozenset(_name_words(nm)), nm)
+
+    def spelled(to: str) -> str:
+        want = frozenset(_name_words(to))
+        if want in known:
+            return known[want]
+        near = [nm for words, nm in known.items() if want <= words or words <= want]
+        return near[0] if len(near) == 1 else to
+    return spelled
+
+
 def apply_sold_under(cols, rows: Sequence, rules: Sequence[dict]):
     """-> (the rows with the Rep cell rewritten to the real seller -- copies,
     the originals untouched -- and {(login, real seller): lines moved}). The
@@ -745,18 +762,7 @@ def apply_sold_under(cols, rows: Sequence, rules: Sequence[dict]):
     i_rep = cols.need("rep", "rep")
     i_od = cols.need("order date", "sp.order date (copy)", "sp.order date", "order date")
     i_cu = cols.find("customer name")
-    known = {}
-    for r in rows:
-        nm = _c(cols, r, i_rep)
-        if nm:
-            known.setdefault(frozenset(_name_words(nm)), nm)
-
-    def spelled(to: str) -> str:
-        want = frozenset(_name_words(to))
-        if want in known:
-            return known[want]
-        near = [nm for words, nm in known.items() if want <= words or words <= want]
-        return near[0] if len(near) == 1 else to
+    spelled = speller(_c(cols, r, i_rep) for r in rows)
     out, moved = [], collections.Counter()
     for r in rows:
         rep = _c(cols, r, i_rep)

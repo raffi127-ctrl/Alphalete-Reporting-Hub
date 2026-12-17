@@ -46,7 +46,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from automations.nds_metrics.run import (OUT_DIR, _c, _parse_date, load_soh,
+from automations.nds_metrics.run import (OUT_DIR, _c, _parse_date, load_soh, load_soh_everyone,
                                          tier_bands, tier_cells)
 
 ACTIVATED_HEADER = 'LINES ACTIVATED<br><span class="dd">this week ($)</span>'
@@ -527,11 +527,14 @@ def gather(cols, lines, today: dt.date, log=print, asof: Optional[dt.date] = Non
         try:
             from automations.nds_metrics import activation_by_week as AW
             from automations.nds_metrics import line_revenue as LR
-            ix, orders, _pulled = soh
+            # every rep's orders, like the week-ending boards under it (Carlos
+            # 2026-12-17: 82% here for WE 12/6 where the by-team board had 78%)
+            every = load_soh_everyone(log=lambda *_a, **_k: None) or soh
+            ix, orders, _pulled = every
             soh_active, _ = LR.soh_dates(ix, orders)
             state, _fd, feed_lines = LR.replay(LR.cached_feeds(), soh_active,
                                                log=lambda *_a, **_k: None, save=False)
-            all_weeks, data = AW.aggregate(soh, feed_lines, state, asof, weeks=WEEKS)
+            all_weeks, data = AW.aggregate(every, feed_lines, state, asof, weeks=WEEKS)
             out["weeks"] = AW.rows_from(all_weeks, data, asof)
             log("[nds] revenue board: activation rate card "
                 + ", ".join("WE %d/%d %.0f%%" % (r["we"].month, r["we"].day, 100 * r["rate"])

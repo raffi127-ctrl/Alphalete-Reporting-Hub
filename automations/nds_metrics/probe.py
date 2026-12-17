@@ -575,8 +575,8 @@ def _entry(argv=None):
         import datetime as _dt
         from automations.nds_metrics import activation_by_week as AW
         from automations.nds_metrics import line_revenue as LR
-        from automations.nds_metrics.run import load_soh
-        soh = load_soh()
+        from automations.nds_metrics.run import load_soh_everyone
+        soh = load_soh_everyone()
         if not soh:
             print("[week] no SaraPlus orders"); return 1
         ix, orders, _p = soh

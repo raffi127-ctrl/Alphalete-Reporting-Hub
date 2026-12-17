@@ -360,12 +360,14 @@ def load_crew(path: Path, log=print):
             + ", ".join(f"{k}={v}" for k, v in gone.most_common(15)))
     # Every line on his owner, unfiltered -- the Revenue Board prices these
     # (Carlos 2026-11-03: "if you ever see a sale from someone not on the
-    # list you still want to add it for the revenue board").
+    # list you still want to add it for the revenue board"), and since
+    # 2026-12-17 the activation boards count them (everyones_lines).
     cols.owner_lines = list(mine)
+    cols.on_list = _is_crew               # who gets a row of their own there
     if not crew and mine:
         log(f"[nds] crew filter matched NOBODY -- using all {len(mine)} "
             f"line(s) on his owner")
-        crew = list(mine)
+        crew, cols.on_list = list(mine), None
     if not crew:
         raise RuntimeError("nds log: ZERO crew lines — check the window / "
                            "owner spelling before posting anything")
@@ -1086,10 +1088,14 @@ def _activation_counts(cols, crew, today):
 
 
 def build_activation_png(cols, crew, today, log=print) -> Path:
+    """Every sale on his code, like the week-ending boards (everyones_lines):
+    a sale under someone else's login on the real seller's row, a rep off the
+    list in the total only."""
     from automations.b2b_metrics.rep_boards import render_table_png
     from automations.vantura_churn.fill import BANDS
-    counts = _activation_counts(cols, crew, today)
+    counts = _activation_counts(cols, everyones_lines(cols, crew, log=lambda *_a, **_k: None), today)
     excluded = counts.pop("__EXCLUDED__", 0)
+    on_list = getattr(cols, "on_list", None)
 
     def _color(bucket, rate):
         for floor, name in BANDS[_BAND_KEY[bucket]]:
@@ -1110,9 +1116,15 @@ def build_activation_png(cols, crew, today, log=print) -> Path:
                         "color": _color(b, rate)}
         return cells
 
-    rows = [("Crew Total (all reps)", "", True, _cells(counts["__TOTAL__"]))]
+    rows, off = [("Crew Total (all reps)", "", True, _cells(counts["__TOTAL__"]))], {}
     for rep in sorted(k for k in counts if k != "__TOTAL__"):
+        if on_list and not on_list(rep):
+            off[rep] = sum(c["sold"] for c in counts[rep].values())
+            continue
         rows.append((rep, "", False, _cells(counts[rep])))
+    if off:
+        log("[nds] activation by rep: off the rep list, in the total only: "
+            + ", ".join("%s=%d" % kv for kv in sorted(off.items(), key=lambda kv: -kv[1])))
     for b in BUCKETS:
         t = counts["__TOTAL__"][b]
         log(f"[nds] CREW {b}: {t['act']}/{t['sold']}")
@@ -1122,7 +1134,9 @@ def build_activation_png(cols, crew, today, log=print) -> Path:
         _src(f"Carlos's crew on his own NDS code — {today.strftime('%B %d, %Y')} "
              "(activated/sold by sale-date age from the D2D order log; phones, Air "
              "and Internet only — tablets, watches and upgrades not counted; cancels "
-             "count as sold; Posted = activated; total = whole crew)"),
+             "count as sold; Posted = activated; a sale under someone else's login counts "
+             "for the real seller; total = every sale on his code, reps not on the rep "
+             "list included)"),
         list(BUCKETS), rows, OUT_DIR / "nds_activation_by_rep.png")
 
 
@@ -1758,6 +1772,15 @@ def sold_under_lines(cols, crew, lines, log=print):
     return moved_crew, moved_lines, rules
 
 
+def everyones_lines(cols, crew, log=print) -> list:
+    """Every line on his code, each under its real seller: what the by-team
+    board and the owners' table count. The rep board and the two week-ending
+    boards counted only the logins on his rep list until Carlos 2026-12-17
+    ("Why is we 12/6 activation rate different on here than it is other
+    reports" ... "fix it now")."""
+    return sold_under_lines(cols, crew, getattr(cols, "owner_lines", None) or crew, log=log)[1]
+
+
 def build_revenue_board(cols, crew, today, log=print) -> Path:
     """#1 Revenue Board — styled like the B2B one, base-comp mode, but
     priced from the TABLEAU NDS log, not SaraPlus. 2026-10-23: both
@@ -2254,10 +2277,11 @@ def build_owner_leaders(cols, crew, today, log=print) -> list:
 def build_activation_by_week(cols, crew, today, log=print) -> Path:
     """Activation rate by Mon-Sun week ending, the last 6 weeks since NDS
     started, newest on the left (Carlos 2026-11-06; 6 + newest-left since
-    2026-12-06) -- activation_by_week.py."""
+    2026-12-06) -- activation_by_week.py. Every rep's sales since 2026-12-17,
+    each under its real seller (everyones_lines says why)."""
     from automations.nds_metrics import activation_by_week as AW
     from automations.nds_metrics import order_log_tab
-    soh = load_soh(log=log)
+    soh = load_soh_everyone(log=log)
     if not soh:
         raise RuntimeError("activation by week needs the SaraPlus relay")
     # Carlos 2026-11-15: the tab's Not saveable lines leave the pending row
@@ -2268,7 +2292,9 @@ def build_activation_by_week(cols, crew, today, log=print) -> Path:
     except Exception as e:  # noqa: BLE001 -- the board never waits on the tab
         log("[nds] act-week: Not saveable marks skipped (%s: %s)" % (type(e).__name__, str(e)[:120]))
         marks = None
-    return AW.build(soh, today, OUT_DIR / "nds_activation_by_week.png", log=log, marks=marks)
+    rules = sold_under_lines(cols, crew, crew, log=lambda *_a, **_k: None)[2]
+    return AW.build(soh, today, OUT_DIR / "nds_activation_by_week.png", log=log, marks=marks,
+                    rules=rules, on_list=getattr(cols, "on_list", None))
 
 
 def build_activation_by_week_tableau(cols, crew, today, log=print) -> Path:
@@ -2276,12 +2302,16 @@ def build_activation_by_week_tableau(cols, crew, today, log=print) -> Path:
     2026-11-13: "can you make a tableau version and post both always") --
     activation_by_week.build_tableau off this run's order-log pull."""
     from automations.nds_metrics import activation_by_week as AW
+    from automations.nds_metrics import owner_weeks as OW
     path = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
     pulled_at = (dt.datetime.fromtimestamp(path.stat().st_mtime)
                  if path.exists() else None)
-    return AW.build_tableau(cols, crew, today,
+    # the by-team board's own lines and its rule for a line AT&T is late on
+    lines, _moved = OW.live_lines(cols, everyones_lines(cols, crew, log=lambda *_a, **_k: None),
+                                  log=log, label="Carlos's crew")
+    return AW.build_tableau(cols, lines, today,
                             OUT_DIR / "nds_activation_by_week_tableau.png",
-                            pulled_at=pulled_at, log=log)
+                            pulled_at=pulled_at, log=log, on_list=getattr(cols, "on_list", None))
 
 
 def build_activation_by_team(cols, crew, today, log=print) -> Path:

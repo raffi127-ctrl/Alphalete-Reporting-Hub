@@ -1,5 +1,7 @@
 import datetime as dt
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from automations.nds_metrics import activation_by_week as AW
 from automations.nds_metrics.test_line_revenue import IX, line, order
@@ -184,3 +186,113 @@ class NewestLeft(unittest.TestCase):
         with mock.patch.object(rep_boards, "render_table_png", return_value="png") as rt:
             AW.render([we], data, mock.MagicMock(), today=self.TODAY)
         self.assertIn("last 6 weeks, newest on the left", rt.call_args[0][1])
+
+
+class EveryBoardCountsEverySale(unittest.TestCase):
+    """2026-12-17, Carlos over the by-team board: "Why is we 12/6 activation
+    rate different on here than it is other reports". The rep board, the two
+    week-ending boards and the Revenue Board's card counted only the logins on
+    his rep list. One order, four lines here: Ana's, rung under Old Login."""
+    TODAY = dt.date(2026, 12, 17)
+    WE = dt.date(2026, 12, 6)
+    HDR = ["Owner", "Rep", "sp.Order Date (copy)", "DTR Status", "spe.Status", "Product Type (Broken Out)",
+           "sp.SPM Number", "spe.Name", "Customer Name"]
+    RULES = [{"to": "Ana Cruz", "from": ["old", "login"], "start": dt.date(2026, 11, 16), "end": None,
+              "customer": [], "date": None, "why": "stretch"}]
+    LIST = ("Ana Cruz", "Ben Soto")
+
+    def setUp(self):
+        from automations.nds_metrics import rep_order_log as ROL
+        from automations.nds_metrics import run as R
+        self.R = R
+
+        def rows(rep, spm, n, posted):
+            return [["CARLOS HIDALGO", rep, "12/3/2026", "Posted" if i < posted else "", "Pending Shipment",
+                     "WIRELESS", spm, "%s-%d" % (spm, i), "Customer " + spm] for i in range(n)]
+        mine = (rows("Ana Cruz", "DSI1", 3, 3) + rows("Ben Soto", "DSI2", 3, 2)
+                + rows("Old Login", "DSI3", 4, 0)          # really Ana's
+                + rows("Gone Rep", "DSI4", 2, 1))          # off the list, nobody else's
+        self.cols = R.Cols(self.HDR)
+        self.cols.owner_lines, self.cols.on_list = mine, lambda n: n in self.LIST
+        self.crew = [r for r in mine if r[1] in self.LIST]
+        for p in (mock.patch.object(ROL, "sold_under_rules", return_value=self.RULES),
+                  mock.patch.object(AW, "render", side_effect=self._keep)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.drawn = []
+
+    def _keep(self, weeks, data, out, **kw):
+        self.drawn.append((data, kw))
+        return out
+
+    def _total(self, data):
+        c = data[AW.TOTAL][self.WE]
+        return c["orders"], c["lines"], c["activated"]
+
+    def test_the_tableau_board_has_the_by_team_boards_total(self):
+        from automations.nds_metrics import team_activation as TA
+        logs = []
+        self.R.build_activation_by_week_tableau(self.cols, self.crew, self.TODAY, log=logs.append)
+        data, kw = self.drawn[0]
+        with mock.patch.object(TA, "render", side_effect=self._keep):
+            TA.build(self.cols, self.crew, self.TODAY, Path("x.png"), log=lambda _m: None,
+                     teams={"Ana Cruz": "One", "Ben Soto": "Two"})
+        self.assertEqual(self._total(data), (4, 12, 6))
+        self.assertEqual(self._total(self.drawn[1][0]), (4, 12, 6))
+        self.assertEqual((data["Ana Cruz"][self.WE]["lines"], data["Ana Cruz"][self.WE]["activated"]), (7, 3))
+        self.assertNotIn("Old Login", data)
+        self.assertTrue(any("in the total only: Gone Rep=2" in m for m in logs), logs)
+        self.assertIn("counts for the real seller", kw["sub"])
+
+    def test_the_sara_board_too_by_the_customer_on_the_wireless_report(self):
+        from automations.nds_metrics import line_revenue as LR
+        rules = [dict(self.RULES[0], to="Ben Soto", customer=["juan", "perez"])] + self.RULES
+        got = []
+        for who, oid in (("ANA CRUZ", "DSI1"), ("OLD LOGIN", "DSI3"), ("OLD LOGIN", "DSI5"), ("Gone Rep", "DSI4")):
+            got.append(order(who, oid, order_date="12/03/2026", **{"Wireless Status": "Active", "Wireless Line Count": "1",
+                                                                  "Port Line Count": "1"}))
+        lines = [dict(line(oid, 1, "Active", tn="55500000%02d" % i), customer=cu)
+                 for i, (oid, cu) in enumerate((("DSI1", "Ann Lee"), ("DSI3", "Bo Kim"), ("DSI5", "JUAN PEREZ"), ("DSI4", "Cy")))]
+        with mock.patch.object(LR, "cached_feeds", return_value=[]), \
+                mock.patch.object(LR, "replay", return_value=({}, self.TODAY, lines)):
+            AW.build((IX, got, dt.datetime(2026, 12, 17, 6, 23)), self.TODAY, Path("x.png"), log=lambda _m: None,
+                     rules=rules, on_list=lambda n: n.title() in self.LIST)
+        data, kw = self.drawn[0]
+        self.assertEqual(self._total(data), (4, 4, 4))
+        self.assertEqual(data["ANA CRUZ"][self.WE]["lines"], 2)       # hers + the stretch's, in SaraPlus's spelling
+        self.assertEqual(data["Ben Soto"][self.WE]["lines"], 1)       # one named sale beats the stretch
+        self.assertNotIn("OLD LOGIN", data)
+        self.assertFalse(kw["on_list"]("Gone Rep"))
+
+    def test_a_rep_off_the_list_is_in_the_total_with_no_row(self):
+        weeks, data = AW.aggregate_tableau(self.cols, self.cols.owner_lines, self.TODAY)
+        mock.patch.stopall()
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png", side_effect=lambda *a: a) as png:
+            AW.render(weeks, data, Path("x.png"), today=self.TODAY, on_list=self.cols.on_list)
+            title, sub, columns, rows, _out = png.call_args[0]
+        self.assertEqual([r[0] for r in rows if not r[2]], ["Ana Cruz", "Ben Soto"])
+        self.assertEqual(rows[0][3][columns[0]]["act"], "12")
+        self.assertIn("in the total only", sub)
+
+    def test_the_rep_board_moves_the_sale_and_totals_everyone(self):
+        with mock.patch("automations.b2b_metrics.rep_boards.render_table_png", side_effect=lambda *a: a) as png:
+            self.R.build_activation_png(self.cols, self.crew, self.TODAY, log=lambda _m: None)
+        rows = {r[0]: r[3]["0-30 Day"] for r in png.call_args[0][3]}
+        self.assertEqual({k: (v["disc"], v["act"]) for k, v in rows.items()},
+                         {"Crew Total (all reps)": ("6", "12"), "Ana Cruz": ("3", "7"), "Ben Soto": ("2", "3")})
+
+    def test_the_revenue_boards_card_counts_every_reps_orders(self):
+        from automations.nds_metrics import line_revenue as LR
+        from automations.nds_metrics import revenue_extras as RX
+        mk = lambda who, oid, st: order(who, oid, order_date="12/03/2026", **{      # noqa: E731
+            "Wireless Status": st, "Wireless Line Count": "1", "Port Line Count": "1"})
+        on, off = mk("Ana Cruz", "DSI1", "Active"), mk("Old Login", "DSI3", "Shipped - Delivered")
+        with mock.patch.object(RX, "load_soh", return_value=(IX, [on], None)), \
+                mock.patch.object(RX, "load_soh_everyone", return_value=(IX, [on, off], None)), \
+                mock.patch.object(LR, "prepare", side_effect=RuntimeError("not here")), \
+                mock.patch.object(LR, "cached_feeds", return_value=[]), \
+                mock.patch.object(LR, "replay", return_value=({}, None, [])), \
+                mock.patch.object(RX, "churn_export", side_effect=RuntimeError("not here")):
+            got = RX.gather(self.cols, self.cols.owner_lines, self.TODAY, log=lambda _m: None)
+        self.assertEqual([(r["lines"], r["activated"]) for r in got["weeks"] if r["we"] == self.WE], [(2, 1)])
+

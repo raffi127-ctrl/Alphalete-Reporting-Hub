@@ -27,6 +27,7 @@ class LoadCrew(unittest.TestCase):
         reps = lambda rows: sorted(r[0] for r in rows)  # noqa: E731
         self.assertEqual(reps(crew), ["NICHOLAS SMEDRA"])
         self.assertEqual(reps(cols.owner_lines), ["NICHOLAS SMEDRA", "SOMEBODY NEW"])
+        self.assertEqual([cols.on_list(r[0]) for r in cols.owner_lines], [True, False])   # who gets a row of their own
         self.assertTrue(any("SOMEBODY NEW=1" in s for s in said))   # dropped name is said
 
     def test_nobody_on_the_roster_falls_back_to_every_owner_line(self):
@@ -36,6 +37,7 @@ class LoadCrew(unittest.TestCase):
             with mock.patch.object(R, "crew_names", return_value=["Nobody Here"]):
                 cols, crew = R.load_crew(p, log=lambda *a: None)
         self.assertEqual(sorted(r[0] for r in crew), ["NICHOLAS SMEDRA", "SOMEBODY NEW"])
+        self.assertIsNone(cols.on_list)                             # everybody gets one then
 
 
 if __name__ == "__main__":

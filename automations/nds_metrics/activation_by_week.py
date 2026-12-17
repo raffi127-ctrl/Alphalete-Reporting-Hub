@@ -26,6 +26,14 @@ here on SaraPlus so it is current):
     (DSI #, Line) and by phone number; an order the feed has forgotten still
     gets its marked lines counted by DSI #. Only this SaraPlus board has the
     row, not the Tableau twin.
+WHOSE SALES (Carlos 2026-12-17, over the by-team board: "Why is we 12/6
+activation rate different on here than it is other reports", then "fix it
+now"): every sale on his code, like the by-team board and the owners' table,
+not only the logins on his rep list. The crew's two boards had 93 of 114 for
+WE 12/6 where those had 93 of 119: Jacob's five lines sit under Esmeralda's
+login, which is off the list. A sale under someone else's login counts for
+its real seller (payroll's own moves: rep_order_log.sold_under_rules), and a
+rep off the list counts in the total, with no row of their own.
 The last WEEKS weeks since NDS_SINCE, NEWEST on the far left (Carlos
 2026-12-06, like the owners' boards), a column per week, Crew
 Total then a row per rep -- the same picture as "NDS Activation Rate by Rep"
@@ -73,6 +81,9 @@ def _n(v) -> int:
 
 
 TOTAL = "__TOTAL__"
+# what the crew's boards say under the title about whose sales they count
+EVERYONE = ("a sale under someone else's login counts for the real seller; reps not on the rep list count "
+            "in the total only; ")
 
 
 def is_marked(ln: dict, marks: dict) -> bool:
@@ -94,13 +105,30 @@ def marked_lines_of(oid: str, marks: dict) -> int:
     return sum(1 for d, _l in marks.get("dsi_line", ()) if d == o) if o else 0
 
 
+def seller_by(rules: Sequence[dict], names: Sequence[str]):
+    """f(login, order date, customer) -> whose sale it is: the real seller when
+    a sold-under rule moves it (spelled the way `names` spell them), else the
+    login. None with no rules."""
+    if not rules:
+        return None
+    from automations.nds_metrics import rep_order_log as ROL
+    spelled = ROL.speller(names)
+
+    def who(login: str, order_date, customer: str) -> str:
+        to = ROL.real_seller(rules, login, order_date, customer)
+        return spelled(to) if to else login
+    return who
+
+
 def aggregate(soh, lines: Sequence[dict], state: dict, today: dt.date,
-              weeks: int = WEEKS, marks: Optional[dict] = None):
+              weeks: int = WEEKS, marks: Optional[dict] = None, seller=None):
     """-> (week endings oldest first, {rep | TOTAL: {we: Counter}}) with
     orders / orders_act / lines / activated / churned / pending / cancelled /
     not_saveable. `marks` = the NDS Order Log tab's Not saveable marks
     (order_log_tab.not_saveable_marks): a pending line that carries one counts
-    as not_saveable instead of pending; None = nothing moves."""
+    as not_saveable instead of pending; None = nothing moves. `seller` =
+    seller_by(): whose row an order goes on (the customer's name comes off the
+    wireless report; SaraPlus's own export has none)."""
     from automations.sp_order_log import wireless_lines as WL
     ix, orders, _pulled = soh
     by_order: Dict[str, List[dict]] = collections.defaultdict(list)
@@ -118,6 +146,8 @@ def aggregate(soh, lines: Sequence[dict], state: dict, today: dt.date,
         n_soh = _n(_soh_cell(ix, r, "Wireless Line Count"))
         if not panel and n_soh <= 0:
             continue                      # Air-only / nothing wireless
+        if seller:
+            rep = seller(rep, od, (panel[0].get("customer") or "") if panel else "")
         we = week_ending(od)
         a = collections.Counter()
         a["orders"] += 1
@@ -295,7 +325,7 @@ def render(all_weeks: Sequence[dt.date], data: dict, out: Path, *,
            title: str = "NDS \u2014 ACTIVATION RATE BY WEEK ENDING",
            sub: Optional[str] = None, not_saveable_row: bool = False,
            marks_missing: bool = False, total_label: str = "Crew Total",
-           active_reps_only: bool = False) -> Path:
+           active_reps_only: bool = False, on_list=None) -> Path:
     """Same picture as 'NDS Activation Rate by Rep' (b2b_metrics.rep_boards.
     render_table_png): Crew Total first, a row per rep, a column per week
     ending, each cell (activated/sold) + rate on the activation colour bands.
@@ -303,7 +333,8 @@ def render(all_weeks: Sequence[dt.date], data: dict, out: Path, *,
     board; the Tableau twin has none). `total_label` names the total rows
     ("Office Total" on another owner's board) and `active_reps_only` drops a
     rep with no line in the weeks shown (owner_weeks: a 60-day export carries
-    reps who stopped selling before them)."""
+    reps who stopped selling before them). `on_list(rep)` False = no row of
+    their own, the total has their lines (EVERYONE says so under the title)."""
     from automations.b2b_metrics.rep_boards import render_table_png
     this_we = week_ending(today)
     columns = []
@@ -316,17 +347,19 @@ def render(all_weeks: Sequence[dt.date], data: dict, out: Path, *,
     rows = crew_rows(all_weeks, data, today, col_of, not_saveable_row=not_saveable_row,
                      marks_missing=marks_missing, total_label=total_label)
     for rep in sorted((k for k in data if k != TOTAL), key=str.lower):
-        if active_reps_only and not any((data[rep].get(we) or {}).get("lines")
-                                        for we in all_weeks):
+        if on_list and not on_list(rep):
+            continue
+        if (active_reps_only or on_list) and not any((data[rep].get(we) or {}).get("lines")
+                                                     for we in all_weeks):
             continue
         rows.append((rep, "", False, cells_for(data[rep], all_weeks, col_of, today)))
     if sub is None:
         sub = ("Carlos's crew on his own NDS code \u2014 %s (of the sales made each Mon\u2013Sun week: "
                "activated/sold lines + rate off SaraPlus per-line statuses; activated = went Active, "
                "churned-after included; cancel rate = cancelled-before-activating/sold; cancels count as sold; "
-               "* = week in progress; last %d weeks, newest on the left; "
+               "%s* = week in progress; last %d weeks, newest on the left; "
                "wireless report %s, SaraPlus %s)"
-               % (today.strftime("%B %d, %Y"), WEEKS,
+               % (today.strftime("%B %d, %Y"), EVERYONE if on_list else "", WEEKS,
                   (feed_date.strftime("%m/%d")
                    + ("" if feed_date >= today else
                       " -- YESTERDAY'S, today's pull was not in yet"))
@@ -338,18 +371,33 @@ def render(all_weeks: Sequence[dt.date], data: dict, out: Path, *,
     return render_table_png(title, sub, columns, rows, out)
 
 
-def build(soh, today: dt.date, out: Path, log=print, marks: Optional[dict] = None) -> Path:
+def log_off_list(all_weeks: Sequence[dt.date], data: dict, on_list, log=print) -> None:
+    """Who is in the total without a row, with their lines in the weeks shown."""
+    off = {rep: sum((data[rep].get(we) or {}).get("lines", 0) for we in all_weeks)
+           for rep in data if rep != TOTAL and on_list and not on_list(rep)}
+    off = {rep: n for rep, n in off.items() if n}
+    if off:
+        log("[nds] act-week: off the rep list, in the total only: "
+            + ", ".join("%s=%d" % kv for kv in sorted(off.items(), key=lambda kv: -kv[1])))
+
+
+def build(soh, today: dt.date, out: Path, log=print, marks: Optional[dict] = None,
+          rules: Optional[Sequence[dict]] = None, on_list=None) -> Path:
     """`marks` = order_log_tab.not_saveable_marks(): the tab's Not saveable
     lines leave the pending count for their own row; None = the tab could not
-    be read (row blank, pending as the feed has it)."""
+    be read (row blank, pending as the feed has it). `soh` = every rep's orders
+    (run.load_soh_everyone), `rules` = the sold-under moves, `on_list` = who
+    gets a row (run.load_crew's cols.on_list)."""
     from automations.nds_metrics import line_revenue as LR
     ix, orders, pulled_at = soh
     soh_active, _ = LR.soh_dates(ix, orders)
     state, feed_date, lines = LR.replay(LR.cached_feeds(), soh_active, log=log, save=False)
-    all_weeks, data = aggregate(soh, lines, state, today, marks=marks)
+    seller = seller_by(rules or [], [_soh_cell(ix, r, "User Name") for r in orders])
+    all_weeks, data = aggregate(soh, lines, state, today, marks=marks, seller=seller)
     if not all_weeks:
         raise RuntimeError("activation by week: no NDS-era wireless orders on the SOH")
     log_rows(rows_from(all_weeks, data, today), log=log)
+    log_off_list(all_weeks, data, on_list, log=log)
     if marks is None:
         log("[nds] act-week: NOTE the NDS Order Log tab's Not saveable marks could not be read "
             "-- the not saveable row is blank, pending left as the feed has it")
@@ -357,7 +405,7 @@ def build(soh, today: dt.date, out: Path, log=print, marks: Optional[dict] = Non
         log("[nds] act-week: %d line(s) marked Not saveable on the tab -> %d counted off pending"
             % (marks.get("n", 0), sum(c["not_saveable"] for c in data.get(TOTAL, {}).values())))
     render(newest_first(all_weeks), data, out, today=today, pulled_at=pulled_at, feed_date=feed_date,
-           not_saveable_row=True, marks_missing=marks is None)
+           not_saveable_row=True, marks_missing=marks is None, on_list=on_list)
     log("[nds] activation rate by week ending (SARAPLUS per line, %d rep row(s))"
         % (len(data) - 1))
     return out
@@ -439,22 +487,25 @@ def aggregate_tableau(cols, crew: Sequence, today: dt.date, weeks: int = WEEKS,
     return all_weeks, data
 
 
-def build_tableau(cols, crew: Sequence, today: dt.date, out: Path, *,
-                  pulled_at=None, log=print) -> Path:
-    all_weeks, data = aggregate_tableau(cols, crew, today)
+def build_tableau(cols, lines: Sequence, today: dt.date, out: Path, *,
+                  pulled_at=None, log=print, on_list=None) -> Path:
+    """`lines` = every line on his code under its real seller, as the by-team
+    board counts them (run.everyones_lines + owner_weeks.live_lines)."""
+    all_weeks, data = aggregate_tableau(cols, lines, today)
     if not all_weeks:
         raise RuntimeError("activation by week (Tableau): no NDS-era wireless lines on the export")
     log_rows(rows_from(all_weeks, data, today), log=log)
+    log_off_list(all_weeks, data, on_list, log=log)
     sub = ("Carlos's crew on his own NDS code \u2014 %s (of the sales made each Mon\u2013Sun week: "
-           "activated/sold wireless lines + rate off the Tableau NDS-SN order log; activated = Posted or "
-           "Disconnected (churned-after included); cancel rate = Canceled-before-posting/sold; cancels count "
-           "as sold; every wireless line counts, like the SaraPlus board; * = week in progress; last %d weeks, "
+           "activated/sold wireless lines + rate off the Tableau NDS-SN order log; activated = posted by AT&T, "
+           "or Active in SaraPlus when AT&T has not posted it yet (churned-after included); cancel rate = "
+           "Canceled-before-posting/sold; cancels count as sold; %s* = week in progress; last %d weeks, "
            "newest on the left; "
            "export pulled %s)"
-           % (today.strftime("%B %d, %Y"), WEEKS,
+           % (today.strftime("%B %d, %Y"), EVERYONE if on_list else "", WEEKS,
               pulled_at.strftime("%m/%d %H:%M") if pulled_at else "n/a"))
     render(newest_first(all_weeks), data, out, today=today, pulled_at=pulled_at,
-           title="NDS \u2014 ACTIVATION RATE BY WEEK ENDING (TABLEAU)", sub=sub)
+           title="NDS \u2014 ACTIVATION RATE BY WEEK ENDING (TABLEAU)", sub=sub, on_list=on_list)
     log("[nds] activation rate by week ending (TABLEAU per line, %d rep row(s))" % (len(data) - 1))
     return out
 
