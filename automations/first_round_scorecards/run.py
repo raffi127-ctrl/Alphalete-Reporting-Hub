@@ -76,6 +76,19 @@ OFFICE_INTERVIEWER: Dict[str, str] = {"Hasan Salame": "Candela"}
 SHARED_ACCOUNTS = {
     "arszoomp@gmail.com": "Valentina",      # ARS ZOOM 12 (Rafael's funnel pilot, only her until 10/1)
 }
+# Zoom rooms Camila gave a person (Megan 2026-12-16: "Are we able to get the
+# Zoom 15/19/4/6 rooms claimed by actual people?"; Camila 2026-12-17). Used only
+# when the tracker and the intro don't say who ran it -- mostly recordings that
+# start after the intro, which used to land under "ZOOM 19" -- or when the
+# heard name is that person's short form / a mishearing (Eva, Vitoria). Someone
+# else who says their own name still gets their own thread (ZOOM 4 had another
+# interviewer on 12/15). Names as the tracker's 'Interviewers' tab shows them.
+ROOM_INTERVIEWER = {
+    "ZOOM 15": "Francesca",
+    "ZOOM 19": "Victoria Green",
+    "ZOOM 4": "Evangelina",
+    "ZOOM 6": "Priscilla",
+}
 # Megan, 2026-12-09: each interviewer's thread opens with her day as ONE PDF
 # (overall grade, her top 3 to focus on tomorrow, a page per interview) so she
 # can start working on her 3 focus points. DAY_PDF_ONLY = the PDF replaces the
@@ -131,10 +144,21 @@ def interviewer(m: Dict, result: Optional[Dict] = None, tracker=None) -> str:
                               said, result.get("applicants") or [])
         if who:
             return who
+    room = ROOM_INTERVIEWER.get(" ".join((zooms.zoom_of(m).get("zoom") or "").upper().split()), "")
     if said:
-        return said.title()
-    return (SHARED_ACCOUNTS.get(email) or zooms.zoom_of(m).get("zoom")
+        return room if room and _same_first(said, room) else said.title()
+    return (room or SHARED_ACCOUNTS.get(email) or zooms.zoom_of(m).get("zoom")
             or rb.get("name") or "Unknown")
+
+
+def _same_first(said: str, person: str) -> bool:
+    """'Eva' / 'Vitoria' heard for Evangelina / Victoria Green: the same person."""
+    from automations.first_round_scorecards import names
+    heard, first = names.fold(said), (names.fold(person).split() or [""])[0]
+    if not heard or not first:
+        return False
+    return (heard == first or (len(heard) >= 3 and first.startswith(heard))
+            or names._off_by_one(heard, first))
 
 
 def thread_title(name: str) -> str:

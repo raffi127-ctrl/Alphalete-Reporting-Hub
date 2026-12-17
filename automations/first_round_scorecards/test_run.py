@@ -185,6 +185,24 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(run.interviewer(z3, {"interviewer_name": "Camila"}), "Camila")
         self.assertEqual(run.interviewer(z3), "ZOOM 3")
 
+    def test_room_camila_gave_a_person(self):
+        # Camila 12/17: ZOOM 19 -> Victoria Green etc. (the trimmed tab has ZOOM 3)
+        from unittest import mock
+        z3 = dict(MEETING, recorded_by={"name": "ARS ZOOM 3", "email": "arszoomc@gmail.com"})
+        with mock.patch.dict(run.ROOM_INTERVIEWER, {"ZOOM 3": "Victoria Green"}):
+            self.assertEqual(run.interviewer(z3), "Victoria Green")              # no intro heard
+            self.assertEqual(run.interviewer(z3, {"interviewer_name": ""}), "Victoria Green")
+            self.assertEqual(run.interviewer(z3, {"interviewer_name": "Victoria"}), "Victoria Green")
+            self.assertEqual(run.interviewer(z3, {"interviewer_name": "Vitoria"}), "Victoria Green")
+            self.assertEqual(run.interviewer(z3, {"interviewer_name": "Vic"}), "Victoria Green")
+            # someone else on the room still gets their own thread
+            self.assertEqual(run.interviewer(z3, {"interviewer_name": "Lucia"}), "Lucia")
+        with mock.patch.dict(run.ROOM_INTERVIEWER, {"ZOOM 3": "Evangelina"}):
+            self.assertEqual(run.interviewer(z3, {"interviewer_name": "Eva"}), "Evangelina")
+            self.assertEqual(run.interviewer(z3, {"interviewer_name": "Ev"}), "Ev")
+        self.assertEqual(set(run.ROOM_INTERVIEWER),
+                         {"ZOOM 15", "ZOOM 19", "ZOOM 4", "ZOOM 6"})
+
     def test_zoom_with_no_login_matched_by_its_key(self):
         # Carlos' Zoom (10/2): key in the tab, login cell empty
         m = dict(MEETING, recorded_by={"name": "Carlos", "email": "someone@carlos.com"},
