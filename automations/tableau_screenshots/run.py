@@ -1006,18 +1006,19 @@ def _capture_all(selected: list, page, out_dir: Path, force_crop):
 
 
 PROBE_CHANNEL = "C07J46MQNUX"      # #alphalete-gp-sales: Carlos + Nico (highlight.CHANNEL_OWNERS)
-CONTROL_SHEET = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
 
 
 def _probe_highlight(arg: str, out_dir: Path) -> int:
     """--probe-highlight IDS[@CHANNEL]: today's captured PNG(s) through the
     highlighter for one channel, NOTHING posted. Prints every row it paints
-    and base64s each painted copy into the control sheet's 'HL Check <id>' tab,
-    so the mini can look at it. Carlos 2026-12-01 ("Tomorrow make sure the
+    and puts each painted copy in THIS Lucy's own workbook, tab 'HL Check <id>'
+    (laptop: preview_tab.read("HL Check nds", machine="Lucy 3"), which empties
+    it again). Never the shared control workbook: three boards in there on
+    2026-12-17 had it taking minutes to answer. Carlos 2026-12-01 ("Tomorrow make sure the
     correct one is posted"): a highlight fix gets looked at on the real board
     before the 4:31am run, not after. Named --probe-* so a queue rerun treats
     it as a probe (no incident opened or closed)."""
-    import base64
+    from automations.shared import preview_tab
     from automations.tableau_screenshots import highlight as hl
     ids, _, channel = arg.partition("@")
     channel = channel.strip() or PROBE_CHANNEL
@@ -1047,19 +1048,9 @@ def _probe_highlight(arg: str, out_dir: Path) -> int:
             continue
         tab = f"HL Check {tid}"
         try:
-            from automations.recruiting_report import fill as _fill
-            data = src.read_bytes()
-            b64 = base64.b64encode(data).decode()
-            chunks = [b64[i:i + 45000] for i in range(0, len(b64), 45000)]
-            sh = _fill._client().open_by_key(CONTROL_SHEET)
-            try:
-                ws = sh.worksheet(tab)
-            except Exception:                         # noqa: BLE001
-                ws = sh.add_worksheet(title=tab, rows=max(200, len(chunks) + 5), cols=1)
-            ws.clear()
-            ws.update([[c] for c in chunks], "A1")
-            print(f"   {tid}: painted copy -> tab {tab!r} ({len(data):,} bytes, "
-                  f"{len(chunks)} chunk(s))", flush=True)
+            n = preview_tab.upload(src, tab=tab, log=lambda _m: None)
+            print(f"   {tid}: painted copy -> this machine's own workbook, tab {tab!r} "
+                  f"({src.stat().st_size:,} bytes, {n} chunk(s))", flush=True)
         except Exception as e:                        # noqa: BLE001
             print(f"   {tid}: upload to {tab!r} failed: {type(e).__name__}: {e}",
                   flush=True)

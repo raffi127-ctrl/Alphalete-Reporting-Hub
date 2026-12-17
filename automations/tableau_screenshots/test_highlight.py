@@ -366,6 +366,22 @@ class ProbeTest(unittest.TestCase):
             reset.assert_not_called()                  # returned before the run proper
         H.FORCE = False
 
+    def test_the_painted_copy_goes_to_this_machines_own_workbook(self):
+        from automations.recruiting_report import fill
+        from automations.tableau_screenshots import run as R
+        with tempfile.TemporaryDirectory() as d:
+            p, painted = _board(Path(d) / "b.png"), _board(Path(d) / "b__hl.png")
+            with mock.patch.object(R.pages_mod, "by_id", return_value={"id": "nds", "title": "x"}), \
+                    mock.patch.object(R.cap, "_sanitize", return_value="b"), \
+                    mock.patch.object(H.Highlighter, "png_for", return_value=painted), \
+                    mock.patch.object(fill, "_client") as sheets, \
+                    mock.patch("automations.shared.preview_tab.upload", return_value=3) as up:
+                self.assertEqual(R._main(["--probe-highlight", "nds", "--out-dir", d]), 0)
+            self.assertEqual((up.call_args[0][0], up.call_args[1]["tab"]), (painted, "HL Check nds"))
+            sheets.assert_not_called()
+            self.assertTrue(p.exists())
+        H.FORCE = False
+
     def test_unknown_tracker_is_an_error(self):
         from automations.tableau_screenshots import run as R
         with mock.patch.object(R.pages_mod, "by_id", return_value=None):
