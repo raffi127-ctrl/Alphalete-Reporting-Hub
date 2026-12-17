@@ -686,9 +686,17 @@ def open_by_key(key):
     sheets and edits the owners' folders), falling back to the Hub's Sheets
     login. Lucy 4's Sheets login can't see every owner's folder (11 owners
     failed WE 12/6) and only has VIEW access to some (Frank Matos WE 12/13:
-    opened fine, then 403 on the first write)."""
+    opened fine, then 403 on the first write).
+
+    Turns on fill's every-call 429/5xx retry first. fill only switches it on
+    inside its own login (fill._client()), and the raffi127 login here never
+    goes through that — so after the open, every read and write had NO retry
+    and one "Read requests per minute" 429 failed the owner outright (Hasan
+    Salame, WE 12/13: every Wednesday sync from 1 PM to 8 PM, right after the
+    raffi127-first change, so his PNL missed the afternoon's % changes)."""
     import gspread
     from automations.recruiting_report import fill
+    fill._install_global_retry()
     try:
         from automations.commission_sheet.drive_auth import load_credentials
         return fill.open_by_key(key, client=gspread.authorize(load_credentials()))
