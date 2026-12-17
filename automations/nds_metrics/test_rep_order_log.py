@@ -688,6 +688,76 @@ class DailySend(unittest.TestCase):
         self.assertEqual([u for u, f, _c in self.sent if f == "grid.png"].count("UBOSS0001"), 1)
 
 
+class WhoGetsWhat(unittest.TestCase):
+    """2026-12-17: the shared control workbook took minutes to answer right
+    before the 9:00 send. The list's copy in Lucy 2's own workbook stands in."""
+
+    TAB = [["Key", "Slack ID", "Rep"], ["ALL", "UBOSS0001", "Boss"], ["juan_perez", "UREP00002", "Juan"]]
+
+    def setUp(self):
+        from automations.day_orchestrator import control_books
+        self.own_key, self.logs, self.copy = control_books.book_for("Lucy 2"), [], None
+        test = self
+
+        class Sheet:
+            def __init__(self, shared):
+                self.shared = shared
+
+            def worksheet(self, name):
+                if not self.shared and test.copy is None:
+                    raise KeyError(name)
+                return self
+
+            def add_worksheet(self, **kw):
+                test.copy = []
+                return self
+
+            def get_all_values(self):
+                if not self.shared:
+                    return test.copy
+                if isinstance(test.shared, Exception):
+                    raise test.shared
+                if test.shared == "stuck":
+                    import time
+                    time.sleep(1.5)
+                return test.TAB
+
+            def clear(self):
+                test.copy = []
+
+            def update(self, values=None, **kw):
+                test.copy = values
+        self.shared = "ok"
+        for p in (mock.patch("automations.recruiting_report.fill.open_by_key",
+                             side_effect=lambda k: Sheet(k != self.own_key)),
+                  mock.patch.object(ROL, "MAP_WAIT_S", 0.3)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    WANT = (["UBOSS0001"], "juan_perez=UREP00002")
+
+    def test_a_good_read_is_copied(self):
+        self.assertEqual(ROL.sheet_slack_map(log=self.logs.append), self.WANT)
+        self.assertEqual(ROL.slack_map_from_rows(self.copy), self.WANT)
+        self.assertTrue(self.copy[0][-1].startswith("copied 20"))
+
+    def test_a_stuck_or_failing_workbook_uses_the_copy_and_says_so(self):
+        ROL.sheet_slack_map(log=lambda _m: None)
+        for trouble in ("stuck", RuntimeError("503")):
+            self.shared, self.logs[:] = trouble, []
+            self.assertEqual(ROL.sheet_slack_map(log=self.logs.append), self.WANT)
+            self.assertIn("didn't answer", self.logs[0])
+            self.assertIn("Lucy 2's copy of the", self.logs[1])
+
+    def test_no_copy_either_is_still_an_error(self):
+        self.shared = RuntimeError("503")
+        with self.assertRaises(Exception):
+            ROL.sheet_slack_map(log=self.logs.append)
+        self.copy = [["Key", "Slack ID"]]                    # an empty copy names nobody: not a list
+        with self.assertRaises(RuntimeError):
+            ROL.sheet_slack_map(log=self.logs.append)
+
+
 class DailySendCli(unittest.TestCase):
     def test_done_today_stops_before_any_pull(self):
         from automations.nds_metrics import run as R

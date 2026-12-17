@@ -1377,6 +1377,8 @@ def rep_dm_plan(reps: Sequence[str], spec: str, problems: Optional[list] = None)
 # by '_' (jacob_ortega), who gets only their own. A new rep = one new row.
 CONTROL_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
 SLACK_MAP_TAB = "NDS Rep Slack IDs"
+MAP_COPY_BOOK = "Lucy 2"               # whose own workbook keeps the copy (the 9:00 send's machine)
+MAP_WAIT_S = 90
 DAILY_STATE_PATH = Path.home() / ".config" / "recruiting-report" / "nds_rep_dm_state.json"
 DAILY_KEEP_DAYS = 14
 
@@ -1399,12 +1401,58 @@ def slack_map_from_rows(rows) -> tuple:
     return everyone, ",".join(parts)
 
 
-def sheet_slack_map(log=print) -> tuple:
-    """(everyone, spec) read off the control sheet's 'NDS Rep Slack IDs' tab."""
+def _map_copy(rows=None) -> list:
+    """The tab's last good read, in the same tab of Lucy 2's OWN (private)
+    workbook, which answers when the shared one doesn't. `rows` = keep these
+    (only written when something changed); None = read them back."""
+    from automations.day_orchestrator import control_books
     from automations.recruiting_report import fill as _fill
-    rows = _fill.open_by_key(CONTROL_SHEET_ID).worksheet(SLACK_MAP_TAB).get_all_values()
+    book = _fill.open_by_key(control_books.book_for(MAP_COPY_BOOK))
+    try:
+        ws = book.worksheet(SLACK_MAP_TAB)
+    except Exception:  # noqa: BLE001 -- first use
+        if rows is None:
+            raise
+        ws = book.add_worksheet(title=SLACK_MAP_TAB, rows=200, cols=10)
+    have = ws.get_all_values()
+    if rows is None or slack_map_from_rows(have) == slack_map_from_rows(rows):
+        return have
+    stamp = dt.datetime.now().strftime("copied %Y-%m-%d %H:%M")
+    wide = max(len(r) for r in rows)
+    out = [list(r) + [""] * (wide - len(r)) + [stamp if i == 0 else ""] for i, r in enumerate(rows)]
+    ws.clear()
+    ws.update(values=out, range_name="A1", value_input_option="RAW")
+    return out
+
+
+def sheet_slack_map(log=print) -> tuple:
+    """(everyone, spec) read off the control sheet's 'NDS Rep Slack IDs' tab.
+
+    Every report shares that workbook and some days it stops answering: 12/17
+    this one small tab took over four minutes, twenty minutes before the 9:00
+    send. So each good read is copied (_map_copy), and the copy is used when
+    the tab has not answered in MAP_WAIT_S. A row added or paused while the
+    workbook is stuck counts from the next good read. Raises with neither."""
+    from automations.recruiting_report import fill as _fill
+    from automations.shared.cross_machine_lock import _bounded
+    try:
+        rows = _bounded(lambda: _fill.open_by_key(CONTROL_SHEET_ID).worksheet(SLACK_MAP_TAB).get_all_values(),
+                        timeout=MAP_WAIT_S)
+        where = f"'{SLACK_MAP_TAB}' tab"
+        if any(slack_map_from_rows(rows)):
+            try:
+                _bounded(_map_copy, rows, timeout=MAP_WAIT_S)
+            except Exception as e:  # noqa: BLE001 -- the copy never holds the send
+                log(f"[nds] who gets what: NOTE the copy was not refreshed ({type(e).__name__}: {str(e)[:80]})")
+    except Exception as e:  # noqa: BLE001
+        rows = _map_copy()
+        if not any(slack_map_from_rows(rows)):
+            raise
+        stamp = next((c for c in rows[0] if str(c).startswith("copied ")), "copied, no date on it")
+        where = f"Lucy 2's copy of the '{SLACK_MAP_TAB}' tab, {stamp}"
+        log(f"[nds] who gets what: NOTE the control sheet didn't answer ({type(e).__name__}: {str(e)[:80]})")
     everyone, spec = slack_map_from_rows(rows)
-    log(f"[nds] who gets what: '{SLACK_MAP_TAB}' tab -> {len(everyone)} get every picture, "
+    log(f"[nds] who gets what: {where} -> {len(everyone)} get every picture, "
         f"{spec.count('=')} rep(s) get their own")
     return everyone, spec
 
