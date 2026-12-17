@@ -90,6 +90,14 @@ class TestScope(unittest.TestCase):
             self.skipTest("source roster dep not installed locally: %s" % e)
         self.assertEqual(sahil, {"Sahil Multani"})
 
+    def test_all_scope_is_captainship_plus_sahil(self):
+        try:
+            full, allo = C.owners_for_scope("full"), C.owners_for_scope("all")
+        except ModuleNotFoundError as e:   # Tableau browser dep (Lucy-only)
+            self.skipTest("source roster dep not installed locally: %s" % e)
+        self.assertEqual(allo, full | {"Sahil Multani"})
+        self.assertNotIn("Jason Strid", allo)     # Starr still out
+
 
 class TestSelect(unittest.TestCase):
     def _c(self, phone, name="Cust"):

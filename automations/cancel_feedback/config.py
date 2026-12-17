@@ -163,9 +163,12 @@ def sahil_owners() -> set:
 
 def owners_for_scope(scope: str) -> set:
     """'test' => Rafael's office only; 'sahil' => Sahil Multani's office only;
-    'full' => the whole captainship."""
+    'full' => the whole captainship; 'all' => captainship + Sahil (the daily
+    live send since Dylan's go-live, 2026-12-17)."""
     if scope == "test":
         return set(TEST_OWNERS)
     if scope == "sahil":
         return sahil_owners()
+    if scope == "all":
+        return captainship_owners() | sahil_owners()
     return captainship_owners()
