@@ -61,6 +61,13 @@ def trainers_from(grid: List[List[str]]) -> Dict[str, str]:
     return out
 
 
+def part_day(borrowed: Dict[str, Optional[dt.datetime]], day: dt.date) -> Dict:
+    """The borrowed reps whose last numbers are from DURING `day` -- they keep
+    their "(as of 8:38)". Shared after midnight = the whole day, so no label:
+    "(as of 12:03)" read like noon on the first one (2026-12-17)."""
+    return {rep: at for rep, at in borrowed.items() if at and at.date() <= day}
+
+
 class Crew:
     """What the renderer asks of a team book: `.team_for(rep)`, and `.rank`
     for the order the blocks draw in."""

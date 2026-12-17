@@ -72,6 +72,18 @@ class Teams(unittest.TestCase):
         self.assertEqual(sum(k for _t, _n, k, *_x in got), sum(int(r["Total Knocks"]) for r in ROWS))
 
 
+class Labels(unittest.TestCase):
+    def test_shared_after_midnight_is_the_whole_day(self):
+        day = dt.date(2026, 12, 16)
+        got = BT.part_day({"Ana Lead GP": dt.datetime(2026, 12, 17, 0, 3), "Tess Smit GP": None,
+                           "Rowen GP": dt.datetime(2026, 12, 16, 20, 38)}, day)
+        self.assertEqual(list(got), ["Rowen GP"])
+
+    def test_every_team_on_the_board_has_its_own_color(self):
+        teams = ["Cinthya", "Corvex", "Direct Hit", "Jacob", "Andrew", "Generational"]
+        self.assertEqual(len({R.team_color(t) for t in teams}), len(teams))
+
+
 class Drawn(unittest.TestCase):
     def _bands(self, teams):
         seen, real = {}, R._draw

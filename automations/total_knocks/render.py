@@ -116,6 +116,14 @@ TEAM_COLORS = {
     "hashiras":       (145, 40, 50),      # maroon
     "mindset engine": (120, 40, 105),     # magenta
     "se7en sins":     (38, 80, 125),      # slate blue
+    # Carlos's teams (NDS Sales Board). By CRC, Cinthya and Corvex came out
+    # the same teal on his first board by team (2026-12-17).
+    "cinthya":        (20, 94, 98),       # deep teal
+    "corvex":         (128, 46, 82),      # plum
+    "direct hit":     (130, 88, 22),      # bronze
+    "jacob":          (70, 96, 36),       # olive
+    "andrew":         (96, 62, 140),      # violet
+    "generational":   (38, 80, 125),      # slate blue
 }
 # A team not in the map yet — a new one, or a typo in the board's Team cell —
 # still gets a colour, picked by CRC of its name so it is the same colour on

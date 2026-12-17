@@ -764,7 +764,7 @@ def by_team_board(day: dt.date, *, headless: bool = True) -> int:
         _log("by-team: %s | %d rep(s) | %d knocks | %d talk to | %d sale" % (team, n, knocks, talks, sales))
         for rep, k, why in reps:
             _log("by-team:    %s %d (%s)" % (rep, k, why or "no team"))
-    shown, _relabel = with_as_of(rows)
+    shown, _relabel = with_as_of(rows, BT.part_day(LAST_BORROW, day))
     out_dir = OUTPUT_DIR / day.isoformat() / "by_team"
     out_dir.mkdir(parents=True, exist_ok=True)
     pngs, _shape = knocks_render.render_knocks_boards(
