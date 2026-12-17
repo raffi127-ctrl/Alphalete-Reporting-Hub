@@ -30,7 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 CT = ZoneInfo("America/Chicago")
@@ -183,11 +183,38 @@ def start_ct(m: Dict) -> dt.datetime:
     return _utc(m.get("recording_start_time") or m["created_at"]).astimezone(CT)
 
 
-def minutes(m: Dict) -> int:
+def _secs(stamp: str) -> Optional[int]:
+    """'01:02:03' or '02:03' -> seconds into the recording, None if unreadable."""
     try:
-        return round((_utc(m["recording_end_time"]) - _utc(m["recording_start_time"])).total_seconds() / 60)
+        parts = [int(x) for x in str(stamp).split(":")]
+    except ValueError:
+        return None
+    if not 1 <= len(parts) <= 3:
+        return None
+    total = 0
+    for x in parts:
+        total = total * 60 + x
+    return total
+
+
+def minutes(m: Dict) -> int:
+    """How long the interview ran: from the first line anyone said to the last.
+
+    Megan, 2026-12-16: a Zoom left open all day ("Alphalete Marketing", Rafael's
+    office) made one 433-minute recording with an hour of talking in it, and the
+    scorecard said "Average interview: 433 min". The open-meeting time is only
+    the fallback, when the transcript has no times to go by, and the talking
+    time never exceeds it."""
+    try:
+        opened = round((_utc(m["recording_end_time"]) - _utc(m["recording_start_time"])).total_seconds() / 60)
     except Exception:  # noqa: BLE001
-        return 0
+        opened = 0
+    said = [s for s in (_secs(row.get("timestamp", "")) for row in m.get("transcript") or [])
+            if s is not None]
+    if len(said) < 2 or max(said) <= min(said):
+        return opened
+    talked = round((max(said) - min(said)) / 60)
+    return min(talked, opened) if opened > 0 else talked
 
 
 def transcript_text(m: Dict) -> str:
