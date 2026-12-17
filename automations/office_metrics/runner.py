@@ -244,6 +244,14 @@ def _nds_metrics(o: Office) -> list[dict]:
              owner_args=["--owner", o.owner],
              env={"CHURN_SHEET_ID": o.sheet_id},
              dry_flag="--dry-run", post_flag="--live"),
+        # 🏆 Team Leaderboard — reps in rep-tier sections by customers, lines
+        # sold and revenue, week to date (Monday: last week's final). The page
+        # Carlos's NDS Metrics thread carries for this owner, in his own thread
+        # (Khalil 2026-12-17). Only offices in offices.TEAM_LEADERBOARD_OFFICES.
+        dict(slug="team_leaderboard", label="🏆 Team Leaderboard",
+             module="automations.office_metrics.nds_orderlog",
+             owner_args=["--owner", o.owner, "--board", "team_leaderboard"], env={},
+             dry_flag="--dry-run", post_flag="--live"),
         # 🆕 Rep Activations — the house two-week Posted/Pending/Total/Canceled
         # summary (rep_activations pipeline), built from the NDS ORDER LOG current
         # window. slug 'rep_activations' (NOT 'activations') dodges the

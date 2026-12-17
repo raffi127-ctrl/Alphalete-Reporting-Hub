@@ -346,6 +346,12 @@ SECTION_OVERRIDES: dict = {
 # each mini's onboarded_offices.json) so it deploys via git like SECTION_OVERRIDES.
 NDS_OFFICES: set = {"isaiah", "drew"}
 
+# NDS offices whose thread carries the 🏆 Team Leaderboard (runner slug
+# team_leaderboard), next to Rep Activations. Khalil 2026-12-17, with a photo
+# of his page in Carlos's NDS Metrics thread: "Where I can get it in my
+# metrics?" Add a key here to give another NDS owner the same board.
+TEAM_LEADERBOARD_OFFICES: set = {"khalil"}
+
 # Offices whose Slack channel lives in a DIFFERENT workspace than AO, so their
 # metrics must post with a workspace-specific BOT token instead of the machine's
 # default AO 'Lucy' token. Maps office key -> token filename under
@@ -599,6 +605,8 @@ def _merge_onboarded() -> None:
                 i = _slugs.index("rep_activations") + 1
                 _slugs = (_slugs[:i] + ("pending_orders", "activation_rate")
                           + _slugs[i:])
+                if key in TEAM_LEADERBOARD_OFFICES:
+                    _slugs = _slugs + ("team_leaderboard",)
             if _slugs:
                 SECTION_OVERRIDES[key] = _slugs
         for rk, url in (r.get("per_office_views") or {}).items():

@@ -69,6 +69,11 @@ BOARDS = {
     # Pending column, with the customer's name + number, so the rep can chase
     # them. Posted / canceled / disconnected left out ("Dont need the posted").
     "pending_orders": ("⏳ Pending Orders", "hourglass_flowing_sand"),
+    # Team Leaderboard (Khalil 2026-12-17, a photo of his page in Carlos's NDS
+    # Metrics thread: "Where I can get it in my metrics?"): the owner's reps in
+    # rep-tier sections -- the same page nds_metrics.owner_leaders draws for
+    # that thread, counted the same way, off this same ORDER LOG pull.
+    "team_leaderboard": ("🏆 Team Leaderboard", "trophy"),
 }
 # Board -> the status keyword its rows must contain (order status values seen live:
 # Canceled / Confirmed / Disconnected / Posted / Shipped). 6+ days out was dropped:
@@ -883,6 +888,32 @@ def _post_as_letters(xlsx: Path, target: dt.date) -> bool:
     return True
 
 
+def _render_team_leaderboard(owner, csv_path, target, out_dir):
+    """The owner's Team Leaderboard page (Khalil 2026-12-17). Counted by
+    nds_metrics.owner_leaders.read -- the code that draws his page in Carlos's
+    NDS Metrics thread -- so both show the same numbers: Monday = the week that
+    just closed (Mon-Sun), Tuesday on = this week to date; customers = tier
+    orders, lines sold = apps, revenue = base comp at the SOW rates. This
+    pull's window (last Sunday .. this Saturday) always holds that week.
+    -> (png, reps). (None, 0) = he is on the export with no sale this week
+    (a proven zero); not on the export at all raises -- never a blank page."""
+    from automations.nds_metrics import leaderboard as LB
+    from automations.nds_metrics import owner_leaders as OL
+    from automations.nds_metrics.run import tier_bands
+    monday, asof, owners, _missing = OL.read(
+        [owner], target, log=lambda m: print(m, flush=True), nds_path=csv_path)
+    if not owners:
+        raise RuntimeError(f"{owner} is not on the NDS ORDER LOG export -- "
+                           f"no Team Leaderboard (not posting a blank one)")
+    label, reps = owners[0]["label"], owners[0]["reps"]
+    if not reps:
+        return None, 0
+    out = out_dir / OL.file_name(label, target)
+    LB.render(reps, monday, LB.through_day(target, asof), target.weekday() == 0, out,
+              thresholds=[thr for thr, _rate in tier_bands()], kicker=OL.kicker(label))
+    return out, len(reps)
+
+
 def run(owner: str, board: str, *, target: dt.date | None = None,
         dry_run: bool = False, out_dir: Path | None = None,
         verbose: bool = False) -> int:
@@ -917,6 +948,8 @@ def run(owner: str, board: str, *, target: dt.date | None = None,
     elif board == "pending_orders":
         imgs, count = _render_pending_orders(owner, header, rows, target, out_dir)
         img = imgs[0]
+    elif board == "team_leaderboard":
+        img, count = _render_team_leaderboard(owner, csv_path, target, out_dir)
     else:  # cancels or disconnects — status-keyword filtered order lists
         img, count = _render_status_orders(owner, header, rows, target, out_dir,
                                            _STATUS_KEYWORD[board], label, board)
@@ -933,6 +966,9 @@ def run(owner: str, board: str, *, target: dt.date | None = None,
         noun = "canceled" if board == "cancels" else "disconnected"
         empty_note = (f"{label} — {target.strftime('%b')} {target.day} "
                       f"— No new {noun} orders")
+    if board == "team_leaderboard" and count == 0:
+        empty_note = (f"{label} — {target.strftime('%b')} {target.day} "
+                      f"— No sales yet this week")
 
     if dry_run:
         print(f"[nds_orderlog:{board}] --dry-run — "
