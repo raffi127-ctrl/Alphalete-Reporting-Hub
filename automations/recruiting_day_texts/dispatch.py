@@ -44,7 +44,8 @@ def main(argv=None) -> int:
         queued += 1
     # SAME CLOCK, ONE MORE TEXT (2026-12-17): the Daily Update for an office
     # whose leaders have no Slack room of their own goes to its text group at
-    # ~4 PM its time (raf_daily_update/text_group.py -- Cody's ASC A-Players).
+    # 6:30 PM its time (raf_daily_update/text_group.py -- Cody's ASC A-Players;
+    # the plist's 6:30 PM tick exists for it).
     # Never allowed to stop the day texts above.
     try:
         from automations.raf_daily_update import text_group as TG

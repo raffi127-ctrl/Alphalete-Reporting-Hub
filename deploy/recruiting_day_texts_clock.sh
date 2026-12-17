@@ -1,7 +1,8 @@
 #!/bin/bash
 # Recruiting Day Texts clock (Megan 2026-11-13; own timer since 2026-11-16).
 #
-# RUNS ON LUCY 1. Fires at 6/7/8/9 AM and 2:45/3:45/4:45/5:45 PM Central,
+# RUNS ON LUCY 1. Fires at 6/7/8/9 AM and 2:45/3:45/4:45/5:45 + 6:30 PM Central
+# (6:30 = the Daily Update group text, raf_daily_update/text_group.py, 2026-12-17),
 # Mon-Sat (com.alphalete.recruiting-day-texts). Each firing asks the dispatcher
 # which offices are at THEIR OWN 7:00 AM (good-morning text) or 3:45 PM
 # (new-start retention text) and queues the AppStream read with NO machine, so

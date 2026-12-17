@@ -58,7 +58,9 @@ class Office:
     # text is shown to Megan in her DM instead, until she gives it its go.
     text_group: str = ""
     text_key: str = ""         # Office Channels row holding the group ("" = key)
-    text_at: Tuple[int, int] = (15, 45)   # local trigger; text lands ~4:00
+    # Local trigger. Megan 2026-12-17: "move it to send at 6:30 pm local
+    # time" (Cody asked ~4) -- the read starts then, the text lands minutes later.
+    text_at: Tuple[int, int] = (18, 30)
     tz: str = "America/Chicago"
     text_live: bool = False
 

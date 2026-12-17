@@ -52,19 +52,32 @@ class Clock(unittest.TestCase):
     def at(self, h, m, day=DAY):
         return dt.datetime(day.year, day.month, day.day, h, m, tzinfo=CT)
 
-    def test_only_the_345_tick_is_due(self):
-        # Lucy 1's clock ticks 2:45 / 3:45 / 4:45 / 5:45 PM CT.
-        self.assertFalse(TG.is_due(self.cody, self.at(14, 45)))
-        self.assertTrue(TG.is_due(self.cody, self.at(15, 45)))
-        self.assertTrue(TG.is_due(self.cody, self.at(15, 52)))   # a late tick
-        self.assertFalse(TG.is_due(self.cody, self.at(16, 45)))
-        self.assertFalse(TG.is_due(self.cody, self.at(17, 45)))
+    def test_only_the_630_tick_is_due(self):
+        # Megan 2026-12-17: 6:30 PM local. Lucy 1's clock ticks
+        # 2:45 / 3:45 / 4:45 / 5:45 / 6:30 PM CT.
+        for h, m in ((14, 45), (15, 45), (16, 45), (17, 45)):
+            self.assertFalse(TG.is_due(self.cody, self.at(h, m)), (h, m))
+        self.assertTrue(TG.is_due(self.cody, self.at(18, 30)))
+        self.assertTrue(TG.is_due(self.cody, self.at(18, 37)))   # a late tick
+        self.assertFalse(TG.is_due(self.cody, self.at(19, 15)))
+
+    def test_the_clock_plist_ticks_at_630_mon_to_sat(self):
+        import plistlib
+        from pathlib import Path
+        p = (Path(__file__).resolve().parents[2] / "deploy"
+             / "com.alphalete.recruiting-day-texts.plist")
+        ivs = plistlib.loads(p.read_bytes())["StartCalendarInterval"]
+        days = {i["Weekday"] for i in ivs if (i["Hour"], i["Minute"]) == (18, 30)}
+        self.assertEqual(days, {1, 2, 3, 4, 5, 6})
+
+    def test_local_time(self):
+        self.assertEqual(TG.local_time(self.cody), "6:30 PM")
 
     def test_never_sunday(self):
-        self.assertFalse(TG.is_due(self.cody, self.at(15, 45, dt.date(2026, 12, 20))))
+        self.assertFalse(TG.is_due(self.cody, self.at(18, 30, dt.date(2026, 12, 20))))
 
     def test_saturday_runs(self):
-        self.assertTrue(TG.is_due(self.cody, self.at(15, 45, dt.date(2026, 12, 19))))
+        self.assertTrue(TG.is_due(self.cody, self.at(18, 30, dt.date(2026, 12, 19))))
 
     def test_dispatch_queues_nothing_on_a_dry_run(self):
         logs = []

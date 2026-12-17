@@ -3411,7 +3411,7 @@
   },
   "daily_update_offices": {
    "on_scheduler": false,
-   "_note": "Daily Update for ICD offices beyond Raf (Raf, 2026-10-26: roll his Daily Update out to other ICDs). Same report as raf_daily_update, one office per run: `lucy rerun daily_update_offices --office <key or AppStream office id>` (offices in automations/raf_daily_update/offices.py). Dry preview by default; --write --test-sheet / --post only once an office has its sheet link + channel. NO machine and no timer on purpose: build/fix reruns go to the least-loaded Lucy with AppStream (routing.py). Raf's own 5pm Lucy 2 run stays on raf_daily_update. Reads AppStream with the shared 'Lucy Reports' login, not LucyEco. TEXT-GROUP offices (offices.py text_group -- Cody 2026-12-17, ASC A-Players): Lucy 1's recruiting-day-texts clock queues `--office cody --post` at 3:45 PM his time (raf_daily_update/text_group.py); the read goes to the lightest Lucy, the text leaves from Lucy 1 (--deliver-text). Preview to Megan's DM until text_live.",
+   "_note": "Daily Update for ICD offices beyond Raf (Raf, 2026-10-26: roll his Daily Update out to other ICDs). Same report as raf_daily_update, one office per run: `lucy rerun daily_update_offices --office <key or AppStream office id>` (offices in automations/raf_daily_update/offices.py). Dry preview by default; --write --test-sheet / --post only once an office has its sheet link + channel. NO machine and no timer on purpose: build/fix reruns go to the least-loaded Lucy with AppStream (routing.py). Raf's own 5pm Lucy 2 run stays on raf_daily_update. Reads AppStream with the shared 'Lucy Reports' login, not LucyEco. TEXT-GROUP offices (offices.py text_group -- Cody 2026-12-17, ASC A-Players): Lucy 1's recruiting-day-texts clock queues `--office cody --post` at 6:30 PM his time (its own 6:30 tick) (raf_daily_update/text_group.py); the read goes to the lightest Lucy, the text leaves from Lucy 1 (--deliver-text). Preview to Megan's DM until text_live.",
    "display_name": "Daily Update - ICD offices (BUILD)",
    "source_type": "appstream",
    "data_sources": [],
@@ -19891,7 +19891,7 @@
   },
   "recruiting_day_texts": {
    "on_scheduler": false,
-   "_note": "Recruiting day texts (Megan 2026-11-13). Per ECO office, at ITS OWN clock Mon-Sat: ~7:15 AM 'Good Morning <company> Team' + picture of today's 1st/2nd rounds by time slot and new starts by name (red * when 1st/2nd rounds are under 75% of the last 4 same weekdays); ~4 PM, only if new starts were scheduled, '#/# showed - x% retention' + Showed/No show picture. Source: AppStream Retention Details (p=701) today's column. CLOCK = Lucy 1 LaunchAgent com.alphalete.recruiting-day-texts (deploy/recruiting_day_texts_clock.sh, 6/7/8/9 AM + 2:45/3:45/4:45/5:45 PM CT Mon-Sat) running recruiting_day_texts.dispatch -- NOT the Report Library row: no machine runs the card scheduler, which is why 11/16's morning never fired -> dispatch queues `rerun recruiting_day_texts --due --send` with NO machine, so routing gives the READ to the lighter of Lucy 1 / Lucy 3 (AppStream + can_text); the SEND always leaves from Lucy 1 (`--deliver`, queued there). Offices + group per ICD in recruiting_day_texts/config.py; mode dry/live/hold per office. Keep this entry machine-less and timer-less: that is what keeps it movable.",
+   "_note": "Recruiting day texts (Megan 2026-11-13). Per ECO office, at ITS OWN clock Mon-Sat: ~7:15 AM 'Good Morning <company> Team' + picture of today's 1st/2nd rounds by time slot and new starts by name (red * when 1st/2nd rounds are under 75% of the last 4 same weekdays); ~4 PM, only if new starts were scheduled, '#/# showed - x% retention' + Showed/No show picture. Source: AppStream Retention Details (p=701) today's column. CLOCK = Lucy 1 LaunchAgent com.alphalete.recruiting-day-texts (deploy/recruiting_day_texts_clock.sh, 6/7/8/9 AM + 2:45/3:45/4:45/5:45 PM CT Mon-Sat; + 6:30 PM for the Daily Update group text, 2026-12-17 -- reload with install_recruiting_day_texts_agent) running recruiting_day_texts.dispatch -- NOT the Report Library row: no machine runs the card scheduler, which is why 11/16's morning never fired -> dispatch queues `rerun recruiting_day_texts --due --send` with NO machine, so routing gives the READ to the lighter of Lucy 1 / Lucy 3 (AppStream + can_text); the SEND always leaves from Lucy 1 (`--deliver`, queued there). Offices + group per ICD in recruiting_day_texts/config.py; mode dry/live/hold per office. Keep this entry machine-less and timer-less: that is what keeps it movable.",
    "display_name": "Recruiting Day Texts (BUILD)",
    "source_type": "appstream",
    "data_sources": [],
@@ -19906,6 +19906,28 @@
    "freshness_target": null,
    "depends_on": [],
    "timeout_minutes": 45,
+   "verify": null
+  },
+  "install_recruiting_day_texts_agent": {
+   "on_scheduler": true,
+   "_note": "NOT a report \u2014 one-shot LaunchAgent (re)installer: `lucy rerun install_recruiting_day_texts_agent`. Reloads com.alphalete.recruiting-day-texts on Lucy 1 from deploy/ (its clock: 6/7/8/9 AM + 2:45/3:45/4:45/5:45/6:30 PM CT, Mon-Sat). The 6:30 PM tick was added 2026-12-17 for the Daily Update group text (raf_daily_update/text_group.py, Cody's ASC A-Players; Megan: 'send at 6:30 pm local time'). Re-run it after any change to that plist.",
+   "machine": "Lucy 1",
+   "display_name": "Install recruiting-day-texts clock agent",
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "recruiting-day-texts"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "local",
+   "timeout_minutes": 5,
    "verify": null
   },
   "daily_plan_text": {

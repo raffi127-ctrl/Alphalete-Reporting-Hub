@@ -13,10 +13,11 @@ Slack, under a short text listing who accepted the position with their phone
 number -- the part Cody asked for, readable without opening the picture.
 
 HOW A DAY RUNS (the recruiting day texts' pattern, same clock):
-  1. Lucy 1's recruiting-day-texts clock (2:45/3:45/4:45/5:45 PM CT) calls
-     dispatch(), which queues `rerun daily_update_offices --office <key>
+  1. Lucy 1's recruiting-day-texts clock (its 6:30 PM CT tick, added for this)
+     calls dispatch(), which queues `rerun daily_update_offices --office <key>
      --post` with NO machine for each office whose own clock is at its
-     `text_at` -- routing gives the AppStream read to the lightest Lucy.
+     `text_at` (6:30 PM -- Megan 2026-12-17: "move it to send at 6:30 pm
+     local time") -- routing gives the AppStream read to the lightest Lucy.
   2. That Lucy reads the day and calls send().
   3. The TEXT always leaves from Lucy 1: Lucy 1 is the number in the office
      groups. send() queues `--deliver-text <rows>` there, and Lucy 1 redraws
@@ -93,6 +94,12 @@ def body(rows: List[dict], day: dt.date) -> str:
 
 
 # ----------------------------------------------------------------- clock ---
+
+def local_time(o: OFF.Office) -> str:
+    """'6:30 PM' -- the office's text_at, for people."""
+    h, m = o.text_at
+    return "%d:%02d %s" % ((h - 1) % 12 + 1, m, "PM" if h >= 12 else "AM")
+
 
 def is_due(o: OFF.Office, now: Optional[dt.datetime] = None) -> bool:
     now = now or dt.datetime.now(dt.timezone.utc).astimezone()
@@ -237,8 +244,9 @@ def _preview(o: OFF.Office, day: dt.date, text: str, image: Path) -> None:
     from automations.shared import slack_metrics_post as smp
     client = smp._client()
     parent = ("Preview — %s's Daily Update %d/%d. Not texted yet: once you "
-              "say go, this goes to his text group %s (leaders only) at ~4 PM."
-              % (o.owner.split()[0], day.month, day.day, o.text_group))
+              "say go, this goes to his text group %s (leaders only) at %s."
+              % (o.owner.split()[0], day.month, day.day, o.text_group,
+                 local_time(o)))
     ts = client.chat_postMessage(channel=MEGAN_DM, text=parent)["ts"]
     smp.post_reply_with_image(image, comment=text, thread_ts=ts,
                               channel_id=MEGAN_DM, today=day, mirror=False,

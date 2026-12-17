@@ -83,6 +83,14 @@
 		</dict>
 		<dict>
 			<key>Hour</key>
+			<integer>18</integer>
+			<key>Minute</key>
+			<integer>30</integer>
+			<key>Weekday</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
 			<integer>6</integer>
 			<key>Minute</key>
 			<integer>0</integer>
@@ -147,6 +155,14 @@
 		</dict>
 		<dict>
 			<key>Hour</key>
+			<integer>18</integer>
+			<key>Minute</key>
+			<integer>30</integer>
+			<key>Weekday</key>
+			<integer>2</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
 			<integer>6</integer>
 			<key>Minute</key>
 			<integer>0</integer>
@@ -211,6 +227,14 @@
 		</dict>
 		<dict>
 			<key>Hour</key>
+			<integer>18</integer>
+			<key>Minute</key>
+			<integer>30</integer>
+			<key>Weekday</key>
+			<integer>3</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
 			<integer>6</integer>
 			<key>Minute</key>
 			<integer>0</integer>
@@ -275,6 +299,14 @@
 		</dict>
 		<dict>
 			<key>Hour</key>
+			<integer>18</integer>
+			<key>Minute</key>
+			<integer>30</integer>
+			<key>Weekday</key>
+			<integer>4</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
 			<integer>6</integer>
 			<key>Minute</key>
 			<integer>0</integer>
@@ -339,6 +371,14 @@
 		</dict>
 		<dict>
 			<key>Hour</key>
+			<integer>18</integer>
+			<key>Minute</key>
+			<integer>30</integer>
+			<key>Weekday</key>
+			<integer>5</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
 			<integer>6</integer>
 			<key>Minute</key>
 			<integer>0</integer>
@@ -398,6 +438,14 @@
 			<integer>17</integer>
 			<key>Minute</key>
 			<integer>45</integer>
+			<key>Weekday</key>
+			<integer>6</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>18</integer>
+			<key>Minute</key>
+			<integer>30</integer>
 			<key>Weekday</key>
 			<integer>6</integer>
 		</dict>
