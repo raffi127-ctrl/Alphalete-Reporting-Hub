@@ -3114,14 +3114,32 @@ def search_roster(page, surname: str, given: str = "", *, log=print):
             log("    could not run the search (%s)" % type(e2).__name__)
             return None
 
-    hits = page.evaluate(
+    rows = page.evaluate(
         r"""(s) => {
              const want = String(s || '').toLowerCase();
-             if (!want) return 0;
+             if (!want) return [];
              return [...document.querySelectorAll('table tr')]
                .filter(r => (r.innerText || '').toLowerCase().includes(want))
-               .length; }""", surname or given)
-    return int(hits)
+               .map(r => (r.innerText || '').replace(/\s+/g, ' ').trim()
+                          .slice(0, 90)); }""", surname or given)
+    # A COUNT IS STILL A COUNT. An older page -- or a caller that stubbed
+    # the evaluate -- answers with a number rather than the rows; that is a
+    # usable answer and must not become a TypeError, which would be read as
+    # "the search could not be run" and send somebody to by_hand.
+    if isinstance(rows, (int, float)) and not isinstance(rows, bool):
+        return int(rows)
+    rows = [str(r) for r in (rows or [])]
+    # SAY WHAT WAS MATCHED, not just how many. A bare count turns into "in
+    # Apex but not on Pending" for 28 of a 41-person week with nothing to
+    # check it against (2026-12-17), and the count is a SUBSTRING of the
+    # whole row -- a surname box that never got filled, or a filter that did
+    # not take, matches every Johnson, Martin and Allen in the company. The
+    # verdict is unchanged, because being wrong the other way writes a second
+    # payroll record; this only makes it checkable.
+    if rows:
+        log("    roster match for %r: %s" % (surname or given,
+                                             " | ".join(rows[:3])))
+    return len(rows)
 
 
 def open_create_form(page, log=print) -> bool:
@@ -3147,6 +3165,17 @@ def open_create_form(page, log=print) -> bool:
     except Exception:          # noqa: BLE001
         return False
     page.wait_for_timeout(800)
+    # PUT THE ENGINE BACK. `goto` is a real navigation, so every helper the
+    # run injected on the roster is gone by the time this form appears --
+    # including `__ansFieldFor`, which the pickers and the Save press below
+    # all reach for. Six creates in a row died on
+    # "window.__ansFieldFor is not a function" (2026-12-17), one per person,
+    # each reported only as "not created: Error".
+    #
+    # Not fatal on its own: a form that fills without the helpers is better
+    # than no attempt, and `create_person` says what it could not set.
+    if not ready(page):
+        reinject(page, log=log)
     return True
 
 
