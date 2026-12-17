@@ -426,20 +426,36 @@ def week_table(weeks, show_uns, cats_all=CATS):
     return vals, len(hdr), len(vals)
 
 
+GRAY, WHITE = {'red': .93, 'green': .93, 'blue': .93}, {'red': 1, 'green': 1, 'blue': 1}
+
+
+def _ours(bg):
+    """True for a background the day bands set (white / light gray) or none; anything else a person colored."""
+    c = [round(bg.get(k, 0), 2) for k in ('red', 'green', 'blue')] if bg else None
+    return c is None or c in ([1, 1, 1], [.93, .93, .93])
+
+
 def shade_days(sh, ws):
     """Maud 2026-12-07: one day light gray, the next white, so each day stands apart (list is newest
-    first, sorted by Date). Unsorted rows keep their own color (conditional format wins)."""
+    first, sorted by Date). Unsorted rows keep their own color (conditional format wins).
+    Maud 2026-12-17: a cell someone colored by hand keeps that color (only white / gray cells are repainted)."""
     f = ws.get('F2:F5000', value_render_option='UNFORMATTED_VALUE')
-    req, start, band, prev = [], 1, 0, None
-    vals = [r[0] if r else None for r in f] + ['__end__']
-    for i, v in enumerate(vals, start=1):
-        if v != prev and prev is not None:
-            bg = {'red': .93, 'green': .93, 'blue': .93} if band else {'red': 1, 'green': 1, 'blue': 1}
-            req.append({'repeatCell': {'range': {'sheetId': ws.id, 'startRowIndex': start, 'endRowIndex': i, 'startColumnIndex': 0, 'endColumnIndex': 8},
-                                       'cell': {'userEnteredFormat': {'backgroundColor': bg}}, 'fields': 'userEnteredFormat.backgroundColor'}})
-            band ^= 1; start = i
-        if v != prev: prev = v
-    if req: sh.batch_update({'requests': req})
+    n = len(f)
+    if not n: return
+    d = sh.fetch_sheet_metadata({'ranges': [f"'{ws.title}'!A2:H{n + 1}"], 'includeGridData': True,
+                                 'fields': 'sheets(data(rowData(values(userEnteredFormat(backgroundColor)))))'})
+    cur = [[(v.get('userEnteredFormat') or {}).get('backgroundColor') for v in row.get('values', [])]
+           for row in d['sheets'][0]['data'][0].get('rowData', [])]
+    out, band, prev = [], 1, object()
+    for i in range(n):
+        v = f[i][0] if f[i] else None
+        if v != prev: band ^= 1; prev = v
+        have = (cur[i] if i < len(cur) else []) + [None] * 8
+        out.append({'values': [{'userEnteredFormat': {'backgroundColor': (GRAY if band else WHITE) if _ours(have[c]) else have[c]}}
+                               for c in range(8)]})
+    sh.batch_update({'requests': [{'updateCells': {'range': {'sheetId': ws.id, 'startRowIndex': 1, 'endRowIndex': n + 1,
+                                                             'startColumnIndex': 0, 'endColumnIndex': 8},
+                                                   'rows': out, 'fields': 'userEnteredFormat.backgroundColor'}}]})
 
 
 def main(argv=None):
