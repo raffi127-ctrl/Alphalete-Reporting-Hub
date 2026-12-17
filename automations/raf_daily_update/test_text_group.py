@@ -84,7 +84,7 @@ class Offices(unittest.TestCase):
         o = OFF.OFFICES["cody"]
         self.assertEqual(o.office_id, "21151")
         self.assertEqual(o.text_group, "ASC A-Players")
-        self.assertFalse(o.text_live)          # preview to Megan until her go
+        self.assertTrue(o.text_live)           # Megan's go, 2026-12-17
         self.assertEqual(list(OFF.text_offices()), ["cody"])
 
     def test_slack_offices_unchanged(self):
@@ -115,9 +115,11 @@ class Send(unittest.TestCase):
                     OFF.OFFICES["cody"], live=False, log=logs.append)
         pv.assert_not_called()
         dv.assert_not_called()
-        self.assertTrue(any("Megan's DM" in m for m in logs))
+        self.assertTrue(any("not sent" in m for m in logs))
 
     def test_not_live_previews_to_megan_once(self):
+        not_live = OFF.Office(key="cody", office_id="21151", owner="Cody Cannon",
+                              text_group="ASC A-Players")
         state = {}
         with mock.patch.object(TG, "_preview") as pv, \
                 mock.patch.object(TG, "_state", side_effect=lambda: state), \
@@ -125,7 +127,7 @@ class Send(unittest.TestCase):
                                   side_effect=lambda k: state.update({k: 1})):
             for _ in range(2):
                 TG.send([row("Jane", "Doe", L.BOB)], DAY, "img.png",
-                        OFF.OFFICES["cody"], live=True, log=lambda m: None)
+                        not_live, live=True, log=lambda m: None)
         self.assertEqual(pv.call_count, 1)
 
     def test_live_hands_off_to_lucy_1(self):
@@ -141,10 +143,35 @@ class Send(unittest.TestCase):
         self.assertEqual(kw["machine"], "Lucy 1")
 
     def test_deliver_refuses_a_not_live_office(self):
-        p = TG.payload(OFF.OFFICES["cody"], DAY, [row("Jane", "Doe", L.BOB)])
-        with mock.patch("automations.b2b_dispositions.text_post.send_to_group") as s:
+        not_live = OFF.Office(key="cody", office_id="21151", owner="Cody Cannon",
+                              text_group="ASC A-Players")
+        p = TG.payload(not_live, DAY, [row("Jane", "Doe", L.BOB)])
+        with mock.patch.object(OFF, "get", return_value=not_live), \
+                mock.patch("automations.b2b_dispositions.text_post.send_to_group") as s:
             TG.deliver(p, log=lambda m: None)
         s.assert_not_called()
+
+    def test_live_deliver_texts_the_group_once(self):
+        p = TG.payload(OFF.OFFICES["cody"], DAY, [row("Jane", "Doe", L.BOB)])
+        state = {}
+        dest = {"group": "ASC A-Players", "chat_guid": "g"}
+        with mock.patch.object(TG, "_state", side_effect=lambda: state), \
+                mock.patch.object(TG, "_remember",
+                                  side_effect=lambda k: state.update({k: 1})), \
+                mock.patch.object(TG, "_image", return_value="img.png"), \
+                mock.patch.object(TG, "dest_for", return_value=dest), \
+                mock.patch("automations.b2b_dispositions.text_post.send_to_group",
+                           return_value={"ok": True}) as s:
+            TG.deliver(p, log=lambda m: None)
+            TG.deliver(p, log=lambda m: None)          # a second run: no resend
+        s.assert_called_once()
+        args, kw = s.call_args
+        self.assertEqual(args[0], "ASC A-Players")
+        self.assertEqual(args[1], "Daily Update 12/17 \u2014 2nd Rounds\n"
+                                  "Accepted the position (1):")
+        self.assertEqual(args[2], ["img.png"])
+        self.assertEqual(kw["dest"], dest)
+        self.assertFalse(kw["dry_run"])
 
 
 class HubCard(unittest.TestCase):

@@ -146,9 +146,10 @@ OFFICES: Dict[str, Office] = {
     # floor), so Megan: his text group, leaders only. "ASC A-Players" = Cody,
     # Fancy, Ant -- the same group his 4 PM recruiting day text already goes
     # to from Lucy 1. Previews to Megan's DM until text_live.
+    # LIVE 2026-12-17 -- Megan, off the 12/15 preview: "Yes, go live tonight".
     "cody": Office(
         key="cody", office_id="21151", owner="Cody Cannon",
-        text_group="ASC A-Players"),
+        text_group="ASC A-Players", text_live=True),
 }
 
 
