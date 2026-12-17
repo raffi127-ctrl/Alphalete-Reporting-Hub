@@ -23,7 +23,8 @@ HOW IT WORKS (no OCR install needed — runs the same on Mac and Windows):
 
 NEVER BLOCKS A POST. Any failure — no API key, Claude down, name not on the
 board, ambiguous match — returns the ORIGINAL png and the post goes out exactly
-as it did before this file existed.
+as it did before this file existed. A failure costs ITS board only: boards
+already read keep their highlights in every channel after it (Highlighter).
 
 Who gets it: EVERY owner row in onboarded_trackers.json — their Slack
 channel, or their email for the rows delivered by mail. Shared channels
@@ -41,9 +42,14 @@ import io
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 MODEL = "claude-sonnet-5"
+# The model thinks before it answers unless told not to, and its thinking counts
+# against this limit. It was 4000 until 2026-12-17, when the answer for one slice
+# of B2B D2D Consolidated stopped in the middle of a name.
+MAX_TOKENS = 16000
 
 # LIVE since 2026-11-12: Eve saw the Starr preview ("se ve ok, roll out para
 # todos!"). Set False to stop; --highlight (run.py) still forces it for a
@@ -328,26 +334,52 @@ _RETRY_NOTE = ("Your last answer gave {bad}, but those are not band numbers in t
                "people, read the RED number in the white margin level with their name.\n")
 
 
+class BadAnswer(ValueError):
+    """Claude answered, but not with a whole answer."""
+
+
+def _whole(resp) -> dict:
+    """The JSON of a FINISHED answer, else ValueError. An answer cut off before
+    it wrote anything used to come back as {}: 'nobody is on this board'."""
+    if resp.stop_reason != "end_turn":
+        raise BadAnswer(f"it stopped early: {resp.stop_reason}")
+    out = next((b.text for b in resp.content if b.type == "text"), "")
+    if not out.strip():
+        raise BadAnswer("it was empty")
+    return json.loads(out)
+
+
 def _claude(img, text: str, schema: dict) -> dict:
-    """One image + one question to Claude; the structured answer as a dict.
-    Raises on any failure - each caller decides what a failure means."""
+    """One image + one question to Claude; the structured answer as a dict. An
+    answer that can't be used (cut off, torn) is asked for once more. Raises
+    when that one is no better, or when Claude can't be reached - each caller
+    decides what a failure means."""
     import anthropic
     from automations.brand_audit import credentials
     buf = io.BytesIO()
     img.save(buf, format="PNG")
-    # Short leash: this rides a run that already brushes its 30-min cap.
+    # Short leash, because the posts wait on this. Streamed, so it is how long
+    # Claude may go SILENT, not how long a whole answer may take.
     client = anthropic.Anthropic(api_key=credentials.anthropic_api_key(),
                                  timeout=90, max_retries=1)
-    resp = client.messages.create(
-        model=MODEL, max_tokens=4000,
+    ask = dict(
+        model=MODEL, max_tokens=MAX_TOKENS,
         output_config={"format": {"type": "json_schema", "schema": schema}},
         messages=[{"role": "user", "content": [
             {"type": "image", "source": {
                 "type": "base64", "media_type": "image/png",
                 "data": base64.standard_b64encode(buf.getvalue()).decode()}},
             {"type": "text", "text": text}]}])
-    out = next((b.text for b in resp.content if b.type == "text"), "{}")
-    return json.loads(out)
+    for last in (False, True):
+        with client.messages.stream(**ask) as stream:
+            resp = stream.get_final_message()
+        try:
+            return _whole(resp)
+        except ValueError as e:      # BadAnswer, or JSON that doesn't parse
+            if last:
+                raise
+            print(f"   highlight: Claude's answer can't be used ({e}) - asking again",
+                  flush=True)
 
 
 def _ask(img, people: dict, lo: int | None = None, hi: int | None = None,
@@ -662,7 +694,6 @@ def _aliases() -> dict:
     global _ALIASES
     if _ALIASES is None:
         try:
-            import time
             from automations.focus_office_att import aliases as A
             # The mirror every alias read leaves behind: under a day old, use
             # it. A Sheet read on a 429-throttled account waited ~3 min on
@@ -761,6 +792,13 @@ def channel_owners(rows: list, orgs: dict | None = None) -> dict:
     return out
 
 
+# When Claude can't be reached, boards not read yet go out plain and it is tried
+# again this much later, this many times in all. A blip costs the channels posted
+# during it, not the run; and nine boards never each wait out the same timeout.
+DOWN_WAIT_S = 120
+DOWN_TRIES = 3
+
+
 class Highlighter:
     """One per run: decides per channel which png to upload. Never raises."""
 
@@ -769,6 +807,8 @@ class Highlighter:
         self._owners: set = set()
         self._rows = rows
         self._located: dict = {}   # png path -> {owner: bands}
+        self._down = 0             # times Claude could not be reached
+        self._ask_from = 0.0       # no new board is asked about before this
 
     def _channels(self) -> dict:
         if self._by_channel is None and not (LIVE or FORCE):
@@ -809,6 +849,38 @@ class Highlighter:
                 return r["owner"]
         return ""
 
+    def _rows_on(self, png, org: list) -> dict:
+        """{person: bands} on this board, read once a run for every channel.
+
+        2026-12-17: one cut-off answer on the 6th board switched the highlights
+        off for the run, and 47 of 48 channels got every board plain - five of
+        them already read (Carlos: "On the tracker posted no one is
+        highlighted"). Now a failure costs its own board, and what was read
+        before it stays."""
+        key = str(png)
+        if key in self._located:
+            return self._located[key]
+        if self._down >= DOWN_TRIES or time.monotonic() < self._ask_from:
+            return {}
+        people = {o: spellings(o) for o in sorted(set(self._owners) | set(org))}
+        try:
+            self._located[key] = locate(Path(png), people)
+        except (ValueError, OSError) as e:
+            # The answer was no good twice over, or the picture won't open: this
+            # board's trouble, so it is not asked about for every channel after.
+            self._located[key] = {}
+            print(f"   highlight: {Path(png).stem} NOT READ ({type(e).__name__}: {e})"
+                  f" - that board goes out plain", flush=True)
+        except Exception as e:   # noqa: BLE001 -- no key, no network, Claude down
+            self._down += 1
+            self._ask_from = time.monotonic() + DOWN_WAIT_S
+            print(f"   highlight: can't reach Claude ({type(e).__name__}: {e}) - "
+                  + (f"boards not read yet go out plain, trying again in {DOWN_WAIT_S}s"
+                     if self._down < DOWN_TRIES else
+                     "boards not read yet go out plain for the rest of this run"),
+                  flush=True)
+        return self._located.get(key) or {}
+
     def png_for(self, channel: str, png, spec: dict | None = None):
         return self.png_for_owner(self._channels().get(channel, ""), png, spec)
 
@@ -819,12 +891,7 @@ class Highlighter:
             return png
         try:
             org = org_members() if (ORG_BLUE or FORCE) else []
-            key = str(png)
-            if key not in self._located:
-                names_all = set(self._owners) | set(org)
-                people = {o: spellings(o) for o in sorted(names_all)}
-                self._located[key] = locate(Path(png), people)
-            hits = self._located[key]
+            hits = self._rows_on(png, org)
             names = (owner,) if isinstance(owner, str) else tuple(owner)
             # One paint per row: two spellings of one person ('Max Aden' and
             # 'Maxamad Aden', 12/1) both found the same row and the multiply
@@ -853,12 +920,9 @@ class Highlighter:
             print(f"   highlight: {owner} on {(spec or {}).get('id', Path(png).name)}"
                   f" ({len(bands)} yellow, {len(blue)} blue)", flush=True)
             return out
-        except Exception as e:   # noqa: BLE001
-            # One failure (no key, Claude down) turns it off for the rest of
-            # the run, so nine boards never each wait out the same timeout.
-            print(f"   highlight: {owner} skipped ({type(e).__name__}: {e})"
-                  f" - highlights off for this run", flush=True)
-            self._by_channel, self._owners = {}, set()
+        except Exception as e:   # noqa: BLE001 -- this copy could not be painted
+            print(f"   highlight: {owner} skipped on {Path(png).name} "
+                  f"({type(e).__name__}: {e}) - plain for this channel", flush=True)
             return png
 
 
@@ -883,7 +947,6 @@ def org_members() -> list:
     global _ORG
     if _ORG is not None:
         return _ORG
-    import time
     vals = None
     try:
         if _ORG_MIRROR.exists() and time.time() - _ORG_MIRROR.stat().st_mtime < 86400:

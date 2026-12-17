@@ -2,13 +2,19 @@
 
   python -m unittest automations.tableau_screenshots.test_highlight
 """
+import contextlib
+import io
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from PIL import Image, ImageDraw
 
+# loaded here, not first inside _claude_says: its sys.modules patch would drop it
+from automations.brand_audit import credentials
 from automations.tableau_screenshots import highlight as H
 
 H._ORG = []          # no Org Tree read from tests; OrgBlueTest sets its own
@@ -29,6 +35,33 @@ def _board(path: Path) -> Path:
     d.line([(250, 10), (250, 10 + 16 * len(NAMES))], fill=(60, 60, 60))
     im.save(path)
     return path
+
+
+def _resp(text, stop="end_turn"):
+    """One answer off the API; text=None = it was cut off before it wrote any."""
+    blocks = [] if text is None else [mock.Mock(type="text", text=text)]
+    return mock.Mock(stop_reason=stop, content=[mock.Mock(type="thinking")] + blocks)
+
+
+@contextlib.contextmanager
+def _claude_says(answers):
+    """A stand-in SDK (the runner has the real one; a test box may not) that
+    gives `answers` in order. Yields the list of requests sent."""
+    asked, left = [], list(answers)
+
+    class Fake:
+        def __init__(self, **kw):
+            self.messages = self
+
+        @contextlib.contextmanager
+        def stream(self, **kw):
+            asked.append(kw)
+            yield mock.Mock(get_final_message=lambda: left.pop(0))
+    sdk = types.ModuleType("anthropic")
+    sdk.Anthropic = Fake
+    with mock.patch.dict(sys.modules, {"anthropic": sdk}), \
+            mock.patch.object(credentials, "anthropic_api_key", return_value="k"):
+        yield asked
 
 
 class RowsTest(unittest.TestCase):
@@ -146,27 +179,48 @@ class BandRangeTest(unittest.TestCase):
                          [("Carlos Hidalgo", 76), ("George Delgado", 85)])
 
     def test_the_prompt_names_the_slice_band_numbers(self):
-        sent = {}
-
-        class Fake:
-            def __init__(self, **kw):
-                self.messages = self
-
-            def create(self, **kw):
-                sent.update(kw)
-                return mock.Mock(content=[mock.Mock(type="text", text='{"found": []}')])
-        import sys
-        import types
-        fake_sdk = types.ModuleType("anthropic")
-        fake_sdk.Anthropic = Fake          # the runner has the SDK; a test box may not
-        with mock.patch.dict(sys.modules, {"anthropic": fake_sdk}), \
-             mock.patch("automations.brand_audit.credentials.anthropic_api_key", return_value="k"):
+        with _claude_says([_resp('{"found": []}')]) as asked:
             H._ask(Image.new("RGB", (10, 10), "white"), {"Carlos Hidalgo": ["Carlos Hidalgo"]},
                    73, 96, note="NOTE-X\n")
-        text = sent["messages"][0]["content"][1]["text"]
+        self.assertEqual(len(asked), 1)
+        text = asked[0]["messages"][0]["content"][1]["text"]
         self.assertIn("run from 73 to 96", text)
         self.assertIn("NOTE-X", text)
-        self.assertEqual(sent["model"], H.MODEL)
+        self.assertEqual(asked[0]["model"], H.MODEL)
+
+
+class CutOffAnswerTest(unittest.TestCase):
+    """2026-12-17: one answer stopped in the middle of a name and every board
+    after it, in 47 channels, went out plain."""
+
+    WHOLE = '{"names": ["GEORGE DELGADO"]}'
+
+    def _ask(self, *answers):
+        out = io.StringIO()
+        with _claude_says(answers) as asked, contextlib.redirect_stdout(out):
+            got = H._claude(Image.new("RGB", (10, 10), "white"), "who?", H._STRIP_SCHEMA)
+        return got, asked, out.getvalue()
+
+    def test_a_cut_off_answer_is_asked_for_again(self):
+        got, asked, said = self._ask(_resp('{"names": ["GEORGE DEL', "max_tokens"), _resp(self.WHOLE))
+        self.assertEqual(got, {"names": ["GEORGE DELGADO"]})
+        self.assertEqual(len(asked), 2)
+        self.assertIn("max_tokens", said)
+
+    def test_cut_off_before_any_text_is_not_an_empty_board(self):
+        got, asked, _said = self._ask(_resp(None, "max_tokens"), _resp(self.WHOLE))
+        self.assertEqual((got["names"], len(asked)), (["GEORGE DELGADO"], 2))
+        with self.assertRaises(ValueError):
+            self._ask(_resp(None), _resp(None))
+
+    def test_twice_unusable_is_an_error_not_a_third_call(self):
+        with self.assertRaises(ValueError):
+            self._ask(_resp("{", "max_tokens"), _resp('{"names": ['))
+
+    def test_there_is_room_to_think_and_answer(self):
+        _got, asked, said = self._ask(_resp(self.WHOLE))
+        self.assertGreaterEqual(asked[0]["max_tokens"], 16000)
+        self.assertEqual(said, "")
 
 
 class LetterCheckTest(unittest.TestCase):
@@ -238,8 +292,6 @@ class LetterCheckTest(unittest.TestCase):
     def test_one_log_line_per_board_says_the_check_ran(self):
         number = [{"name": "Starr Rodenhurst", "band": 2, "text_read": "STARR RODENHURST"}]
         letter = [{"name": "Starr Rodenhurst", "code": "B", "text_read": "STARR RODENHURST"}]
-        import io
-        import contextlib
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             self._locate(number, letter)
@@ -477,15 +529,56 @@ class WhoTest(unittest.TestCase):
             self.assertEqual(hl.owner_for_org("starr"), "Starr Rodenhurst")
             self.assertEqual(hl.owner_for_org("nope"), "")
 
-    def test_claude_failure_posts_plain_and_switches_off(self):
+    def _run(self, fails, boards, channels, gap_s=30):
+        """`channels` channels, `gap_s` apart, each posting `boards`. `fails(board,
+        now)` = the error reading it raises at that second, or None.
+        -> ({(channel, board): was it highlighted}, the boards asked about)."""
         H.FORCE = True
-        hl = H.Highlighter(rows=self.ROWS)
-        with mock.patch.object(H, "locate", side_effect=RuntimeError("no key")), \
-                mock.patch.object(H, "spellings", side_effect=lambda o: [o]):
-            self.assertEqual(hl.png_for("C1", "a.png"), "a.png")
-        with mock.patch.object(H, "locate") as loc:
-            self.assertEqual(hl.png_for("C1", "b.png"), "b.png")
-            loc.assert_not_called()
+        asks, got, clock = [], {}, [1000.0]
+        with tempfile.TemporaryDirectory() as d:
+            paths = {b: _board(Path(d) / b) for b in boards}
+            band = H.rows_of(Image.open(paths[boards[0]]))[1]
+
+            def locate(png, people):
+                asks.append(png.name)
+                e = fails(png.name, clock[0] - 1000)
+                if e:
+                    raise e
+                return {"Starr Rodenhurst": [band]}
+            hl = H.Highlighter(rows=self.ROWS)
+            with mock.patch.object(H, "locate", side_effect=locate), \
+                    mock.patch.object(H.time, "monotonic", side_effect=lambda: clock[0]), \
+                    mock.patch.object(H, "spellings", side_effect=lambda o: [o]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                for c in range(channels):
+                    for b in boards:
+                        got[(c, b)] = Path(hl.png_for("C1", paths[b])) != paths[b]
+                    clock[0] += gap_s
+        return got, asks
+
+    def test_one_bad_board_never_touches_the_others(self):
+        bad = ValueError("Unterminated string starting at: line 1 column 853")
+        got, asks = self._run(lambda b, now: bad if b == "f.png" else None,
+                              ["a.png", "b.png", "f.png", "g.png"], 5)
+        self.assertEqual({b for (_c, b), hit in got.items() if not hit}, {"f.png"})
+        self.assertEqual(asks, ["a.png", "b.png", "f.png", "g.png"])    # once each, whatever the channels
+
+    def test_a_blip_costs_the_channels_posted_during_it(self):
+        got, asks = self._run(lambda b, now: RuntimeError("no route to host") if now < 60 else None,
+                              ["a.png", "b.png"], 8)
+        self.assertEqual([all(got[(c, b)] for b in ("a.png", "b.png")) for c in range(8)],
+                         [False] * 4 + [True] * 4)                      # asked again 120s on
+        self.assertEqual(asks, ["a.png", "a.png", "b.png"])
+
+    def test_claude_down_posts_plain_and_stops_asking(self):
+        got, asks = self._run(lambda b, now: RuntimeError("no key"), ["%d.png" % i for i in range(9)], 48)
+        self.assertFalse(any(got.values()))
+        self.assertEqual(len(asks), H.DOWN_TRIES)
+
+    def test_claude_going_down_keeps_the_boards_already_read(self):
+        got, _asks = self._run(lambda b, now: None if b == "a.png" else RuntimeError("overloaded"),
+                               ["a.png", "b.png", "c.png"], 20)
+        self.assertTrue(all(got[(c, "a.png")] for c in range(20)))
 
 
 if __name__ == "__main__":
