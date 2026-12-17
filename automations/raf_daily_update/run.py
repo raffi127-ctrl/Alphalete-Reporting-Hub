@@ -880,7 +880,15 @@ def main(argv=None) -> int:
     ap.add_argument("--force-post", action="store_true",
                     help="post even though nobody has marked the BOB calls "
                          "done for the day (office_admin.bob_calls)")
+    ap.add_argument("--deliver-text", default=None,
+                    help=argparse.SUPPRESS)   # Lucy 1 half of text_group.send
     args = ap.parse_args(argv)
+    if args.deliver_text:
+        # A text-group office's day, read on another Lucy and handed here:
+        # Lucy 1 is the number in the office groups (text_group.py).
+        from automations.raf_daily_update import text_group as TG
+        TG.deliver(TG.decode(args.deliver_text), force=args.force_post, log=log)
+        return 0
     try:
         office = OFF.get(args.office)
     except KeyError as e:
@@ -906,7 +914,7 @@ def main(argv=None) -> int:
     if args.write and not sheet:
         ap.error(f"office {office.key} has no {'test ' if args.test_sheet else ''}"
                  "sheet in offices.py — it is Slack post only (or add its link)")
-    if args.post and not channel:
+    if args.post and not channel and not office.text_group:
         ap.error(f"no Slack channel for office {office.key} yet — add it in "
                  "offices.py or pass --channel")
     if (args.compare_real or args.seed_from_real) and not office.sheet:
@@ -969,7 +977,15 @@ def main(argv=None) -> int:
                    f"Daily Update {day.month}/{day.day}")
     log(f"  picture: {image}")
     if any(r["status"] != L.NO_SHOW for r in rows):
-        post(rows, day, image, channel or "(no channel yet)", args.post, office)
+        if office.text_group:
+            # No leaders' Slack room: a group text instead (text_group.py).
+            from automations.raf_daily_update import text_group as TG
+            # Once per day either way; --force-post is the BOB-gate bypass
+            # here, not a resend.
+            TG.send(rows, day, image, office, args.post, log=log)
+        else:
+            post(rows, day, image, channel or "(no channel yet)", args.post,
+                 office)
     else:
         log("  nobody showed — no Slack post (never post blank)")
     return 1 if bad and args.compare_real and not args.seed_from_real else 0

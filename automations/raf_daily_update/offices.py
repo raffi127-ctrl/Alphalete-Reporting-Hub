@@ -23,7 +23,7 @@ rerun goes to the least-loaded Lucy (day_orchestrator/routing.py).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict
+from typing import Dict, Tuple
 
 #: #org-indeed-accounts — where every office's test posts go until its go.
 TEST_CHANNEL = "C0BH637AM8F"
@@ -50,6 +50,17 @@ class Office:
     # paused it and when. The run still pulls, fills the sheet and draws the
     # picture; only the post is held (run.py). Blank it to turn the post back on.
     post_paused: str = ""
+    # TEXT-GROUP OFFICES (Megan 2026-12-17, for Cody: "if we only have his
+    # general sales channel then the daily update should be sent to his text
+    # group to be leaders only"). Non-empty = this office's Daily Update is
+    # an iMessage to that approved group (text_group.py), NOT a Slack thread,
+    # at `text_at` on the office's own clock. `text_live` False = the day's
+    # text is shown to Megan in her DM instead, until she gives it its go.
+    text_group: str = ""
+    text_key: str = ""         # Office Channels row holding the group ("" = key)
+    text_at: Tuple[int, int] = (15, 45)   # local trigger; text lands ~4:00
+    tz: str = "America/Chicago"
+    text_live: bool = False
 
 
 OFFICES: Dict[str, Office] = {
@@ -126,7 +137,22 @@ OFFICES: Dict[str, Office] = {
         channel="C0CGSERGH9T",   # #24332-relevant-specialized-connections-inc-vincent-dodson
         posts_in_own_channel=True,
         tag_helpers={"Vincent Dodson": "U09K1SXDZK2"}),
+    # TEXT GROUP, NOT SLACK (2026-12-17). Cody asked in #aeon-sales 12/16:
+    # "post the 2nd interview BoB results around 4pm ... the people who
+    # accepts the position and their phone number in the leaders slack or in
+    # the text chat". His only Slack room is #aeon-sales (the whole sales
+    # floor), so Megan: his text group, leaders only. "ASC A-Players" = Cody,
+    # Fancy, Ant -- the same group his 4 PM recruiting day text already goes
+    # to from Lucy 1. Previews to Megan's DM until text_live.
+    "cody": Office(
+        key="cody", office_id="21151", owner="Cody Cannon",
+        text_group="ASC A-Players"),
 }
+
+
+def text_offices() -> Dict[str, Office]:
+    """The offices whose Daily Update is a group text (text_group.py)."""
+    return {k: o for k, o in OFFICES.items() if o.text_group}
 
 
 def channel_for(office: Office, log=print) -> str:

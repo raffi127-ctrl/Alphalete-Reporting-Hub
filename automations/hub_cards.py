@@ -714,6 +714,15 @@ def _second_round_post_card() -> dict:
     offs = list(_off.OFFICES.values())
 
     def _line(o) -> str:
+        if getattr(o, "text_group", ""):
+            # No leaders' Slack room: a group text (raf_daily_update/text_group.py).
+            if o.text_live:
+                return (f"• **{o.owner}** (office {o.office_id}) — group text "
+                        f"to **{o.text_group}** (leaders only) ~4 PM: who "
+                        f"accepted + their phone, with the picture")
+            return (f"• **{o.owner}** (office {o.office_id}) — group text to "
+                    f"**{o.text_group}** ~4 PM; **preview** in Megan's DM "
+                    f"until her go")
         what = ("sheet + Slack post" if o.sheet else
                 "Slack post only — the sheet is filled by Omar Daily Update")
         where = ("its own recruiting channel" if o.posts_in_own_channel
@@ -772,7 +781,11 @@ def _second_round_post_card() -> dict:
         "run_machine": "Lucy 2",
         # Registry entry WITHOUT --post: the button can never post.
         "run_rerun_id": "raf_daily_update",
-        "daily_runs": max(1, len(offs)),
+        # The 5 PM wrapper's offices only: a text-group office (Cody) runs
+        # off Lucy 1's 3:45 clock and publishes no phase here, so counting it
+        # would keep the pill from ever going green.
+        "daily_runs": max(1, len([o for o in offs
+                                  if not getattr(o, "text_group", "")])),
         "phase_runs": True,
         "schedule": {
             "frequency": "weekly",

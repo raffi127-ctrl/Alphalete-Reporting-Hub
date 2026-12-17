@@ -42,6 +42,16 @@ def main(argv=None) -> int:
         mc.enqueue("rerun", args, by="recruiting_day_texts dispatch")
         RUN._log("queued: rerun " + args + " (routing picks the Lucy)")
         queued += 1
+    # SAME CLOCK, ONE MORE TEXT (2026-12-17): the Daily Update for an office
+    # whose leaders have no Slack room of their own goes to its text group at
+    # ~4 PM its time (raf_daily_update/text_group.py -- Cody's ASC A-Players).
+    # Never allowed to stop the day texts above.
+    try:
+        from automations.raf_daily_update import text_group as TG
+        queued += TG.dispatch(dry_run=a.dry_run, log=RUN._log)
+    except Exception as e:  # noqa: BLE001
+        RUN._log("daily update text dispatch failed: %s: %s"
+                 % (type(e).__name__, e))
     if not queued:
         RUN._log("dispatch: no live office due right now")
     return 0
