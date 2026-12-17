@@ -120,6 +120,8 @@ def _messages_since(token: str, ext_id: str, day: dt.date) -> List[dict]:
 
 # The texts Lucy sends on her own, by their opening words.
 TEMPLATES = (
+    ("shipped text (rc_shipped_text)", "make sure someone is home or they won't drop off"),
+    ("shipped text, Spanish (rc_shipped_text)", "asegúrese de que haya alguien en casa"),
     ("delivered text (rc_delivered_text)",
      "i see that your device(s) have been delivered"),
     ("delivered text, Spanish (rc_delivered_text)",

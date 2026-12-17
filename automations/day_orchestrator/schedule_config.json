@@ -6771,6 +6771,48 @@
     "report_id": "rc_delivered_text"
    }
   },
+  "rc_shipped_text": {
+   "_note": "Carlos 2026-12-17: 'when we see the phones have shipped can we send a text message to the customer on the primary line with the rep on the group text saying: Hey \"cx name\", your phones shipped already! please check this tracking number and make sure someone is home or they won't drop off the phone! if you need help let us know / Tracking Number'. Reads the NDS Order Log tab right after the AT&T/carrier check (Shipping Status + Tracking Number); one group text per order, once per tracking number ever (rc-shipped-sent.json on Lucy 2). SIM-only (BYOD) packages, returns, failed attempts and DO NOT TEXT customers are left out. `lucy rerun rc_shipped_text --dry-run` previews to the 'Shipped Preview' tab.",
+   "_base_args_note": "The WRAPPER passes --live; --dry-run always wins.",
+   "order": 11.61,
+   "on_scheduler": true,
+   "display_name": "Shipped-phone text with tracking number (Taylor's line, group with rep)",
+   "machine": "Lucy 2",
+   "source_type": "api",
+   "data_sources": [],
+   "command": [
+    "automations.rc_contact_sync.shipped"
+   ],
+   "base_args": [
+    "--live",
+    "--start",
+    "2026-12-18"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "not_before": "07:00"
+   },
+   "_weekdays_note": "Mon-Sat, like nds_att_order_status: without that morning's carrier check there is nothing new to text.",
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "after": [
+    "nds_att_order_status",
+    "rc_delivered_text"
+   ],
+   "timeout_minutes": 20,
+   "verify": {
+    "type": "manifest",
+    "report_id": "rc_shipped_text"
+   }
+  },
   "rc_unread_sweep": {
    "_note": "Carlos 2026-11-09: 'the messages need to be put on unread if we haven't responded to them' ... 'Yes, daily'. Every morning after the delivered texts: re-scrub every thread on Taylor's line since 30 days back, and set every customer text we have not answered back to Unread in RingCentral (needs the EditMessages scope, added 11/9). The full breakdown lands on the control sheet's 'RC Inbox' tab. Separate from rc_inbox on purpose: rerun APPENDS base_args, so `lucy rerun rc_inbox --customer X` must stay free of --all/--mark-unread.",
    "close_on": "exit_zero",

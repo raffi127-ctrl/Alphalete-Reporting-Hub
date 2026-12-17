@@ -346,12 +346,43 @@ def fill_no(ws, header: Sequence[str], rows: Sequence[Sequence[str]],
     return len(done)
 
 
+def rep_numbers(book: List[dict], targets: Sequence[Dict], log=print) -> Dict[str, str]:
+    """{rep: phone} for the targets' reps, the way the wrap-up finds them:
+    Taylor's book, then the alphaletegp Google contacts, then the Daily
+    Update. A rep nobody can place is simply absent."""
+    from automations.rc_contact_sync import wrapup
+    rep_names = sorted({t["rep"] for t in targets if t["rep"]})
+    reps = wrapup.resolve_reps(book, rep_names, log=log)
+    for source, resolver in (("alphaletegp contacts", wrapup.resolve_reps_google),
+                             ("Vantura Daily Update", wrapup.resolve_reps_daily_update)):
+        unresolved = [r for r in rep_names if r not in reps]
+        if not unresolved:
+            break
+        try:
+            for rep, phone in resolver(unresolved, log=log).items():
+                reps.setdefault(rep, phone)
+                log("  rep %r resolved via %s" % (rep, source))
+        except Exception as e:  # noqa: BLE001
+            log("  (%s lookup failed: %s: %s)" % (source, type(e).__name__, str(e)[:160]))
+    return reps
+
+
+def taylor_number(token: str, log=print) -> str:
+    from automations.rc_contact_sync import wrapup
+    try:
+        return RC.sender_number(token)
+    except RC.RCError as e:
+        log("phone-number endpoint unavailable (%s) — using the canvas's %s"
+            % (str(e)[:80], wrapup.TAYLOR_SMS_NUMBER))
+        return wrapup.TAYLOR_SMS_NUMBER
+
+
 # --- the run -----------------------------------------------------------------------
 
 def run(*, live: bool = False, limit: Optional[int] = None,
         today: Optional[dt.date] = None, mark_only: bool = False, log=print) -> int:
     from automations.nds_metrics.order_log_tab import TAB, VANTURA_SHEET_ID
-    from automations.rc_contact_sync import guest, wrapup
+    from automations.rc_contact_sync import guest
     from automations.recruiting_report.fill import _retry, open_by_key
 
     today = today or dt.date.today()
@@ -417,25 +448,8 @@ def run(*, live: bool = False, limit: Optional[int] = None,
     me = RC.identity(info)
     RC.assert_identity(me, creds.get("expected_owner_id") or C.RC_OWNER_ID)
     book = RC.address_book(token, str(creds["contacts_extension_id"]))
-    rep_names = sorted({t["rep"] for t in targets if t["rep"]})
-    reps = wrapup.resolve_reps(book, rep_names, log=log)
-    for source, resolver in (("alphaletegp contacts", wrapup.resolve_reps_google),
-                             ("Vantura Daily Update", wrapup.resolve_reps_daily_update)):
-        unresolved = [r for r in rep_names if r not in reps]
-        if not unresolved:
-            break
-        try:
-            for rep, phone in resolver(unresolved, log=log).items():
-                reps.setdefault(rep, phone)
-                log("  rep %r resolved via %s" % (rep, source))
-        except Exception as e:  # noqa: BLE001
-            log("  (%s lookup failed: %s: %s)" % (source, type(e).__name__, str(e)[:160]))
-    try:
-        from_number = RC.sender_number(token)
-    except RC.RCError as e:
-        from_number = wrapup.TAYLOR_SMS_NUMBER
-        log("phone-number endpoint unavailable (%s) — using the canvas's %s"
-            % (str(e)[:80], from_number))
+    reps = rep_numbers(book, targets, log=log)
+    from_number = taylor_number(token, log=log)
     log("sending from %s (Taylor's line)" % from_number)
     # Carlos 2026-11-29: "read messages with the customer to see if a convo is
     # going on ... it would be weird to get that now" -- the check-ins' rule
@@ -526,9 +540,13 @@ def run(*, live: bool = False, limit: Optional[int] = None,
 
 
 def _manifest(failed: List[str], *, dry_run: bool, note: str = "") -> None:
+    _rm_manifest(REPORT_ID, failed, dry_run=dry_run, note=note)
+
+
+def _rm_manifest(report_id: str, failed: List[str], *, dry_run: bool, note: str = "") -> None:
     try:
         from automations.shared import run_manifest as _rm
-        _rm.write_manifest(REPORT_ID, failed=failed, kind="part", note=note, dry_run=dry_run)
+        _rm.write_manifest(report_id, failed=failed, kind="part", note=note, dry_run=dry_run)
     except Exception as e:  # noqa: BLE001
         print("  (manifest not written: %s: %s)" % (type(e).__name__, str(e)[:120]))
 
