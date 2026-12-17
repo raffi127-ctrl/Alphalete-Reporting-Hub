@@ -2507,7 +2507,7 @@ def add_rep(sheet_id, name, log=print):
             {"range": f"{PL['Guarantee']}{i}:{PL['Training Bonus']}{i}",
              "values": [[""] * (PC["Training Bonus"] - PC["Guarantee"] + 1)]},
             {"range": f"{PL['Extra Bonus']}{i}", "values": [[""]]},
-            {"range": f"{PL['Bonus']}{i}", "values": [[""]]},
+            {"range": f"{PL[PARTNER_BONUS]}{i}", "values": [[""]]},
             {"range": f"{get_column_letter(AUTO_COL)}{i}",
              "values": [[_auto_json(name, leader, lvl if leader else pct,
                                     lost_val(lost) if leader else None, manual=True)]]}]
