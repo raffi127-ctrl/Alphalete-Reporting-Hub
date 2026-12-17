@@ -104,6 +104,10 @@ def _find_col(row, label: str) -> Optional[int]:
     return None
 
 
+#: Rows read per week tab -- generous on purpose (see load).
+READ_ROWS = 400
+
+
 def load(spreadsheet, sundays: List[dt.date] = None,
          year: int = 2026) -> Dict[str, Rep]:
     """{join key: Rep} merged across the requested week tabs (default: all)."""
@@ -117,7 +121,11 @@ def load(spreadsheet, sundays: List[dt.date] = None,
             "no 'Sales Board WE m.d' tabs found — check the sales board "
             "workbook ID and that the weekly tabs still use that name.")
 
-    ranges = [f"'{t}'!A1:DZ140" for _d, t in tabs]
+    # Read well past TOTALS: the roster block grows with the team. A fixed
+    # 140-row read stopped short on 12/17 ('Sales Board WE 12.13': 135 reps +
+    # spare rows put TOTALS on row 145) and the whole run refused. The loop
+    # below stops at TOTALS, so the extra rows are never read as reps.
+    ranges = [f"'{t}'!A1:DZ{READ_ROWS}" for _d, t in tabs]
     res = _retry(spreadsheet.values_batch_get, ranges)
 
     reps: Dict[str, Rep] = {}
