@@ -251,16 +251,35 @@ CHROME_DIR="$HOME/Library/Application Support/Google/Chrome/$CHROME_PROFILE"
 # so every check looked in an empty "Reception" folder and said "not done").
 # Whichever profile is signed in as the reception email wins; checks, pins,
 # the All in One and newly opened pages all follow it.
+# Which Google accounts a Chrome profile is signed in to, read PROPERLY.
+# Joseph Logan's admin run (2026-12-17): Chrome was signed in as reception but
+# Lucy said it wasn't -- the old grep cut Chrome's account list at the first
+# "]", and newer Chrome nests lists inside each account, so the email could
+# fall past the cut. Now: Chrome's own profile list (Local State) plus every
+# account in the profile's Preferences, compared the way Gmail does (gnorm).
+_profile_has_email() {   # profile-dir  email -> 0 if that profile is signed in as email
+  perl -MJSON::PP -e '
+    sub g { my $e=lc(shift//""); if ($e =~ /^([^@+]*)(\+[^@]*)?\@(gmail|googlemail)\.com$/) { my $l=$1; $l=~s/\.//g; $e="$l\@gmail.com" } $e }
+    my ($dir,$want)=@ARGV; $want=g($want); my @seen;
+    my $rd=sub { local $/; open my $f,"<",$_[0] or return {}; my $d=eval{decode_json(<$f>)}; ref $d eq "HASH" ? $d : {} };
+    my $p=$rd->("$dir/Preferences");
+    push @seen, map { $_->{email} } @{ $p->{account_info} || [] };
+    push @seen, $p->{google}{services}{last_username}, $p->{google}{services}{last_signed_in_username};
+    (my $base=$dir) =~ s{/[^/]+$}{}; (my $name=$dir) =~ s{.*/}{};
+    my $ls=$rd->("$base/Local State"); my $ic=$ls->{profile}{info_cache}{$name} || {};
+    push @seen, $ic->{user_name};
+    for (@seen) { exit 0 if defined && g($_) eq $want } exit 1' "$1" "$2" 2>/dev/null
+}
 use_reception_profile() {
   [ -n "$CHROME_EMAIL" ] || return 0
   local base="$HOME/Library/Application Support/Google/Chrome" d
   for d in "$base"/*/; do
     d="${d%/}"
     [ -f "$d/Preferences" ] || continue
-    if grep -o '"account_info":\[[^]]*\]' "$d/Preferences" 2>/dev/null | grep -qi "\"email\":\"$CHROME_EMAIL\""; then
+    if _profile_has_email "$d" "$CHROME_EMAIL"; then
       if [ "$CHROME_DIR" != "$d" ]; then
         CHROME_DIR="$d"; CHROME_PROFILE="${d##*/}"
-        echo "  (Chrome profile signed in as reception: $CHROME_PROFILE)"
+        echo "  (Chrome profile signed in as $CHROME_EMAIL: $CHROME_PROFILE)"
       fi
       return 0
     fi
@@ -816,8 +835,8 @@ chk_apple_any() {
   printf "No Apple account is signed in.\n\nIn System Settings, click “Sign in” (top left)."
 }
 chk_chrome() {   # signed in to Chrome as reception (newer Chrome has no separate sync switch)
-  local f="$CHROME_DIR/Preferences"
-  grep -o '"account_info":\[[^]]*\]' "$f" 2>/dev/null | grep -qi "\"email\":\"$CHROME_EMAIL\"" && return
+  use_reception_profile >/dev/null
+  _profile_has_email "$CHROME_DIR" "$CHROME_EMAIL" && return
   printf "Chrome isn't signed in as:\n%s\n\nClick your picture at the top right of Chrome.\nSign in with that email." "$CHROME_EMAIL"
 }
 chk_slack() {
@@ -1643,7 +1662,7 @@ if [ "$ROLE" = reception ]; then ok "Code forwarding: set up on the ICD's laptop
 if [ "$ROLE" = owner ]; then WHOSE="your"; else WHOSE="${ICD_NAME:-the ICD}'s"; fi
 OWNER_EMAIL="$(one_email "$(recall OWNER_EMAIL)")"
 if [ -z "$OWNER_EMAIL" ]; then
-  OWNER_EMAIL="$(ask_email "Next: ${WHOSE} Sara+, Sterling and OwnerVille login codes will go to reception.
+  OWNER_EMAIL="$(ask_email "Next: ${WHOSE} Sara+ and Sterling login codes will go to reception.
 
 What email address is ${WHOSE} Sara+ account set up with?" "")"
   remember OWNER_EMAIL "$OWNER_EMAIL"
@@ -1676,8 +1695,7 @@ F_RECEPTION="$OUT/Gmail-Filters-1-Reception.xml"
 F_LUCY="$OUT/Gmail-Filters-2-Lucy-Background-Checks.xml"
 write_filters "$F_RECEPTION" \
   "security.info@saraplus.com||$RECEPTION_EMAIL" \
-  "$STERLING|Authentication Request|$RECEPTION_EMAIL" \
-  "noreply@ownerville.com|Your Account Verification Code|$RECEPTION_EMAIL"
+  "$STERLING|Authentication Request|$RECEPTION_EMAIL"
 write_filters "$F_LUCY" "$STERLING||$LUCY_BG_INBOX"
 
 # ONE Google "Allow" covers this step and the next: Lucy checks the
@@ -1722,8 +1740,7 @@ Approve the forwarding:
   if is_done fwd_reception_confirmed || [ $DRY_RUN = 1 ]; then
     if make_filters "$RECEPTION_EMAIL" \
          "security.info@saraplus.com||Sara+ codes" \
-         "$STERLING|Authentication Request|Sterling codes" \
-         "noreply@ownerville.com|Your Account Verification Code|OwnerVille codes"; then
+         "$STERLING|Authentication Request|Sterling codes"; then
       mark_done filters_reception
     else
       open_chrome "$(owner_gmail settings/filters)"
@@ -1734,11 +1751,10 @@ Approve the forwarding:
 Gmail-Filters-1-Reception
 3. Click “Open file”. Then “Create filters”." "Owner's Gmail forwards Sara+, Sterling and OwnerVille login codes to reception"
     fi
-    verify filters_reception "Gmail forwards login codes to reception (forwarding approved, 3 filters)" \
+    verify filters_reception "Gmail forwards login codes to reception (forwarding approved, 2 filters)" \
       chk_gmail_setup "$OWNER_EMAIL" "$RECEPTION_EMAIL" \
       "security.info@saraplus.com||Sara+ codes" \
-      "$STERLING|Authentication Request|Sterling codes" \
-      "noreply@ownerville.com|Your Account Verification Code|OwnerVille codes"
+      "$STERLING|Authentication Request|Sterling codes"
   fi
 fi
 
@@ -1746,6 +1762,14 @@ fi
 }
 step_9() {
 section "Send background checks to Lucy"
+# Only for offices doing background checks through Lucy -- Raf's select group
+# (Megan/Maud, 2026-12-17). Asked once; default is to skip.
+if [ $DRY_RUN = 0 ] && [ -z "$(recall LUCY_BG)" ]; then
+  if [ "$(_dialog "Step $N of $TOTAL — $TITLE" "Does this office send background checks through Lucy?
+(Only some offices do. Not sure? Ask the launch team.)" "Yes,No" "No")" = "Yes" ]; then remember LUCY_BG yes; else remember LUCY_BG no; fi
+  _backing && return 0
+fi
+if [ $DRY_RUN = 0 ] && [ "$(recall LUCY_BG)" != yes ]; then ok "Background checks to Lucy: not used by this office"; gmail_done; return 0; fi
 if [ "$ROLE" = reception ]; then ok "Background-check forwarding: set up on the ICD's laptop"; return 0; fi
 if [ "$(recall NO_ICD_GMAIL)" = 1 ]; then ok "Background-check forwarding: left for the launch team (no access to the ICD's Gmail)"; gmail_done; return 0; fi
 # Everything from Sterling also goes to Lucy's inbox, so each new start's BG
