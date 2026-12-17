@@ -50,7 +50,19 @@ def pick_number(found: Dict[str, List[str]]) -> Optional[str]:
     return nums[0] if nums else None
 
 
-def run(customer: str, text: str, *, live: bool = False, rep: str = "", log=print) -> int:
+def own_number(book: Sequence[dict], words: Sequence[str], to: str) -> Optional[str]:
+    """`to` when it is one of this customer's numbers in Taylor's book (main
+    or any "- Line N" contact), else None -- never a number off the street."""
+    from automations.rc_contact_sync import inbox
+    want = RC.norm_phone(to)
+    for c in inbox.matching_contacts(list(book), list(words)):
+        if want and want in inbox._contact_numbers(c):
+            return want
+    return None
+
+
+def run(customer: str, text: str, *, live: bool = False, rep: str = "", to_number: str = "",
+        log=print) -> int:
     text = (text or "").strip()
     if not text:
         log("nothing to send: --text is empty")
@@ -63,7 +75,11 @@ def run(customer: str, text: str, *, live: bool = False, rep: str = "", log=prin
     found = main_contacts(book, customer.split())
     for name, nums in found.items():
         log("contact: %s  %s" % (name, ", ".join(RC.e164(n) for n in nums)))
-    number = pick_number(found)
+    number = own_number(book, customer.split(), to_number) if to_number else pick_number(found)
+    if to_number and not number:
+        log("NOT SENT: that --to is not one of %r's numbers in Taylor's book" % customer)
+        print("=== done ===", flush=True)
+        return 1
     if not number:
         log("NOT SENT: %s" % ("no main contact matches %r in Taylor's book" % customer if not found
                               else "%d different people match %r -- name it more exactly" % (len(found), customer)))
@@ -101,9 +117,11 @@ def main(argv=None) -> int:
     ap.add_argument("--customer", required=True, help="the customer's name as in Taylor's contacts")
     ap.add_argument("--text", required=True, help="the message, exactly as it should read")
     ap.add_argument("--with-rep", default="", metavar="REP NAME", help="also include this rep (group thread)")
+    ap.add_argument("--to", default="", metavar="NUMBER",
+                    help="one of the customer's other numbers in the book (default: the main contact)")
     ap.add_argument("--live", action="store_true", help="send it (default: show who and what only)")
     a = ap.parse_args(argv)
-    return run(a.customer, a.text, live=a.live, rep=a.with_rep)
+    return run(a.customer, a.text, live=a.live, rep=a.with_rep, to_number=a.to)
 
 
 if __name__ == "__main__":

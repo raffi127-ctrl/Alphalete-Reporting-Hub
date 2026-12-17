@@ -19,6 +19,11 @@ class Pick(unittest.TestCase):
         self.assertIsNone(S.pick_number(S.main_contacts(BOOK, ["John"])))      # Coward and Smith
         self.assertIsNone(S.pick_number(S.main_contacts(BOOK, ["Nobody"])))
 
+    def test_to_must_be_one_of_the_customers_own_numbers(self):
+        self.assertTrue(S.own_number(BOOK, ["John", "Coward"], "972-222-5000").endswith("9722225000"))
+        self.assertIsNone(S.own_number(BOOK, ["John", "Coward"], "214-555-0000"))   # John Smith's
+        self.assertIsNone(S.own_number(BOOK, ["John", "Coward"], ""))
+
 
 if __name__ == "__main__":
     unittest.main()

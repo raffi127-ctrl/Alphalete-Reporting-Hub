@@ -744,6 +744,43 @@ def run_lines(since: dt.date, log=print) -> int:
     return 0
 
 
+def find_rows(msgs: List[dict], names: Dict[str, str], words: List[str]) -> List[str]:
+    """Every text WE typed (no template) that holds any of the words, oldest
+    first, with who it went to -- how Taylor usually words something."""
+    want = [w.lower() for w in words if w.strip()]
+    out = []
+    for m in sorted(msgs, key=lambda x: x.get("creationTime") or ""):
+        body = m.get("subject") or ""
+        if m.get("direction") == "Inbound" or not any(w in body.lower() for w in want):
+            continue
+        if not template_of(body).startswith("typed by"):
+            continue
+        to = [names.get(n) or RC.e164(n) for n in _recipients(m)]
+        out.append("%s  to %s  [%s]\n    %s" % (_when(m), " + ".join(to), m.get("messageStatus") or "?",
+                                             body.replace("\n", "\n    ")))
+    return out
+
+
+def run_find(words: List[str], since: dt.date, log=print) -> int:
+    """Carlos 2026-12-17: "look at the text taylor typically sends to
+    customers when they have a line disconnect". Read-only, to the tab."""
+    creds = C.rc_creds()
+    info = RC.token_info(creds)
+    token = info["access_token"]
+    RC.assert_identity(RC.identity(info), creds.get("expected_owner_id") or C.RC_OWNER_ID)
+    watch_token = RC.token(creds, jwt=creds["watch_jwt"]) if creds.get("watch_jwt") else token
+    names = name_map(RC.address_book(token, str(creds["contacts_extension_id"])))
+    msgs = _messages_since(watch_token, str(creds["watch_extension_id"]), since)
+    rows = find_rows(msgs, names, words)
+    head = "typed texts from Taylor's line since %s holding %s: %d of %d\n" % (
+        since, " / ".join(words), len(rows), len(msgs))
+    log(head.strip())
+    from automations.rc_contact_sync.status_probe import _upload_bytes
+    _upload_bytes((head + "\n".join(rows)).encode(), TAB, log=log)
+    print("=== done ===", flush=True)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         prog="rc_inbox",
@@ -771,6 +808,8 @@ def main(argv=None) -> int:
                          "we texted or called them back")
     ap.add_argument("--new-after", default=None, metavar="YYYY-MM-DD HH:MM",
                     help="with --replies-after: mark customers whose latest text is after this NEW")
+    ap.add_argument("--find", default="", metavar="WORD,WORD",
+                    help="every text typed from Taylor's line holding any of these words")
     ap.add_argument("--lines", action="store_true",
                     help="texts to/from main numbers vs the order's other lines, "
                          "+ how often the contact phone is not the ported number")
@@ -782,6 +821,8 @@ def main(argv=None) -> int:
         return run_replies(args.replies_after, args.new_after or "")
     since = (dt.date.fromisoformat(args.since) if args.since
              else dt.date.today() - dt.timedelta(days=30))
+    if args.find:
+        return run_find([w.replace("_", " ") for w in args.find.split(",")], since)
     if args.all:
         return run_all(since, mark_unread=args.mark_unread,
                        only=[w for w in args.only.split(",") if w.strip()])
