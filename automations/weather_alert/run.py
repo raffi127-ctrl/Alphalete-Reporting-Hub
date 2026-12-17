@@ -148,7 +148,7 @@ OFFICE_CITY = {
 # (Joseph, Christian) have no channel and are skipped.
 METRICS_CITY = {
     "atef": "denver",
-    "rashad": "lubbock", "hammad": "southfield", "salik": "southfield",
+    "rashad": "san_antonio", "hammad": "southfield", "salik": "southfield",
     "cody": "corpus_christi", "haytham": "austin", "trang": "san_antonio",
     "nii": "wilkes_barre", "jacob": "memphis",
     "jairo": "miami",           # Profits Management, Miami (305)
