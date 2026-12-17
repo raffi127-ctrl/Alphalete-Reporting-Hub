@@ -292,7 +292,10 @@ TAB_EXTRA = "Extra Payouts"            # Maud types NPA / Clawback / Other here
 TAB_CHECK = "Transfers to Check"
 NOT_REP_TABS = (TAB_EDITED, TAB_PAYOUT, TAB_RAW, OLD_TAB_RAW, TAB_RAW_SPECTRUM,
                 TAB_EXTRA, TAB_CHECK)
-EXTRA_TYPES = ("NPA", "Clawback")     # "Other" dropped (Maud 2026-11-24)
+EXTRA_TYPES = ("NPA", "Clawback", "Given to New Start")     # "Other" dropped (Maud 2026-11-24)
+#: "reduce Jay by $250" = he gives it to his new start (Maud 2026-12-17): comes
+#: OFF Final Pay (unlike NPA / Clawback) and shows on his tab, negative.
+GIVEN = "Given to New Start"
 EXTRA_ROWS = 150
 SOURCE_HEADER = "AT&T / Spectrum"
 APPS_HEADER = "App Last Week"         # Maud 2026-12-03
@@ -421,7 +424,7 @@ def _extra_row(e):
     """'Clawback - Movie': the reason right beside the type (Maud 11/24)."""
     typ, amt, note = e
     return (f"{typ} - {note}" if note else typ,
-            -abs(amt) if typ == "Clawback" else amt, "")
+            -abs(amt) if typ in ("Clawback", GIVEN) else amt, "")
 
 
 def top_spec(rep, show, cb, extras):
@@ -440,6 +443,8 @@ def top_spec(rep, show, cb, extras):
             rows += [(cl, ca, "") for cl, ca in cb]
         # rows that share a payout column are switched on by label
         on = show.get(label) if label in LABEL_SHOW else show.get(col)
+        if label == "Final Pay":                 # taken off Final Pay -> just above it
+            rows += [_extra_row(e) for e in extras if e[0] == GIVEN]
         if col in REP_SKIP or not on:
             continue
         if col == PL["Lost Leadership Pay"]:
@@ -476,6 +481,15 @@ def _extra_type(label):
     label = str(label or "")
     return next((t for t in EXTRA_TYPES
                  if label == t or label.startswith(t + " - ")), None)
+
+
+def final_pay_formula(i):
+    """Total Payout + Extra Bonus - Given to New Start (Extra Payouts)."""
+    X = f"'{TAB_EXTRA}'!"
+    tpc, xb = PL["Total Payout"], PL["Extra Bonus"]
+    given = f'SUMIFS({X}$C:$C,{X}$A:$A,$A{i},{X}$B:$B,"{GIVEN}")'
+    return (f'=IF(AND({tpc}{i}="",N({xb}{i})=0,{given}=0),"",'
+            f'N({tpc}{i})+N({xb}{i})-ABS({given}))')
 
 
 def _top_kind(r, label):
@@ -2083,8 +2097,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                     f'=IF(N({L_["Total Payout"]})>={mp:g},"",{mp:g}-N({L_["Total Payout"]}))')
         # Final Pay leaves NPA / Clawback out (Maud 2026-11-24)
         tpc, xb = L_["Total Payout"], L_["Extra Bonus"]
-        wr.cell(i, PC["Final Pay"], f'=IF(AND({tpc}="",N({xb})=0),"",'
-                f'N({tpc})+N({xb}))').number_format = MONEY
+        wr.cell(i, PC["Final Pay"], final_pay_formula(i)).number_format = MONEY
         results[name] = (pct if not lost else lpct, kind, note, lost, g_amt, base,
                          bonus[0] if bonus else None, gas, cb)
         if pay and kind != KIND_HELD and not note.startswith(NOTE_NOT_ON):
@@ -2880,7 +2893,7 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
                 # Final Pay shown when something sits around it (Maud 11/24)
                 # Final Pay = Total Payout + Extra Bonus: only shown when
                 # it's different (Maud 2026-12-03)
-                PL["Final Pay"]: _nz(v["Extra Bonus"]),
+                PL["Final Pay"]: _nz(v["Extra Bonus"]) or any(e[0] == GIVEN for e in extras.get(rep, [])),
                 "xb_label": _xb_label(v.get(PCT_BONUS))}
         cb = [(a, b) for a, b, _c in cur[1:top]
               if str(a).strip() and str(a) not in STD_LABELS
