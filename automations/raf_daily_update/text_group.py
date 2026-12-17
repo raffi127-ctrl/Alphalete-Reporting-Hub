@@ -9,8 +9,8 @@ his text group to be leaders only".
 SAME REPORT, DIFFERENT DOOR. run.py reads the day off ApplicantStream and
 draws the same picture it posts for every other office. For an office with
 `text_group` set (offices.py) that picture goes to the group instead of
-Slack, under a short text listing who accepted the position with their phone
-number -- the part Cody asked for, readable without opening the picture.
+Slack, under two lines of text: the day and how many accepted the position
+(Megan's wording, 2026-12-17). Who, their phone and start date are in the picture.
 
 HOW A DAY RUNS (the recruiting day texts' pattern, same clock):
   1. Lucy 1's recruiting-day-texts clock (its 6:30 PM CT tick, added for this)
@@ -58,39 +58,13 @@ def _log(m: str) -> None:
 
 # ------------------------------------------------------------------ text ---
 
-def pretty_phone(p: str) -> str:
-    d = "".join(ch for ch in str(p or "") if ch.isdigit())
-    if len(d) == 11 and d.startswith("1"):
-        d = d[1:]
-    if len(d) != 10:
-        return str(p or "").strip()
-    return "(%s) %s-%s" % (d[:3], d[3:6], d[6:])
-
-
 def body(rows: List[dict], day: dt.date) -> str:
-    """The message over the picture: who accepted, with their phone."""
-    hired = [r for h in L.hires_by_leader(rows).values() for r in h]
-    showed = sum(r["status"] != L.NO_SHOW for r in rows)
-    to_call = sum(r["status"] == L.TO_CALL for r in rows)
-    lines = ["Daily Update %d/%d — 2nd Rounds" % (day.month, day.day)]
-    if hired:
-        lines.append("Accepted the position (%d):" % len(hired))
-        for r in hired:
-            name = ("%s %s" % (r["first"], r["last"])).strip()
-            bits = [name, pretty_phone(r["phone"])]
-            if r.get("bob_date"):
-                bits.append("starts " + r["bob_date"])
-            leader = (r.get("int2") or "").split()
-            if leader:
-                bits.append(leader[0] + "'s hire")
-            lines.append("• " + " · ".join(b for b in bits if b))
-    else:
-        lines.append("No one has accepted the position yet today.")
-    tail = "%d showed · %d accepted" % (showed, len(hired))
-    if to_call:
-        tail += " · %d still to call" % to_call
-    lines.append(tail)
-    return "\n".join(lines)
+    """The two lines over the picture. Megan 2026-12-17, off the first
+    preview: "I don't need all this text" -- the names, phones and start dates
+    are in the picture, so the text is only the header and the count."""
+    hired = sum(r["status"] == L.BOB for r in rows)
+    return ("Daily Update %d/%d \u2014 2nd Rounds\nAccepted the position (%d):"
+            % (day.month, day.day, hired))
 
 
 # ----------------------------------------------------------------- clock ---

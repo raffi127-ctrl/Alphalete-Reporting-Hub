@@ -720,8 +720,8 @@ def _second_round_post_card() -> dict:
             at = local_time(o) + " his time"
             if o.text_live:
                 return (f"• **{o.owner}** (office {o.office_id}) — group text "
-                        f"to **{o.text_group}** (leaders only) at {at}: who "
-                        f"accepted + their phone, with the picture")
+                        f"to **{o.text_group}** (leaders only) at {at}: how "
+                        f"many accepted, with the picture (names + phones)")
             return (f"• **{o.owner}** (office {o.office_id}) — group text to "
                     f"**{o.text_group}** at {at}; **preview** in Megan's DM "
                     f"until her go")

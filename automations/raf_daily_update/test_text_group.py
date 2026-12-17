@@ -20,30 +20,23 @@ def row(first, last, status, phone="13615551234", int2="Anthony Ruiz",
 
 
 class Body(unittest.TestCase):
-    def test_lists_who_accepted_with_phone(self):
+    # Megan 2026-12-17: exactly these two lines, the picture carries the rest.
+    def test_two_lines_header_and_count(self):
         rows = [row("Jane", "Doe", L.BOB, bob_date="12/21"),
                 row("Sam", "Lee", L.DECLINED),
                 row("No", "Show", L.NO_SHOW)]
-        text = TG.body(rows, DAY)
-        self.assertIn("Daily Update 12/17", text)
-        self.assertIn("Accepted the position (1):", text)
-        self.assertIn("Jane Doe · (361) 555-1234 · starts 12/21 "
-                      "· Anthony's hire", text)
-        self.assertNotIn("Sam Lee", text)            # declined: picture only
-        self.assertIn("2 showed · 1 accepted", text)
+        self.assertEqual(TG.body(rows, DAY),
+                         "Daily Update 12/17 \u2014 2nd Rounds\n"
+                         "Accepted the position (1):")
 
-    def test_nobody_accepted_says_so(self):
-        text = TG.body([row("Sam", "Lee", L.DECLINED)], DAY)
-        self.assertIn("No one has accepted the position yet today.", text)
+    def test_no_names_or_phones_in_the_text(self):
+        text = TG.body([row("Jane", "Doe", L.BOB)], DAY)
+        self.assertNotIn("Jane", text)
+        self.assertNotIn("555", text)
 
-    def test_still_to_call_is_counted(self):
-        text = TG.body([row("A", "B", L.TO_CALL)], DAY)
-        self.assertIn("1 still to call", text)
-
-    def test_pretty_phone(self):
-        self.assertEqual(TG.pretty_phone("13615551234"), "(361) 555-1234")
-        self.assertEqual(TG.pretty_phone("3615551234"), "(361) 555-1234")
-        self.assertEqual(TG.pretty_phone("555"), "555")
+    def test_nobody_accepted_is_a_zero(self):
+        self.assertTrue(TG.body([row("Sam", "Lee", L.DECLINED)], DAY)
+                        .endswith("Accepted the position (0):"))
 
 
 class Clock(unittest.TestCase):
