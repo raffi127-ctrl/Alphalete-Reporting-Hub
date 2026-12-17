@@ -19,6 +19,14 @@ Raf Loom 2026-11-28 ("Calculating Sales Needed for 1.5% Target", built on his
 plus a new column right after the penetration rate:
   Current sales - 1.5% or above sales needed   = Total Current Sales - that
 colored red/yellow/green the same as the row's penetration rate.
+
+Raf Slack 2026-12-17 (#admin-staff-local-office, "ATT leads" thread) -- two
+columns he typed onto his Line Up himself, right before the 1.5% column:
+  sales needed for 0.06%      = Fiber doors * 0.6%
+  Current sales minues 0.06%  = that - Total Current Sales   (+ = still short)
+His headers say 0.06% (and "minues"); the math is 0.6%. Matched loosely so a
+fixed spelling still matches. Lucy only fills an empty cell (new zip rows,
+next week's tab); his own formulas are never touched. No colors.
 """
 from __future__ import annotations
 
@@ -47,6 +55,8 @@ H_PCT = "current penetration rate"
 H_NEED1 = "sales needed to be 1%+ over 17 weeks"
 H_NEED15 = "sales needed to be 1.5%+ over 17 weeks"
 H_GAP15 = "current sales - 1.5% or above sales needed"
+H_NEED06 = re.compile(r"^sales needed for 0?\.0?6 ?%$")
+H_GAP06 = re.compile(r"^current sales minu?e?s 0?\.0?6 ?%$")
 # sheet header -> crosstab field key
 FIELDS = {
     H_PCT: "pct",
@@ -175,8 +185,13 @@ def layout(values: List[List[str]]) -> Optional[dict]:
                 "doors": h.index(H_DOORS) if H_DOORS in h else None,
                 "need1": h.index(H_NEED1) if H_NEED1 in h else None,
                 "need15": h.index(H_NEED15) if H_NEED15 in h else None,
-                "gap15": h.index(H_GAP15) if H_GAP15 in h else None}
+                "gap15": h.index(H_GAP15) if H_GAP15 in h else None,
+                "need06": _find(h, H_NEED06), "gap06": _find(h, H_GAP06)}
     return None
+
+
+def _find(h: List[str], pat) -> Optional[int]:
+    return next((c for c, x in enumerate(h) if pat.match(x)), None)
 
 
 def a1(row0: int, col0: int) -> str:
@@ -237,8 +252,8 @@ def _stale(f: str) -> bool:
 
 
 def _need15_writes(formulas: List[List[str]], lay: dict, r: int) -> List[dict]:
-    """1.5% columns on one row (zip or Total). A hand-typed number or any other
-    formula is kept."""
+    """1.5% and 0.6% columns on one row (zip or Total). A hand-typed number or
+    any other formula is kept."""
     out = []
     n15, gap, doors = lay.get("need15"), lay.get("gap15"), lay.get("doors")
     sales = lay["cols"].get("sales")
@@ -247,6 +262,14 @@ def _need15_writes(formulas: List[List[str]], lay: dict, r: int) -> List[dict]:
     if gap is not None and n15 is not None and sales is not None             and _stale(_cell(formulas, r, gap)):
         out.append({"range": a1(r, gap),
                     "values": [["=%s-%s" % (a1(r, sales), a1(r, n15))]]})
+    # Raf 12/17: 0.6% columns, his exact formulas.
+    n06, gap06 = lay.get("need06"), lay.get("gap06")
+    if n06 is not None and doors is not None and _stale(_cell(formulas, r, n06)):
+        out.append({"range": a1(r, n06), "values": [["=%s*0.6%%" % a1(r, doors)]]})
+    if gap06 is not None and n06 is not None and sales is not None \
+            and _stale(_cell(formulas, r, gap06)):
+        out.append({"range": a1(r, gap06),
+                    "values": [["=%s-%s" % (a1(r, n06), a1(r, sales))]]})
     return out
 
 

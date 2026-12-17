@@ -20,15 +20,46 @@ class BlockTest(unittest.TestCase):
         self.assertEqual([g[2][1], g[3][1]], ["75002", "75001"])    # most leads first
         self.assertEqual(g[2][0], "Allen, TX")
         self.assertEqual(g[2][3], "2.00%")
-        self.assertEqual(g[2][4], "=Q3-P3")                        # sales - needed 1.5%
-        self.assertEqual(g[2][5], "=M3*1.5%")                      # leads column = col+2 = M
+        self.assertEqual(g[2][4], "=S3-R3")                        # sales - needed 1.5%
+        self.assertEqual(g[2][5], "=M3*0.6%")                      # Raf 12/17: leads * 0.6%
+        self.assertEqual(g[2][6], "=P3-S3")                        # needed 0.6% - sales
+        self.assertEqual(g[2][7], "=M3*1.5%")                      # leads column = col+2 = M
+        self.assertEqual(g[2][8], 6)                               # Total Current Sales
         self.assertEqual(total, 4)
         self.assertEqual(g[4][0], "Total")
         self.assertEqual(g[4][2], "=SUM(M3:M4)")
-        self.assertEqual(g[4][9], "=MIN(T3:T4)")
-        self.assertEqual(g[4][5], "=M5*1.5%")
+        self.assertEqual(g[4][5], "=M5*0.6%")
+        self.assertEqual(g[4][6], "=P5-S5")
+        self.assertEqual(g[4][7], "=M5*1.5%")
+        self.assertEqual(g[4][8], "=SUM(S3:S4)")
+        self.assertEqual(g[4][11], "=MIN(V3:V4)")
         self.assertEqual(g[4][3], "1.75%")                         # 7 sales / 400 leads
         self.assertTrue(all(len(r) == block.WIDTH for r in g))
+
+    def test_old_10_wide_block_grows_in_place(self):
+        # Before 12/17 the block was 10 wide; with room on its right it stays put.
+        r0 = ["x", "", "", "", block.title("Cody Cannon")] + [""] * 9
+        r1 = ["x", "", "", ""] + ["h"] * 10
+        vals = [r0, r1, ["x", "", "", ""] + ["1"] * 10]
+        p = block.place(vals, vals, "Cody Cannon")
+        self.assertEqual((p["col"], p["old_col"], p["old_width"]), (4, 4, 10))
+
+    def test_shared_line_up_left_block_grows_right_one_slides(self):
+        # 12/17: Hammad (old 10-wide at F) and Salik (at S) on one Line Up,
+        # GAP between them. Hammad grows in place; Salik then slides right.
+        def blk(owner, at, width, rows):
+            for i, (r, x) in enumerate(zip(rows, [block.title(owner), "h", "1"])):
+                r += [""] * (at - len(r)) + [x] + [x if i else ""] * (width - 1)
+        vals = [["x", "x"], ["x", "x"], ["x", "x"]]
+        blk("Hammad Haque", 2 + block.GAP, 10, vals)
+        blk("Salik Mallick", 2 + block.GAP + 10 + block.GAP, 10, vals)
+        p = block.place(vals, vals, "Hammad Haque")
+        self.assertEqual((p["col"], p["old_col"]), (5, 5))
+        after = [["x", "x"], ["x", "x"], ["x", "x"]]
+        blk("Hammad Haque", 5, 12, after)
+        blk("Salik Mallick", 18, 10, after)
+        p = block.place(after, after, "Salik Mallick")
+        self.assertEqual((p["old_col"], p["col"]), (18, 5 + 12 + block.GAP))
 
     def test_city_state(self):
         self.assertEqual(block.city_state("48066"), "Roseville, MI")

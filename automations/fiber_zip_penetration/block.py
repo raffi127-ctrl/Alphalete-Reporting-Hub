@@ -10,6 +10,7 @@ everything on their Line Up (GAP blank columns in between) and owns it:
             (merged across the block, blue band)
     row 2   City, State | Zip Code | Fiber Leads | Current Penetration Rate |
             Current sales - 1.5% or above sales needed |
+            Sales needed for 0.6% | Sales needed for 0.6% minus Current sales |
             Sales needed to be 1.5%+ Over 17 weeks | Total Current Sales |
             Sales Needed to be at 2% Over 17 wks |
             Expected Fiber Sales over 17 wks for 2% | Days since last Sale
@@ -27,6 +28,12 @@ other boards". City comes from zip_city.csv (GeoNames US postal codes, CC BY
 4.0, www.geonames.org); a zip it doesn't know shows Tableau's 'Zip State' only.
 A block sitting closer than GAP columns to whatever is on its left moves by
 itself (its old cells + colors cleared first, inside the old block only).
+
+Raf Slack 2026-12-17: the two 0.6% columns from his own table (core.py), in
+the same place (right before the 1.5% column). Like the 1.5% columns, the
+block has no Fiber doors, so 0.6% is of Fiber Leads. The block went 10 -> 12
+wide; an old 10-wide block grows in place (or moves right if that would put
+it closer than GAP to the next thing on its right).
 """
 from __future__ import annotations
 
@@ -36,20 +43,24 @@ from typing import Dict, Iterator, List, Optional, Tuple
 
 from automations.fiber_zip_penetration.core import a1, norm
 
-WIDTH = 10
+WIDTH = 12
 GAP = 3                 # blank columns between the owner's board and the block
 # Raf Loom 11/28 + Eve "roll out" 11/30: 1.5% goal (no /17) + the gap column,
 # same as Raf's own table. The block has no Fiber doors, so 1.5% is of Fiber Leads.
 HEADERS = ["City, State", "Zip Code", "Fiber Leads", "Current Penetration Rate",
            "Current sales - 1.5% or above sales needed",
+           "Sales needed for 0.6%", "Sales needed for 0.6% minus Current sales",
            "Sales needed to be 1.5%+ Over 17 weeks", "Total Current Sales",
            "Sales Needed to be at 2% Over 17 wks",
            "Expected Fiber Sales over 17 wks for 2%", "Days since last Sale"]
 LEADS_OFFSET = 2
 PCT_OFFSET = 3          # Current Penetration Rate = 4th column of the block
 GAP15_OFFSET = 4        # Current sales - 1.5% (colored like the row's rate)
-NEED15_OFFSET = 5
-SALES_OFFSET = 6
+NEED06_OFFSET = 5       # Raf 12/17: Fiber Leads * 0.6%
+GAP06_OFFSET = 6        # Raf 12/17: that - Total Current Sales (+ = still short)
+NEED15_OFFSET = 7
+SALES_OFFSET = 8
+NEEDED_OFFSET, EXPECTED_OFFSET, DAYS_OFFSET = 9, 10, 11
 TITLE_TAIL = " - Fiber Zip Penetration (SCI level, Tableau) - Lucy updates daily"
 ZIP_CITY_CSV = Path(__file__).with_name("zip_city.csv")
 _ZIP_CITY: Dict[str, Tuple[str, str]] = {}
@@ -116,11 +127,25 @@ def block_rows_in_use(values: List[List[str]], col: int, width: int = WIDTH) -> 
     return n
 
 
+def _lucy_cols(values: List[List[str]], skip: range = range(0)) -> set:
+    """Columns covered by any Lucy zip block (row-1 title), except `skip`."""
+    tail = norm(TITLE_TAIL)
+    row = values[0] if values else []
+    out: set = set()
+    for c, x in enumerate(row):
+        if c not in skip and norm(x).endswith(tail):
+            out.update(range(c, c + block_width(values, c)))
+    return out
+
+
 def place(values: List[List[str]], formulas: List[List[str]], owner: str) -> dict:
     """Where the block goes: GAP blank columns right of whatever is on its left.
     Returns {col, old_col, old_width, old_rows}; old_col None = brand new.
     If that spot (plus GAP to its right) holds anything that isn't this block --
-    e.g. the next owner's block on a shared Line Up -- it goes to the far right."""
+    e.g. the next owner's block on a shared Line Up -- it goes to the far right.
+    Exception: another LUCY block in just the GAP on the right (12/17, Hammad's
+    block growing 10 -> 12 next to Salik's) -- this one stays, and that block
+    slides right by itself when its turn comes (it keeps GAP from its left)."""
     old = find_block(values, owner)
     if old is None:
         last = last_used_col(values, formulas)
@@ -131,7 +156,11 @@ def place(values: List[List[str]], formulas: List[List[str]], owner: str) -> dic
     left = last_used_col(values, formulas, before=old)
     want = 0 if left < 0 else left + 1 + GAP
     spot = range(want, want + WIDTH + GAP)
-    if any(c in spot for c in _used_cols(values, formulas, mine)):
+    others = _lucy_cols(values, mine)
+
+    def blocked(c: int) -> bool:
+        return c in spot and not (c >= want + WIDTH and c in others)
+    if any(blocked(c) for c in _used_cols(values, formulas, mine)):
         want = last_used_col(values, formulas, mine) + 1 + GAP
     return {"col": want, "old_col": old, "old_width": ow,
             "old_rows": block_rows_in_use(values, old, ow)}
@@ -148,6 +177,13 @@ def rows_for(data: Dict[str, dict]) -> List[Tuple[str, dict]]:
     return sorted(data.items(), key=lambda kv: (-(kv[1].get("leads") or 0), kv[0]))
 
 
+def _need06(r: int, col: int) -> List[str]:
+    """Raf's 0.6% pair on one row: Fiber Leads * 0.6%, then that - sales."""
+    need = a1(r, col + NEED06_OFFSET)
+    return ["=%s*0.6%%" % a1(r, col + LEADS_OFFSET),
+            "=%s-%s" % (need, a1(r, col + SALES_OFFSET))]
+
+
 def grid(owner: str, data: Dict[str, dict], col: int, old_rows: int) -> Tuple[List[List[object]], int]:
     """The full block as a 2-D list starting at row 1 / `col`, padded with blanks
     down to `old_rows` so leftovers of a longer list get wiped. Returns
@@ -160,6 +196,7 @@ def grid(owner: str, data: Dict[str, dict], col: int, old_rows: int) -> Tuple[Li
         out.append([city_state(z, rec.get("state", "")), z, _n(rec.get("leads")),
                     "" if pct is None else "%.2f%%" % (pct * 100),
                     "=%s-%s" % (a1(r, col + SALES_OFFSET), a1(r, col + NEED15_OFFSET)),
+                    *_need06(r, col),
                     "=%s*1.5%%" % a1(r, col + LEADS_OFFSET),
                     _n(rec.get("sales")), _n(rec.get("needed")),
                     _n(rec.get("expected")), _n(rec.get("days"))])
@@ -173,8 +210,10 @@ def grid(owner: str, data: Dict[str, dict], col: int, old_rows: int) -> Tuple[Li
         out.append(["Total", "", rng(LEADS_OFFSET, "SUM"),
                     "%.2f%%" % (100.0 * sales / leads) if leads else "",
                     "=%s-%s" % (a1(total, col + SALES_OFFSET), a1(total, col + NEED15_OFFSET)),
+                    *_need06(total, col),
                     "=%s*1.5%%" % a1(total, col + LEADS_OFFSET),
-                    rng(6, "SUM"), rng(7, "SUM"), rng(8, "SUM"), rng(9, "MIN")])
+                    rng(SALES_OFFSET, "SUM"), rng(NEEDED_OFFSET, "SUM"),
+                    rng(EXPECTED_OFFSET, "SUM"), rng(DAYS_OFFSET, "MIN")])
     while len(out) < old_rows:
         out.append([""] * WIDTH)
     return out, total
@@ -217,8 +256,10 @@ WHITE = {"red": 1.0, "green": 1.0, "blue": 1.0}
 BLACK = {"red": 0.0, "green": 0.0, "blue": 0.0}
 COL_WIDTHS = [150, 80] + [110] * (WIDTH - 2)            # pixels: City, Zip, numbers
 NUMBER_FORMATS = ((LEADS_OFFSET, "NUMBER", "#,##0"), (PCT_OFFSET, "PERCENT", "0.00%"),
-                  (4, "NUMBER", "0.0"), (5, "NUMBER", "0.0"), (6, "NUMBER", "#,##0"),
-                  (7, "NUMBER", "#,##0"), (8, "NUMBER", "#,##0"), (9, "NUMBER", "0"))
+                  (GAP15_OFFSET, "NUMBER", "0.0"), (NEED06_OFFSET, "NUMBER", "0.0"),
+                  (GAP06_OFFSET, "NUMBER", "0.0"), (NEED15_OFFSET, "NUMBER", "0.0"),
+                  (SALES_OFFSET, "NUMBER", "#,##0"), (NEEDED_OFFSET, "NUMBER", "#,##0"),
+                  (EXPECTED_OFFSET, "NUMBER", "#,##0"), (DAYS_OFFSET, "NUMBER", "0"))
 
 
 def format_requests(sheet_id: int, col: int, total_row0: int, old_rows: int = 0) -> List[dict]:

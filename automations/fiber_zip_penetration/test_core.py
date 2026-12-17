@@ -68,6 +68,28 @@ class T(unittest.TestCase):
         self.assertEqual(got["AF5"], "%.2f%%" % (100 * 12 / (1084 + 2440)))  # sales / leads
         self.assertNotIn("AG5", got)                     # Raf's total formula kept
 
+    def test_raf_06_columns(self):
+        # Raf 12/17: his own headers (typos and all); Lucy fills only empty cells.
+        hdr = HDR[:32] + ["Current sales - 1.5% or above sales needed",
+                          "sales needed for 0.06%", "Current sales minues 0.06%",
+                          "Sales needed to be 1.5%+ Over 17 weeks", "Total Current Sales",
+                          "Days since last Sale"]
+        r3 = row("75001")[:38] + [""]
+        r3[33], r3[34] = "=AC3*0.6%", "=AH3-AK3"                   # Raf's own: kept
+        r4 = row("75024")[:38] + [""]
+        vals = [[""], hdr, r3, r4]
+        lay = C.layout(vals)
+        self.assertEqual((lay["need06"], lay["gap06"], lay["need15"]), (33, 34, 35))
+        w, _ = C.plan(vals, vals, lay, C.parse_zips(CSV)["Rafael Hidalgo"])
+        got = {x["range"]: x["values"][0][0] for x in w}
+        self.assertNotIn("AH3", got)
+        self.assertNotIn("AI3", got)
+        self.assertEqual(got["AH4"], "=AC4*0.6%")
+        self.assertEqual(got["AI4"], "=AH4-AK4")
+        # fixed spelling still matches
+        self.assertIsNotNone(C.H_GAP06.match(C.norm("Current sales minus 0.6%")))
+        self.assertIsNotNone(C.H_NEED06.match(C.norm("Sales needed for 0.6%")))
+
     def test_tabs(self):
         t = ["Line up WE 11.29", "Line up WE 11.22", "Line Up WE 11.1", "Sales Board WE 11.29"]
         self.assertEqual(C.target_tabs(t, dt.date(2026, 11, 23)), ["Line up WE 11.29"])
