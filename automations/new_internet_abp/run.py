@@ -167,6 +167,13 @@ def main(argv=None) -> int:
     except Exception as e:  # noqa: BLE001
         print(f"  (terminated check skipped: {e})")
 
+    # --- Copy to a shared sheet, if this office's tab has one ---
+    # (Sahil's, onto Raf's "Sahils Cancels" — Megan 2026-12-17.) Never fails
+    # the run: a re-run would post the image twice, and tomorrow's fill copies
+    # the whole tab again anyway. A failure prints a ⚠ line.
+    from automations.shared import tab_mirror
+    tab_mirror.after_fill(fill.SHEET_ID, [fill.TAB], dry_run=args.dry_run)
+
     # --- Render + Slack ---
     if args.dry_run:
         print("Step 4: (dry-run) skipping render + Slack post.")

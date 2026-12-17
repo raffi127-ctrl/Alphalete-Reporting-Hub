@@ -128,6 +128,21 @@ class TabMirrorTest(unittest.TestCase):
         self.assertEqual(dst.sheets, before)
         self.assertTrue(any("FAILED" in line for line in logs))
 
+    def test_office_tab_lands_under_its_shared_name(self):
+        world = _world(["Sheet1"])
+        FakeBook(world, T.SAHIL_OFFICE, ["Lucy Wireless Churn",
+                                         "Lucy New INT Churn"])
+        with _patched(world):
+            self.assertEqual(T.after_fill(T.SAHIL_OFFICE, ["Lucy New INT Churn"],
+                                          logfn=lambda *_: None), [])
+            T.after_fill(T.SAHIL_OFFICE, ["Lucy New INT Churn"],
+                         logfn=lambda *_: None)      # 2nd day: replaced
+        self.assertEqual(world[T.SAHIL_SHARED].titles(),
+                         ["Sheet1", "Sahil's Office - New INT Churn"])
+        # another office's churn tab (same title, other sheet) is never copied
+        self.assertEqual(T.mirrors_for("some-other-office", ["Lucy New INT Churn"]),
+                         [])
+
     def test_dry_run_touches_nothing(self):
         world = _world(["Sheet1"])
         with _patched(world):

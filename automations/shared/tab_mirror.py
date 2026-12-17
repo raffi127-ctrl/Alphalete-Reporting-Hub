@@ -32,6 +32,9 @@ from typing import Callable, Iterable, List
 
 # "Captainship Metrics Report - Cancel/Activation Rate" — where the reports write.
 CAPTAINSHIP_METRICS = "1P95BxzlmLKkuvcL0gqjD9EfEHPLniGN-m4eE9UsPe_E"
+# "Sahil Multani - Lucy Metrics" — his own office (M Coast), filled by his
+# #mcoast-sales metrics run (office_metrics key 'sahil', Lucy 4).
+SAHIL_OFFICE = "1F3pgU6-ITGh4Z5Vq9hcKyOGtCd5D6gejd2uk52jEzpI"
 # "Sahils Cancels" — Raf's sheet for Sahil's people (Raf owns it).
 SAHIL_SHARED = "1laMmSBpQa6kn0aoYc4ctNwwHMkmjvygx17eYGsAQdHM"
 
@@ -39,8 +42,13 @@ SAHIL_SHARED = "1laMmSBpQa6kn0aoYc4ctNwwHMkmjvygx17eYGsAQdHM"
 @dataclass(frozen=True)
 class Mirror:
     src_sheet: str
-    tab: str           # same title on both workbooks
+    tab: str           # title on OUR workbook
     dst_sheet: str
+    dst_tab: str = ""  # title on the other one; blank = same as `tab`
+
+    @property
+    def dst_title(self) -> str:
+        return self.dst_tab or self.tab
 
 
 # Add a line here to copy another tab. Order = tab order on a first copy.
@@ -48,6 +56,14 @@ MIRRORS: List[Mirror] = [
     Mirror(CAPTAINSHIP_METRICS, "Cancel Rate - Sahil (ATT Fiber)", SAHIL_SHARED),
     Mirror(CAPTAINSHIP_METRICS, "Activation Rate - Sahil (ATT Fiber)", SAHIL_SHARED),
     Mirror(CAPTAINSHIP_METRICS, "Activation by Rep - Sahil (ATT Fiber)", SAHIL_SHARED),
+    # His own office only (Megan 2026-12-17: "a tab that is just Sahil's
+    # personal office"). Renamed: "Lucy ..." means nothing on Raf's sheet.
+    Mirror(SAHIL_OFFICE, "Lucy New INT Churn", SAHIL_SHARED,
+           "Sahil's Office - New INT Churn"),
+    Mirror(SAHIL_OFFICE, "Lucy Wireless Churn", SAHIL_SHARED,
+           "Sahil's Office - Wireless Churn"),
+    Mirror(SAHIL_OFFICE, "Lucy New INT ABP%", SAHIL_SHARED,
+           "Sahil's Office - New INT ABP%"),
 ]
 
 COPY_PREFIX = "Copy of "   # what copyTo names the new tab
@@ -81,13 +97,13 @@ def mirror_tab(m: Mirror, *, logfn: Callable = print) -> str:
     src_ws = src_book.worksheet(m.tab)
 
     tabs = _tabs(dst_book)
-    old = next((t for t in tabs if t["title"] == m.tab), None)
+    old = next((t for t in tabs if t["title"] == m.dst_title), None)
     leftovers = [t for t in tabs if _is_leftover(t["title"], m.tab)]
 
     new_id = _retry(src_ws.copy_to, m.dst_sheet)["sheetId"]
     try:
         reqs = [{"deleteSheet": {"sheetId": t["sheetId"]}} for t in leftovers]
-        props = {"sheetId": new_id, "title": m.tab}
+        props = {"sheetId": new_id, "title": m.dst_title}
         fields = "title"
         if old is not None:
             reqs.append({"deleteSheet": {"sheetId": old["sheetId"]}})
@@ -107,9 +123,9 @@ def mirror_tab(m: Mirror, *, logfn: Callable = print) -> str:
         raise
     # Drop the cached title -> worksheet lookup so a later call in this
     # process can't resolve the deleted tab.
-    getattr(dst_book, "_memo_ws", {}).pop(m.tab, None)
+    getattr(dst_book, "_memo_ws", {}).pop(m.dst_title, None)
     how = "replaced" if old is not None else "created"
-    logfn(f"  mirror: {m.tab!r} {how} on the shared sheet "
+    logfn(f"  mirror: {m.dst_title!r} {how} on the shared sheet "
           f"(https://docs.google.com/spreadsheets/d/{m.dst_sheet}/edit"
           f"#gid={new_id})")
     return how
@@ -126,7 +142,8 @@ def after_fill(src_sheet: str, tabs: Iterable[str], *, dry_run: bool = False,
     failed: List[str] = []
     for m in todo:
         if dry_run:
-            logfn(f"  mirror (dry-run): would copy {m.tab!r} to the shared sheet")
+            logfn(f"  mirror (dry-run): would copy {m.tab!r} to the shared "
+                  f"sheet as {m.dst_title!r}")
             continue
         try:
             mirror_tab(m, logfn=logfn)

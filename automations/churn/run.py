@@ -370,6 +370,13 @@ def main(argv=None) -> int:
                                                 pull_mod.WORKSHEET)
             raise
         _run_fill_phase(label, pull_mod, fill_mod, parsed, today, args)
+        # Copy to a shared sheet, if this office's tab has one (Sahil's, onto
+        # Raf's "Sahils Cancels" — Megan 2026-12-17). Never fails the run: a
+        # re-run would post the images twice, and tomorrow's fill copies the
+        # whole tab again anyway. A failure prints a ⚠ line.
+        from automations.shared import tab_mirror
+        tab_mirror.after_fill(fill_mod.SHEET_ID, [fill_mod.TAB_LOCAL_OFFICE],
+                              dry_run=args.dry_run)
 
     # --- Phase 3: render 4 multi-week PNGs per report + post to Slack ---
     if args.dry_run:
