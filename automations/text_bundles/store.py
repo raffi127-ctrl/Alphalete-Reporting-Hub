@@ -128,6 +128,28 @@ def drop(name: str, text: str, images: Sequence, now: Optional[dt.datetime] = No
     return {"bundle": bundle, "part": part, "images": len(kept), "late": False}
 
 
+def swap_picture(bundle: str, part: str, day: dt.date, data: bytes) -> str:
+    """Put a corrected picture on a page that already arrived, before its PDF goes.
+
+    2026-12-17: the NDS Tracker came without its highlights while the PDF was
+    still waiting for another page. NOT drop(): a part dropped after SENT is
+    texted alone to both chains, and the PDF can go while this runs. This only
+    rewrites the one file in the folder, so it can never text anybody."""
+    if is_sent(bundle, day):
+        return "%s: already sent today -- nothing swapped" % bundle
+    if not (data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"):
+        return "%s: that is not a picture -- nothing swapped" % bundle
+    imgs = (parts(bundle, day).get(part) or {}).get("images") or []
+    if len(imgs) != 1:
+        return "%s: %r has %d picture(s) today, not one -- nothing swapped" % (bundle, part, len(imgs))
+    dest = Path(imgs[0])
+    was = dest.stat().st_size
+    tmp = dest.with_name(dest.name + ".new")        # not *.json, not <part>__*: the folder's readers skip it
+    tmp.write_bytes(data)
+    tmp.replace(dest)
+    return "%s: %s swapped (%d -> %d bytes)" % (bundle, part, was, len(data))
+
+
 def parts(bundle: str, day: dt.date) -> Dict[str, Dict]:
     """{part: {"text", "images": [abs paths], "at"}} for what arrived today."""
     d = bundle_dir(bundle, day)

@@ -299,6 +299,23 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
     return 0
 
 
+def swap_page(bundle: str, part: str, day: dt.date) -> int:
+    """--swap: the corrected picture the laptop session left in this machine's
+    own workbook (shared.preview_tab) goes on a page that already arrived."""
+    from automations.day_orchestrator import mini_control
+    from automations.shared import preview_tab as PT
+    if part not in [p[0] for p in C.BUNDLES[bundle]["parts"]]:
+        _log("%s has no page %r -- nothing swapped" % (bundle, part))
+        return 1
+    if ST.is_sent(bundle, day):
+        _log("%s: already sent today -- nothing swapped" % bundle)
+        return 1
+    name, data = PT.read(machine=mini_control._machine_profile())
+    said = ST.swap_picture(bundle, part, day, data)
+    _log("%s, from %s" % (said, name))
+    return 1 if "nothing swapped" in said else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--due", action="store_true", help="send the bundle(s) due now")
@@ -323,7 +340,12 @@ def main(argv=None) -> int:
     ap.add_argument("--reopen", action="store_true",
                     help="today's bundle went out short: keep the late parts for one full "
                          "resend (--send --final) instead of texting each alone")
+    ap.add_argument("--swap", default=None, metavar="PART",
+                    help="put the picture waiting in this machine's 'Claude Preview' tab on that page, which "
+                         "already arrived and has not gone yet (texts nobody; refused once the PDF went)")
     a = ap.parse_args(argv)
+    if a.swap and (not a.bundle or a.send or a.due or a.reopen or a.dm or a.preview_tab or a.extra):
+        ap.error("--swap takes --bundle only")
     if a.extra and (a.due or (a.send and not (a.dm or a.preview_tab))):
         ap.error("--with is for a preview: --preview-tab, --dm or a dry run")
     if a.preview_tab and (a.send or a.due or a.reopen):
@@ -343,6 +365,8 @@ def main(argv=None) -> int:
             ap.error("--reopen takes --bundle only (send afterwards with --send)")
         _log(ST.reopen(a.bundle, day))
         return 0
+    if a.swap:
+        return swap_page(a.bundle, a.swap, day)
     if a.due:
         todo = due(now)
         if not todo:

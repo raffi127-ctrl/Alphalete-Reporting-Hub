@@ -74,6 +74,54 @@ class Store(_Tmp):
         self.assertFalse(ST.is_sent("morning", self.day))
 
 
+class Swap(_Tmp):
+    """2026-12-17: the tracker page came without its highlights while the PDF
+    was still waiting -- the right picture goes in, and nobody is texted."""
+
+    def setUp(self):
+        super().setUp()
+        self.good = _png(self.tmp / "good.png", color=(255, 236, 64)).read_bytes()
+
+    def _run(self, *argv):
+        out = io.StringIO()
+        with mock.patch.object(R, "dt", wraps=dt) as d, contextlib.redirect_stdout(out), \
+                mock.patch("automations.shared.preview_tab.read", return_value=("good.png", self.good)) as read, \
+                mock.patch.object(ST, "late_send") as late:
+            d.datetime.now.return_value = self.now
+            rc = R.main(["--bundle", "morning"] + list(argv))
+        late.assert_not_called()
+        return rc, out.getvalue(), read
+
+    def test_the_page_gets_the_new_picture_and_keeps_its_words(self):
+        ST.drop("BUNDLE:morning:tracker", "NDS — Nov 30", [_png(self.tmp / "a.png")], now=self.now)
+        rc, said, read = self._run("--swap", "tracker")
+        self.assertEqual(rc, 0, said)
+        got = ST.parts("morning", self.day)["tracker"]
+        self.assertEqual(Path(got["images"][0]).read_bytes(), self.good)
+        self.assertEqual((got["text"], len(got["images"])), ("NDS — Nov 30", 1))
+        self.assertIn("machine", read.call_args.kwargs)        # its own workbook, not another Lucy's
+
+    def test_once_the_pdf_went_nothing_changes_and_nobody_is_texted(self):
+        ST.drop("BUNDLE:morning:tracker", "NDS", [_png(self.tmp / "a.png")], now=self.now)
+        was = Path(ST.parts("morning", self.day)["tracker"]["images"][0]).read_bytes()
+        ST.mark_sent("morning", self.day)
+        rc, said, read = self._run("--swap", "tracker")
+        self.assertEqual(rc, 1)
+        read.assert_not_called()                               # the picture stays in the tab
+        self.assertIn("already sent", ST.swap_picture("morning", "tracker", self.day, self.good))
+        self.assertEqual(Path(ST.parts("morning", self.day)["tracker"]["images"][0]).read_bytes(), was)
+
+    def test_a_page_that_has_not_arrived_or_a_torn_file_is_left(self):
+        self.assertIn("nothing swapped", ST.swap_picture("morning", "tracker", self.day, self.good))
+        ST.drop("BUNDLE:morning:tracker", "NDS", [_png(self.tmp / "a.png")], now=self.now)
+        self.assertIn("not a picture", ST.swap_picture("morning", "tracker", self.day, b"<html>"))
+
+    def test_swap_never_rides_with_a_send(self):
+        for extra in (["--send"], ["--final", "--send"], ["--reopen"], ["--dm", "U1"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                R.main(["--bundle", "morning", "--swap", "tracker"] + extra)
+
+
 class Due(unittest.TestCase):
     def test_ticks(self):
         # Carlos 2026-11-29: from 6:30 every 15 min; 7:30 (the old first tick) is final.
