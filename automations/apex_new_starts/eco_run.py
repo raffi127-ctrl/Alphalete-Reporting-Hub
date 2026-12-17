@@ -1192,17 +1192,13 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
             else:
                 log("      not created: %s" % res.get("why", "?"))
         log("  created %s of %d in Apex" % (n, len(to_add)))
-        # THE ENGINE'S OWN WORDS, when it did not make everybody. They were
-        # being collected and thrown away: three runs in a row reported
-        # "created 0 of 3" and nothing else, so the reason a create fails was
-        # never once visible from here (2026-12-12).
-        if n < len(to_add):
-            for line in ((made or {}).get("said") or [])[-40:]:
-                log("    create: %s" % str(line)[:4000])
-                # A WHOLE-FORM DUMP IS THE POINT, so the cap has to
-                # clear it. 200 chars cut the first diagnostic mid-word
-                # and 560 would cut a 60-field listing to the first ten
-                # (2026-12-14). Bounded: formDump stops at 60 fields.
+        # NO ENGINE DUMP HERE ANY MORE. This used to read the result of
+        # `__ansAddMissing`, which filled everybody in one call; the loop
+        # above replaced it and reports each refusal in its own words as it
+        # happens, so there is nothing left to drain afterwards. The read
+        # outlived the thing it read and raised NameError on the first run
+        # that did not create everybody -- which is to say, on the first
+        # run that needed to say why (2026-12-17).
 
     # Then complete everybody on Pending -- the ones who were already there,
     # plus the ones just created, which is where a create leaves them. One at

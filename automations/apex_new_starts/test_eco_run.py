@@ -1318,3 +1318,51 @@ def test_showing_up_is_checked_before_termination():
     assert src.index("showed_up_rank") < src.index("off the board"), (
         "a termination must not drop somebody before anyone looks at "
         "whether they worked")
+
+
+def test_the_create_section_reads_no_name_it_never_set():
+    """A run that does not create everybody must still be able to say why.
+
+    The create loop replaced an engine call, and the block that drained
+    that engine's words was left behind reading a local nobody sets any
+    more. It only ran when `n < len(to_add)` -- so it survived every run
+    that created everybody and blew up, with NameError, on the first run
+    that had something to explain (2026-12-17). Nothing below looks for
+    that one name: it walks the function and fails on ANY local that is
+    read before it is ever assigned, which is the whole family.
+    """
+    import ast, io, builtins
+    src = io.open(eco_run.__file__, encoding="utf-8").read()
+    tree = ast.parse(src)
+    fn = next(n for n in ast.walk(tree)
+              if isinstance(n, ast.FunctionDef) and n.name == "fill_week")
+
+    known = set(dir(builtins)) | set(eco_run.__dict__)
+    known |= {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+    if fn.args.vararg:
+        known.add(fn.args.vararg.arg)
+    if fn.args.kwarg:
+        known.add(fn.args.kwarg.arg)
+
+    # Assignments anywhere in the function count as known: this is about a
+    # name NOBODY sets, not about ordering inside branches.
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            known.add(node.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for a in node.names:
+                known.add((a.asname or a.name).split(".")[0])
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            known.add(node.name)
+        elif isinstance(node, (ast.FunctionDef, ast.Lambda)):
+            for a in getattr(node.args, "args", []):
+                known.add(a.arg)
+        elif isinstance(node, (ast.comprehension,)):
+            for t in ast.walk(node.target):
+                if isinstance(t, ast.Name):
+                    known.add(t.id)
+
+    unset = sorted({n.id for n in ast.walk(fn)
+                    if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)
+                    and n.id not in known})
+    assert not unset, "fill_week reads names nothing sets: %s" % unset
