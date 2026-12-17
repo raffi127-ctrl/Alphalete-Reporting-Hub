@@ -391,6 +391,23 @@ class TwoOwnerChannelTest(unittest.TestCase):
             self.assertEqual(hi.call_args[0][2], [bands[0], bands[2]])
 
 
+    def test_the_owners_row_is_yellow_under_another_spelling_of_their_name(self):
+        """2026-12-17: the Verizon scorecard prints 'Nicolas Murrugarra', the
+        channel's owner is 'Nico Murrugarra' - found every day, never painted."""
+        with tempfile.TemporaryDirectory() as d:
+            p = _board(Path(d) / "b.png")
+            bands = H.rows_of(Image.open(p))
+            H.FORCE = True
+            hl = H.Highlighter(rows=[])
+            found = {"Nicolas Murrugarra": [bands[1]], "Jairo Ruiz": [bands[2]]}
+            with mock.patch.object(H, "locate", return_value=found), \
+                    mock.patch.object(H, "org_members", return_value=["Nicolas Murrugarra", "Jairo Ruiz"]), \
+                    mock.patch.object(H, "spellings", side_effect=lambda o: [o]), \
+                    mock.patch.object(H, "highlighted", return_value=Path("x")) as hi:
+                hl.png_for("C07J46MQNUX", p)
+            self.assertEqual(hi.call_args[0][2:], ([bands[1]], [bands[2]]))      # yellow, blue
+
+
 class OrgBlueTest(unittest.TestCase):
     """Raf/Megan 11/15: owner yellow + the rest of OUR org blue; an owner
     outside the org keeps only their own yellow row."""

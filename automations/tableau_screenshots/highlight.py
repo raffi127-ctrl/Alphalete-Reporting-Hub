@@ -896,8 +896,12 @@ class Highlighter:
             # One paint per row: two spellings of one person ('Max Aden' and
             # 'Maxamad Aden', 12/1) both found the same row and the multiply
             # tint went on twice - a darker band than everyone else's.
+            # The owner's row may be filed under another spelling of them: the
+            # Org Tree's 'Nicolas Murrugarra' for this list's 'Nico'. Until
+            # 2026-12-17 that row was found and left plain, not even blue.
             bands, seen = [], set()
-            for b in (b for o in names for b in hits.get(o) or []):
+            for b in (b for o in names for who, bs in hits.items()
+                      if same_person(who, o) for b in bs):
                 if (b[0], b[1]) not in seen:
                     seen.add((b[0], b[1]))
                     bands.append(b)
