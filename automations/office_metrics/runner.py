@@ -1138,6 +1138,10 @@ def main(argv=None, *, office_key: str | None = None) -> int:
     ap.add_argument("--check", action="store_true",
                     help="validate the whole office table and exit (no pull, no "
                          "post).")
+    ap.add_argument("--sync-header", action="store_true",
+                    help="add a line to today's Metrics header for every board "
+                         "already in its thread, then exit (no pull, no board "
+                         "post; with --dry-run it only says what it would add).")
     ap.add_argument("--fresh", action="store_true",
                     help="ignore the shared crosstab cache and re-pull every view "
                          "live (use if a cached org-wide pull went bad).")
@@ -1334,6 +1338,20 @@ def main(argv=None, *, office_key: str | None = None) -> int:
     # dry-run WINS if both are passed: `lucy rerun <id> --dry-run` appends
     # --dry-run onto the schedule's base --live, and dry-run is the safe default.
     mode = "dry-run" if args.dry_run else ("live" if args.live else "plan")
+
+    # --sync-header: today's header lists every board in its thread (Megan
+    # 2026-12-17: Khalil's Team Leaderboard went into the thread after the
+    # header was up). Nothing is pulled or posted; only the header is edited.
+    if getattr(args, "sync_header", False):
+        from automations.office_metrics import header_sync as _hs
+        _dests, _skip = build_destinations(o, metrics, target_chan,
+                                           target_chan == o.channel_id,
+                                           manual_channel=bool(args.channel))
+        _res = _hs.sync_office(_dests, [m["label"] for m in metrics
+                                        if m["slug"] not in KNOCKS_SLUGS],
+                               dry_run=(mode != "live"),
+                               log=lambda x: print(x, flush=True))
+        return 1 if "failed" in _res else 0
 
     wired = metrics
     # An office pinned to an empty SECTION_OVERRIDES posts NOTHING — no header, no
@@ -1699,6 +1717,14 @@ def main(argv=None, *, office_key: str | None = None) -> int:
                   f"{type(e).__name__}: {str(e)[:140]}", flush=True)
 
     total = time.monotonic() - overall_start
+    # A board an --only re-run added after the header went up joins the
+    # header's list (Megan 2026-12-17). NDS headers list the office's own
+    # boards; the others use the fixed D2D list, which already names them.
+    if mode == "live" and args.only and o.nds and any(ok for *_x, ok, _ in results):
+        from automations.office_metrics import header_sync as _hs
+        _hs.sync_office(destinations, [m["label"] for m in metrics
+                                       if m["slug"] not in KNOCKS_SLUGS],
+                        log=lambda x: print(x, flush=True))
     # ---- DELIVER. Everything above rendered boards; for an email office
     # nothing has reached the owner yet, so this is the step that makes the day
     # real. It runs even when some metrics missed: an owner is better served by
