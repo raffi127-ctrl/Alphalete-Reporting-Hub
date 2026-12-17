@@ -30,6 +30,8 @@ APEX_NAME = {
     "justin carlos avila": "justin avila",
     "nick whitehead": "nicholas whitehead",
     "jay turnage": "james turnage",
+    "jeny madrid pineda": "jeny madrid",            # WE 12.13: Apex has no 2nd last name
+    "rayner ramirez delgado": "rayner ramire",      # WE 12.13: spelled this way in Apex
 }
 
 CENT = 0.005
@@ -114,6 +116,11 @@ def match(sheet_name: str, entries: List[dict]) -> Optional[dict]:
     want = norm(sheet_name)
     want = APEX_NAME.get(want, want)
     exact = [e for e in entries if norm(apex_full_name(e)) == want]
+    if not exact:
+        # same letters, different spacing / punctuation: "Robbins-Reyes" vs
+        # "RobbinsReyes", "Ron'Nae" vs "Ron`Nae" (WE 12.13)
+        squash = want.replace(" ", "")
+        exact = [e for e in entries if norm(apex_full_name(e)).replace(" ", "") == squash]
     if exact:
         active = [e for e in exact if str(e.get("EmployeeStatusID", "")).lower() == "active"]
         return (active or exact)[0]

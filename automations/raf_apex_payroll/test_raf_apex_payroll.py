@@ -132,3 +132,11 @@ def test_hand_run_only_never_scheduled():
     assert job["cadence"]["weekdays"] == []
     assert job["machine"] == "Lucy 4"
     assert "--write" not in job["base_args"]   # plain rerun = dry run
+
+
+def test_match_ignores_spacing_and_punctuation():
+    ents = [E("Diego", "RobbinsReyes", 1), E("Ron`Nae", "Lavender", 2),
+            E("Jeny", "Madrid", 3), E("Rayner", "Ramire", 4)]
+    for name, pp in [("Diego Robbins-Reyes", 1), ("Ron'Nae Lavender", 2),
+                     ("Jeny Madrid Pineda", 3), ("Rayner Ramirez Delgado", 4)]:
+        assert PL.match(name, ents)["PayPeriodID"] == pp
