@@ -21,16 +21,21 @@ class FetchAllNewCampaign(unittest.TestCase):
         self.manifest = mock.patch.object(R, "_write_fetch_manifest").start()
         self.addCleanup(mock.patch.stopall)
 
-    def test_raf_with_no_files_is_not_a_failure(self):
-        self.assertTrue(S.ACCOUNTS["raf"].get("new_campaign"))
-        with mock.patch.object(R, "fetch_week", _fake_fetch({"raf"})):
+    def test_new_campaign_login_with_no_files_is_not_a_failure(self):
+        # Raf's office was the first (2026-11-19); it now comes from Lucy 4's
+        # file (test_fetch_from_lucy4), so the rule is checked on a stand-in.
+        accts = {"carlos": S.ACCOUNTS["carlos"],
+                 "newco": {"label": "Newco's login", "new_campaign": True}}
+        with mock.patch.dict(S.ACCOUNTS, accts, clear=True), \
+                mock.patch.object(R, "fetch_week", _fake_fetch({"newco"})):
             got = R.fetch_all("11.8.26", verbose=False)
-        self.assertNotIn("raf", got)
+        self.assertNotIn("newco", got)
         results = self.manifest.call_args[0][2]
-        self.assertFalse(any("raf" in k.lower() for k in results))
+        self.assertFalse(any("newco" in k.lower() for k in results))
 
     def test_established_login_with_no_week_still_fails(self):
-        with mock.patch.object(R, "fetch_week", _fake_fetch({"carlos"})):
+        with mock.patch.object(R, "from_lucy4", lambda sat, res, verbose=True: []), \
+                mock.patch.object(R, "fetch_week", _fake_fetch({"carlos"})):
             with self.assertRaises(RuntimeError):
                 R.fetch_all("11.8.26", verbose=False)
 

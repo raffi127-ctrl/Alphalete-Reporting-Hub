@@ -55,7 +55,14 @@ ACCOUNTS = {
     # Office "Alphalete Marketing, Inc." (number:2556), Charter D2D.
     # new_campaign: an empty Fee Reports list is "not published yet", not a
     # failed run (report.fetch_all). A dead LOGIN still fails.
-    "raf": {"label": "Raf Hidalgo's login", "new_campaign": True,
+    # from_lucy4 (Megan 2026-12-17): NOT signed in here any more. This is the
+    # office's ARC login, not a person's, and Lucy 4 already holds its
+    # password (Maud 2026-12-02) and downloads the same Commissions file every
+    # Wednesday for the commission sheet (commission_sheet.credico_pull). The
+    # 14-day saved sign-in ran out 12/17 with nobody able to renew it, so
+    # credico_fetch now takes that handed-over file instead, and login_watch
+    # stops asking for a sign-in nobody can do.
+    "raf": {"label": "Raf Hidalgo's login", "new_campaign": True, "from_lucy4": True,
             "state": STATE.with_name(STATE.name + ".raf"),
             "profile": PROFILE_DIR.with_name(PROFILE_DIR.name + "_raf")},
 }

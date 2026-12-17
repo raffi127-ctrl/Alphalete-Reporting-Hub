@@ -117,6 +117,7 @@ def _drain(send: _Send, *, log: Callable[[str], None] = print,
             log("[outbox] %s (by %s): %s" % (info.get("manifest"), info.get("by"), msg))
             ticket.unlink(missing_ok=True)
             sent += 1
+            _note_delivered(info, msg, log)
             continue
         info["attempts"] = int(info.get("attempts") or 0) + 1
         info["last_error"] = msg[:300]
@@ -129,6 +130,39 @@ def _drain(send: _Send, *, log: Callable[[str], None] = print,
         ticket.write_text(json.dumps(info, indent=1))
         left += 1
     return sent, left
+
+
+#: Reports whose whole delivery IS the text this outbox sends, so the send
+#: closes their open alert. The run itself exits minutes before the text
+#: leaves -- it only drops a ticket -- so at exit nothing could confirm it and
+#: the ticket sat open ("ran clean, but nothing can confirm it DELIVERED").
+#: Megan 2026-12-17: "build a confirmation ... so these can get green checked
+#: once they're out". Only reports listed here close on a send: for one that
+#: texts several offices, one office's text is not the whole delivery.
+CLOSE_ON_SEND = frozenset({"text_bundles"})
+
+
+def _note_delivered(info: dict, msg: str, log: Callable[[str], None] = print) -> None:
+    """A CLOSE_ON_SEND report's ticket just went out: note it in the delivery
+    ledger (the proof delivery_check reads) and close its alert now. Any other
+    report's ticket is left exactly as before. Best-effort: never stops the
+    drain."""
+    by = str(info.get("by") or "").strip()
+    if by not in CLOSE_ON_SEND:
+        return
+    try:
+        from automations.shared import delivery_ledger
+        delivery_ledger.record("imessage", str(info.get("manifest") or "text"),
+                               report_id=by, detail=str(msg or ""))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from automations.day_orchestrator import hub_publish
+        from automations.shared import delivery_check
+        name = delivery_check._report(by).get("display_name") or by
+        hub_publish._clear_failure(by, name)
+    except Exception as e:  # noqa: BLE001
+        log("[outbox] %s: sent, but its alert didn't close (%s)" % (by, type(e).__name__))
 
 
 def _park(ticket: Path) -> None:

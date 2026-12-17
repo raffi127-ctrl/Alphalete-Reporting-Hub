@@ -29,6 +29,15 @@ class RecoveredStagesTest(unittest.TestCase):
                                {"relay": dt.datetime(2026, 9, 24, 9, 39), "knocks": None}, now=NOW)
         self.assertEqual(v, {"sweep": False})
 
+    def test_a_sales_half_fault_is_answered_by_the_next_clean_read(self):
+        # Emiliano 2026-12-17: "the sales half of the SaraPlus read failed" at
+        # 2:09 had no proof at all, so its line could never get a check.
+        f = [{"stage": "sales", "last": "9/24/2026 9:10:54"}]
+        self.assertEqual(P.recovered_stages(f, {"relay": dt.datetime(2026, 9, 24, 9, 29),
+                                                "knocks": None}, now=NOW), {"sales": True})
+        self.assertEqual(P.recovered_stages(f, {"relay": dt.datetime(2026, 9, 24, 9, 5),
+                                                "knocks": None}, now=NOW), {"sales": False})
+
     def test_a_setup_fault_is_answered_by_the_first_clean_sweep(self):
         # Drew 2026-09-28: "SaraPlus did not verify during setup" at 14:47,
         # records relayed at 14:59 -- the thread must close itself.

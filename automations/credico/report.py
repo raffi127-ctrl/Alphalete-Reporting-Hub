@@ -364,6 +364,37 @@ def discover_deep(week_label="7.19.26", page=None, verbose=True):
     return rows
 
 
+def from_lucy4(saturday, results, verbose=True):
+    """The Saturday's Commissions file Lucy 4 already pulled for the
+    commission sheet (commission_sheet.credico_pull: it holds the office's
+    password and checks Credico Wednesdays from 2pm, Thursday 9:00 again),
+    saved here under the name a browser download would get, so `pull` reads it
+    like any other office's. Raises when Lucy 4 has not handed THAT Saturday's
+    file over -- a missing office must fail the run, never pass quietly."""
+    import base64
+    from automations.commission_sheet import credico_pull as CP
+    want = f"{saturday:%Y-%m-%d}"
+    env = CP.fetch(log=lambda m: print(m, flush=True))
+    have = str((env or {}).get("saturday") or "")
+    if not env or have != want or not env.get("xlsx"):
+        raise RuntimeError(
+            f"Lucy 4 hasn't handed over this office's {want} Commissions file "
+            f"(it has {have or 'nothing'}). Lucy 4 pulls it Wednesdays from 2pm "
+            f"and Thursday 9:00 (credico_pull) -- once it's there, "
+            f"`lucy rerun credico_fetch` picks it up.")
+    name = env.get("filename") or f"{want}~Alphalete Marketing~Commissions.xlsx"
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", name)
+    OUT.mkdir(parents=True, exist_ok=True)
+    dest = OUT / f"{want}_{safe}"
+    dest.write_bytes(base64.b64decode(env["xlsx"]))
+    parts = name.split("~")
+    results[parts[1] if len(parts) >= 3 else name] = "ok"
+    if verbose:
+        print(f"✓ {name}: {dest} ({dest.stat().st_size:,} bytes, from Lucy 4's "
+              f"pull at {env.get('pulled') or '?'})", flush=True)
+    return [dest]
+
+
 def fetch_all(week_label, verbose=True):
     """Download the week from EVERY Credico login (session.ACCOUNTS) — Carlos's
     sees Abel and Jahvid, Nicolas Murrugarra's only his own office (Eve
@@ -380,6 +411,14 @@ def fetch_all(week_label, verbose=True):
     for key, acct in ACCOUNTS.items():
         if verbose:
             print(f"\n=== Credico: {acct['label']} ===", flush=True)
+        if acct.get("from_lucy4"):
+            try:
+                got += from_lucy4(saturday, results, verbose=verbose)
+            except Exception as e:  # noqa: BLE001
+                results[f"({acct['label']})"] = "Lucy 4's file not there"
+                errors.append(f"{acct['label']}: {e}")
+                print(f"✗ {acct['label']}: {e}", flush=True)
+            continue
         try:
             got += fetch_week(week_label, verbose=verbose, account=key,
                               results=results, manifest=False)

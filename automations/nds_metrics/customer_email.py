@@ -307,6 +307,32 @@ def _row_dsi(cells: Sequence[str], id_cols: Sequence[int], wanted: Set[str]) -> 
     return ""
 
 
+#: Tries to load the Reporting Hub and open the Order History panel.
+HUB_TRIES = 3
+
+
+def open_hub_panel(page, url: str, open_panel, *, nav_timeout: int, log=print,
+                   tries: int = HUB_TRIES) -> None:
+    """Load the Reporting Hub and open the Order History panel, `tries` times.
+
+    A slow page load counts as a failed try, the same as a panel that won't
+    open. On 12/17 the panel failed once (SaraError), then the RELOAD for the
+    second try hit Page.goto's 60s timeout -- that reload sat outside the
+    retry, so one slow SaraPlus page ended the whole run (exit 1, no e-mails)."""
+    for attempt in range(1, tries + 1):
+        try:
+            if attempt > 1:
+                page.wait_for_timeout(4000)
+            page.goto(url, wait_until="networkidle", timeout=nav_timeout)
+            open_panel(page, log=log)
+            return
+        except Exception as e:  # noqa: BLE001
+            if attempt == tries:
+                raise
+            log("[email] panel did not open (try %d: %s) -- once more"
+                % (attempt, type(e).__name__))
+
+
 def harvest(want: Dict[str, dict], today: dt.date, *, headless: bool = True,
             limit: Optional[int] = None, log=print, save=None, card: bool = False) -> Dict[str, dict]:
     """Open NDS SaraPlus and read the e-mail for each wanted order. Returns
@@ -335,19 +361,8 @@ def harvest(want: Dict[str, dict], today: dt.date, *, headless: bool = True,
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             base = sara.login(page, cr["email"], cr["password"], log=log)
             log("[email] logged in as %s" % cr["email"])
-            page.goto(base + C.HUB_PATH, wait_until="networkidle", timeout=C.NAV_TIMEOUT_MS)
-            # the first open fails now and then too (18:07 on 11/11: "panel
-            # never appeared after the tab postback"); one more try before giving up
-            for attempt in (1, 2):
-                try:
-                    sara.open_order_history_panel(page, log=log)
-                    break
-                except Exception as e:  # noqa: BLE001
-                    if attempt == 2:
-                        raise
-                    log("[email] panel did not open (try 1: %s) -- once more" % type(e).__name__)
-                    page.wait_for_timeout(4000)
-                    page.goto(base + C.HUB_PATH, wait_until="networkidle", timeout=C.NAV_TIMEOUT_MS)
+            open_hub_panel(page, base + C.HUB_PATH, sara.open_order_history_panel,
+                           nav_timeout=C.NAV_TIMEOUT_MS, log=log)
             headers_logged = False
             combo_settable = None
             windows_run = 0

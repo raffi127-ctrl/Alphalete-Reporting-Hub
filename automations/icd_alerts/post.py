@@ -3724,6 +3724,11 @@ PUSH_STATS_STAGE = "probe-push-stats"
 
 # Which relay proves a stage is reading again.
 _RECOVERY_PROOF = {"sweep": "relay", "box": "relay", "knocks": "knocks",
+                   # "the sales half of the SaraPlus read failed": answered the
+                   # same way a sweep fault is, by the office's records arriving
+                   # again. Had no proof, so the line could never get its ✅
+                   # (Emiliano 2026-12-17: 2:09 fault, line open all day).
+                   "sales": "relay",
                    "signin-saraplus": "relay", "signin-servicecloud": "relay",
                    "signin-ownerville": "knocks", "signin-optix": "knocks",
                    "login": "relay",

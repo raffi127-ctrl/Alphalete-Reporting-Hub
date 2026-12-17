@@ -69,3 +69,57 @@ def test_second_drainer_steps_aside(tmp_path, monkeypatch):
     sent, left = tob.drain(lambda a: (True, "ok"), log=lambda s: None)
     assert (sent, left) == (1, 0)
     assert not (tob.OUTBOX_DIR / tob.DRAIN_LOCK_NAME).name.endswith(".json")
+
+
+def test_text_bundles_send_is_recorded_and_closes_its_alert(tmp_path, monkeypatch):
+    # 12/17: the morning PDF went out but its alert stayed open ("nothing can
+    # confirm it DELIVERED") -- the run exits before the poller texts it.
+    from automations.day_orchestrator import hub_publish
+    from automations.shared import delivery_ledger
+    monkeypatch.setattr(tob, "OUTBOX_DIR", tmp_path / "outbox")
+    recorded, closed = [], []
+    monkeypatch.setattr(delivery_ledger, "record",
+                        lambda kind, dest, report_id=None, detail="", now=None:
+                        recorded.append((kind, dest, report_id)) or True)
+    monkeypatch.setattr(hub_publish, "_clear_failure",
+                        lambda rid, name: closed.append(rid))
+    tob.drop(_manifest(tmp_path, name="text_manifest_bundle_morning-0730.json"), by="text_bundles")
+    sent, left = tob.drain(lambda a: (True, "texted 2 group(s)"), log=lambda s: None)
+    assert (sent, left) == (1, 0)
+    assert recorded == [("imessage", "text_manifest_bundle_morning-0730.json", "text_bundles")]
+    assert closed == ["text_bundles"]
+
+
+def test_other_reports_sends_close_nothing(tmp_path, monkeypatch):
+    from automations.day_orchestrator import hub_publish
+    from automations.shared import delivery_ledger
+    monkeypatch.setattr(tob, "OUTBOX_DIR", tmp_path / "outbox")
+    recorded, closed = [], []
+    monkeypatch.setattr(delivery_ledger, "record", lambda *a, **k: recorded.append(a) or True)
+    monkeypatch.setattr(hub_publish, "_clear_failure", lambda rid, name: closed.append(rid))
+    tob.drop(_manifest(tmp_path), by="nds_oof")
+    tob.drain(lambda a: (True, "texted"), log=lambda s: None)
+    assert recorded == [] and closed == []
+
+
+def test_failed_send_closes_nothing(tmp_path, monkeypatch):
+    from automations.day_orchestrator import hub_publish
+    monkeypatch.setattr(tob, "OUTBOX_DIR", tmp_path / "outbox")
+    closed = []
+    monkeypatch.setattr(hub_publish, "_clear_failure", lambda rid, name: closed.append(rid))
+    tob.drop(_manifest(tmp_path), by="text_bundles")
+    tob.drain(lambda a: (False, "Messages not running"), log=lambda s: None)
+    assert closed == []
+
+
+def test_a_close_that_breaks_does_not_stop_the_drain(tmp_path, monkeypatch):
+    from automations.day_orchestrator import hub_publish
+    monkeypatch.setattr(tob, "OUTBOX_DIR", tmp_path / "outbox")
+
+    def boom(rid, name):
+        raise RuntimeError("slack down")
+    monkeypatch.setattr(hub_publish, "_clear_failure", boom)
+    tob.drop(_manifest(tmp_path, name="a.json"), by="text_bundles")
+    tob.drop(_manifest(tmp_path, name="b.json"), by="nds_oof")
+    sent, left = tob.drain(lambda a: (True, "ok"), log=lambda s: None)
+    assert (sent, left) == (2, 0)
