@@ -2780,7 +2780,7 @@ def _redo_from_tableau(client, ts, sp: Path, state: dict, artifacts, today, log=
 
 
 def post_thread(artifacts, today, log=print, force: bool = False,
-                slot=(), named=(), say: str = "") -> None:
+                slot=(), named=(), say: str = "", texts: bool = True) -> None:
     """Open (once a day) or extend today's thread. `slot` = the AT_POST_TIME
     sections this run fetches at their slot: all of them on the morning run,
     only the named ones on an --only run. `say` = one line before the boards
@@ -2833,7 +2833,10 @@ def post_thread(artifacts, today, log=print, force: bool = False,
         sp.write_text(json.dumps(state))
         log(f"[nds] posted {sid}")
     # The texts ride on the same pass: right after the thread, same picture.
-    text_sections(artifacts, today, state, log=log, force=force, named=named)
+    if texts:
+        text_sections(artifacts, today, state, log=log, force=force, named=named)
+    else:
+        log("[nds] text: --no-text, the thread only")
     sp.write_text(json.dumps(state))
 
 
@@ -2981,6 +2984,13 @@ def main(argv=None) -> int:
     ap.add_argument("--force", action="store_true",
                     help="re-post sections already in today's thread state "
                          "(replace a bad one); pair with --only")
+    ap.add_argument("--tracker-from", default=None, metavar="PNG",
+                    help="with --only nds_tracker --force: post this picture (a path under output/) as the NDS "
+                         "Tracker instead of the Country Trackers thread's copy, e.g. the morning file's page "
+                         "output/text_bundles/<date>/morning/tracker__0.png")
+    ap.add_argument("--no-text", action="store_true",
+                    help="with --post: the thread only. A board that also goes in the morning file would "
+                         "otherwise be texted by itself to both chats once that file has gone")
     ap.add_argument("--say", default="", metavar="WORDS",
                     help="with --post: one line in the open thread before the boards, e.g. why --force puts them "
                          "there again")
@@ -3035,6 +3045,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.no_post:
         a.post = False                    # base_args carry --post; build only
+    if a.tracker_from:
+        from automations.nds_metrics import tracker_copy
+        from automations.shared.preview_tab import checked_path
+        tracker_copy.USE_FILE = checked_path(a.tracker_from)      # a picture under output/, or ValueError
     FLAGS["tier_columns"] = bool(getattr(a, "tier_columns", False)) or FLAGS["tier_columns"]
     today = (dt.date.fromisoformat(a.today) if a.today else dt.date.today())
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -3210,7 +3224,8 @@ def main(argv=None) -> int:
     if a.dm:
         dm_previews(artifacts, a.dm)
     if a.post:
-        post_thread(artifacts, today, force=a.force, slot=slot, named=only or (), say=a.say)
+        post_thread(artifacts, today, force=a.force, slot=slot, named=only or (), say=a.say,
+                    texts=not a.no_text)
     if a.post or a.tab:
         # Every morning after the thread (Carlos 2026-10-29): the same lines the
         # order-log workbook carries, merged into the "NDS Order Log" tab on the

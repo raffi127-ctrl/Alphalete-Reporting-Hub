@@ -38,6 +38,11 @@ TITLE = "NDS Tracker"
 EMOJI = "\U0001F4E1"           # satellite_antenna, the tracker thread's own icon
 TRACKER_ID = "nds"             # tableau_screenshots pages.py id
 LOCK_WAIT_S = 180
+# A picture under output/ to post instead of the Country Trackers thread's copy
+# (--tracker-from; Carlos 2026-12-17: "resend the highlighted tracker on the nds
+# thread as well" -- that morning the thread's own copy had no highlights, the
+# morning file's page did).
+USE_FILE = None
 
 
 def _run():
@@ -237,12 +242,18 @@ def copy_to_thread(today: dt.date | None = None, *, client=None, log=print,
             if not dry_run:
                 _mark_posted(sp)
             return "already"
-        reply, f = find_tracker_reply(client, today, channel)
-        if not f:
-            return "not-yet"
-        png = download(client, f, R.OUT_DIR / ("nds_tracker_%s.png"
-                                               % today.isoformat()))
-        note = caption_note(reply, today)
+        if USE_FILE:
+            import shutil
+            png, note = R.OUT_DIR / ("nds_tracker_%s.png" % today.isoformat()), ""
+            png.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(USE_FILE, png)
+        else:
+            reply, f = find_tracker_reply(client, today, channel)
+            if not f:
+                return "not-yet"
+            png = download(client, f, R.OUT_DIR / ("nds_tracker_%s.png"
+                                                   % today.isoformat()))
+            note = caption_note(reply, today)
         cap = R.caption(SID, EMOJI, TITLE) + ((" " + note) if note else "")
         size = "{:,}".format(png.stat().st_size)
         if dry_run:

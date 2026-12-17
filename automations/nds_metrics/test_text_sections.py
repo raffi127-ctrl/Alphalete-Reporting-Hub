@@ -124,6 +124,23 @@ class OnRequest(unittest.TestCase):
                             named={"teams_board"})
             self.assertEqual(calls, ["teams_board"])
 
+    def test_no_text_posts_in_the_thread_only(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            sp = Path(d) / "thread.json"
+            sp.write_text('{"ts": "1.2", "posted": ["revenue_board"]}')
+            with mock.patch.object(R, "_state_path", return_value=sp), mock.patch.object(R.time, "sleep"), \
+                    mock.patch("automations.shared.slack_metrics_post._client") as client, \
+                    mock.patch.object(R, "text_sections") as text:
+                R.post_thread({"revenue_board": "/x/r.png"}, dt.date(2026, 12, 17), log=lambda _m: None,
+                              force=True, named={"revenue_board"}, texts=False)
+                text.assert_not_called()
+                client.return_value.files_upload_v2.assert_called_once()
+                R.post_thread({"revenue_board": "/x/r.png"}, dt.date(2026, 12, 17), log=lambda _m: None,
+                              force=True, named={"revenue_board"})
+                text.assert_called_once()
+
     def test_teams_last_week_is_thread_only(self):
         """2026-11-23: last week's team totals -- on request, in the thread,
         never texted (Carlos asked for the thread only)."""

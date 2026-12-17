@@ -15,8 +15,10 @@ covers the rep rows, and this box is below it, so no temp copy is needed.
 from __future__ import annotations
 
 import os
+import re
+import time
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 _PROD_SHEET_ID = "1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY"
 SHEET_ID = os.environ.get("SALES_BOARD_SHEET_ID", _PROD_SHEET_ID)
@@ -25,6 +27,16 @@ LABEL_COL = 2                      # column B holds the box's labels
 HEADER_MARK = "total head count"   # the header row carries this column title
 LAST_LABEL = "unaccounted for"     # the box's closing row
 MAX_ROWS = 40                      # the script never lets the box run longer
+LIVE_TAB = "NDS Sales Board"
+# This week's new starts count as In Training, and so in Total Head Count
+# (Carlos 2026-12-17: "The in-training should also count the new starts that
+# are starting this week, even though they're not on the sales board"). Who
+# they are = the hidden helper the Stations rep list reads: New Start on the
+# Roll Call for the board's week, no Date Gone, not on the board yet. Each is
+# on their Trainer's team; no trainer yet = Unaccounted For.
+NEW_STARTS = {"NDS": "Stations!$X$5:$X$47"}
+NEW_START_COLS = ("Total Head Count", "In Training")
+_TERM_AT = re.compile(r"\+(?:COUNTIF|IFERROR)\([^+]*Stations!.*$", re.S)
 READ_RANGE = "A1:T220"             # the reps and the box; never the whole tab
 
 
@@ -92,6 +104,58 @@ def picture_rows(g: List[List[str]]) -> Tuple[int, int, int]:
     return hdr, last, last_col
 
 
+def new_start_term(camp: str, who: Optional[str], last_rep: int) -> str:
+    """What a box formula gets added for this week's new starts. `who` = the
+    cell with the row's team, '""' for Unaccounted For, None = the total row."""
+    src = NEW_STARTS[camp]
+    if who is None:
+        return '+COUNTIF(%s,"?*")' % src
+    return ('+IFERROR(SUMPRODUCT(--(MAP(FILTER(%s,%s<>""),LAMBDA(nm,IFERROR(XLOOKUP(XLOOKUP(nm,'
+            "'Roll Call'!$E$3:$E,'Roll Call'!$G$3:$G),$B$5:$B$%d,$O$5:$O$%d,\"\"),\"\")))=%s)),0)"
+            % (src, src, last_rep, last_rep, who))
+
+
+def without_new_starts(formula: str) -> str:
+    """The formula as the board's own script writes it."""
+    return _TERM_AT.sub("", str(formula or ""))
+
+
+def new_start_writes(f: List[List[str]], top: int) -> List[dict]:
+    """`f` = the box's FORMULAS from its header row (sheet row `top`) to
+    'Unaccounted For' -> the cells still missing the new starts. The board's
+    script rebuilds the box without them when a team is added or emptied."""
+    head = [_norm(c) for c in f[0]]
+    cols = [head.index(_norm(c)) for c in NEW_START_COLS if _norm(c) in head]
+    out = []
+    for k, row in enumerate(f[1:], start=1):
+        label = _norm(row[0]) if row else ""
+        if not label:
+            continue
+        for i in cols:
+            cell = str(row[i]) if i < len(row) else ""
+            m = re.search(r'\$L\$5:\$L\$(\d+)="([^"]+)"', cell)
+            if not m or m.group(2) not in NEW_STARTS or "Stations!" in cell:
+                continue
+            who = None if k == 1 else '""' if label == LAST_LABEL else "$B%d" % (top + k)
+            out.append({"range": "%s%d" % (_letter(LABEL_COL + i), top + k),
+                        "values": [[cell + new_start_term(m.group(2), who, int(m.group(1)))]]})
+    return out
+
+
+def count_new_starts(ws, log=print) -> int:
+    """Put this week's new starts in the live box where they are missing."""
+    from automations.recruiting_report.fill import _retry
+    g = _retry(lambda: ws.get(READ_RANGE))
+    hdr, last, last_col = box_rows(g)
+    f = _retry(lambda: ws.get("B%d:%s%d" % (hdr, _letter(last_col), last), value_render_option="FORMULA"))
+    writes = new_start_writes(f, hdr)
+    if writes:
+        _retry(lambda: ws.batch_update(writes, value_input_option="USER_ENTERED"))
+        log("[teams] the box had lost this week's new starts -- put back in %d cell(s)" % len(writes))
+        time.sleep(3)                      # let the sheet recalculate before the shot
+    return len(writes)
+
+
 def render_teams_box(tab_name: str, out_path, log=print) -> Path:
     """Export the tab's Teams box as a PNG at `out_path` (see picture_rows)."""
     from automations.pnl_office.run import _token
@@ -100,6 +164,11 @@ def render_teams_box(tab_name: str, out_path, log=print) -> Path:
 
     sh = open_by_key(SHEET_ID)
     ws = sh.worksheet(tab_name)
+    if tab_name == LIVE_TAB:               # never Monday's rewound copy (board_shots.week_tab)
+        try:
+            count_new_starts(ws, log=log)
+        except Exception as e:  # noqa: BLE001 -- the board still goes out
+            log(f"[teams] NOTE new starts not checked ({type(e).__name__}: {str(e)[:120]})")
     g = _retry(lambda: ws.get(READ_RANGE))
     try:
         hdr, last, last_col = picture_rows(g)

@@ -19,8 +19,11 @@ class _WS:
         self.grid = grid or [["", "NDS"], ["", b2], ["", "REP"], ["", ""], ["", "Ana Test"],
                              ["", "Teams — Current Week", "Apps"]]
         self.writes, self.b2_writes = [], []
+        self.box = [["Teams — Current Week", "Apps"]]
 
-    def get(self, rng):
+    def get(self, rng, value_render_option=None):
+        if value_render_option == "FORMULA":
+            return self.box
         return [["", "", ""], ["", self._b2, ""], ["", "", ""]]
 
     def get_all_values(self):
@@ -119,6 +122,15 @@ class WeekTab(unittest.TestCase):
         self.assertEqual(sheet.tmp.b2_writes, [("B2", [["12.13"]], "RAW")])   # the week that just closed, as text
         self.assertEqual(sheet.deleted, [tab])                                 # gone again afterwards
         self.assertEqual(sheet.live.writes, [])                                # the live board is only read
+
+    def test_mondays_copy_leaves_this_weeks_new_starts_out_of_the_head_counts(self):
+        """12/17: In Training counts the week's new starts. On Monday those are the NEW
+        week's; last week's are rep rows by then."""
+        from automations.sales_boards import teams_box as TB
+        base = '=SUMPRODUCT(($O$5:$O$33=$B7)*($L$5:$L$33="NDS")*($B$5:$B$33<>""))'
+        f = [["Teams — Current Week", "Apps", "Total Head Count"], ["AT&T NDS", "=1", base + TB.new_start_term("NDS", None, 33)],
+             ["Red", "=1", base + TB.new_start_term("NDS", "$B8", 33)], ["Generational", "=1", base]]
+        self.assertEqual(BS.last_week_heads(f, 6), [{"range": "D7", "values": [[base]]}, {"range": "D8", "values": [[base]]}])
 
     def test_every_copy_has_its_own_title_and_only_old_leftovers_go(self):
         # 12/14: a second copy under the same title was looked up to the first, deleted copy's id

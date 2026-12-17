@@ -119,6 +119,18 @@ class CopyToThread(Base):
         self.assertEqual(c.uploads, [])
         self.assertNotIn(TC.SID, self.state()["posted"])
 
+    def test_a_picture_handed_in_goes_up_instead_of_the_threads_copy(self):
+        """2026-12-17: the Country Trackers copy had no highlights that morning."""
+        self.open_state([TC.SID])
+        mine = self.tmp / "highlighted.png"
+        mine.write_bytes(PNG + b"yellow")
+        c = client_with(tracker=False)                      # nothing is read off that thread
+        with mock.patch.object(TC, "USE_FILE", mine):
+            self.assertEqual(TC.copy_to_thread(D, client=c), "already")          # it still takes --force
+            self.assertEqual(TC.copy_to_thread(D, client=c, force=True), "posted")
+        self.assertEqual(Path(c.uploads[0]["file_uploads"][0]["file"]).read_bytes(), PNG + b"yellow")
+        self.get_mock.assert_not_called()
+
     def test_posts_once_then_already(self):
         self.open_state(["top_reps"])
         c = client_with()

@@ -117,6 +117,7 @@ def week_tab(today: dt.date, log=print):
         for r, row in enumerate(g, start=1):   # the Teams box header says which week it is
             if len(row) > 1 and row[1].strip().lower().startswith("teams") and "current week" in row[1].lower():
                 writes.append({"range": f"B{r}", "values": [[LAST_WEEK_TEAMS_LABEL]]})
+                writes += last_week_heads(_retry(tmp.get, f"B{r}:H{r + 40}", value_render_option="FORMULA"), r)
         _retry(tmp.batch_update, writes, value_input_option="USER_ENTERED")
         # RAW, so 12.20 stays "12.20" for the day cells' keys
         _retry(tmp.update, values=[[want]], range_name="B2", value_input_option="RAW")
@@ -129,6 +130,19 @@ def week_tab(today: dt.date, log=print):
             sh.del_worksheet(tmp)
         except Exception as e:  # noqa: BLE001 -- the next run clears an orphan
             log(f"[nds] couldn't remove {title}: {type(e).__name__}")
+
+
+def last_week_heads(f, top: int) -> list:
+    """Monday's copy of the Teams box without the new-start part of its head
+    counts (teams_box.NEW_STARTS): that part is THIS week's new starts, and last
+    week's are rep rows In Training by now -- the roll put them on the board."""
+    from automations.sales_boards import teams_box as TB
+    out = []
+    for k, row in enumerate(f):
+        for i, cell in enumerate(row):
+            if "Stations!" in str(cell):
+                out.append({"range": f"{TB._letter(2 + i)}{top + k}", "values": [[TB.without_new_starts(cell)]]})
+    return out
 
 
 def kept_rows(grid, first: int, last: int, dcol: int, yday: dt.date) -> tuple:
