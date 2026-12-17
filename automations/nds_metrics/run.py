@@ -2926,6 +2926,51 @@ def prune_sections(sids, today, log=print) -> None:
     sp.write_text(json.dumps(state))
 
 
+def older_copies(replies, sids) -> list:
+    """[(sid, reply)] for every reply that a LATER one in the same thread puts
+    out of date: the same section's title, in bold, in the caption. By caption
+    only -- 'activation_by_week' is also inside the Tableau twin's file name --
+    and never the last copy of a board."""
+    titles = {sid: title for sid, _emoji, title, _fn in SECTIONS if sid in sids}
+    out = []
+    for sid, title in titles.items():
+        mine = sorted((m for m in replies if m.get("files") and f"*{title}*" in (m.get("text") or "")),
+                      key=lambda m: float(m.get("ts") or 0))
+        out += [(sid, m) for m in mine[:-1]]
+    return sorted(out, key=lambda x: float(x[1]["ts"]))
+
+
+def drop_old(sids, today, log=print, live: bool = False) -> int:
+    """After a correction went up again (--force): delete today's older copies
+    of those boards, keep the newest (Carlos 2026-12-17: "make sure on the nds
+    thread you delete the incorrect ones"). Lists them unless `live`."""
+    from automations.shared.slack_metrics_post import _client
+    client = _client()
+    sp = _state_path(today)
+    ts = json.loads(sp.read_text()).get("ts") if sp.exists() else None
+    if not ts:
+        log("[nds] drop-old: no thread today")
+        return 0
+    replies = [m for m in client.conversations_replies(channel=CHANNEL[1], ts=ts, limit=200).get("messages", [])
+               if m.get("ts") != ts]                                          # never the thread parent
+    n = 0
+    for sid, m in older_copies(replies, set(sids)):
+        when = dt.datetime.fromtimestamp(float(m["ts"])).strftime("%H:%M:%S")
+        what = f"{sid} posted {when} ({', '.join(f.get('name') or '?' for f in m['files'])})"
+        if not live:
+            log(f"[nds] drop-old: WOULD delete {what}")
+            n += 1
+            continue
+        try:
+            client.chat_delete(channel=CHANNEL[1], ts=m["ts"])
+            log(f"[nds] drop-old: deleted {what}")
+            n += 1
+        except Exception as e:  # noqa: BLE001
+            log(f"[nds] drop-old: {what} NOT deleted: {str(e)[:120]}")
+    log(f"[nds] drop-old: {n} older cop{'y' if n == 1 else 'ies'} {'deleted' if live else 'found'}")
+    return n
+
+
 def dm_previews(artifacts, user, log=print) -> None:
     """`user` = one Slack id (a PREVIEW DM, the original use) or a comma-
     separated list (Carlos 2026-11-06: "send to sebastian and i on slack" --
@@ -2974,6 +3019,10 @@ def main(argv=None) -> int:
                     help="delete today's NDS Metrics thread (Lucy's own "
                          "posts) and clear its state; pair with --repull "
                          "--post to repost fresh")
+    ap.add_argument("--drop-old", default=None, metavar="SIDS",
+                    help="delete today's OLDER copies of these boards from the thread and keep the newest, after a "
+                         "corrected one went up with --force. Only lists them unless --yes")
+    ap.add_argument("--yes", action="store_true", help="with --drop-old: really delete")
     ap.add_argument("--prune", default=None,
                     help="comma-separated section ids: delete just their "
                          "replies from today's thread (then usually --only "
@@ -3101,6 +3150,10 @@ def main(argv=None) -> int:
 
     if a.delete_today:
         delete_today(today)
+    if a.drop_old:
+        drop_old(set(a.drop_old.split(",")), today, live=a.yes)
+        print("=== done ===", flush=True)
+        return 0
     if a.prune:
         prune_sections(set(a.prune.split(",")), today)
     if a.repull:

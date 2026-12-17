@@ -5,8 +5,14 @@ missed the morning copy because 'order_log' never matched that name).
 
   python -m unittest automations.nds_metrics.test_prune_match
 """
+import datetime as dt
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from automations.nds_metrics import run as R
 from automations.nds_metrics.run import reply_is_section
 
 
@@ -38,6 +44,44 @@ class PruneMatch(unittest.TestCase):
             _m("*NDS Knocks Board — Mon–Sat 11/2–11/7*",
                "weekly_knock_dispositions_2026-11-07.png"),
             "knocks_final", "NDS Knocks Board — Day Prior"))
+
+
+class DropOld(unittest.TestCase):
+    """2026-12-17: five boards went up again corrected; the wrong copies come out."""
+
+    @staticmethod
+    def _m(ts, text, name="x.png"):
+        return {"ts": ts, "text": text, "files": [{"name": name}] if name else []}
+
+    def _thread(self):
+        return [self._m("100.0", "NDS Metrics", None),
+                self._m("101.0", ":calendar: *NDS Activation Rate by Week Ending*\nSource: Sara", "nds_activation_by_week.png"),
+                self._m("102.0", ":calendar: *NDS Activation Rate by Week Ending (Tableau)*", "nds_activation_by_week_tableau.png"),
+                self._m("103.0", ":calendar: *NDS Activation Rate by Week Ending \u2014 by Team*", "nds_activation_by_team.png"),
+                self._m("104.0", ":busts_in_silhouette: *NDS Teams Board*"),
+                self._m("105.0", "*Teams board again: it counts new starts.*", None),
+                self._m("106.0", ":busts_in_silhouette: *NDS Teams Board*"),
+                self._m("107.0", "", "Screenshot.png"),
+                self._m("108.0", ":calendar: *NDS Activation Rate by Week Ending*", "nds_activation_by_week.png")]
+
+    def test_only_the_older_copy_of_a_named_board(self):
+        got = [(sid, m["ts"]) for sid, m in R.older_copies(self._thread(), {"activation_by_week", "teams_board"})]
+        self.assertEqual(got, [("activation_by_week", "101.0"), ("teams_board", "104.0")])
+
+    def test_a_board_posted_once_is_never_deleted(self):
+        self.assertEqual(R.older_copies(self._thread(), {"activation_by_week_tableau", "activation_by_team"}), [])
+
+    def test_it_lists_until_told_yes(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp = Path(d) / "t.json"
+            sp.write_text(json.dumps({"ts": "100.0", "posted": ["teams_board"]}))
+            with mock.patch.object(R, "_state_path", return_value=sp), \
+                    mock.patch("automations.shared.slack_metrics_post._client") as c:
+                c.return_value.conversations_replies.return_value = {"messages": self._thread()}
+                self.assertEqual(R.drop_old({"teams_board"}, dt.date(2026, 12, 17), log=lambda _m: None), 1)
+                c.return_value.chat_delete.assert_not_called()
+                R.drop_old({"teams_board"}, dt.date(2026, 12, 17), log=lambda _m: None, live=True)
+                c.return_value.chat_delete.assert_called_once_with(channel=R.CHANNEL[1], ts="104.0")
 
 
 if __name__ == "__main__":
