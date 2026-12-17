@@ -98,19 +98,31 @@ def from_the_board(rows: List[Dict], log=print) -> List[Dict]:
         last = str(r.get("Last Name") or "").strip()
         if not first:
             continue
-        if str(r.get(B.TERMINATED_AT) or "").strip():
-            removed += 1
-            log("    off the board: %s %s (%s)" % (
-                first, last,
-                str(r.get(B.REMOVED_WHY) or "").strip() or "removed"))
-            continue
+        # SHOWING UP IS WHAT DECIDES, NOT WHETHER THEY ARE STILL HERE.
+        # Megan, 2026-12-16: "anyone who showed up to day 1 (marked yes in
+        # appstream) should be added", and earlier the same week: "they
+        # could have got it terminated day 3 and they would still need paid
+        # for day 1 and 2". A termination used to drop them before anyone
+        # looked at whether they had worked, so somebody who turned up on
+        # Monday and was let go on Tuesday was never put on payroll at all.
         rank = B.showed_up_rank(r.get(B.SHOWED_UP))
         if rank != 2:
-            if rank == 1:
+            # Not here on day one: a termination is just how a no-show is
+            # written down, so it is counted as the no-show it is.
+            if str(r.get(B.TERMINATED_AT) or "").strip():
+                removed += 1
+                log("    off the board: %s %s (%s)" % (
+                    first, last,
+                    str(r.get(B.REMOVED_WHY) or "").strip() or "removed"))
+            elif rank == 1:
                 no_show += 1
             else:
                 blank += 1
             continue
+        if str(r.get(B.TERMINATED_AT) or "").strip():
+            log("    %s %s showed up on day one and was terminated after -- "
+                "still going to Apex, so the days worked can be paid"
+                % (first, last))
         email = str(r.get("Email") or "").strip()
         phone = re.sub(r"\D", "", str(r.get("Phone") or ""))[-10:]
         key = email.lower() or (first.lower(), last.lower(), phone)

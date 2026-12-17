@@ -82,14 +82,20 @@ def _board(first, last, showed="11/02/2026", removed="", why=""):
             B.TERMINATED_AT: removed, B.REMOVED_WHY: why}
 
 
-def test_only_people_who_turned_up_and_are_still_on_go():
+def test_only_people_who_turned_up_go():
+    """SHOWING UP IS WHAT DECIDES -- supersedes "only those NOT removed"
+    (2026-11-11). Megan, 2026-12-16: "anyone who showed up to day 1 (marked
+    yes in appstream) should be added", and 2026-12-12: "they could have got
+    it terminated day 3 and they would still need paid for day 1 and 2".
+    """
     rows = [_board("Ada", "Fournier"),
             _board("Bruno", "Castell", showed=""),
             _board("Cora", "Nilsen", showed=B.NO_SHOW),
             _board("Dev", "Rao", removed="11/03/2026", why="Quit")]
     got = eco_run.from_the_board(rows, log=lambda *a: None)
     assert [(r["first_name"], r["last_name"]) for r in got] == [
-        ("Ada", "Fournier")]
+        ("Ada", "Fournier"), ("Dev", "Rao")], (
+        "Dev turned up and quit after -- the day worked is still payable")
 
 
 def test_a_board_row_comes_out_the_way_the_calendar_gave_it():
@@ -112,7 +118,10 @@ def test_the_counts_are_said_out_loud():
     said = []
     eco_run.from_the_board([_board("Ada", "Fournier"),
                             _board("Bruno", "Castell", showed=""),
-                            _board("Dev", "Rao", removed="x")], log=said.append)
+                            _board("Cora", "Nilsen", showed=B.NO_SHOW,
+                                   removed="x")], log=said.append)
+    # Cora never turned up, so her termination is just how that was written
+    # down -- counted as the removal it is, not as somebody who worked.
     assert any("1 turned up" in l and "1 removed" in l and "1 not marked yet"
                in l for l in said), said
 
@@ -271,9 +280,15 @@ def _patch(monkeypatch, *, rows, hires, for_people=None, removed=(),
     # read is a GOOGLE SHEETS (or relay) call -- unpatched, every one of these
     # tests opened Raf's live onboarding board (noticed 2026-11-11).
     gone = set(removed)
+    # `removed` MEANS NEVER TURNED UP, since 2026-12-16: a termination alone
+    # no longer keeps anybody out -- somebody who worked day one is payroll
+    # however short their stay -- so a fixture that only terminated them was
+    # no longer testing anything.
     board = [{"Name": r["first_name"], "Last Name": r["last_name"],
               "Email": r.get("email", ""), "Phone": r.get("phone", ""),
-              B.SHOWED_UP: "11/02/2026",
+              B.SHOWED_UP: (B.NO_SHOW if B._fold(
+                  "%s %s" % (r["first_name"], r["last_name"])) in gone
+                  else "11/02/2026"),
               B.TERMINATED_AT: ("11/03/2026" if B._fold(
                   "%s %s" % (r["first_name"], r["last_name"])) in gone
                   else "")}
@@ -878,10 +893,14 @@ def test_the_sweep_passes_the_office_key_through():
 
 # ------------------------------- only people still on the onboarding checklist
 
-def test_somebody_removed_on_the_board_never_reaches_apex(monkeypatch):
-    """Megan, 2026-11-11: "you should only add those then NOT removed from the
-    OBCL". Somebody who turned up can still quit, no-show the next day or
-    fail a check. An Apex record is payroll with no undo."""
+def test_somebody_removed_who_never_turned_up_does_not_reach_apex(monkeypatch):
+    """A removal only keeps somebody out when they never worked a day.
+
+    Megan, 2026-11-11 was "only add those then NOT removed from the OBCL";
+    2026-12-16 narrowed it to turning up: somebody who worked day one goes
+    to Apex however short their stay, because the day has to be payable.
+    What stays out is the person who was never there.
+    """
     seen = []
     monkeypatch.setattr(eco_run, "plan",
                         lambda people, hires, log=print, office_key="":
@@ -1269,3 +1288,33 @@ def test_a_guessed_gender_reaches_the_page_not_just_the_person():
         "the guesser's answer has to travel to the page, not stop at the person")
     # A person's own answer still wins: applied after the guess.
     assert src.index("p.gender for p, _v in ready") < src.index("say.update(")
+
+
+def test_somebody_who_showed_up_and_was_terminated_after_still_goes_to_apex():
+    """Megan, 2026-12-16: "anyone who showed up to day 1 ... should be added".
+
+    They worked the day; the day has to be payable.
+    """
+    from automations.icd_onboarding import board as B
+    rows = [{"Name": "Ada", "Last Name": "Fournier",
+             B.SHOWED_UP: "12/14/2026", B.TERMINATED_AT: "12/15/2026",
+             "Email": "ada@example.com"}]
+    got = eco_run.from_the_board(rows, log=lambda *a: None)
+    assert [r["first_name"] for r in got] == ["Ada"], (
+        "a day worked must still reach payroll")
+
+
+def test_a_no_show_written_down_as_a_termination_is_still_a_no_show():
+    from automations.icd_onboarding import board as B
+    rows = [{"Name": "Bea", "Last Name": "Sample",
+             B.SHOWED_UP: "No Show", B.TERMINATED_AT: "12/15/2026",
+             "Email": "bea@example.com"}]
+    assert eco_run.from_the_board(rows, log=lambda *a: None) == []
+
+
+def test_showing_up_is_checked_before_termination():
+    import inspect
+    src = inspect.getsource(eco_run.from_the_board)
+    assert src.index("showed_up_rank") < src.index("off the board"), (
+        "a termination must not drop somebody before anyone looks at "
+        "whether they worked")
