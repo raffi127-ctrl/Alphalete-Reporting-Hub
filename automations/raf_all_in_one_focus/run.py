@@ -22,7 +22,8 @@ Raf's Loom 2026-11-20 ("New Focus Report"): the money rows come from Raf's
 "Monthly PNL - Raf's Accounts" -> tab "Hidalgo's finances" (header row
 'Fixed Expenses'), column WE X+7 for this tab's WE X (same shift as the
 RAF PNL (NEW) Local Office rows). All positive:
-  * Indeed Spending (top block)   = 'Indeed'                     (from WE 8/16/26 on;
+  * Indeed Spending (top block)   = Daily Expenses 'Recruiting' Indeed, Mon..Sun, 1909 left out
+                                    (Maud 2026-12-17; was Hidalgo's 'Indeed') (from WE 8/16/26 on;
     older weeks are Raf's own history and stay as typed)
   * Indeed Spend (cost block)     = Indeed Spending, same week
   * Total Interviewer Spend       = Interviewer #1 .. #5
@@ -752,9 +753,24 @@ def main(argv=None) -> int:
     log(f"  interviewers: {len(have)} week(s) from ARS "
         f"({have[0] if have else '-'} .. {have[-1] if have else '-'}), {n_ars} cells")
 
-    # 2b) money rows from Hidalgo's finances (rewritten every run)
+    # 2b) money rows from Hidalgo's finances (rewritten every run). Indeed Spending comes from Raf's
+    # Daily Expenses instead (Maud 2026-12-17): 'Recruiting' Indeed lines, Mon..Sun -- 1909 Indeed is
+    # other owners' money and isn't counted. Falls back to Hidalgo's finances if that read fails.
+    try:
+        from automations.raf_daily_expenses import weekly
+        daily_indeed = weekly.indeed(weekly.lines(gc, INDEED_FROM - dt.timedelta(days=6)))
+        log(f"  Indeed: {len(daily_indeed)} week(s) from Daily Expenses")
+    except Exception as e:  # noqa: BLE001
+        daily_indeed = None
+        log(f"  Indeed: Daily Expenses read FAILED ({str(e)[:120]}) -- using Hidalgo's finances")
+    hid = hidalgo_weeks(gc, log)
+    if daily_indeed is not None:
+        for wk in hid:
+            hid[wk].pop("Indeed Spending", None)
+        for wk, v in daily_indeed.items():
+            hid.setdefault(wk, {})["Indeed Spending"] = v
     n_h = 0
-    for wk, got in sorted(hidalgo_weeks(gc, log).items()):
+    for wk, got in sorted(hid.items()):
         if wk > closed or wk not in weeks:
             continue
         for lbl, v in got.items():
