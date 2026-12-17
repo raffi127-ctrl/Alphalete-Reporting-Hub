@@ -195,8 +195,26 @@ def _chunks(since: dt.date, end: dt.date, days: int = 60):
         start = stop + dt.timedelta(days=1)
 
 
+def _sort_newest_first(book, title: str, logfn) -> None:
+    """Re-sort a tab by Status Date, newest first. Whole rows move, so typed
+    Feedback stays with its order. Only after a backfill: a backfill of OLD
+    orders is inserted at the top like any new row."""
+    from automations.recruiting_report.fill import _retry
+    ws = book.worksheet(title)
+    header = [h.strip() for h in _retry(ws.row_values, 1)]
+    col = header.index("Status Date")
+    _retry(book.batch_update, {"requests": [{"sortRange": {
+        "range": {"sheetId": ws.id, "startRowIndex": 1,
+                  "startColumnIndex": 0, "endColumnIndex": len(header)},
+        "sortSpecs": [{"dimensionIndex": col, "sortOrder": "DESCENDING"}]}}]})
+    logfn(f"  {title!r}: sorted newest first")
+
+
 def backfill(owner: str, since: dt.date, end: dt.date, *, dry_run: bool,
+             order_until: dt.date | None = None,
              logfn: Callable = print) -> int:
+    """Orders placed `since` → `order_until` (default `end`) whose cancel /
+    disconnect day is `since` → `end`."""
     from automations.canceled_orders import pull as cpull
     from automations.disconnects import pull as dpull
     if office_for(owner) is None:
@@ -204,7 +222,7 @@ def backfill(owner: str, since: dt.date, end: dt.date, *, dry_run: bool,
         return 1
     got = {k: [] for k in KINDS}
     failed = []
-    for a, b in _chunks(since, end):
+    for a, b in _chunks(since, min(order_until or end, end)):
         csv = Path(tempfile.gettempdir()) / f"owner_orders_{a}_{b}.csv"
         try:
             # same ALLREPS view + worksheet as dpull: one download, both lists
@@ -220,6 +238,15 @@ def backfill(owner: str, since: dt.date, end: dt.date, *, dry_run: bool,
         got["disconnects"] += d
         logfn(f"  Order Date {a} → {b}: {len(c)} cancelled, {len(d)} disconnected")
     ok = all(write(k, owner, got[k], dry_run=dry_run, logfn=logfn) for k in KINDS)
+    if ok and not dry_run:
+        from automations.recruiting_report.fill import open_by_key
+        office = office_for(owner)
+        book = open_by_key(office.sheet)
+        for k in KINDS:
+            try:
+                _sort_newest_first(book, office.tab(k), logfn)
+            except Exception as e:  # noqa: BLE001 — rows are in; order is cosmetic
+                logfn(f"  ⚠ could not sort {office.tab(k)!r}: {e}")
     if failed or not ok:
         logfn(f"=== INCOMPLETE — failed chunks: {failed or 'none'}; "
               f"re-run the same command (rows already there are skipped) ===")
@@ -276,6 +303,8 @@ def main(argv=None) -> int:
                                  description=__doc__.splitlines()[0])
     ap.add_argument("--owner", required=True, help='e.g. "Sahil Multani"')
     ap.add_argument("--since", help="backfill: first Order Date (YYYY-MM-DD)")
+    ap.add_argument("--order-until", help="backfill: last Order Date to pull "
+                    "(default yesterday) — to add an older stretch only")
     ap.add_argument("--carry-feedback", action="store_true",
                     help="copy the feedback already typed on Raf's tabs")
     ap.add_argument("--dry-run", action="store_true", help="write nothing")
@@ -286,8 +315,10 @@ def main(argv=None) -> int:
     rc = 0
     if args.since:
         end = dt.datetime.now(TZ).date() - dt.timedelta(days=1)
+        until = (dt.date.fromisoformat(args.order_until)
+                 if args.order_until else None)
         rc = backfill(args.owner, dt.date.fromisoformat(args.since), end,
-                      dry_run=args.dry_run)
+                      dry_run=args.dry_run, order_until=until)
     if args.carry_feedback:
         rc = carry_feedback(args.owner, dry_run=args.dry_run) or rc
     if not (args.since or args.carry_feedback):
