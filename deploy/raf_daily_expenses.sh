@@ -37,6 +37,11 @@ else
     "$VENV_PY" -u -m automations.raf_daily_expenses.run --if-new "$@" >> "$LOG_FILE" 2>&1
     ST=$?
 fi
+# MONTH TAB RE-SORT (Maud 2026-12-17): Raf's month tab (new layout, December 2026 on) groups rows by the
+# Daily Expenses category, so re-sort it after every run; it only rewrites the tab when a category changed.
+if [ $# -eq 0 ]; then
+    "$VENV_PY" -u -m automations.raf_month_layout.run >> "$LOG_FILE" 2>&1 || echo "[$(date)] raf month layout FAILED (daily expenses unaffected)" >> "$LOG_FILE"
+fi
 _PUB=success; [ "$ST" -ne 0 ] && _PUB=failed
 "$VENV_PY" -c "from automations.day_orchestrator import hub_publish; hub_publish.publish_done('raf_daily_expenses','Raf Daily Expenses (Tiller -> Daily Expenses tab)','$_PUB')" >> "$LOG_FILE" 2>&1 || true
 echo "[$(date)] raf daily expenses finished exit=$ST" >> "$LOG_FILE"
