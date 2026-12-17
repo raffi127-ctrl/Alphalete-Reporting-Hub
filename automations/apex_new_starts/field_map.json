@@ -7,6 +7,11 @@
     "chk004-UhVbs": "filing_hoh",
     "inp005-YxH84": "dep_total"
   },
+  "RAFAEL 2026 W4 FORM": {
+    "chk-3d9b": "filing_single",
+    "chk-6eec": "filing_hoh",
+    "chk-b2fd": "filing_mfj"
+  },
   "RAFAEL I9 FORM": {
     "inp-16e3": "last",
     "inp-6568": "city",
