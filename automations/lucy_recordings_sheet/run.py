@@ -287,12 +287,12 @@ def new_starts_table(rows: list, weeks: list, owners: list, offices: dict) -> tu
 # from lists we already have, marked "(auto)" so it's clear Lucy guessed it.
 #   1. owner_rep_audit/review_people.json - Slack id -> owner's recruiting
 #      channel (matched by Slack id, so name spelling doesn't matter).
-#   2. AUTOMATION MASTER 'Knocks Daily' - rep name -> the office they knock
+#   2. LUCY HUB - Knocks Daily 'Knocks Daily' - rep name -> the office they knock
 #      for (most recent day wins). Exact full-name match only.
 # Nothing found -> stays "(no owner confirmed)".
 
 REVIEW_PEOPLE = HERE.parent / "owner_rep_audit" / "review_people.json"
-KNOCKS_SSID, KNOCKS_TAB = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw", "Knocks Daily"
+KNOCKS_SSID, KNOCKS_TAB = "1aAnX4nDhFR_vc4TqGqxS5M6OMvum7KJZzMzh55OGeHw", "Knocks Daily"
 AUTO = " (auto)"
 
 # Reps who answered Lucy's "Who is your owner?" (or Raf/Eve placed by hand):

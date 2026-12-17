@@ -56,7 +56,7 @@ except Exception:
 from automations.shared.tableau_patchright import appstream_direct_session
 from automations.recruiting_report import fill as _fill
 
-CONTROL_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
+from automations.sms_audit.logs_book import SHEET_ID as CONTROL_SHEET_ID  # noqa: E402
 TAB_PREFIX = "SMS Dump"          # real tab is "SMS Dump <office>"
 OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "output"
 CELL_CAP = 45000

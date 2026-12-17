@@ -50,7 +50,7 @@ except Exception:
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_DIR = REPO_ROOT / "output"
-CONTROL_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
+from automations.sms_audit.logs_book import SHEET_ID as CONTROL_SHEET_ID  # noqa: E402
 TAB_PREFIX = "SMS Dump"          # the calendar walk, per office
 LOG_TAB_PREFIX = "SMS Log"       # the p=336 full log, per office
 ACTIVITY_TAB_PREFIX = "Activity" # the p=704 timestamped actions, per office

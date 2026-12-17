@@ -45,8 +45,8 @@ def main(argv=None) -> int:
               f"has flushed yet today)", flush=True)
 
     from automations.recruiting_report import fill as _fill
-    sh = _fill._client().open_by_key(
-        "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw")
+    from automations.sms_audit import logs_book
+    sh = _fill._client().open_by_key(logs_book.SHEET_ID)
     try:
         ws = sh.worksheet(tab)
     except Exception:  # noqa: BLE001

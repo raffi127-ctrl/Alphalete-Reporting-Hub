@@ -1652,7 +1652,7 @@ SECTIONS = [
     ("Recruiting", "AppStream p=701 (today: Focus Report — being repointed)",
      False,
      "The nine tracked funnel metrics, with each office's own goals."),
-    ("Knocks", "knocks_run → AUTOMATION MASTER 'Knocks Daily'", False,
+    ("Knocks", "knocks_run → LUCY HUB - Knocks Daily", False,
      "Day over day per ICD, and combined per captainship. Now being logged."),
     ("Financials", "dd_bulletin → Org DDs Ongoing Report", False,
      "DD totals, average DD, active owners, Credico direct deposits."),
@@ -3025,7 +3025,7 @@ def knocks_page(icd: str) -> None:
     """Knocks and dispositions, per rep per day — the same shape as sales.
 
     The feed is the daily knocks run, which logs every row it renders to
-    AUTOMATION MASTER → 'Knocks Daily' (ownerville → impersonate → Disposition
+    LUCY HUB - Knocks Daily → 'Knocks Daily' (ownerville → impersonate → Disposition
     + Time Tracker). That tab is per rep per day and carries the whole
     disposition breakdown, so this page is a read of it, not a second pull.
 

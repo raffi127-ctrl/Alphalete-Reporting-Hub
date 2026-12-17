@@ -42,7 +42,7 @@ from automations.recruiting_report import fill as _fill
 from automations.shared.tableau_patchright import appstream_direct_session
 from automations.sms_thread_dump.run import _recruiting_week
 
-CONTROL_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
+from automations.sms_audit.logs_book import SHEET_ID as CONTROL_SHEET_ID  # noqa: E402
 TAB_PREFIX = "Email Tracking"
 OUTPUT_DIR = Path(__file__).resolve().parents[2] / "output"
 COLUMNS = ["day", "app_id", "applicant", "email", "phone", "email_type",

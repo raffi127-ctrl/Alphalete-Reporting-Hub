@@ -1,4 +1,4 @@
-"""Append each day's knocks rows to the AUTOMATION MASTER 'Knocks Daily' tab.
+"""Append each day's knocks rows to the 'Knocks Daily' tab (LUCY HUB - Knocks Daily).
 
 The knocks run is stateless by design — it renders two PNGs from rows held in
 memory, posts them to Slack, and writes no sheet. That is fine for a daily
@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import datetime as dt
 
-SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"   # AUTOMATION MASTER
+# "LUCY HUB - Knocks Daily". Its own workbook since 2026-12-17: at 815k cells it
+# was the biggest tab in AUTOMATION MASTER, downloaded by every office's run.
+SHEET_ID = "1aAnX4nDhFR_vc4TqGqxS5M6OMvum7KJZzMzh55OGeHw"
 TAB = "Knocks Daily"
 
 
@@ -34,7 +36,7 @@ def already_logged(day: dt.date, office: str, sheet_id: str = SHEET_ID) -> bool:
     from automations.recruiting_report.fill import open_by_key, _retry
     sh = open_by_key(sheet_id)
     ws = sh.worksheet(TAB)
-    rows = _retry(ws.get_all_values)
+    rows = _retry(ws.get_all_values, "A:B")     # Date + Office is the whole key
     key = (day.isoformat(), (office or "").strip().lower())
     for r in rows[1:]:
         if len(r) > 1 and (r[0] or "").strip()[:10] == key[0] \
@@ -75,7 +77,7 @@ def append_days(entries: list, sheet_id: str = SHEET_ID,
         cols = _columns()
         sh = open_by_key(sheet_id)
         ws = sh.worksheet(TAB)
-        existing = _retry(ws.get_all_values)
+        existing = _retry(ws.get_all_values, "A:B")  # Date + Office
         if aliases is None and len(entries) > 1:
             aliases = _load_aliases()
 

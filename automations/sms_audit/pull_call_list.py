@@ -78,7 +78,7 @@ try:
 except Exception:
     pass
 
-CONTROL_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
+from automations.sms_audit.logs_book import SHEET_ID as CONTROL_SHEET_ID  # noqa: E402
 TAB_PREFIX = "Call List"
 OUTPUT_DIR = Path(__file__).resolve().parents[2] / "output"
 COLUMNS = ["applicant", "phone", "email", "status", "job_board", "entered"]

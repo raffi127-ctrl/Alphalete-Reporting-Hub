@@ -35,7 +35,7 @@ except Exception:
 from automations.recruiting_report import fill as _fill
 from automations.shared.tableau_patchright import appstream_direct_session
 
-CONTROL_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
+from automations.sms_audit.logs_book import SHEET_ID as CONTROL_SHEET_ID  # noqa: E402
 TAB_PREFIX = "Call Probe"
 # What a call page would be called. Deliberately wide: the point of a probe is
 # to find out, and a missed page costs another round trip.

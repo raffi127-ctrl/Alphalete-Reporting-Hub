@@ -41,7 +41,7 @@ except Exception:
 
 REPO = Path(__file__).resolve().parents[2]
 OUTPUT_DIR = REPO / "output"
-CONTROL_SHEET_ID = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
+from automations.sms_audit.logs_book import SHEET_ID as CONTROL_SHEET_ID  # noqa: E402
 MACHINE = "Lucy 2"
 POLL_SECONDS = 45
 WAIT_MINUTES = 40
@@ -77,7 +77,9 @@ def enqueue(action_args):
 def _queue_rows():
     from automations.recruiting_report import fill as _fill
     try:
-        ws = _fill._client().open_by_key(CONTROL_SHEET_ID).worksheet(CONTROL_TAB)
+        from automations.day_orchestrator import control_books
+        ws = _fill._client().open_by_key(
+            control_books.book_for(MACHINE)).worksheet(CONTROL_TAB)
         return ws.get_all_records()
     except Exception as e:  # noqa: BLE001 — a transient read must not end the run
         # Said out loud: an empty read and a job still running look the same
