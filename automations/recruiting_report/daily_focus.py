@@ -43,7 +43,7 @@ except Exception:
 
 import gspread
 
-from . import fetch_office, fill
+from . import fetch_office, fill, marked_gone
 
 ICD_LIST_COLUMN = 22  # col V
 
@@ -974,6 +974,22 @@ def group_by_office(names) -> List[Tuple[Optional[str], List[str]]]:
     return sorted(out, key=lambda g: (g[1][0] or "").lower())
 
 
+def drop_marked_gone(skipped, denied, log):
+    """Leave ICDs Megan marked gone out of the alert (Megan 2026-12-16).
+
+    Only an AppStream REFUSAL is dropped, and only for a name on
+    marked_gone.MARKED_GONE: a timeout or unmapped row still alerts. The
+    dropped names come out of `skipped` too, so the manifest doesn't call the
+    run incomplete and reopen the alert that way. Returns (skipped, denied)."""
+    denied_keep, gone = marked_gone.split(denied)
+    if not gone:
+        return skipped, denied
+    log.info("AppStream refused %s -- marked gone (marked_gone.py), "
+             "not alerting", ", ".join(gone))
+    gone_set = set(gone)
+    return [n for n in skipped if n not in gone_set], denied_keep
+
+
 def describe_offices(names) -> Tuple[int, str]:
     """(how many OFFICES, human list) for an alert line.
 
@@ -1626,6 +1642,8 @@ def main() -> int:
         if tab:
             icds_by_tab.setdefault(tab, []).extend(cs_result.get("icds", []))
         results_by_cs[cs] = cs_result
+
+    skipped, denied = drop_marked_gone(skipped, denied, log)
 
     # One shared retry-state file for the whole run — the Hub reads it to list
     # the skipped ICDs and power the "Retry the skipped ICDs" button. Not
