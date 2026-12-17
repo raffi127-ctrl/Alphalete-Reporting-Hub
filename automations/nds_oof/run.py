@@ -749,6 +749,33 @@ def render_board(rows: List[Dict], today: dt.date, now: dt.datetime, out_dir: Pa
     return list(pngs)
 
 
+def by_team_board(day: dt.date, *, headless: bool = True) -> int:
+    """`day`'s whole knocks board with the reps under their team (by_team.py,
+    Carlos 2026-12-17). Reads Ownerville and draws; posts and texts nothing."""
+    from automations.nds_oof import by_team as BT
+    from automations.total_knocks import render as knocks_render
+    _over, rows = pull(day, want_board=True, headless=headless)
+    if not rows:
+        _log("by-team: no rows on the grid for %s -- not drawn" % day)
+        return 1
+    rows = rows + borrowed_rows(day, rows)
+    book = BT.crew(day, log=_log)
+    for team, n, knocks, talks, sales, reps in BT.summary(rows, book):
+        _log("by-team: %s | %d rep(s) | %d knocks | %d talk to | %d sale" % (team, n, knocks, talks, sales))
+        for rep, k, why in reps:
+            _log("by-team:    %s %d (%s)" % (rep, k, why or "no team"))
+    shown, _relabel = with_as_of(rows)
+    out_dir = OUTPUT_DIR / day.isoformat() / "by_team"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pngs, _shape = knocks_render.render_knocks_boards(
+        day, rows=shown, out_dir=out_dir, title_suffix="%s — Carlos — by team" % C.TEAM,
+        date_text=day.strftime("%a %m/%d"), rate_columns=True, sort_by="knocks",
+        kpis=board_kpis(), teams=book)
+    for p in pngs:
+        _log("by-team: %s" % p)
+    return 0
+
+
 def _rep_key(name: str) -> str:
     return " ".join(str(name or "").split()).lower()
 
@@ -1671,6 +1698,9 @@ def main(argv=None) -> int:
     ap.add_argument("--gps-now", action="store_true",
                     help="read today's knock table and text new 3-in-a-row GPS "
                          "streaks (--send to really text)")
+    ap.add_argument("--by-team", nargs="?", const="", metavar="DAY",
+                    help="draw that day's board (default yesterday) with the reps "
+                         "under their team; posts nothing")
     ap.add_argument("--share-dump", action="store_true",
                     help="print every 'Lucy Knocks' row (key/owner/day/at/"
                          "rows + the borrowed names found) and exit")
@@ -1688,6 +1718,10 @@ def main(argv=None) -> int:
                         headless=not args.headed)
     if args.share_dump:
         return _share_dump()
+    if args.by_team is not None:
+        return by_team_board(dt.date.fromisoformat(args.by_team) if args.by_team
+                             else dt.date.today() - dt.timedelta(days=1),
+                             headless=not args.headed)
     if args.recap_week:
         return recap_week(dt.date.fromisoformat(args.recap_week),
                           channel=args.recap_channel, send=args.send)

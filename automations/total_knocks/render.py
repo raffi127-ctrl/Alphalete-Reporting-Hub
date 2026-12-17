@@ -1253,7 +1253,8 @@ def _team_blocks(sub: list, out_cols: list, teams,
     board, so a team keeps its place from one post to the next and a reader
     looks in the same spot every time. Within a team the reps keep the order
     render_total_knocks already sorted them into (highest knocks first), so
-    each block is its own leaderboard."""
+    each block is its own leaderboard. A book with a `.rank(buckets, out_cols)`
+    of its own orders its blocks itself (nds_oof.by_team: most knocks first)."""
     if teams is None:
         return sub, {}, {}, {}
     from automations.weekly_knock_dispositions.teams import (UNASSIGNED,
@@ -1268,7 +1269,8 @@ def _team_blocks(sub: list, out_cols: list, teams,
     bands: dict = {}
     band_knockers: dict = {}
     band_counts: dict = {}
-    for team in team_order(buckets):
+    rank = getattr(teams, "rank", None)
+    for team in (rank(buckets, out_cols) if rank else team_order(buckets)):
         reps = buckets[team]
         at = offset + len(display)
         display.append(_combined_totals(f"{TEAM_BAND_PREFIX}{team.upper()}",
