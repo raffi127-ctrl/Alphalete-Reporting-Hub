@@ -53,7 +53,7 @@ MANUAL = {
     "carlos": {},
     "raf": {
         "Support Staff Bonus (Maud, Twaddle)": "Slack DM Dylan ↔ Raf, 'captainship' bonus for the WE two weeks back",
-        "Indeed": "Double Entry email 'Alphalete Marketing Inc (Rafael Hidalgo) Texas' (Tue) — highlighted Indeed; also update last week's column",
+        "Indeed": "every Indeed charge on Raf's cards except 1909, Mon-Sun week one back",
         "Recruiting Bonuses (Aisha)": "Apex — filled from the Raf Admin Pay workbook's Bonuses tab when it reaches the week",
     },
 }
@@ -304,29 +304,23 @@ def carlos_apex(we: dt.date) -> tuple[dict, list]:
     return out, notes
 
 
-def raf_indeed(we: dt.date) -> tuple[dict, dict, list]:
-    """Raf Indeed from Double Entry (same API the financial_report pull uses; login comes from the saved creds
-    file, OTP from the reporting inbox). New column WE S = Double Entry week ending Sat S-8; last week's column = S-15."""
+def raf_indeed(we: dt.date, back: int = 5) -> tuple[dict, dict, list]:
+    """Raf Indeed = every Indeed charge on his cards (bank + Amex) EXCEPT 1909, whose Indeed is for other owners
+    (Maud 2026-12-18; was Double Entry, which leaves out the Amex). Same reader as RAF PNL (NEW) and NEW Focus Report
+    (raf_daily_expenses.weekly), so all three tabs match: column WE S = the Mon-Sun week ending S-7.
+    Returns (new column's value, {WE date: {"Indeed": x}} for the `back` weeks before it, notes)."""
+    import gspread
+    from automations.raf_daily_expenses import weekly
+    week = dt.timedelta(days=7)
     try:
-        from automations.financial_report.web_source import fetch_office_history
-        offices, _ = fetch_office_history("rafael hidalgo", weeks_back=6, verbose=False)
-    except Exception as e:  # noqa: BLE001 — missing login / OTP inbox on this machine
-        return {}, {}, [f"raf Indeed: Double Entry not reachable here ({str(e).splitlines()[0][:110]}) — fill it from the Tuesday email"]
-    offs = offices.values() if isinstance(offices, dict) else offices
-    ind = {}
-    for o in offs:
-        for k, vals in o.get("metrics", {}).items():
-            if k.strip().upper() == "INDEED":
-                for d, x in vals.items():
-                    if x is not None:
-                        ind[d] = ind.get(d, 0) + x
-    new, old = we - dt.timedelta(days=8), we - dt.timedelta(days=15)
-    if new not in ind:
-        return {}, {}, [f"raf Indeed: Double Entry has no week ending {new} (has {sorted(map(str, ind))})"]
-    cur = {"Indeed": -round(abs(ind[new]), 2)}
-    prev = {"Indeed": -round(abs(ind[old]), 2)} if old in ind else {}
-    print(f"  Double Entry Indeed: wk {new} {ind[new]:,.2f}" + (f", wk {old} {ind[old]:,.2f}" if prev else ""))
-    return cur, prev, []
+        ind = weekly.indeed(weekly.lines(gspread.authorize(bank.creds()), we - week * (back + 1) - dt.timedelta(days=6)))
+    except Exception as e:  # noqa: BLE001
+        return {}, {}, [f"raf Indeed: couldn't read Daily Expenses ({str(e)[:110]}) — fill it by hand"]
+    prev = {we - week * n: {"Indeed": -ind[we - week * (n + 1)]} for n in range(1, back + 1) if ind.get(we - week * (n + 1))}
+    if not ind.get(we - week):
+        return {}, prev, [f"raf Indeed: no Indeed charges found for the week ending {we - week:%m/%d} — fill it by hand"]
+    print(f"  Indeed (all cards but 1909) WE {we - week:%m/%d}: {ind[we - week]:,.2f}")
+    return {"Indeed": -ind[we - week]}, prev, []
 
 
 PROFIT_SHARE = "ATT - NDS 2% Profit Share"   # Raf row (renamed from "Profit Share" by Maud 2026-11-20)
@@ -631,8 +625,8 @@ def pull(we: dt.date) -> Path:
     ind_new, ind_prev, n2 = raf_indeed(we)
     r.update(ind_new)
     notes += n2
-    if ind_prev:
-        data["prior"]["raf"].setdefault(hdr(prior), {}).update(ind_prev)
+    for wk, got in ind_prev.items():
+        data["prior"]["raf"].setdefault(hdr(wk), {}).update(got)
     ps, n3 = raf_profit_share(we)
     notes += n3
     # row 'ATT - NDS 2% Profit Share': 0 every week except the week a period's profit share is paid (~every 4 weeks)

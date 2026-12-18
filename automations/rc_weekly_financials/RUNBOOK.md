@@ -36,7 +36,7 @@ Re-running fill for a week that already has its column refreshes it in place (no
 | Raf row | Source |
 |---|---|
 | Support Staff Bonus (Maud, Twaddle) | **manual** — Slack Dylan↔Raf "captainship" bonus, WE two weeks back |
-| Indeed | Double Entry (financial_report web_source) — new WE S = DE week ending Sat S−8, last week's column = S−15. Needs `doubleentry_username/password` in the gitignored `ownerville-creds.json` + the OTP inbox on this Mac; otherwise **manual** from the Tue email (`--set` / `--prior`) |
+| Indeed | Every Indeed charge on Raf's cards (incl. Amex 1009) **except 1909** (other owners' ads), Mon–Sun week one back — same reader as RAF PNL (NEW) and NEW Focus Report (`raf_daily_expenses/weekly.py`), so all three match (Maud 2026-12-18; was Double Entry). The 5 weeks before are re-checked each Friday. |
 | Recruiting Bonuses (Aisha) | **manual** (Apex) |
 | Zach's Pay (both rows) | no longer needed — left blank (Maud 2026-12-18) |
 | ARS (PNL Shows) | All in One - ARS → ARS PNL → Gross Profit, SAME week; the 5 prior weeks are re-checked and updated if the ARS PNL changed |
