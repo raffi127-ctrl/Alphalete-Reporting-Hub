@@ -107,6 +107,12 @@ MEGAN_USER_ID = "U04G5HJBGFN"       # previews go to Megan's DM (resources/owner
 PREVIEW_TO = ""                     # set by --preview-to-megan; "" = Eve's DM
 # Grading one interview takes ~a minute; ~100 a day with every Zoom on.
 GRADE_WORKERS = 6
+# Megan 2026-12-18 (the AI cost): a random PER_PERSON a day per interviewer is
+# graded, drawn at the end of the day, in a half-price batch (same model). Off =
+# every recording is graded one by one, as before.
+SAMPLE = False
+PER_PERSON = 5
+BATCH_MINUTES = 60                      # then the batch is stopped and the rest graded directly
 GRADE_FAILED: List = []                 # recording ids whose grading errored this run
 OUT_DIR = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards"
 LEDGER = OUT_DIR / "posted.json"
@@ -329,7 +335,8 @@ def board_week_text(day: dt.date, link: str) -> str:
 def board_day_text(day: dt.date, rows: List[Dict]) -> str:
     when = f"{day:%a} {day.month}/{day.day}"
     low = low_scorers(rows, day)
-    lines = [f"✅ {when}: every interview is audited and on the board"]
+    lines = [f"✅ {when}: " + (f"up to {PER_PERSON} random interviews per person are audited and on the board"
+                              if SAMPLE else "every interview is audited and on the board")]
     if low:
         lines.append(f"*Interviewers at {BOARD_LOW_UNDER - 1} pts or under:*")
         lines += [f"• {n} — {avg} pts ({k} interview{'s' if k > 1 else ''})" for n, avg, k in low]
@@ -392,15 +399,117 @@ def due(now: dt.datetime) -> bool:
             and now.date().isoformat() not in _ledger().get("_days_done", []))
 
 
-def build(day: dt.date, *, do_grade: bool, skip=(),
+def _known(m: Dict) -> str:
+    """Who ran it when the account or the office says so, else ''."""
+    email = ((m.get("recorded_by") or {}).get("email") or "").lower()
+    return INTERVIEWERS.get(email) or OFFICE_INTERVIEWER.get(m.get("owner") or "", "")
+
+
+def before_grading(m: Dict) -> tuple:
+    """(office, who) as well as it can be told before the AI reads it: the
+    account, the name in the intro, or the Zoom room."""
+    rb = m.get("recorded_by") or {}
+    return (m.get("owner") or (rb.get("email") or "").lower(),
+            names.fold(_known(m) or grade.named_in(fathom.transcript_text(m))
+                       or interviewer(m)))
+
+
+def drawn(rec_id) -> str:
+    """Sort by this = a random order that is the same on every retry of the day."""
+    import hashlib
+    return hashlib.sha256(str(rec_id).encode("utf-8")).hexdigest()
+
+
+def draw(meetings: List[Dict], done=()) -> tuple:
+    """(graded now, spare per person): PER_PERSON random recordings for each
+    interviewer, counting the ones already posted (done)."""
+    people: Dict[tuple, List[Dict]] = {}
+    for m in meetings:
+        if len(m.get("transcript") or []) >= MIN_TRANSCRIPT_LINES:
+            people.setdefault(before_grading(m), []).append(m)
+    now, spare = [], {}
+    for who, mine in people.items():
+        left = [m for m in mine if str(m.get("recording_id")) not in done]
+        left.sort(key=lambda m: drawn(m.get("recording_id")))
+        n = max(0, PER_PERSON - (len(mine) - len(left)))
+        now += left[:n]
+        spare[who] = left[n:] if n else []
+    return now, spare
+
+
+def _batch(meetings: List[Dict]) -> Dict[str, Dict]:
+    """{recording id: first grade} from one half-price batch. Whatever it
+    didn't do (slow, refused, API down) is missing here and graded directly."""
+    import time
+    args = {str(m["recording_id"]): {
+        "owner": m.get("owner") or "",
+        "script": grade.script_for(_known(m) or grade.named_in(fathom.transcript_text(m)))}
+        for m in meetings}
+    if not args:
+        return {}
+    out: Dict[str, Dict] = {}
+    try:
+        sent = grade.batch_send({str(m["recording_id"]): grade.ask(
+            fathom.transcript_text(m),
+            interviewer_speaker=(m.get("recorded_by") or {}).get("name") or "",
+            **args[str(m["recording_id"])]) for m in meetings})
+        print(f"batch {sent}: {len(args)} interview(s) sent to be graded", flush=True)
+        got = grade.batch_read(sent, time.time() + BATCH_MINUTES * 60)
+        if got is None:
+            print(f"batch {sent} not done in {BATCH_MINUTES} min - stopped, the rest go directly")
+            grade.batch_stop(sent)
+            got = grade.batch_read(sent, time.time() + 600) or {}
+    except Exception as exc:  # noqa: BLE001
+        print(f"BATCH FAILED {type(exc).__name__}: {str(exc)[:200]} - graded directly")
+        return {}
+    for k, msg in got.items():
+        if msg is not None:
+            try:
+                out[k] = grade.answer(msg, **args[k])
+            except Exception as exc:  # noqa: BLE001
+                print(f"  {k}: batch answer unusable ({exc})")
+    return out
+
+
+def _grade_sample(meetings: List[Dict], done, tracker) -> List[tuple]:
+    """build()'s rows for the day's random draw. One that turns out not to be
+    an interview gives its place to another of the same person (two rounds)."""
+    from concurrent.futures import ThreadPoolExecutor
+    todo, spare = draw(meetings, done)
+    print(f"random sample: {len(todo)} of {len(meetings)} recording(s), up to {PER_PERSON} per person")
+    short = [m for m in meetings if str(m.get("recording_id")) not in done
+             and len(m.get("transcript") or []) < MIN_TRANSCRIPT_LINES]
+    rows = [(m, _grade_one(m, True, tracker)) for m in short]
+    for _ in range(3):
+        if not todo:
+            break
+        first = _batch(todo)
+        with ThreadPoolExecutor(max_workers=GRADE_WORKERS) as pool:
+            got = list(pool.map(lambda m: _grade_one(
+                m, True, tracker, first.get(str(m["recording_id"]))), todo))
+        rows += zip(todo, got)
+        again = []
+        for m, (_, row) in zip(todo, got):
+            mine = spare.get(before_grading(m))
+            if row and row[1] is None and mine:
+                again.append(mine.pop(0))
+        todo = again
+    rows.sort(key=lambda r: fathom.start_ct(r[0]))
+    return [r for _, r in rows]
+
+
+def build(day: dt.date, *, do_grade: bool, skip=(), sample: bool = False, only=None,
           with_sheet: bool = fathom.SHEET_KEYS_LIVE, owners=()) -> Dict[str, List]:
     """{interviewer: [(meeting, result or None, skipped reason)]}, oldest first.
     Recordings in `skip` (already posted) are left out, so a retry after a
     failed post doesn't pay to grade them again. `owners` = only those
-    owners' recordings (a Zoom whose key came late, back-filled alone)."""
+    owners' recordings (a Zoom whose key came late, back-filled alone).
+    sample = only the day's random draw is graded (see SAMPLE); only = just
+    these recordings (a re-grade must not grade what was never drawn)."""
     from concurrent.futures import ThreadPoolExecutor
     meetings = [m for m in fathom.meetings_on(day, with_sheet=with_sheet)
-                if str(m.get("recording_id")) not in skip]
+                if (sample or str(m.get("recording_id")) not in skip)
+                and (only is None or str(m.get("recording_id")) in only)]
     for m in meetings:
         m["owner"] = zooms.owner(m, fathom.start_ct(m))
     if owners:
@@ -408,8 +517,11 @@ def build(day: dt.date, *, do_grade: bool, skip=(),
     # one read of the ARS Interview Tracker for the whole day (None = names
     # from the recordings only, as before)
     tracker = names.load_safe(day) if do_grade and meetings else None
-    with ThreadPoolExecutor(max_workers=GRADE_WORKERS) as pool:
-        rows = list(pool.map(lambda m: _grade_one(m, do_grade, tracker), meetings))
+    if sample and do_grade:
+        rows = _grade_sample(meetings, skip, tracker)
+    else:
+        with ThreadPoolExecutor(max_workers=GRADE_WORKERS) as pool:
+            rows = list(pool.map(lambda m: _grade_one(m, do_grade, tracker), meetings))
     out: Dict[str, List] = {}
     for name, row in rows:                # meetings came oldest first
         if row:
@@ -419,8 +531,9 @@ def build(day: dt.date, *, do_grade: bool, skip=(),
     return out
 
 
-def _grade_one(m: Dict, do_grade: bool, tracker=None):
-    """(thread name, (meeting, result or None, skipped reason)) for one recording."""
+def _grade_one(m: Dict, do_grade: bool, tracker=None, first: Optional[Dict] = None):
+    """(thread name, (meeting, result or None, skipped reason)) for one recording.
+    first = its grade from the batch, if that has it."""
     name = interviewer(m)            # a shared account's is refined after grading
     n_lines = len(m.get("transcript") or [])
     print(f"{_clock(fathom.start_ct(m))} CT  {name:<12} {fathom.minutes(m):>3} min  "
@@ -430,15 +543,14 @@ def _grade_one(m: Dict, do_grade: bool, tracker=None):
     if not do_grade:
         return name, (m, None, "(not graded: --no-grade)")
     speaker = (m.get("recorded_by") or {}).get("name") or ""
-    email = ((m.get("recorded_by") or {}).get("email") or "").lower()
-    known = INTERVIEWERS.get(email) or OFFICE_INTERVIEWER.get(m.get("owner") or "", "")
+    known = _known(m)
     try:
         # Valentina is graded on the new script (Megan 2026-12-14), everyone
         # else on their office's: picked by who ran it, re-checked once the
         # grade says whose interview it was
         result = grade.grade_checked(fathom.transcript_text(m), interviewer_speaker=speaker,
                                      owner=m.get("owner") or "", known=known,
-                                     who=lambda r: interviewer(m, r, tracker))
+                                     who=lambda r: interviewer(m, r, tracker), first=first)
     except Exception as exc:  # noqa: BLE001
         # one bad grade must not sink the other ~100: it's left out (not
         # posted, so not in the ledger) and the next tick grades it again
@@ -1070,6 +1182,8 @@ def main(argv=None) -> int:
     # channel while fathom.SHEET_KEYS_LIVE is on
     graded = build(day, do_grade=not args.no_grade,
                    skip=set(_ledger()) if live and not args.refresh else (),
+                   sample=SAMPLE and live and not args.refresh,
+                   only=set(_ledger()) if SAMPLE and live and args.refresh else None,
                    with_sheet=fathom.SHEET_KEYS_LIVE or not live, owners=set(args.owner))
     if not graded:
         print("no 1st round to post (none recorded, or all already posted)")

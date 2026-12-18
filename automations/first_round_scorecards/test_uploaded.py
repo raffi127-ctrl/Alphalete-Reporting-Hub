@@ -176,16 +176,25 @@ class CapAndBatchTest(unittest.TestCase):
             out, note = up.build([day], used=used)
         return out.get(day, {}).get("Ana", []), note, heard.call_count
 
-    def test_five_a_day_spread_and_the_rest_never_heard(self):
+    def test_five_a_day_at_random_and_the_rest_never_heard(self):
         rows, note, heard = self.run_build(12)
         self.assertEqual((len(rows), heard, note["over"]), (5, 5, 7))
-        self.assertEqual([m["recording_id"] for m, _, _ in rows],
-                         ["upload-k0", "upload-k3", "upload-k6", "upload-k8", "upload-k11"])
+        from automations.first_round_scorecards import run
+        self.assertEqual({m["recording_id"] for m, _, _ in rows}, {
+            "upload-" + k for k in sorted((f"k{i}" for i in range(12)), key=run.drawn)[:5]})
         self.normal.assert_not_called()
 
     def test_one_fathom_has_does_not_use_up_a_place(self):
-        rows, note, heard = self.run_build(12, skips={"k0", "k11"})
+        from automations.first_round_scorecards import run
+        rows, note, heard = self.run_build(
+            12, skips=set(sorted((f"k{i}" for i in range(12)), key=run.drawn)[:2]))
         self.assertEqual((len(rows), heard, len(note["fathom"])), (5, 7, 2))
+
+    def test_what_fathom_recorded_counts_too(self):
+        from unittest import mock
+        with mock.patch.object(up, "in_fathom", return_value=3):
+            rows, _, heard = self.run_build(9)
+        self.assertEqual((len(rows), heard), (2, 2))
 
     def test_what_an_earlier_night_graded_counts(self):
         rows, note, _ = self.run_build(4, used={"2026-12-18|Ana": 3})

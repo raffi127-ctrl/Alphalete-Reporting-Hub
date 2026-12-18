@@ -339,13 +339,19 @@ def use_slot(m: Dict) -> None:
     m["recording_start_time"], m["recording_end_time"] = _iso(sched), _iso(sched + length)
 
 
-def _spread(files: List[Dict], n: int) -> List[Dict]:
-    """The same files, the first n spread over the whole day: grading 5 of 16
-    must not mean always the first 5 of the morning."""
-    if n < 2 or len(files) <= n:
-        return list(files)
-    first = [round(i * (len(files) - 1) / (n - 1)) for i in range(n)]
-    return [files[i] for i in first] + [f for i, f in enumerate(files) if i not in first]
+def in_fathom(meetings: List[Dict], who: str, owner: str) -> int:
+    """How many of that day's Fathom interviews this person ran for that
+    office: the limit is per person, wherever it was recorded."""
+    from automations.first_round_scorecards import names, run, zooms
+    first = (names.fold(who).split() or [""])[0]
+    n = 0
+    for m in meetings:
+        if len(m.get("transcript") or []) < run.MIN_TRANSCRIPT_LINES:
+            continue
+        m.setdefault("owner", zooms.owner(m, fathom.start_ct(m)))
+        office, name = run.before_grading(m)
+        n += bool(first) and office == owner and (name.split() or [""])[0] == first
+    return n
 
 
 def _ask_args(f: Dict) -> Dict:
@@ -429,7 +435,8 @@ def build(days: List[dt.date], *, who=(), skip=(), stop_at=None, until=None,
         return {}, note
     pkg.ensure("faster_whisper", "faster-whisper")       # once, before the threads
     with ThreadPoolExecutor(max_workers=4) as pool:
-        compare = dict(zip(days, pool.map(lambda d: FathomDay(fathom.meetings_on(d)), days)))
+        fday = dict(zip(days, pool.map(fathom.meetings_on, days)))
+    compare = {d: FathomDay(ms) for d, ms in fday.items()}
     tracker = names.load_safe(max(days))
     order = {f["key"]: i for i, f in enumerate(files)}
     people: Dict[str, List[Dict]] = {}
@@ -439,9 +446,10 @@ def build(days: List[dt.date], *, who=(), skip=(), stop_at=None, until=None,
     def one(pair):
         """One interviewer's day: heard until there are enough to grade."""
         person, mine = pair
-        left = MAX_PER_PERSON - note["used"][person]
+        left = MAX_PER_PERSON - note["used"][person] - in_fathom(
+            fday[mine[0]["day"]], mine[0]["who"], mine[0]["owner"])
         out = []
-        for f in _spread(mine, MAX_PER_PERSON):
+        for f in sorted(mine, key=lambda f: run.drawn(f["key"])):    # at random (Megan 12/18)
             tag = f"{f['who']} {f['day']:%m/%d} {f['name']}"
             if left <= 0:
                 out.append((f, {}, None, "over"))

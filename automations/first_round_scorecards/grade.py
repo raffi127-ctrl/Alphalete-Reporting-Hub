@@ -1302,6 +1302,11 @@ def batch_read(batch_id: str, until: float, client=None, every: int = 60):
             for r in client.messages.batches.results(batch_id)}
 
 
+def batch_stop(batch_id: str, client=None) -> None:
+    """Cancel it: what isn't done yet is never billed, what is can still be read."""
+    (client or _client()).messages.batches.cancel(batch_id)
+
+
 def answer(resp, *, owner: str = "", script: str = "") -> Dict:
     """The model's message -> the grade (see grade)."""
     office, new = office_for(owner), script == NEW
@@ -1319,14 +1324,15 @@ def answer(resp, *, owner: str = "", script: str = "") -> Dict:
 
 
 def grade_checked(transcript: str, *, interviewer_speaker: str, owner: str = "",
-                  known: str = "", who=None, client=None) -> Dict:
+                  known: str = "", who=None, client=None, first: Optional[Dict] = None) -> Dict:
     """grade() on the right script for whoever ran the interview. Before
     grading, the interviewer is `known` (a one-person Zoom) or the name she
     gives in her intro; after it, who(result) says whose interview it really
     was. When those disagree on the script (Valentina's new one vs everyone's),
-    it is graded once more on the right one."""
+    it is graded once more on the right one. first = that first grade when a
+    batch already did it."""
     script = script_for(known or named_in(transcript))
-    result = grade(transcript, interviewer_speaker=interviewer_speaker, owner=owner,
+    result = first or grade(transcript, interviewer_speaker=interviewer_speaker, owner=owner,
                    client=client, script=script)
     if who is None or not result.get("is_interview", True):
         return result
