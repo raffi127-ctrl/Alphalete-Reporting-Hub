@@ -20,6 +20,7 @@ under the Total row. It never writes over a cell somebody else filled.
 """
 from __future__ import annotations
 
+import re
 from typing import List, Optional, Tuple
 
 from automations.fiber_zip_penetration import core, feed, under06
@@ -31,6 +32,7 @@ ENABLED = True
 LABEL = "Amount of Zip Codes under 0.6%"
 MAX_DAYS = 60             # the tracker tab keeps everything
 TOP = 3                   # header (2 merged rows) + the count row
+DAY = re.compile(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}/\d{1,2}$")   # feed._day
 
 
 def place(values: List[List[str]]) -> Tuple[Optional[dict], str]:
@@ -57,6 +59,11 @@ def place(values: List[List[str]]) -> Tuple[Optional[dict], str]:
             width, rows = 1, TOP
             while cell(top, col + width):
                 width += 1
+            # A column inserted in the zip table above cuts the box in two
+            # (12/17: Raf's 0.6% columns). Its days go on after the gap.
+            for c in range(col + width, len(values[top])):
+                if DAY.match(cell(top, c)):
+                    width = c - col + 1
             while len(cell(top + rows, zc)) == 5 and cell(top + rows, zc).isdigit():
                 rows += 1
             return {"row": top, "col": col, "new": False, "rows": rows, "width": width}, ""
@@ -64,12 +71,18 @@ def place(values: List[List[str]]) -> Tuple[Optional[dict], str]:
 
 
 def blocked(values: List[List[str]], spot: dict, rows: int, width: int) -> List[str]:
-    """Cells in the way that aren't the box's own."""
+    """Cells in the way that aren't the box's own. A column without a header
+    (inserted through the box) isn't its own: a note typed there is kept."""
     r0, c0 = spot["row"], spot["col"]
-    return [a1(r, c) for r in range(r0, min(r0 + rows, len(values)))
-            for c in range(c0, min(c0 + width, len(values[r])))
-            if str(values[r][c]).strip()
-            and not (r < r0 + spot["rows"] and c < c0 + spot["width"])]
+    head = values[r0] if r0 < len(values) else []
+
+    def own(r: int, c: int) -> bool:
+        return (r < r0 + spot["rows"] and c < c0 + spot["width"]
+                and c < len(head) and bool(str(head[c]).strip()))
+
+    return [a1(r, c) for r in range(r0, min(r0 + max(rows, spot["rows"]), len(values)))
+            for c in range(c0, min(c0 + max(width, spot["width"]), len(values[r])))
+            if str(values[r][c]).strip() and not own(r, c)]
 
 
 def _rgb(hexa: str) -> dict:

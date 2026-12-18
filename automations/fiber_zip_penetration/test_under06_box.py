@@ -78,6 +78,15 @@ class Box(unittest.TestCase):
         v.append(["", "", "under", ""])
         self.assertEqual(B.blocked(v, B.place(v)[0], 8, 5), ["E10", "C14"])
 
+    def test_columns_inserted_through_the_box_1218(self):
+        # Raf's new columns left blank ones between two of its days.
+        v = [r[:3] + ["", ""] + r[3:] for r in with_box()]
+        spot = B.place(v)[0]
+        self.assertEqual((spot["new"], spot["rows"], spot["width"]), (False, 6, 6))
+        self.assertEqual(B.blocked(v, spot, 6, 4), [])
+        v[10][3] = "note"          # typed in the gap: never wiped
+        self.assertEqual(B.blocked(v, spot, 6, 4), ["D11"])
+
     def test_a_new_week_made_by_hand_without_the_box_gets_all_the_history(self):
         tabs = {"Line up WE 12.13": with_box(), "Line up WE 12.20": [list(r) for r in TABLE]}
         self.assertEqual(core.target_tabs(list(tabs), dt.date(2026, 12, 14)), ["Line up WE 12.20"])
