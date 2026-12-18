@@ -55,8 +55,6 @@ MANUAL = {
         "Support Staff Bonus (Maud, Twaddle)": "Slack DM Dylan ↔ Raf, 'captainship' bonus for the WE two weeks back",
         "Indeed": "Double Entry email 'Alphalete Marketing Inc (Rafael Hidalgo) Texas' (Tue) — highlighted Indeed; also update last week's column",
         "Recruiting Bonuses (Aisha)": "Apex — filled from the Raf Admin Pay workbook's Bonuses tab when it reaches the week",
-        "Zach's Pay (overrides)": "you fill it",
-        "Zach's Pay (true up + taxes)": "Slack DM Raf ↔ Zach, last one sent",   # label's "- 22/24" part changes
     },
 }
 # Rows kept as copied from last week but worth a look.
@@ -147,7 +145,7 @@ def carlos_rent(lo: dt.date, hi: dt.date, payee: str = LANDLORD) -> list | None:
     return out
 
 
-NICO_FEE = 5000   # Nico's weekly management fee from WE 12.6 on (Maud 2026-11-27; was 1,500)
+NICO_FEE = 6000   # Nico's weekly management fee, from the 12/4/2026 payment on (Maud 2026-12-18; was 5,000)
 NICO_LEDGER_FROM = dt.date(2026, 11, 23)   # Nico security transfers from this date on = his fee, not an outside deal
 
 
