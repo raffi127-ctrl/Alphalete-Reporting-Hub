@@ -171,8 +171,8 @@ OMAR_OWNERS = {"Omar Mohamad", "Omar Mohammad"}
 def owners_for_scope(scope: str) -> set:
     """'test' => Rafael's office only; 'sahil' => Sahil Multani's office only;
     'omar' => Omar Mohamad's office only;
-    'full' => the whole captainship; 'all' => captainship + Sahil (the daily
-    live send since Dylan's go-live, 2026-12-17)."""
+    'full' => the whole captainship; 'all' => captainship + Sahil + Omar
+    (the daily live send; Sahil since 2026-12-17, Omar since 2026-12-18)."""
     if scope == "test":
         return set(TEST_OWNERS)
     if scope == "sahil":
@@ -180,5 +180,5 @@ def owners_for_scope(scope: str) -> set:
     if scope == "omar":
         return set(OMAR_OWNERS)
     if scope == "all":
-        return captainship_owners() | sahil_owners()
+        return captainship_owners() | sahil_owners() | OMAR_OWNERS
     return captainship_owners()

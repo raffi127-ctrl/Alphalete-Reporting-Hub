@@ -279,7 +279,7 @@ def main(argv=None) -> int:
                     help="test = Rafael Hidalgo's office only (default); full = whole "
                          "captainship; sahil = Sahil Multani's office only; "
                          "omar = Omar Mohamad's office only; "
-                         "all = captainship + Sahil (the daily send)")
+                         "all = captainship + Sahil + Omar (the daily send)")
     ap.add_argument("--live", action="store_true", help="actually SEND")
     ap.add_argument("--dry-run", action="store_true", help="the default: print, send nothing")
     ap.add_argument("--collect-responses", action="store_true",
