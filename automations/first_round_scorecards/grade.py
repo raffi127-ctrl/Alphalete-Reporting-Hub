@@ -1247,7 +1247,11 @@ def grade(transcript: str, *, interviewer_speaker: str, owner: str = "",
         client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
     office = office_for(owner)
     new = script == NEW
-    system = (build_new(office) if new else build(office))["system"]
+    # Same words as a plain string; the cache marker only lets the ~190
+    # grades a day (6 at a time) re-use the fixed rules at a fraction of the
+    # price instead of paying full price for them on every call.
+    system = [{"type": "text", "text": (build_new(office) if new else build(office))["system"],
+               "cache_control": {"type": "ephemeral"}}]
     body = {"output_config": {"effort": "high", "format": {
         "type": "json_schema", "schema": NEW_SCHEMA if new else SCHEMA}}}
     messages = [{"role": "user", "content":
