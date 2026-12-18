@@ -56,6 +56,9 @@ FOLDER = "application/vnd.google-apps.folder"
 CLIP_SECONDS = 90
 MIN_MINUTES, MAX_MINUTES = 3, 45   # over 45: several interviews in one file (12/16, 64 min)
 WORKERS = 4
+MAX_PER_PERSON = 5               # graded per interviewer per day (Megan 2026-12-18, the AI cost)
+SLOW = True                      # grade in a batch: same model, half the price, up to 24 h
+BATCH_UNTIL = dt.time(6, 0)      # CT; how long the night waits for it (no load, just waiting)
 
 _LINK = re.compile(r"drive\.google\.com/(?:drive/(?:u/\d+/)?folders/|file/d/|open\?id=)([\w-]+)")
 _ZOOM = re.compile(r"^(?:audio|video)\d{6,}\.(?:m4a|mp4)$", re.I)
@@ -336,24 +339,82 @@ def use_slot(m: Dict) -> None:
     m["recording_start_time"], m["recording_end_time"] = _iso(sched), _iso(sched + length)
 
 
-def _grade(f: Dict, m: Dict, heard: Dict):
-    """(result or None, why not). A failed grade raises: the next run retries it."""
-    from automations.first_round_scorecards import grade, run
-    if len(m["transcript"]) < run.MIN_TRANSCRIPT_LINES:
-        return None, "the recording has almost no talking"
-    if not heard.get("result"):
-        heard["result"] = grade.grade_checked(
-            fathom.transcript_text(m), interviewer_speaker=zoom_local.UNLABELED,
-            owner=f["owner"], known=f["who"], who=lambda r: f["who"])
-        _keep(f["key"], heard)
-    res = heard["result"]
-    if not res.get("is_interview", True):
-        return None, res.get("not_interview_reason") or "not a 1st round interview"
-    return res, ""
+def _spread(files: List[Dict], n: int) -> List[Dict]:
+    """The same files, the first n spread over the whole day: grading 5 of 16
+    must not mean always the first 5 of the morning."""
+    if n < 2 or len(files) <= n:
+        return list(files)
+    first = [round(i * (len(files) - 1) / (n - 1)) for i in range(n)]
+    return [files[i] for i in first] + [f for i, f in enumerate(files) if i not in first]
 
 
-def build(days: List[dt.date], *, who=(), skip=(), stop_at=None) -> Tuple[Dict[dt.date, Dict[str, List]], Dict]:
-    """({day: {interviewer: [(meeting, result, why not)]}}, what happened)."""
+def _ask_args(f: Dict) -> Dict:
+    from automations.first_round_scorecards import grade
+    return {"owner": f["owner"], "script": grade.script_for(f["who"])}
+
+
+def _grade_now(f: Dict, m: Dict) -> Dict:
+    from automations.first_round_scorecards import grade
+    return grade.grade(fathom.transcript_text(m), interviewer_speaker=zoom_local.UNLABELED,
+                       **_ask_args(f))
+
+
+def _grade_all(jobs: List[tuple], slow: bool, until: float) -> Dict[str, object]:
+    """[(file, meeting, heard)] -> {key: the grade, "later" or the exception}.
+    A batch still running at `until` is picked up by the next run (its id is
+    kept, so it isn't paid twice); one the batch couldn't do is graded directly."""
+    from automations.first_round_scorecards import grade
+    out: Dict[str, object] = {f["key"]: h["result"] for f, _, h in jobs if h.get("result")}
+    todo = {f["key"]: (f, m, h) for f, m, h in jobs if f["key"] not in out}
+    if slow and todo:
+        fresh = {k: v for k, v in todo.items() if not v[2].get("batch")}
+        if fresh:
+            sent = grade.batch_send({k: grade.ask(
+                fathom.transcript_text(m), interviewer_speaker=zoom_local.UNLABELED, **_ask_args(f))
+                for k, (f, m, _) in fresh.items()})
+            print(f"batch {sent}: {len(fresh)} interview(s) sent to be graded", flush=True)
+            for k, (_, _, h) in fresh.items():
+                h["batch"] = sent
+                _keep(k, h)
+        for b in sorted({h["batch"] for _, _, h in todo.values()}):
+            try:
+                got = grade.batch_read(b, until)
+            except Exception as exc:  # noqa: BLE001 -- graded directly below
+                print(f"batch {b} not read ({type(exc).__name__}: {str(exc)[:200]})", flush=True)
+                got = {}
+            for k, (f, _, h) in todo.items():
+                if h["batch"] != b:
+                    continue
+                if got is None:
+                    out[k] = "later"
+                elif got.get(k) is not None:
+                    try:
+                        out[k] = grade.answer(got[k], **_ask_args(f))
+                    except Exception as exc:  # noqa: BLE001 -- graded directly below
+                        print(f"  {f['who']} {f['name']}: batch answer unusable ({exc})", flush=True)
+    left = [v for k, v in todo.items() if k not in out]
+
+    def direct(job):
+        try:
+            return _grade_now(job[0], job[1])
+        except Exception as exc:  # noqa: BLE001 -- left out, the next run retries it
+            return exc
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        for (f, _, _), got in zip(left, pool.map(direct, left)):
+            out[f["key"]] = got
+    for k, (_, _, h) in todo.items():
+        if isinstance(out[k], dict):
+            h["result"] = out[k]
+            h.pop("batch", None)
+            _keep(k, h)
+    return out
+
+
+def build(days: List[dt.date], *, who=(), skip=(), stop_at=None, until=None,
+          used=None) -> Tuple[Dict[dt.date, Dict[str, List]], Dict]:
+    """({day: {interviewer: [(meeting, result, why not)]}}, what happened).
+    stop_at = no new recording is heard after it; until = how long to wait for
+    the grades; used = {"day|who": graded on an earlier night}."""
     from automations.first_round_scorecards import names, run
     from automations.shared import pkg
     t0 = time.monotonic()
@@ -361,7 +422,8 @@ def build(days: List[dt.date], *, who=(), skip=(), stop_at=None) -> Tuple[Dict[d
     files = [f for f in files if "upload-" + f["key"] not in skip]
     files.sort(key=lambda f: (f["who"], f["day"], f["modifiedTime"], zoom_local._natural(f["name"])))
     note: Dict = {"files": len(files), "closed": closed, "fathom": [], "skipped": [],
-                  "failed": [], "later": [], "minutes": 0.0, "took": 0}
+                  "failed": [], "later": [], "over": 0, "used": Counter(used or {}),
+                  "minutes": 0.0, "took": 0}
     print(f"{len(files)} uploaded recording(s); {len(closed)} link(s) that don't open")
     if not files:
         return {}, note
@@ -369,45 +431,78 @@ def build(days: List[dt.date], *, who=(), skip=(), stop_at=None) -> Tuple[Dict[d
     with ThreadPoolExecutor(max_workers=4) as pool:
         compare = dict(zip(days, pool.map(lambda d: FathomDay(fathom.meetings_on(d)), days)))
     tracker = names.load_safe(max(days))
+    order = {f["key"]: i for i, f in enumerate(files)}
+    people: Dict[str, List[Dict]] = {}
+    for f in files:
+        people.setdefault(f"{f['day'].isoformat()}|{f['who']}", []).append(f)
 
     def one(pair):
-        i, f = pair
-        tag = f"{f['who']} {f['day']:%m/%d} {f['name']}"
-        if stop_at and time.time() >= stop_at:
-            return f, {}, None, None, "later"
-        try:
-            heard = listen(f, compare[f["day"]])
-            if heard.get("skip"):
-                print(f"  {tag}: {heard['skip']} {heard.get('match', '')}", flush=True)
-                return f, heard, None, None, heard["skip"]
-            m = meeting(f, heard, i)
-            result, why = _grade(f, m, heard)
-            print(f"  {tag}: {'graded' if result else why} {heard.get('match', '')}", flush=True)
-            return f, heard, m, result, why
-        except Exception as exc:  # noqa: BLE001 -- left out, the next run retries it
-            print(f"  {tag}: FAILED {type(exc).__name__}: {str(exc)[:200]}", flush=True)
-            return f, {}, None, None, None
+        """One interviewer's day: heard until there are enough to grade."""
+        person, mine = pair
+        left = MAX_PER_PERSON - note["used"][person]
+        out = []
+        for f in _spread(mine, MAX_PER_PERSON):
+            tag = f"{f['who']} {f['day']:%m/%d} {f['name']}"
+            if left <= 0:
+                out.append((f, {}, None, "over"))
+                continue
+            if stop_at and time.time() >= stop_at:
+                out.append((f, {}, None, "later"))
+                continue
+            try:
+                heard = listen(f, compare[f["day"]])
+                if heard.get("skip"):
+                    why, m = heard["skip"], None
+                else:
+                    m = meeting(f, heard, order[f["key"]])
+                    why = "" if len(m["transcript"]) >= run.MIN_TRANSCRIPT_LINES \
+                        else "the recording has almost no talking"
+                    left -= not why
+                print(f"  {tag}: {why or 'heard'} {heard.get('match', '')}", flush=True)
+                out.append((f, heard, m, why))
+            except Exception as exc:  # noqa: BLE001 -- left out, the next run retries it
+                print(f"  {tag}: FAILED {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+                out.append((f, {}, None, None))
+        return out
 
-    out: Dict[dt.date, Dict[str, List]] = {}
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        for f, heard, m, result, why in pool.map(one, enumerate(files)):
-            note["minutes"] += heard.get("minutes", 0)
-            if why is None:
-                note["failed"].append(f"{f['who']} {f['name']}")
-            elif m is None:
-                key = "later" if why == "later" else \
-                    "fathom" if why.startswith("Fathom") else "skipped"
-                note[key].append(f"{f['who']} {f['name']} ({why})")
+        rows = [r for got in pool.map(one, people.items()) for r in got]
+    grades = _grade_all([(f, m, h) for f, h, m, why in rows if m and not why], SLOW,
+                        until or time.time() + 3 * 3600)
+    out: Dict[dt.date, Dict[str, List]] = {}
+    for f, heard, m, why in rows:
+        note["minutes"] += heard.get("minutes", 0)
+        tag, result = f"{f['who']} {f['name']}", None
+        if m and not why:
+            got = grades[f["key"]]
+            if isinstance(got, Exception):
+                print(f"  {tag}: GRADE FAILED {type(got).__name__}: {str(got)[:200]}", flush=True)
+                why = None
+            elif got == "later":
+                m, why = None, "later"
+            elif got.get("is_interview", True):
+                result = got
+                note["used"][f"{f['day'].isoformat()}|{f['who']}"] += 1
             else:
-                name = tracker.display(tracker._known(f["who"])) if tracker else f["who"]
-                day = fathom.start_ct(m).date()     # a voice memo knows its own day
-                out.setdefault(day, {}).setdefault(name, []).append((m, result, why))
+                why = got.get("not_interview_reason") or "not a 1st round interview"
+        if why is None:
+            note["failed"].append(tag)
+        elif why == "over":
+            note["over"] += 1
+        elif m is None:
+            key = "later" if why == "later" else \
+                "fathom" if why.startswith("Fathom") else "skipped"
+            note[key].append(f"{tag} ({why})")
+        else:
+            name = tracker.display(tracker._known(f["who"])) if tracker else f["who"]
+            day = fathom.start_ct(m).date()     # a voice memo knows its own day
+            out.setdefault(day, {}).setdefault(name, []).append((m, result, why))
     for day, graded in out.items():
         run._add_scheduled(day, graded)
-        for rows in graded.values():
-            for m, _, _ in rows:
+        for mine in graded.values():
+            for m, _, _ in mine:
                 use_slot(m)
-            rows.sort(key=lambda r: fathom.start_ct(r[0]))
+            mine.sort(key=lambda r: fathom.start_ct(r[0]))
     note["took"] = round((time.monotonic() - t0) / 60)
     return out, note
 
@@ -418,6 +513,8 @@ def report(day: dt.date, graded: Dict[str, List], note: Dict) -> str:
            f"• {note['files']} recordings uploaded · {note['minutes'] / 60:.1f} hours of audio",
            f"• {n} graded, {len(graded)} interviewers (next thread)",
            f"• {len(note['fathom'])} skipped: Fathom recorded them too"]
+    if note["over"]:
+        out.append(f"• {note['over']} left out: {MAX_PER_PERSON} a day per person")
     for label, key in (("not gradable", "skipped"), ("failed", "failed"),
                        ("left for the next night", "later"),
                        ("links Lucy can't open", "closed")):
@@ -545,6 +642,56 @@ def speed_test(day: dt.date, who=()) -> Tuple[str, int]:
     return "\n".join(out), len(failed)
 
 
+def slow_test(day: dt.date, who=()) -> Tuple[str, int]:
+    """(text, how many failed). The interviews this machine already graded,
+    graded again from the SAME transcript in a batch: does the score hold, and
+    what does it really cost? The saved grades are only read."""
+    from automations.first_round_scorecards import grade
+    jobs = []
+    for f in find([day], who)[0]:
+        old = _cache(f["key"])
+        if old.get("result") and old.get("lines"):
+            jobs.append((f, old))
+    jobs.sort(key=lambda j: zoom_local._natural(j[0]["name"]))
+    if not jobs:
+        return f"Slow mode test {day}: nothing from that day is graded on this machine", 1
+    t0 = time.monotonic()
+    sent = grade.batch_send({f["key"]: grade.ask(
+        fathom.transcript_text(meeting(f, old)), interviewer_speaker=zoom_local.UNLABELED, **_ask_args(f))
+        for f, old in jobs})
+    print(f"batch {sent}: {len(jobs)} sent", flush=True)
+    got = grade.batch_read(sent, time.time() + 8 * 3600)
+    if got is None:
+        return f"Slow mode test: batch {sent} still not done after 8 hours", 1
+    took = round((time.monotonic() - t0) / 60)
+    lines, gaps, failed, tin, tout = [], [], 0, 0, 0
+    for f, old in jobs:
+        stem = Path(f["name"]).stem
+        try:
+            msg = got[f["key"]]
+            u = msg.usage           # a cached rule costs 1.25x to write, 0.05x to read
+            tin += u.input_tokens + 1.25 * (u.cache_creation_input_tokens or 0)                 + 0.05 * (u.cache_read_input_tokens or 0)
+            tout += u.output_tokens
+            new = grade.answer(msg, **_ask_args(f))
+            a, b = (grade.score(r)["score"] if r.get("is_interview", True) else None
+                    for r in (old["result"], new))
+            gaps += [b - a] if None not in (a, b) else []
+            lines.append(f"    {stem}: {'–' if a is None else a} → {'–' if b is None else b}")
+        except Exception as exc:  # noqa: BLE001 -- the others still say something
+            failed += 1
+            lines.append(f"    {stem}: falló ({type(exc).__name__}: {str(exc)[:80]})")
+    out = [f":test_tube: *Prueba del modo lento – grabaciones del {day.day}/{day.month}* (solo la ves vos)",
+           f"• {len(jobs)} entrevistas, misma IA y mismo texto; tardó {took} minutos",
+           "• Nota de hoy → nota en modo lento:"] + lines
+    if gaps:
+        out.append(f"• Iguales: {gaps.count(0)} de {len(gaps)} · cambio promedio {sum(map(abs, gaps)) / len(gaps):.1f}"
+                   f" puntos · el mayor {max(map(abs, gaps))}")
+        each = (tin * 2 + tout * 10) / 1e6 / (len(jobs) - failed)     # Opus 5.5 batch, $ per token
+        out.append(f"• Costo real: ${each:.3f} por entrevista en modo lento, ${2 * each:.3f} en modo normal")
+    print(f"tokens in {tin:.0f} (full-price equivalent) out {tout}")
+    return "\n".join(out), failed
+
+
 # ---- live: Lucy 3 grades at night, Lucy 1 posts ---------------------------------
 def night_of(now: dt.datetime) -> Optional[dt.date]:
     """The weekday whose night this is (7 PM to 2:30 AM CT), or None."""
@@ -603,7 +750,9 @@ def night(now: dt.datetime) -> int:
     sent = set(state.get("sent") or [])
     end = dt.datetime.combine(which + dt.timedelta(days=1), NIGHT_UNTIL, tzinfo=fathom.CT)
     days = night_days(which)
-    graded, note = build(days, skip=sent, stop_at=end.timestamp())
+    wait = dt.datetime.combine(which + dt.timedelta(days=1), BATCH_UNTIL, tzinfo=fathom.CT)
+    graded, note = build(days, skip=sent, stop_at=end.timestamp(), until=wait.timestamp(),
+                         used=state.get("used"))
     graded = {d: by for d, by in graded.items() if d in days}
     print(report(which, {n: rows for by in graded.values() for n, rows in by.items()}, note))
     if graded:
@@ -616,7 +765,9 @@ def night(now: dt.datetime) -> int:
                                                         mimetype="application/json"),
                            fields="id").execute()
     sent |= {m["recording_id"] for by in graded.values() for rows in by.values() for m, _, _ in rows}
-    _keep("_night", {"done": which.isoformat(), "sent": sorted(sent)[-3000:]})
+    used = {k: n for k, n in note["used"].items()
+            if k[:10] >= (which - dt.timedelta(days=14)).isoformat()}
+    _keep("_night", {"done": which.isoformat(), "sent": sorted(sent)[-3000:], "used": used})
     return 1 if note["failed"] else 0
 
 
@@ -659,6 +810,8 @@ def main(argv=None) -> int:
     ap.add_argument("--post", action="store_true", help="send the sample to Eve's DM")
     ap.add_argument("--count", action="store_true",
                     help="how many Fathom has too; only prints, never posts (even with --post)")
+    ap.add_argument("--slow-test", action="store_true",
+                    help="grade again, in a batch, what this machine already graded and compare")
     ap.add_argument("--speed-test", action="store_true",
                     help="re-hear what this machine already graded on the graphics chip and compare")
     a = ap.parse_args(argv)
@@ -678,8 +831,8 @@ def main(argv=None) -> int:
         text, bad = count(day, a.who)
         print(text)
         return 1 if bad else 0
-    if a.speed_test:
-        text, bad = speed_test(day, a.who)
+    if a.speed_test or a.slow_test:
+        text, bad = (slow_test if a.slow_test else speed_test)(day, a.who)
         print(text)
         if a.post:
             from automations.first_round_scorecards import run

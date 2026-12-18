@@ -1242,20 +1242,10 @@ def grade(transcript: str, *, interviewer_speaker: str, owner: str = "",
     script_office = whose script it was graded on ('' = the default one),
     and script = NEW when it was graded on the new script (Valentina's test)."""
     import anthropic
-    if client is None:
-        from automations.brand_audit import credentials
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
-    office = office_for(owner)
-    new = script == NEW
-    # Same words as a plain string; the cache marker only lets the ~190
-    # grades a day (6 at a time) re-use the fixed rules at a fraction of the
-    # price instead of paying full price for them on every call.
-    system = [{"type": "text", "text": (build_new(office) if new else build(office))["system"],
-               "cache_control": {"type": "ephemeral"}}]
-    body = {"output_config": {"effort": "high", "format": {
-        "type": "json_schema", "schema": NEW_SCHEMA if new else SCHEMA}}}
-    messages = [{"role": "user", "content":
-                 f"Interviewer's speaker name: {interviewer_speaker}\n\nTRANSCRIPT\n{transcript}"}]
+    client = client or _client()
+    asked = ask(transcript, interviewer_speaker=interviewer_speaker, owner=owner, script=script)
+    system, messages = asked["system"], asked["messages"]
+    body = {"output_config": asked["output_config"]}
     # Passed as extra_body so an older SDK on the runner (Python 3.9) still
     # sends them. On a refusal the API re-runs it on a fallback model.
     try:
@@ -1267,6 +1257,54 @@ def grade(transcript: str, *, interviewer_speaker: str, owner: str = "",
         # the fallback option is the only optional piece -- try once without it
         resp = client.messages.create(model=MODEL, max_tokens=16000, system=system,
                                       messages=messages, extra_body=body)
+    return answer(resp, owner=owner, script=script)
+
+
+def _client():
+    import anthropic
+    from automations.brand_audit import credentials
+    return anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+
+
+def ask(transcript: str, *, interviewer_speaker: str, owner: str = "", script: str = "") -> Dict:
+    """The request itself: the same one whether it goes now or in a batch."""
+    office = office_for(owner)
+    new = script == NEW
+    # Same words as a plain string; the cache marker only lets the ~190
+    # grades a day (6 at a time) re-use the fixed rules at a fraction of the
+    # price instead of paying full price for them on every call.
+    return {"model": MODEL, "max_tokens": 16000,
+            "system": [{"type": "text", "text": (build_new(office) if new else build(office))["system"],
+                        "cache_control": {"type": "ephemeral"}}],
+            "output_config": {"effort": "high", "format": {
+                "type": "json_schema", "schema": NEW_SCHEMA if new else SCHEMA}},
+            "messages": [{"role": "user", "content":
+                          f"Interviewer's speaker name: {interviewer_speaker}\n\nTRANSCRIPT\n{transcript}"}]}
+
+
+def batch_send(asks: Dict[str, Dict], client=None) -> str:
+    """{id: ask()} -> the batch's id. Same model and same request at half the
+    price; the answer comes when it comes (mostly under an hour, 24 h at most)."""
+    return (client or _client()).messages.batches.create(
+        requests=[{"custom_id": k, "params": v} for k, v in asks.items()]).id
+
+
+def batch_read(batch_id: str, until: float, client=None, every: int = 60):
+    """{id: the model's message, or None if that one failed}; None = the batch
+    isn't done by `until` (time.time())."""
+    import time
+    client = client or _client()
+    while client.messages.batches.retrieve(batch_id).processing_status != "ended":
+        if time.time() + every >= until:
+            return None
+        time.sleep(every)
+    return {r.custom_id: r.result.message if r.result.type == "succeeded" else None
+            for r in client.messages.batches.results(batch_id)}
+
+
+def answer(resp, *, owner: str = "", script: str = "") -> Dict:
+    """The model's message -> the grade (see grade)."""
+    office, new = office_for(owner), script == NEW
     if resp.stop_reason == "refusal":
         raise RuntimeError("the model declined to grade this transcript")
     if resp.stop_reason == "max_tokens":

@@ -147,6 +147,62 @@ class CountTest(unittest.TestCase):
             never.assert_not_called()
 
 
+class CapAndBatchTest(unittest.TestCase):
+    def run_build(self, n, skips=(), used=None, batch=None):
+        """build() on n recordings of one person; (graded, note, how many heard)."""
+        from unittest import mock
+        from automations.first_round_scorecards import grade, names, run
+        from automations.shared import pkg
+        day = D(2026, 12, 18)
+        files = [{"key": f"k{i}", "id": f"k{i}", "name": f"{i}.m4a", "day": day, "who": "Ana",
+                  "owner": "", "modifiedTime": f"2026-12-18T{10 + i}:00:00Z"} for i in range(n)]
+        self.saved = {}
+
+        def listen(f, _):
+            return {"minutes": 10, "lines": [["00:00:01", "hi"]] * 40,
+                    "skip": "Fathom recorded it too" if f["key"] in skips else ""}
+        self.normal = mock.Mock(return_value={"s": 1})
+        with mock.patch.object(up, "find", return_value=(files, [])), \
+                mock.patch.object(up, "listen", side_effect=listen) as heard, \
+                mock.patch.object(pkg, "ensure"), mock.patch.object(fathom, "meetings_on", return_value=[]), \
+                mock.patch.object(names, "load_safe", return_value=None), \
+                mock.patch.object(run, "_add_scheduled"), \
+                mock.patch.object(up, "_keep", side_effect=self.saved.__setitem__), \
+                mock.patch.object(grade, "batch_send", return_value="b1") as self.send, \
+                mock.patch.object(grade, "batch_read", side_effect=batch or (
+                    lambda b, until: {k: "msg" for k in self.send.call_args.args[0]})), \
+                mock.patch.object(grade, "answer", return_value={"s": 2}), \
+                mock.patch.object(grade, "grade", self.normal):
+            out, note = up.build([day], used=used)
+        return out.get(day, {}).get("Ana", []), note, heard.call_count
+
+    def test_five_a_day_spread_and_the_rest_never_heard(self):
+        rows, note, heard = self.run_build(12)
+        self.assertEqual((len(rows), heard, note["over"]), (5, 5, 7))
+        self.assertEqual([m["recording_id"] for m, _, _ in rows],
+                         ["upload-k0", "upload-k3", "upload-k6", "upload-k8", "upload-k11"])
+        self.normal.assert_not_called()
+
+    def test_one_fathom_has_does_not_use_up_a_place(self):
+        rows, note, heard = self.run_build(12, skips={"k0", "k11"})
+        self.assertEqual((len(rows), heard, len(note["fathom"])), (5, 7, 2))
+
+    def test_what_an_earlier_night_graded_counts(self):
+        rows, note, _ = self.run_build(4, used={"2026-12-18|Ana": 3})
+        self.assertEqual((len(rows), note["used"]["2026-12-18|Ana"]), (2, 5))
+
+    def test_batch_not_done_waits_for_the_next_night_and_keeps_its_id(self):
+        rows, note, _ = self.run_build(2, batch=lambda b, until: None)
+        self.assertEqual((rows, len(note["later"]), note["failed"]), ([], 2, []))
+        self.assertEqual({h["batch"] for h in self.saved.values()}, {"b1"})
+        self.normal.assert_not_called()
+
+    def test_one_the_batch_could_not_do_is_graded_directly(self):
+        rows, _, _ = self.run_build(2, batch=lambda b, until: {"k0": "msg", "k1": None})
+        self.assertEqual([r["s"] for _, r, _ in rows], [2, 1])
+        self.assertEqual(self.normal.call_count, 1)
+
+
 class SafeTest(unittest.TestCase):
     def setUp(self):
         from unittest import mock
@@ -209,7 +265,7 @@ class SafeTest(unittest.TestCase):
         day, saved = D(2026, 12, 18), {}
         now = dt.datetime(2026, 12, 18, 19, 5, tzinfo=fathom.CT)
         note = {"files": 1, "closed": [], "fathom": [], "skipped": [], "failed": [], "later": [],
-                "minutes": 10, "took": 3}
+                "over": 0, "used": {"2026-12-18|Ana": 1}, "minutes": 10, "took": 3}
         rows = {day: {"Ana": [({"recording_id": "upload-k"}, {"s": 1}, "")]}}
         with mock.patch.object(up, "build", return_value=(rows, note)) as build, \
                 mock.patch.object(drive_auth, "service"), mock.patch.object(doc, "_folder"), \
@@ -220,6 +276,7 @@ class SafeTest(unittest.TestCase):
             self.assertEqual(build.call_count, 1)
             up.night(now + dt.timedelta(days=3))
         self.assertEqual(build.call_args.kwargs["skip"], {"upload-k"})
+        self.assertEqual(build.call_args.kwargs["used"], {"2026-12-18|Ana": 1})
 
     def test_whatsapp_notes_are_small(self):
         got = zoom_local.pick_audio([{"name": "a.ogg", "size": "900000"},
