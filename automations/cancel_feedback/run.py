@@ -146,16 +146,21 @@ def select_explanations(replies: List[dict], meta: Dict[str, dict], *,
     """The inbound replies that warrant an auto-explanation: from a customer we
     texted, reading as confused about why we reached out, not opted out, not
     already explained to, and NOT one Dylan has already replied to himself
-    (`responded`). One per phone — the LATEST such reply (replies come in
-    oldest-first, so the last write wins). Pure, so it is unit-tested offline."""
+    (`responded`). A customer who has given a reason in ANY of their messages has
+    already explained — they are skipped entirely, never asked again. One per
+    phone — the LATEST qualifying reply (replies come in oldest-first, so the
+    last write wins). Pure, so it is unit-tested offline."""
     from automations.cancel_feedback import classify
     from automations.cancel_feedback import ringcentral as rc
+    # Phones that have given us a real reason in any message so far.
+    reasoned = {r["phone"] for r in replies if classify.gives_reason(r["text"])}
     cand: Dict[str, dict] = {}
     for r in replies:
         p = r["phone"]
-        if p not in meta or p in opted or p in explained or p in responded:
+        if (p not in meta or p in opted or p in explained or p in responded
+                or p in reasoned):
             continue
-        if rc.is_opt_out(r["text"]) or not classify.looks_confused(r["text"]):
+        if rc.is_opt_out(r["text"]) or not classify.should_explain(r["text"]):
             continue
         cand[p] = r
     return list(cand.values())

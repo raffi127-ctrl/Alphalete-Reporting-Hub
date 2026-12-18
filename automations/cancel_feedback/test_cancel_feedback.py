@@ -155,7 +155,6 @@ class TestConfusedClassifier(unittest.TestCase):
     def test_real_feedback_does_not_match(self):
         from automations.cancel_feedback import classify
         for no in (
-            "it didn't go as planned because the installer never showed",
             "the price was too high",
             "found a better deal with spectrum",
             "nobody ever came to install it",
@@ -165,6 +164,57 @@ class TestConfusedClassifier(unittest.TestCase):
             "thanks for checking in",
         ):
             self.assertFalse(classify.looks_confused(no), no)
+
+
+class TestReasonGuard(unittest.TestCase):
+    """A reply that gives a reason is feedback, never an explanation trigger —
+    even when it also contains a confused-sounding phrase."""
+
+    def test_gives_reason_true(self):
+        from automations.cancel_feedback import classify
+        for yes in (
+            "I switched to spectrum",
+            "it was too expensive",
+            "nobody showed up to install it",
+            "I changed my mind",
+            "we moved to a new place",
+            "found a cheaper plan",
+            "cancelled because the price went up",
+            "the installer never showed",
+        ):
+            self.assertTrue(classify.gives_reason(yes), yes)
+
+    def test_gives_reason_false_for_pure_confusion(self):
+        from automations.cancel_feedback import classify
+        for no in (
+            "what do you mean it didn't go as planned",
+            "I didn't cancel anything",
+            "I'm confused",
+            "who is this",
+            "",
+        ):
+            self.assertFalse(classify.gives_reason(no), no)
+
+    def test_should_explain_blocks_mixed_reason_messages(self):
+        from automations.cancel_feedback import classify
+        # confused phrase + a reason in the same message -> do NOT explain
+        for no in (
+            "nobody showed up, what do you mean?",
+            "I switched to spectrum, not sure what you mean",
+            "what happened was the price was too high",
+            "I'm confused but honestly I just changed my mind",
+        ):
+            self.assertFalse(classify.should_explain(no), no)
+
+    def test_should_explain_true_for_genuine_confusion(self):
+        from automations.cancel_feedback import classify
+        for yes in (
+            "what do you mean it didn't go as planned",
+            "I didn't cancel the order. Not sure what you mean?",
+            "I'm confused, I thought I had an appointment today",
+            "wdym?",
+        ):
+            self.assertTrue(classify.should_explain(yes), yes)
 
 
 class TestExplanationWording(unittest.TestCase):
@@ -232,6 +282,19 @@ class TestSelectExplanations(unittest.TestCase):
                                     opted={"+12148450001"},
                                     explained={"+12148450002"})
         self.assertEqual(out, [])
+
+    def test_skips_phone_that_gave_a_reason_in_any_message(self):
+        from automations.cancel_feedback import run as R
+        # Same phone: an earlier message gives a reason, a later one looks confused.
+        replies = [
+            self._reply("+12148450001", "I switched to spectrum", "m1",
+                        "2026-12-10T09:00:00.000Z"),
+            self._reply("+12148450001", "wait what do you mean though", "m2",
+                        "2026-12-10T10:00:00.000Z"),
+            self._reply("+12148450002", "what do you mean?", "m3"),
+        ]
+        out = R.select_explanations(replies, self._meta(), opted=set(), explained=set())
+        self.assertEqual([r["phone"] for r in out], ["+12148450002"])
 
     def test_skips_phones_dylan_already_replied_to(self):
         from automations.cancel_feedback import run as R

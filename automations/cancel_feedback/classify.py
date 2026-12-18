@@ -45,6 +45,39 @@ _CONFUSED_PATTERNS = [
 _CONFUSED_RE = re.compile(
     "|".join("(?:%s)" % p for p in _CONFUSED_PATTERNS), re.IGNORECASE)
 
+# A customer who has given us an actual REASON (why it cancelled / didn't work
+# out) has already explained — do NOT send the explanation, even if the same
+# message also contains a confused-sounding phrase ("nobody showed up, what do
+# you mean?"). These catch the common cancellation reasons + competitor switches.
+# Biased toward catching a reason: the team would rather stay quiet than ask
+# someone to explain something they've already explained.
+_REASON_PATTERNS = [
+    r"\bbecause\b",
+    r"too (expensive|much|high|pricey|costly|slow)",
+    r"(can'?t|cannot|couldn'?t|can not) afford",
+    r"(price|pricing|cost|costs|bill|billing|rate|charge|charged|expensive|cheaper)",
+    r"found (a )?(better|cheaper)",
+    r"better (deal|offer|price|rate|plan)",
+    r"(switch|switched|switching|stay|staying|went|going) (to|with|back)",
+    r"(spectrum|xfinity|comcast|verizon|t-?mobile|at&?t u-?verse|frontier|\bcox\b|"
+    r"optimum|starlink|metro|cricket|boost)",
+    r"chang(ed|e|ing) my mind",
+    r"(decided|chose|choosing) (not|to|against)",
+    r"no longer (want|need|interested|needed)",
+    r"(don'?t|do not|didn'?t|did not|no longer) (want|need)",
+    r"(moved|moving|relocat|relocating)",
+    r"(installer|tech|technician|they|he|nobody|no one|noone) "
+    r"(never |didn'?t |did not )?(show|showed|came|come|install|installed)",
+    r"never (showed|came|installed|got installed|worked)",
+    r"(no one|nobody|noone) (ever )?(showed|came|installed)",
+    r"slow (speed|speeds|internet|service|connection|wifi)",
+    r"not (interested|happy|satisfied|working out)",
+    r"(bad|poor|terrible|horrible|awful) (service|experience|signal|connection|speed)",
+    r"(already (cancel|cancelled|switched|have another))",
+]
+_REASON_RE = re.compile(
+    "|".join("(?:%s)" % p for p in _REASON_PATTERNS), re.IGNORECASE)
+
 
 def looks_confused(text: str) -> bool:
     """True if the reply reads as the customer asking what we mean / denying the
@@ -53,3 +86,19 @@ def looks_confused(text: str) -> bool:
     if not t:
         return False
     return bool(_CONFUSED_RE.search(t))
+
+
+def gives_reason(text: str) -> bool:
+    """True if the reply contains an actual reason / explanation for the cancel
+    or disconnect (price, a competitor switch, a no-show install, 'changed my
+    mind', etc.). A message that gives a reason is feedback, not confusion."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    return bool(_REASON_RE.search(t))
+
+
+def should_explain(text: str) -> bool:
+    """Send the explanation only for a GENUINELY confused reply: it reads as
+    confusion AND gives no reason of its own."""
+    return looks_confused(text) and not gives_reason(text)
