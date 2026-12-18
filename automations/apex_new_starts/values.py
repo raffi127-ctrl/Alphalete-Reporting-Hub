@@ -33,6 +33,28 @@ def _state_code_table() -> Dict[str, str]:
     return _STATE_BY_NAME
 
 
+def _state_from_zip(zip_code) -> str:
+    """The state a ZIP belongs to, or '' -- never a guess.
+
+    DELIBERATELY ONLY THE RANGES THIS CODE IS SURE OF. A ZIP outside them
+    comes back empty, which holds the person and names them, exactly as a
+    missing state does today -- so a short table can only ever ADD people it
+    is certain about, never misfile one. Widen it when an office outside
+    Texas needs it, with the ranges checked rather than remembered.
+
+      75000-79999   Texas
+      88500-88599   Texas (the El Paso block, which sits in New Mexico's
+                    885xx range and is the one trap in this table)
+    """
+    digits = re.sub(r"\D", "", str(zip_code or ""))[:5]
+    if len(digits) != 5:
+        return ""
+    n = int(digits)
+    if 75000 <= n <= 79999 or 88500 <= n <= 88599:
+        return "TX"
+    return ""
+
+
 def _state_from_w4(hire, v: dict) -> str:
     """The state out of the W-4's city/state/ZIP box, or '' -- never a guess.
 
@@ -264,6 +286,17 @@ def apex_values(c: BRD.Candidate, hire: BID.NewHire,
         # Either one missing or different and the person is still held back
         # and named, exactly as before. This opens no door to a guessed state.
         st = _state_from_w4(hire, v)
+    if not st:
+        # LAST, THE ZIP THEY WROTE (Megan, 2026-12-18: "you use whatever they
+        # put on their legal form"). Two of the 12/14 week wrote no state
+        # anywhere -- not on the I-9's select, not in the W-4's box -- but
+        # both wrote a ZIP, and a ZIP belongs to exactly one state. Reading
+        # it is reading the form, not guessing at it.
+        #
+        # AFTER the box, never before: a state somebody WROTE outranks one
+        # their ZIP implies, so a person who has moved is filed where they
+        # said, not where their old ZIP points.
+        st = _state_from_zip(v.get("zip"))
     if st:
         # 'Allen tx' IS NOT A CITY. Where the I-9's city box has the state
         # glued on, Apex gets it verbatim -- a wrong city on a payroll record,

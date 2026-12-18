@@ -67,3 +67,17 @@ def test_a_box_with_no_zip_proves_itself_on_the_city():
                 city="Houston") == ""
     assert _ask("Dallas", "Kamara", zip_="75212", last="Kamara",
                 city="Dallas") == ""
+
+
+def test_the_zip_settles_a_state_nobody_wrote():
+    from automations.apex_new_starts import values as V
+    assert V._state_from_zip("75077") == "TX"      # Lewisville
+    assert V._state_from_zip("75165") == "TX"      # Waxahachie
+    assert V._state_from_zip("88510") == "TX"      # El Paso, in the 885xx block
+    # Outside the ranges this table is sure of it says nothing, which holds
+    # the person exactly as a missing state does today.
+    assert V._state_from_zip("30301") == ""
+    assert V._state_from_zip("88999") == ""
+    assert V._state_from_zip("9999") == ""
+    assert V._state_from_zip("") == ""
+    assert V._state_from_zip(None) == ""
