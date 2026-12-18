@@ -618,11 +618,42 @@ def triage(page, people, log=print, create_new=()) -> Dict[str, dict]:
         log("    (could not open the Pending tab -- the lookup below reads "
             "whatever tab is showing)")
 
+    # ONE READ OF THE WHOLE ROSTER, before anybody is looked up. Searching
+    # per person -- type a surname, press Apply, wait, read -- is what spent
+    # a 41-person week's whole 110 minutes and got it stopped by the clock
+    # with the work unfinished (2026-12-17). The account only ever sees its
+    # own office, so Pending and Active together are a handful of pages and
+    # answer for everybody at once.
+    #
+    # A MISS HERE CHANGES NOTHING. Anybody not in it falls through to the
+    # per-person All Employees search exactly as before, which is what keeps
+    # somebody whose only record is terminated from looking like a stranger
+    # and getting a second payroll record.
+    try:
+        snap = roster_snapshot(page, log=log)
+    except Exception as e:      # noqa: BLE001 -- a failed read is not a miss
+        log("  the roster read failed (%s) -- looking people up one at a "
+            "time instead" % type(e).__name__)
+        snap = {}
+
     out: Dict[str, dict] = {}
     for p in people or []:
         name = str((p or {}).get("name") or "").strip()
         if not name:
             continue
+        # THE ROSTER READ ALREADY ANSWERED for most people.
+        row = snap.get(_named(name)) if snap else None
+        if row and _named(name) not in {_named(n) for n in (create_new or ())}:
+            if row.get("status") == "active":
+                log("    %s: ACTIVE already -- not touching the record" % name)
+                out[name] = {"need": ALREADY, "why": "already Active in Apex",
+                             "id": row.get("id") or ""}
+                continue
+            if row.get("status") == "pending" and row.get("id"):
+                out[name] = {"need": COMPLETE,
+                             "why": "on Pending (from the roster read)",
+                             "id": row["id"]}
+                continue
         # AN ADMIN SAID THIS IS A NEW PERSON, so the name match that would
         # otherwise find somebody is the wrong answer.
         #
@@ -2898,6 +2929,180 @@ def _close_surname(want: str, saw: str) -> bool:
     if shorter < 4:
         return False
     return a.startswith(b) or b.startswith(a)
+
+
+def _page_rows(page) -> list:
+    """Every data row showing right now, as {name, status, id}.
+
+    The id comes off the row's own Edit link, so it is Apex's id for THAT
+    row. Status is taken from the cell that holds one, never from the row
+    text -- an email or a link title can carry the word.
+    """
+    try:
+        got = page.evaluate(
+            r"""() => {
+                 const out = [];
+                 for (const r of document.querySelectorAll('table tr')) {
+                   const c = [...r.querySelectorAll('td')]
+                     .map(x => (x.innerText || '').trim());
+                   if (c.length < 5) continue;
+                   const st = (c.find(v => /^(active|pending|terminated)$/i
+                                           .test(v)) || '').toLowerCase();
+                   if (!st) continue;
+                   let id = '';
+                   for (const a of r.querySelectorAll('a[href]')) {
+                     const m = (a.getAttribute('href') || '')
+                       .match(/employees\/(\d+)/);
+                     if (m) { id = m[1]; break; }
+                   }
+                   out.push({name: (c[0] + ' ' + c[1]).trim(),
+                             status: st, id: id});
+                 }
+                 return out; }""")
+    except Exception:      # noqa: BLE001
+        return []
+    return [r for r in (got or []) if isinstance(r, dict) and r.get("name")]
+
+
+def _next_page(page) -> bool:
+    """Click the roster's Next, for real. False when there is no next page."""
+    try:
+        ok = page.evaluate(
+            r"""() => {
+                 document.querySelectorAll('[data-ans-next]')
+                   .forEach(e => e.removeAttribute('data-ans-next'));
+                 const a = [...document.querySelectorAll('a')].find(e =>
+                   e.offsetParent &&
+                   (e.innerText || '').trim().toLowerCase() === 'next');
+                 if (!a) return false;
+                 const li = a.closest('li');
+                 if (li && /disabled/i.test(li.className || '')) return false;
+                 a.setAttribute('data-ans-next', '1');
+                 return true; }""")
+    except Exception:      # noqa: BLE001
+        return False
+    if not ok:
+        return False
+    try:
+        page.click("[data-ans-next]", timeout=8000)
+    except Exception:      # noqa: BLE001
+        return False
+    page.wait_for_timeout(1200)
+    return True
+
+
+# HOW MANY PAGES IS ENOUGH. One office's Pending list ran to seven pages of
+# fifteen on the day this was written; the cap is well past that and exists
+# only so a roster that never stops paging cannot hold the run forever.
+_MAX_PAGES = 40
+
+
+def roster_snapshot(page, log=print) -> dict:
+    """Everyone Apex shows as Pending or Active, by folded name.
+
+    WHY THIS EXISTS. The run used to search the roster ONCE PER PERSON --
+    type a surname, press Apply, wait, read -- so a 41-person week spent
+    most of its 110 minutes looking people up and got stopped by the clock
+    before it finished the work (2026-12-17). The whole office fits in a
+    handful of pages, and the account only ever sees its own office, so one
+    read answers for everybody.
+
+    Deliberately NOT a replacement for the All Employees search: a name that
+    is not in here still gets searched the old way before anybody is
+    created. Terminated records are not collected, and somebody whose only
+    record is terminated must never look like a stranger -- that is how a
+    second payroll record gets written.
+    """
+    out = {}
+    for want in ("Pending", "Active"):
+        if not open_roster_tab(page, "All Employees", log=log):
+            log("  could not open All Employees for the roster read")
+            return out
+        if not _set_status_filter(page, want, log=log):
+            log("  could not filter the roster to %s" % want)
+            return out
+        seen_pages = 0
+        before = -1
+        while seen_pages < _MAX_PAGES:
+            for row in _page_rows(page):
+                if row.get("status") != want.lower():
+                    continue
+                key = _named(row.get("name") or "")
+                if key and key not in out:
+                    out[key] = {"status": row.get("status"),
+                                "id": str(row.get("id") or "")}
+            seen_pages += 1
+            # A PAGE THAT ADDS NOBODY is the end, whatever the pager says:
+            # the last Next on this roster stays clickable and simply
+            # redraws the same rows.
+            if len(out) == before:
+                break
+            before = len(out)
+            if not _next_page(page):
+                break
+        log("  roster read: %d on %s (%d page(s))"
+            % (sum(1 for v in out.values() if v["status"] == want.lower()),
+               want, seen_pages))
+    return out
+
+
+def _set_status_filter(page, value: str, log=print) -> bool:
+    """Put `value` in the roster's Status filter and press Apply, for real."""
+    ok = page.evaluate(
+        r"""() => {
+             document.querySelectorAll('[data-ans-st],[data-ans-nm]')
+               .forEach(e => e.removeAttribute('data-ans-st'));
+             const ins = [...document.querySelectorAll('input')]
+               .filter(i => i.offsetParent && i.type !== 'hidden');
+             if (ins.length < 6) return false;
+             // The filter row sits under the headings in column order:
+             // First, Last, User Name, Job Title, Office, Status.
+             ins[5].setAttribute('data-ans-st', '1');
+             ins[0].setAttribute('data-ans-nm', 'first');
+             ins[1].setAttribute('data-ans-nm', 'last');
+             return true; }""")
+    if not ok:
+        return False
+    try:
+        # CLEAR THE NAME BOXES. A surname left over from the last person
+        # filters the snapshot down to one family (watched by hand,
+        # 2026-12-18 -- "ArlingtonArlington" from typing into a box that
+        # already held a value).
+        for mark in ("[data-ans-nm='first']", "[data-ans-nm='last']"):
+            page.fill(mark, "", timeout=6000)
+        page.fill("[data-ans-st]", "", timeout=6000)
+        page.type("[data-ans-st]", value, delay=35, timeout=8000)
+    except Exception as e:      # noqa: BLE001
+        log("  could not type the status filter (%s)" % type(e).__name__)
+        return False
+    # MARK AND PRESS APPLY, the same way `search_roster` does -- the roster
+    # lists nobody until it is pressed, and an in-page click is ignored.
+    hit = page.evaluate(
+        r"""() => {
+             document.querySelectorAll('[data-ans-apply]')
+               .forEach(e => e.removeAttribute('data-ans-apply'));
+             const all = [...document.querySelectorAll(
+               'button, a, input[type=submit], [ng-click]')];
+             const b = all.find(e => {
+               if (!e.offsetParent) return false;
+               const t = ((e.innerText || e.value || '')
+                 .replace(/\s+/g, ' ').trim()).toLowerCase();
+               const c = (e.getAttribute('ng-click') || '').toLowerCase();
+               return t === 'apply filters' || c.includes('onchangefilters');
+             });
+             if (!b) return false;
+             b.setAttribute('data-ans-apply', '1');
+             return true; }""")
+    if not hit:
+        log("  no Apply Filters button on this page")
+        return False
+    try:
+        page.click("[data-ans-apply]", timeout=8000, force=True)
+    except Exception as e:      # noqa: BLE001
+        log("  could not press Apply Filters (%s)" % type(e).__name__)
+        return False
+    page.wait_for_timeout(1800)
+    return True
 
 
 def roster_surnames(page) -> list:

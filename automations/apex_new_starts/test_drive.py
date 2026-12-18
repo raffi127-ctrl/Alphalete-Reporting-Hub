@@ -2269,3 +2269,76 @@ def test_two_pending_rows_under_one_name_are_never_guessed_between():
                                  log=lambda *a: said.append(" ".join(map(str, a))))
     assert got == ""
     assert any("not guessing" in s for s in said), said
+
+
+def test_the_roster_is_read_once_not_once_per_person(monkeypatch):
+    """A week must not spend its clock looking people up one at a time.
+
+    Searching per person -- type a surname, press Apply, wait, read --
+    is what spent a 41-person week's whole 110 minutes and got it
+    stopped with the work unfinished (2026-12-17).
+    """
+    snap = {
+        drive._named("Jane Pending"): {"status": "pending", "id": "901"},
+        drive._named("Joe Active"): {"status": "active", "id": "902"},
+    }
+    monkeypatch.setattr(drive, "roster_snapshot", lambda page, log=print: snap)
+    monkeypatch.setattr(drive, "wait_for_roster", lambda page, log=print: True)
+    monkeypatch.setattr(drive, "open_roster_tab",
+                        lambda page, label, log=print, **k: True)
+    monkeypatch.setattr(drive, "_rule_out_the_active",
+                        lambda page, out, log=print: None)
+
+    searched = []
+    monkeypatch.setattr(drive, "search_roster",
+                        lambda page, s, g="", **k: searched.append(s) or 0)
+
+    class P:
+        url = "https://apex.herbjoyent.com/roster"
+
+        def evaluate(self, js, arg=None):
+            raise AssertionError("the engine lookup should not be reached")
+
+    got = drive.triage(P(), [{"name": "Jane Pending"}, {"name": "Joe Active"}],
+                       log=lambda *a: None)
+    assert got["Jane Pending"]["need"] == drive.COMPLETE
+    assert got["Jane Pending"]["id"] == "901"
+    assert got["Joe Active"]["need"] == drive.ALREADY
+    assert searched == [], "nobody in the roster read should be searched for"
+
+
+def test_somebody_the_roster_read_missed_is_still_searched_for(monkeypatch):
+    """The duplicate guard must survive the snapshot.
+
+    Somebody whose only record is terminated is NOT in the snapshot, and
+    must never therefore look like a stranger -- that is how a second
+    payroll record gets written (2026-12-16, a week-2 starter matched to
+    a record hired fifteen months earlier).
+    """
+    monkeypatch.setattr(drive, "roster_snapshot", lambda page, log=print: {})
+    monkeypatch.setattr(drive, "wait_for_roster", lambda page, log=print: True)
+    monkeypatch.setattr(drive, "open_roster_tab",
+                        lambda page, label, log=print, **k: True)
+    monkeypatch.setattr(drive, "_rule_out_the_active",
+                        lambda page, out, log=print: None)
+    monkeypatch.setattr(drive, "_pending_in_view",
+                        lambda page, s, g="", **k: "")
+    monkeypatch.setattr(drive, "on_roster", lambda page: True)
+
+    searched = []
+
+    def _search(page, s, g="", **k):
+        searched.append(s)
+        return 1           # a terminated record of the same name
+
+    monkeypatch.setattr(drive, "search_roster", _search)
+
+    class P:
+        url = "https://apex.herbjoyent.com/roster"
+
+        def evaluate(self, js, arg=None):
+            return ""      # the engine lookup finds nobody
+
+    got = drive.triage(P(), [{"name": "Gone Person"}], log=lambda *a: None)
+    assert searched, "a name the roster read missed must still be searched"
+    assert got["Gone Person"]["need"] != drive.ADD, got["Gone Person"]
