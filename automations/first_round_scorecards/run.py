@@ -110,7 +110,7 @@ GRADE_WORKERS = 6
 # Megan 2026-12-18 (the AI cost): a random PER_PERSON a day per interviewer is
 # graded, drawn at the end of the day, in a half-price batch (same model). Off =
 # every recording is graded one by one, as before.
-SAMPLE = False
+SAMPLE = True                           # Eve 2026-12-18: on for Fathom and the uploads
 PER_PERSON = 5
 BATCH_MINUTES = 60                      # then the batch is stopped and the rest graded directly
 GRADE_FAILED: List = []                 # recording ids whose grading errored this run

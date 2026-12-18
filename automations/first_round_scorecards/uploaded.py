@@ -45,7 +45,7 @@ from typing import Dict, List, Optional, Tuple
 
 from automations.first_round_scorecards import fathom, uploads, zoom_local
 
-LIVE = False                     # paused by Eve 2026-12-18, before its first night: Megan is deciding on the AI cost
+LIVE = True                      # Eve, 2026-12-18, with the random 5 a day per person
 START = dt.date(2026, 12, 18)    # the first day graded: no backlog
 NIGHT_FROM, NIGHT_UNTIL = dt.time(19, 0), dt.time(2, 30)   # CT; Lucy 3's 4 AM run comes after
 HANDOFF = "Lucy - uploaded 1st round grades"
