@@ -3192,6 +3192,74 @@ def press_add_employee(page, log=print) -> bool:
     return True
 
 
+def _type_and_enter(page, id_suffix: str, want_text: str, log=print) -> bool:
+    """Type the choice into the visible box and press Return.
+
+    A Kendo pair is two inputs: the one a person sees (`<name>_input`) and
+    the hidden one the form actually submits (`<name>`). Clicking a row in
+    the list fills the first; on the tax tab it does not fill the second, and
+    Apex then posts nothing with no error anywhere -- the failure that read
+    as "pressed Save, nothing posted and the record still reads empty" for
+    eleven people on 12/18, with the read-back naming all five boxes empty.
+
+    Typed and committed with Return, both halves fill. Verified here before
+    returning True: the VISIBLE box must read the word back and the HIDDEN
+    one must not be empty. Anything less is reported, never assumed.
+    """
+    try:
+        found = page.evaluate(
+            """(s) => {
+                 document.querySelectorAll('[data-ans-typed]')
+                   .forEach(e => e.removeAttribute('data-ans-typed'));
+                 const all = [...document.querySelectorAll('input')];
+                 const vis = all.find(e => (e.name || e.id || '')
+                                 .toLowerCase() === (s + '_input').toLowerCase());
+                 const hid = all.find(e => (e.name || e.id || '')
+                                 .toLowerCase() === s.toLowerCase());
+                 if (!vis) return '';
+                 vis.setAttribute('data-ans-typed', '1');
+                 return hid ? 'pair' : 'visible-only'; }""", id_suffix)
+    except Exception:      # noqa: BLE001 -- mid-navigation
+        return False
+    if not found:
+        return False
+    try:
+        page.click("[data-ans-typed]", timeout=2500)
+        page.keyboard.press("Control+a")
+        page.keyboard.press("Meta+a")
+        page.keyboard.type(str(want_text), delay=40)
+        page.wait_for_timeout(400)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(450)
+    except Exception:      # noqa: BLE001 -- not typable here; the caller
+        return False       # falls back to opening the list and clicking
+    try:
+        state = page.evaluate(
+            """(s) => {
+                 const all = [...document.querySelectorAll('input')];
+                 const vis = all.find(e => (e.name || e.id || '')
+                                 .toLowerCase() === (s + '_input').toLowerCase());
+                 const hid = all.find(e => (e.name || e.id || '')
+                                 .toLowerCase() === s.toLowerCase());
+                 return {seen: vis ? String(vis.value || '') : '',
+                         model: hid ? String(hid.value || '') : '(no hidden)'};
+               }""", id_suffix)
+    except Exception:      # noqa: BLE001
+        return False
+    seen = str((state or {}).get("seen") or "").strip().lower()
+    model = str((state or {}).get("model") or "").strip()
+    if seen != str(want_text).strip().lower():
+        return False
+    if model == "" :
+        # THE HALF THAT MATTERS. Saying so out loud is the point: this is
+        # exactly the state that used to be reported as a successful pick.
+        log("    %s: the box reads %r but the hidden half is still empty"
+            % (id_suffix, want_text))
+        return False
+    log("    %s: typed %r (both halves set)" % (id_suffix, want_text))
+    return True
+
+
 def pick_dropdown(page, id_suffix: str, want_text: str, log=print) -> bool:
     """Choose one Kendo dropdown the way a person does: open it, click the row.
 
@@ -3209,9 +3277,20 @@ def pick_dropdown(page, id_suffix: str, want_text: str, log=print) -> bool:
     Nothing we write to the DOM reaches a model we cannot address -- but a
     real click does, because then Kendo's own handler runs and tells Angular.
 
-    Returns True only when the widget ITSELF reads back the chosen text, so a
-    click that opened nothing cannot be mistaken for a choice.
+    Returns True only when the widget ITSELF reads back the chosen text AND
+    the hidden half of the pair is no longer empty, so neither a click that
+    opened nothing nor a word that only reached the screen can be mistaken
+    for a choice.
     """
+    # TYPED AND ENTERED FIRST, because that is the one way watched working on
+    # the live site by hand (2026-12-16, Apex's own create form): with the
+    # text typed into the visible box, Return commits it AND fills the hidden
+    # half. Clicking the row sets what a person sees and, on the tax tab,
+    # leaves the model empty -- which is why every tax save of 12/17 and
+    # 12/18 posted nothing and read back with all five boxes blank, the
+    # visible ones included.
+    if _type_and_enter(page, id_suffix, want_text, log=log):
+        return True
     marked = page.evaluate(
         r"""(suffix) => {
              document.querySelectorAll('[data-ans-dd], [data-ans-list]')

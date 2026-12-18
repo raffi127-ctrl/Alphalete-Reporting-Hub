@@ -2342,3 +2342,36 @@ def test_somebody_the_roster_read_missed_is_still_searched_for(monkeypatch):
     got = drive.triage(P(), [{"name": "Gone Person"}], log=lambda *a: None)
     assert searched, "a name the roster read missed must still be searched"
     assert got["Gone Person"]["need"] != drive.ADD, got["Gone Person"]
+
+
+def test_a_dropdown_is_typed_and_entered_before_the_list_is_opened():
+    """Both halves of the Kendo pair, or it is not a choice.
+
+    Clicking a row in the list fills the box a person sees and, on the tax
+    tab, leaves the hidden half empty -- Apex then posts nothing, with no
+    error anywhere. Eleven people on 2026-12-18 read back with all five
+    boxes blank that way. Typed and committed with Return, both halves fill.
+    """
+    import inspect
+    from automations.apex_new_starts import drive
+
+    body = inspect.getsource(drive.pick_dropdown)
+    assert "_type_and_enter" in body, (
+        "typing has to be tried before the list is opened")
+    typed = inspect.getsource(drive._type_and_enter)
+    assert 'press("Enter")' in typed, "Return is what commits a Kendo pair"
+    assert "Escape" not in typed, "Escape reverts a combobox"
+    # it must look at the HIDDEN half, not only the visible one
+    assert "hidden half is still empty" in typed
+    assert "model" in typed
+
+
+def test_typing_into_a_dropdown_reports_a_half_set_pair_rather_than_passing():
+    import inspect
+    from automations.apex_new_starts import drive
+    typed = inspect.getsource(drive._type_and_enter)
+    # the only `return True` must come after both checks
+    good = typed.index("both halves set")
+    for probe in ('if seen != str(want_text)', 'if model == ""'):
+        assert typed.index(probe) < good, (
+            "%s has to be checked before the pick is called a success" % probe)
