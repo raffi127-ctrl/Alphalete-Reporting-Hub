@@ -119,6 +119,27 @@ class Audit(unittest.TestCase):
         fs = A.audit([exp("Casey", "Greco", RL.BOB, "12/14")], [], near)
         self.assertEqual(fs, [])
 
+    def test_rescheduled_no_show_is_not_a_mistake(self):
+        # Darlene Vidal (Vincent): no-show 12/15, AppStream moved her to 12/16.
+        from unittest import mock
+        from automations.daily_update_audit import config as C
+        from automations.daily_update_audit import run as R
+        later = [{"first": "Darlene", "last": "Vidal", "phone": ""}]
+        o = C.office("vincent")
+
+        def go(status, found):
+            with mock.patch.object(R, "read_later_rosters", **found) as m:
+                t = [typed("Darlene", "Vidal", status, row=81)]
+                return R.find_mistakes(o, DAY, [], t, []), m.call_count
+        self.assertEqual(go("NO SHOW", {"return_value": later}), ([], 1))
+        # nobody by that name later, or AppStream down -> still flagged
+        self.assertEqual(len(go("NO SHOW", {"return_value": []})[0]), 1)
+        self.assertEqual(
+            len(go("NO SHOW", {"side_effect": RuntimeError("x")})[0]), 1)
+        # BOB typed on the wrong day is a real mistake: no lookup at all
+        fs, calls = go("BOB", {"return_value": later})
+        self.assertEqual((len(fs), calls), (1, 0))
+
     def test_rows_near(self):
         lay = A.resolve(VINCENT_HDR)
         grid = [VINCENT_HDR,

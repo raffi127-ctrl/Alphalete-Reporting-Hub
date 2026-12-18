@@ -226,6 +226,28 @@ def audit(expected: List[dict], typed: List[dict],
     return out
 
 
+def unmatched_no_shows(findings: List[Finding],
+                       typed: List[dict]) -> List[dict]:
+    """Sheet rows typed NO SHOW that AppStream has no 2nd round for that day.
+    Only these can be a reschedule (see drop_rescheduled)."""
+    rows = {f.row for f in findings if f.kind == EXTRA}
+    return [t for t in typed if t.get("_row", 0) in rows
+            and t.get("status", "").strip()
+            and RL.ORDER[RL.status_rank(t["status"])] == RL.NO_SHOW]
+
+
+def drop_rescheduled(findings: List[Finding], typed: List[dict],
+                     later: List[dict]) -> List[Finding]:
+    """A no-show who gets rescheduled MOVES to the new day in AppStream, so
+    the first day looks empty while the sheet's NO SHOW is right (Serita about
+    Darlene Vidal, Vincent: no-show 12/15, again on 12/16). `later` = people
+    on the 2nd-round rosters of the days after. Any other status typed on the
+    wrong day is still a mistake."""
+    ok = {t["_row"] for t in unmatched_no_shows(findings, typed)
+          if any(same(e, t) for e in later for same in SAME)}
+    return [f for f in findings if not (f.kind == EXTRA and f.row in ok)]
+
+
 # Eve 2026-12-10: "no entiendo cómo leerlo" -> short, one line per person,
 # no AppStream-vs-sheet counts (Drew only types who showed, so 22 vs 12
 # looked like 10 missing).

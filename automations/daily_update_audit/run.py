@@ -66,6 +66,57 @@ def read_appstream(o: C.Office, day: dt.date) -> List[dict]:
     return RL.build_rows(_harvest_with_retry(day, o.appstream_id))
 
 
+RESCHEDULE_DAYS = 7
+
+
+def read_later_rosters(o: C.Office, day: dt.date) -> List[dict]:
+    """Everyone on the 2nd-round rosters of the RESCHEDULE_DAYS after `day`."""
+    from automations.applicant_tracker.applicantstream import session
+    from automations.applicant_tracker.run import (
+        L_2ND_ROSTER, N_2R_COLS, date_header_for)
+    from automations.daily_update_fill.run import ensure_week, pick_sunday
+    weeks = {}  # type: dict
+    for n in range(1, RESCHEDULE_DAYS + 1):
+        d = day + dt.timedelta(days=n)
+        weeks.setdefault(pick_sunday(d), []).append(d)
+    out = []
+    with session() as app:
+        app.select_office(o.appstream_id)
+        for sun, days in sorted(weeks.items()):
+            app.open_retention_details()
+            if not ensure_week(app, sun):
+                log("  !! week of %s would not open: reschedules into it are "
+                    "not checked" % sun)
+                continue
+            hrefs = [app.detail_href(L_2ND_ROSTER, date_header_for(d))
+                     for d in days]
+            for href in [h for h in hrefs if h]:
+                for r in app.scrape_at(href, N_2R_COLS):
+                    r = [str(x) for x in r] + [""] * 4
+                    out.append({"first": r[0], "last": r[1], "phone": r[3]})
+    return out
+
+
+def find_mistakes(o: C.Office, day: dt.date, expected: List[dict],
+                  typed: List[dict], nearby: List[dict]) -> List[A.Finding]:
+    """audit(), minus no-shows AppStream moved to a later day. The later days
+    are only read when somebody needs it."""
+    findings = A.audit(expected, typed, nearby, o.logs_no_shows)
+    if not A.unmatched_no_shows(findings, typed):
+        return findings
+    try:
+        later = read_later_rosters(o, day)
+    except Exception as e:  # noqa: BLE001 - keep the finding, never lose the run
+        log("  !! reschedule check failed: %s: %s" % (type(e).__name__, e))
+        return findings
+    kept = A.drop_rescheduled(findings, typed, later)
+    for f in findings:
+        if f not in kept:
+            log("  %s: no-show, rescheduled to a later day -> not a mistake"
+                % f.name)
+    return kept
+
+
 def dm_users(o: C.Office) -> str:
     """Who gets the DM, comma-joined for conversations.open.
 
@@ -143,7 +194,7 @@ def run_office(o: C.Office, day: Optional[dt.date], sheet_only: bool,
         log("  " + msg)
         return msg
     expected = read_appstream(o, day)
-    findings = A.audit(expected, typed, nearby, o.logs_no_shows)
+    findings = find_mistakes(o, day, expected, typed, nearby)
     text = A.report(o.owner, day, len(expected), len(typed), findings)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUT_DIR / ("%s-%s.txt" % (day.isoformat(), o.key))
@@ -236,8 +287,8 @@ def run_followups(today: Optional[dt.date] = None,
         day = dt.date.fromisoformat(p["day"])
         try:
             typed, nearby = read_sheet(o, day)
-            findings = A.audit(read_appstream(o, day), typed, nearby,
-                               o.logs_no_shows)
+            findings = find_mistakes(o, day, read_appstream(o, day), typed,
+                                     nearby)
         except Exception as e:  # noqa: BLE001 — try again tomorrow, max 5 days
             log("  !! recheck %s %s: %s: %s" % (o.key, day,
                                                 type(e).__name__, e))
