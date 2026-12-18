@@ -1,0 +1,202 @@
+"""Carlos's daily ad ranking page (2026-12-18). Made-up people only."""
+import datetime as dt
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from automations.ad_ranking import build as B
+from automations.ad_ranking import render as RN
+from automations.ad_ranking import run as RUN
+
+TODAY = dt.date(2026, 12, 18)
+HEAD = ["Key", "Indeed Account", "Ad Title", "City", "Zip", "Posted", "Status", "Plan", "Daily Budget",
+        "Applicants (Indeed)", "Impressions", "Clicks", "Apply Starts", "Applies", "Spend", "Cost / Apply",
+        "First Day", "Last Activity", "Days With Spend", "Job Key", "Updated"]
+
+
+def led(acct, title, city, zip_, posted, status="Open", budget="60", spend="900", last="2026-12-17"):
+    return ["k", acct, title, city, zip_, posted, status, "Standard", budget, "", "", "", "", "", spend, "",
+            posted, last, "", "", "2026-12-18 4:28"]
+
+
+LEDGER = [HEAD,
+          led("Peak Sales Strategies", "Verizon Sales Representative", "Fort Worth", "76109", "2026-11-27",
+              spend="1500"),
+          led("Hawk Specialized Marketing", "AT&T Sales Representative", "Dallas", "75211", "2026-11-30",
+              status="Flagged", budget="70", spend="1400"),
+          led("Revolt Consulting Marketing", "Event Marketing & Sales Assistant (Spanish Needed)", "Dallas",
+              "75216", "2026-12-03", status="Closed", spend="880", last="2026-12-17"),
+          led("Market Minds", "Sales Consultant – Verizon", "Burleson", "76028", "2026-12-01", status="Closed",
+              last="2026-12-15"),
+          led("Kinetic Marketing Partners", "Verizon Enrollment Representative - Entry Level", "Irving", "75061",
+              "2026-12-09", budget="85", spend="640"),
+          led("Raw Sales Group Marketing", "Verizon Sales Representative", "Grand Prairie", "75051", "2026-12-14",
+              budget="69", spend="400")]
+
+
+def ads():
+    return B.ads_from_ledger(LEDGER, TODAY)
+
+
+def by(ads_, acct):
+    return next(a for a in ads_ if a["account"] == acct)
+
+
+class Ledger(unittest.TestCase):
+    def test_short_names(self):
+        self.assertEqual(B.short_account("Peak Sales Strategies"), "Peak")
+        self.assertEqual(B.short_account("Titanium TX"), "Titanium")
+        self.assertEqual(B.short_account("Raw Sales Group Marketing"), "Raw")
+        self.assertEqual(B.short_account("W Edge"), "W Edge")
+        self.assertEqual(B.short_account("Market Minds"), "Market Minds")
+        self.assertEqual(B.short_account("Kinetic Marketing Partners"), "Kinetic")
+
+    def test_live_ads_and_yesterdays_closes(self):
+        a = ads()
+        self.assertEqual(sorted(x["account"] for x in a), ["Hawk", "Kinetic", "Peak", "Raw", "Revolt"])
+        self.assertFalse(by(a, "Revolt")["live"])            # closed, spent yesterday: shown grayed
+        self.assertTrue(by(a, "Hawk")["live"])               # flagged still runs
+        self.assertTrue(by(a, "Kinetic")["raf"])
+        self.assertTrue(by(a, "Raw")["new"] and not by(a, "Peak")["new"])
+
+    def test_budgets_leave_out_closed_and_keep_kinetic_apart(self):
+        b = B.budgets(ads())
+        self.assertEqual(b["mine"], (3, 60 + 70 + 69))
+        self.assertEqual(b["raf"], (1, 85))
+        self.assertEqual(b["all"], (4, 284))
+
+    def test_one_window_per_posting_date(self):
+        w = B.windows(ads(), TODAY)
+        self.assertEqual(w[0], ("p112726", "11-27-2026", "01-15-2027"))
+        self.assertEqual(len(w), 5)
+
+
+class Matching(unittest.TestCase):
+    def test_subjects(self):
+        hawk = by(ads(), "Hawk")
+        kin = by(ads(), "Kinetic")
+        self.assertTrue(B.subject_matches(B.norm("AT&T Sales Representative, Dallas, TX"), hawk))
+        self.assertFalse(B.subject_matches(B.norm("AT&T Sales Representative (Spanish Required), Dallas, TX"), hawk))
+        # Indeed's short subject with no city (Kinetic Irving, 12/17)
+        self.assertTrue(B.subject_matches(B.norm("Verizon Enrollment Representative"), kin))
+
+    def test_dump_rows_go_to_their_window_and_inbox(self):
+        a = ads()
+        h = ["Window", "Start", "End", "Email Inbox", "Email Subject Line", "Process Emails",
+             "Second Interviews Booked", "Second Interviews Showed-up", "First Day of Training Booked"]
+        rows = [["p113026", "", "", "jobs@hawkspecializedmarketing.com",
+                 "[Action required] New application for AT&T Sales Representative, Dallas, TX", "100", "12", "8", "4"],
+                ["p113026", "", "", "jobs@hawkspecializedmarketing.com",
+                 "AT&T Sales Representative, Dallas, TX", "20", "2", "1", "0"],
+                ["p112726", "", "", "jobs@hawkspecializedmarketing.com",     # other window
+                 "AT&T Sales Representative, Dallas, TX", "500", "50", "50", "50"],
+                ["p113026", "", "", "jobs@revoltconsultingmarketing.com",    # other account
+                 "AT&T Sales Representative, Dallas, TX", "500", "50", "50", "50"]]
+        f = B.from_dump(a, h, rows, log=lambda m: None)[by(a, "Hawk").key]
+        self.assertEqual((f["apps"], f["s2"], f["s2s"], f["hire"]), (120, 14, 9, 4))
+
+    def test_a_person_goes_to_the_ad_they_applied_to_after_it_was_posted(self):
+        a = ads()
+        cl = [["CARLOS HIDALGO", "Ann", "Test", "ann@example.com", "15550001111", "0", "Indeed",
+               "12/01/2026 9:00 AM", "[Action required] New application for AT&T Sales Representative, Dallas, TX"],
+              ["CARLOS HIDALGO", "Bo", "Test", "bo@example.com", "15550002222", "0", "Indeed",
+               "11/20/2026 9:00 AM", "AT&T Sales Representative, Dallas, TX"],              # before the posting
+              ["Rafael Hidalgo", "Cy", "Test", "cy@example.com", "15550003333", "0", "Indeed",
+               "12/01/2026 9:00 AM", "AT&T Sales Representative, Dallas, TX"]]              # Raf's office
+        idx = B.call_list_index(cl)
+        self.assertEqual(B.person_ad(idx, "ANN@example.com", "", "", "", a)["account"], "Hawk")
+        self.assertEqual(B.person_ad(idx, "", "(555) 000-1111", "", "", a)["account"], "Hawk")   # by phone
+        self.assertIsNone(B.person_ad(idx, "bo@example.com", "", "", "", a))
+        self.assertIsNone(B.person_ad(idx, "cy@example.com", "", "", "", a))
+        # an offer is matched on what they had applied to by that day
+        self.assertIsNone(B.person_ad(idx, "ann@example.com", "", "", "", a, by=dt.date(2026, 11, 30)))
+
+    def test_offers_are_past_days_and_upcoming_is_today_on(self):
+        a = ads()
+        cl = [["CARLOS HIDALGO", "Ann", "Test", "ann@example.com", "", "0", "Indeed", "12/01/2026 9:00 AM",
+               "AT&T Sales Representative, Dallas, TX"],
+              ["CARLOS HIDALGO", "Dee", "Test", "dee@example.com", "", "0", "Indeed", "12/02/2026 9:00 AM",
+               "Verizon Sales Representative, Fort Worth, TX"]]
+        idx = B.call_list_index(cl)
+        pull = [["2026-12-10", B.L_OFFER, "Ann", "Test", "ann@example.com", ""],
+                ["2026-12-11", B.L_OFFER, "Ann", "Test", "ann@example.com", ""],     # same person once
+                ["2026-12-18", B.L_OFFER, "Dee", "Test", "dee@example.com", ""],     # today: not yet
+                ["2026-12-18", B.L_2ND, "Dee", "Test", "dee@example.com", ""],
+                ["2026-12-17", B.L_2ND, "Ann", "Test", "ann@example.com", ""],       # yesterday: not upcoming
+                ["2026-12-21", B.L_START, "Ann", "Test", "ann@example.com", ""],
+                ["2026-12-21", B.L_START, "Zed", "Nobody", "zed@example.com", ""]]   # on no ad
+        p = B.people_counts(pull, idx, a, TODAY, log=lambda m: None)
+        self.assertEqual(p[by(a, "Hawk").key], {"off": 1, "up2": 0, "upst": 1})
+        self.assertEqual(p[by(a, "Peak").key], {"off": 0, "up2": 1, "upst": 0})
+
+
+class Numbers(unittest.TestCase):
+    def test_counts_always_add_up(self):
+        a = ads()
+        k = by(a, "Peak").key
+        f = {k: {"s2": 30, "s2s": 15, "hire": 8, "hs": 2}}
+        m = by(B.metrics(a, f, {k: {"off": 5, "up2": 4, "upst": 6}}), "Peak")
+        self.assertEqual((m["due2"], m["due_st"], m["sched"], m["off"]), (26, 2, 6, 8))   # a hire is an offer
+        # more upcoming than the report can hold: never below what already showed
+        m = by(B.metrics(a, f, {k: {"off": 9, "up2": 25, "upst": 9}}), "Peak")
+        self.assertEqual((m["due2"], m["due_st"], m["sched"]), (15, 2, 6))
+        self.assertEqual(m["due_st"] + m["sched"], m["hire"])
+
+    def test_ranked_by_cost_per_2nd_with_new_and_kinetic_apart(self):
+        a = ads()
+        f = {by(a, "Peak").key: {"s2": 30}, by(a, "Hawk").key: {"s2": 10}, by(a, "Revolt").key: {"s2": 20},
+             by(a, "Kinetic").key: {"s2": 20}, by(a, "Raw").key: {"s2": 3}}
+        S = B.sections(B.metrics(a, f, {}))
+        self.assertEqual([x["account"] for x in S["mine"]], ["Revolt", "Peak", "Hawk"])   # $44, $50, $140
+        self.assertEqual([x["account"] for x in S["new"]], ["Raw"])
+        self.assertEqual([x["account"] for x in S["raf"]], ["Kinetic"])
+
+
+class Page(unittest.TestCase):
+    def test_columns_colors_and_closed(self):
+        a = ads()
+        k = by(a, "Peak").key
+        m = B.metrics(a, {k: {"s2": 30, "s2s": 15, "hire": 8, "hs": 2}}, {k: {"off": 11, "up2": 4, "upst": 6}})
+        html = RN.page_html(m, dt.datetime(2026, 12, 18, 5, 20), ["<b>flag</b>"], "Spend through Thursday.")
+        for want in ("Showed /<br>scheduled", "Scheduled<br>to start", "Hires booked<br>of offered",
+                     "15/26", 'class="y">58%', "8/11", 'class="g">73%', "2/2", 'class="x">100%',
+                     '<em class="cl">closed</em>', "Kinetic, Raf pays (1)", "$199</b> a day",
+                     "Too new to rank", "<b>flag</b>", "Spend through Thursday."):
+            self.assertIn(want, html)
+
+
+class Drop(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        from automations.text_bundles import config as C
+        for p in (mock.patch.object(C, "ROOT", self.tmp / "bundles"), mock.patch.object(RUN, "OUT_DIR", self.tmp)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _fake_png(self, page, out):
+        from PIL import Image
+        Image.new("RGB", (40, 40), "white").save(out)
+        return Path(out)
+
+    def test_it_goes_in_the_morning_pdf_once(self):
+        from automations.text_bundles import store as ST
+        with mock.patch.object(RUN, "gather", return_value=(B.metrics(ads(), {}, {}), [], "")) as g, \
+             mock.patch.object(RN, "render_png", side_effect=self._fake_png):
+            self.assertEqual(RUN.main(["--drop"]), 0)
+            self.assertEqual(RUN.main(["--drop"]), 0)                 # the next tick stops early
+        g.assert_called_once()
+        got = ST.parts("morning", dt.date.today())
+        self.assertEqual(list(got), ["ad_ranking"])
+
+    def test_after_the_pdf_went_it_is_never_texted_alone(self):
+        from automations.text_bundles import store as ST
+        ST.mark_sent("morning", dt.date.today())
+        with mock.patch.object(RUN, "gather") as g, mock.patch.object(ST, "late_send") as late:
+            self.assertEqual(RUN.main(["--drop"]), 0)
+        g.assert_not_called()
+        late.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

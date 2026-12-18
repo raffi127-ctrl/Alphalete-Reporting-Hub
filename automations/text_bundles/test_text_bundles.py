@@ -140,9 +140,9 @@ class Due(unittest.TestCase):
 
 
 class Send(_Tmp):
-    def _fill_morning(self, skip=()):
+    def _fill_morning(self, skip=(), with_ads=False):
         for pid, label, _d in C.BUNDLES["morning"]["parts"]:
-            if pid in skip:
+            if pid in skip or (pid == "ad_ranking" and not with_ads):
                 continue
             text = ("Good Morning Team\n1st rounds: 3" if pid == "schedule" else label)
             ST.drop("BUNDLE:morning:" + pid, text, [_png(self.tmp / (pid + ".png"))], now=self.now)
@@ -173,6 +173,40 @@ class Send(_Tmp):
         with mock.patch("automations.day_orchestrator.text_outbox.drop") as again:
             R.send_bundle("morning", self.day, final=True, send=True)
         again.assert_not_called()
+
+    def test_the_ad_ranking_page_goes_to_a_players_only(self):
+        # Carlos 2026-12-18: "add to the morning files in the Aplayers text chain"
+        self._fill_morning(with_ads=True)
+        with mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
+             mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"), \
+             mock.patch.object(R, "board_pages", return_value={}):
+            R.send_bundle("morning", self.day, final=False, send=True)
+        mans = [json.loads(Path(c[0][0]).read_text()) for c in drop.call_args_list]
+        self.assertEqual(sorted(m["kind"] for m in mans), ["bundle_morning_ap", "bundle_morning_att"])
+        self.assertEqual(B.TEXT_ROUTES[(C.TEXT_CAMPAIGN, "bundle_morning_ap")], [B.TEXT_GROUP_ALL])
+        self.assertEqual(B.TEXT_ROUTES[(C.TEXT_CAMPAIGN, "bundle_morning_att")], [B.TEXT_GROUP_ATT])
+        pdfs = {m["kind"]: m["by_campaign"][C.TEXT_CAMPAIGN][0] for m in mans}
+        self.assertNotEqual(pdfs["bundle_morning_ap"], pdfs["bundle_morning_att"])
+        self.assertEqual(Path(pdfs["bundle_morning_ap"]).name, Path(pdfs["bundle_morning_att"]).name)
+        import re
+        n = {k: len(re.findall(rb"/Type\s*/Page[^s]", Path(v).read_bytes())) for k, v in pdfs.items()}
+        self.assertEqual(n["bundle_morning_ap"], n["bundle_morning_att"] + 1)
+        self.assertTrue(ST.is_sent("morning", self.day))
+
+    def test_without_the_ad_page_it_is_one_pdf_as_before(self):
+        self._fill_morning()
+        pp, _got = R._assemble("morning", self.day)
+        self.assertEqual(len(R.variants("morning", pp)), 1)
+        self.assertEqual(R.variants("morning", pp)[0][0], C.BUNDLES["morning"]["groups"])
+
+    def test_a_late_ad_page_is_texted_to_a_players_only(self):
+        ST.mark_sent("morning", self.day)
+        with mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
+             mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"):
+            r = ST.drop("BUNDLE:morning:ad_ranking", "Indeed Ads", [_png(self.tmp / "ads.png")], now=self.now)
+        self.assertEqual(r["kinds"], ["bundle_late_morning_ap"])
+        drop.assert_called_once()
+        self.assertEqual(B.TEXT_ROUTES[(C.TEXT_CAMPAIGN, "bundle_late_morning_ap")], [B.TEXT_GROUP_ALL])
 
     def test_reopen_then_one_full_resend_with_the_late_pages(self):
         self._fill_morning(skip=("customer_churn", "revenue_board"))
@@ -272,7 +306,7 @@ class Send(_Tmp):
 
     def test_a_part_that_comes_anyway_is_still_a_page(self):
         ST.mark_none("morning", "schedule", self.day)
-        self._fill_morning()
+        self._fill_morning(with_ads=True)
         pages, got = R.assemble("morning", self.day)
         self.assertIn("schedule", got)
         self.assertEqual(len(pages), len(C.BUNDLES["morning"]["parts"]))

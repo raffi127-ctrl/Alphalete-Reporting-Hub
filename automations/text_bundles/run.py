@@ -156,6 +156,13 @@ MONDAY_TITLES = {"day_board": "NDS Sales Board — Sunday (last day of the week)
 
 def assemble(bundle: str, day: dt.date, extra: Optional[Dict[str, Path]] = None
              ) -> Tuple[List[Tuple[str, str, List[str]]], Dict]:
+    pp, got = _assemble(bundle, day, extra=extra)
+    return [p[1:] for p in pp], got
+
+
+def _assemble(bundle: str, day: dt.date, extra: Optional[Dict[str, Path]] = None
+              ) -> Tuple[List[Tuple[str, str, str, List[str]]], Dict]:
+    """assemble(), each page led by the part it came from."""
     got = ST.parts(bundle, day)
     for pid, png in (extra or {}).items():                 # board_pages, or --with (that preview only): nothing dropped
         title = ""
@@ -175,15 +182,32 @@ def assemble(bundle: str, day: dt.date, extra: Optional[Dict[str, Path]] = None
         if (bundle, pid) in C.PAGE_PER_IMAGE and len(rec.get("images") or []) > 1:
             heads = [h.strip() for h in text.split("\n") if h.strip()]
             for k, img in enumerate(rec["images"]):
-                pages.append((heads[k] if k < len(heads) else label, "", [img]))
+                pages.append((pid, heads[k] if k < len(heads) else label, "", [img]))
             continue
         # A picture's text is just its caption: use it as the heading.
         if rec.get("images") and "\n" not in text.strip():
             heading, body = (text.strip() or label), ""
         else:
             heading, body = label, text
-        pages.append((heading, body, rec.get("images") or []))
+        pages.append((pid, heading, body, rec.get("images") or []))
     return pages, got
+
+
+def variants(bundle: str, pp: List[Tuple[str, str, str, List[str]]]) -> List[Tuple[List[str], List, str]]:
+    """[(chats, pages, folder)] -- one PDF per set of chats. A page in
+    config.GROUP_ONLY goes only to its chats; with none of those in today's
+    bundle it is the one PDF for every chat, as before (folder "")."""
+    groups = C.BUNDLES[bundle]["groups"]
+    only = {pid: allowed for (bn, pid), allowed in C.GROUP_ONLY.items() if bn == bundle}
+    if not any(p[0] in only for p in pp):
+        return [(list(groups), [p[1:] for p in pp], "")]
+    by: Dict[Tuple[int, ...], List[str]] = {}
+    for g in groups:
+        ids = tuple(i for i, p in enumerate(pp) if p[0] not in only or g in only[p[0]])
+        by.setdefault(ids, []).append(g)
+    if len(by) == 1:
+        return [(list(groups), [p[1:] for p in pp], "")]
+    return [(gs, [pp[i][1:] for i in ids], C.GROUP_KIND[gs[0]]) for ids, gs in by.items()]
 
 
 def fetch_tracker(day: dt.date, now: dt.datetime) -> bool:
@@ -233,11 +257,11 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
     if ST.is_sent(bundle, day) and not force and not dm and not extra and not preview_tab:
         _log("%s: already sent today -- nothing to do" % bundle)
         return 0
-    pages, got = assemble(bundle, day, extra=extra)
+    pp, got = _assemble(bundle, day, extra=extra)
     gap = missing(bundle, got, day)
     if (send and now is not None and (bundle, "tracker") in C.FETCHABLE and "tracker" not in got
             and now.time() >= dt.time(*C.FETCH_FROM) and fetch_tracker(day, now)):
-        pages, got = assemble(bundle, day)
+        pp, got = _assemble(bundle, day)
         gap = missing(bundle, got, day)
     none_today = nothing_today(bundle, got, day)
     _log("%s: have %s; missing %s%s" % (bundle, sorted(got) or "nothing", gap or "nothing",
@@ -257,8 +281,8 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
                                                  " (last week's final)" if day.weekday() == 0 else ""))
             if day.weekday() == 0:
                 boards = {pid: (png, MONDAY_TITLES.get(pid, "")) for pid, png in boards.items()}
-            pages, _got = assemble(bundle, day, extra={**boards, **(extra or {})})
-    if not pages:
+            pp, _got = _assemble(bundle, day, extra={**boards, **(extra or {})})
+    if not pp:
         _log("%s: nothing arrived today -- no PDF" % bundle)
         if send:
             ST.mark_sent(bundle, day, "empty")
@@ -268,8 +292,15 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
     out = ST.bundle_dir(bundle, day) / ("%s %s%s%s.pdf" % (b["label"], day.strftime("%-m-%-d"),
                                                             " " + note.split(",")[0] if note else "",
                                                             " " + tag if (extra or preview_tab) else ""))
-    PDF.build(pages, out)
-    _log("%s: built %s (%d page(s))" % (bundle, out.name, len(pages)))
+    vs = variants(bundle, pp)
+    built = []                                   # [(chats, pdf, pages)]
+    for chats, pages, folder in vs:
+        o = out.parent / folder / out.name if folder else out
+        PDF.build(pages, o)
+        built.append((chats, o, pages))
+        _log("%s: built %s (%d page(s))%s" % (bundle, o.name, len(pages),
+                                               " for %s" % ", ".join(chats) if folder else ""))
+    out, pages = built[0][1], built[0][2]        # the fullest copy: the preview's
     if preview_tab:
         from automations.shared import preview_tab as PT
         PT.upload(out, log=_log)
@@ -286,16 +317,23 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
     from automations.b2b_dispositions import run as bd_run
     from automations.b2b_dispositions import text_post as tp
     from automations.day_orchestrator import text_outbox as tob
-    spec = {"kind": C.kind(bundle), "title": title,
-            "by_campaign": {C.TEXT_CAMPAIGN: [str(out)]}}
-    if not tp.spec_has_routes(spec):
-        _log("%s: no route for %s/%s -- not queued" % (bundle, C.TEXT_CAMPAIGN, spec["kind"]))
+    if len(built) == 1:
+        tickets = [(C.kind(bundle), built[0][1], b["groups"])]
+    else:                                        # one text kind per chat (config.GROUP_ONLY)
+        tickets = [(C.group_kind(C.kind(bundle), g), o, [g]) for chats, o, _p in built for g in chats]
+    specs = [({"kind": k, "title": title, "by_campaign": {C.TEXT_CAMPAIGN: [str(o)]}}, chats)
+             for k, o, chats in tickets]
+    dead = [s["kind"] for s, _c in specs if not tp.spec_has_routes(s)]
+    if dead:
+        _log("%s: no route for %s/%s -- not queued" % (bundle, C.TEXT_CAMPAIGN, ", ".join(dead)))
         return 1
-    mp = tp.write_manifest(spec, bd_run.OUTPUT_DIR / day.isoformat(),
-                           "%s-%s" % (spec["kind"], dt.datetime.now().strftime("%H%M")))
-    tob.drop(mp, by="text_bundles", day=day.isoformat())
-    ST.mark_sent(bundle, day, "%d pages%s" % (len(pages), " (missing: %s)" % ", ".join(gap) if gap else ""))
-    _log("%s: queued %s for %s" % (bundle, mp.name, b["groups"]))
+    for spec, chats in specs:
+        mp = tp.write_manifest(spec, bd_run.OUTPUT_DIR / day.isoformat(),
+                               "%s-%s" % (spec["kind"], dt.datetime.now().strftime("%H%M")))
+        tob.drop(mp, by="text_bundles", day=day.isoformat())
+        _log("%s: queued %s for %s" % (bundle, mp.name, chats))
+    ST.mark_sent(bundle, day, "%s%s" % (" / ".join("%d pages" % len(p) for _c, _o, p in built),
+                                         " (missing: %s)" % ", ".join(gap) if gap else ""))
     return 0
 
 

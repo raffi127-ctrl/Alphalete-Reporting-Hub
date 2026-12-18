@@ -113,6 +113,12 @@ BUNDLES = {
             ("activation_by_team", "NDS Activation Rate by Week Ending — by Team", ALL_DAYS),
             ("team_rep_activation", "NDS Activation Report + Revenue — Each Team", ALL_DAYS),
             ("second_rounds", "2nd rounds & new starts by leader", MON_SAT),
+            # Carlos 2026-12-18, his Indeed ads ranked by cost per 2nd round
+            # (the PDF built for him 12/17): "Remake this every morning and add
+            # to the morning files in the Aplayers text chain". Built on Lucy 2
+            # at 5:00 by automations.ad_ranking; never waited for, and A Players
+            # only (GROUP_ONLY): the leaders' chain gets the file without it.
+            ("ad_ranking", "Indeed Ads — Carlos, ranked by cost per 2nd round", []),
         ],
     },
     "weeks": {
@@ -152,6 +158,18 @@ FETCHABLE = {("morning", "tracker")}
 # part's text, one line per picture, in order); every other part's pictures
 # share one page.
 PAGE_PER_IMAGE = {("morning", "owner_leaders"), ("morning", "team_rep_activation")}
+
+
+# A page only some of the bundle's chats get. When one is in today's bundle the
+# PDF is built once per set of chats (the others get it without that page) and
+# each chat gets its own text kind (kind(bundle) + "_" + GROUP_KIND[chat]); a
+# late copy of the page goes only to its own chats too.
+GROUP_ONLY = {("morning", "ad_ranking"): [TEXT_GROUP_ALL]}
+GROUP_KIND = {TEXT_GROUP_ALL: "ap", TEXT_GROUP_ATT: "att"}
+
+
+def group_kind(kind_name: str, group: str) -> str:
+    return "%s_%s" % (kind_name, GROUP_KIND[group])
 
 
 def kind(bundle: str) -> str:

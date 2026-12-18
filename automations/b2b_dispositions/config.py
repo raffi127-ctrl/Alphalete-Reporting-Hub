@@ -262,6 +262,12 @@ TEXT_ROUTES = {
     # texted alone to the same chains (bundle_late_*).
     ("TEXT BUNDLES", "bundle_morning"): [TEXT_GROUP_ALL, TEXT_GROUP_ATT],
     ("TEXT BUNDLES", "bundle_late_morning"): [TEXT_GROUP_ALL, TEXT_GROUP_ATT],
+    # One chat's own copy (text_bundles.config.GROUP_ONLY: a page that only
+    # some chats get -- Carlos's ad ranking, A Players only, 2026-12-18).
+    ("TEXT BUNDLES", "bundle_morning_ap"): [TEXT_GROUP_ALL],
+    ("TEXT BUNDLES", "bundle_morning_att"): [TEXT_GROUP_ATT],
+    ("TEXT BUNDLES", "bundle_late_morning_ap"): [TEXT_GROUP_ALL],
+    ("TEXT BUNDLES", "bundle_late_morning_att"): [TEXT_GROUP_ATT],
     ("TEXT BUNDLES", "bundle_weeks"): [TEXT_GROUP_ALL],
     ("TEXT BUNDLES", "bundle_late_weeks"): [TEXT_GROUP_ALL],
 }

@@ -170,12 +170,15 @@ def late_send(bundle: str, part: str, text: str, images: List[Path], day: dt.dat
     from automations.b2b_dispositions import run as bd_run
     from automations.b2b_dispositions import text_post as tp
     from automations.day_orchestrator import text_outbox as tob
-    spec = {"kind": C.late_kind(bundle), "title": text or "",
-            "text": "" if images else (text or ""),
-            "by_campaign": {C.TEXT_CAMPAIGN: [str(p) for p in images]}}
     if not images and not (text or "").strip():
         return {"bundle": bundle, "part": part, "late": True, "queued": False}
-    mp = tp.write_manifest(spec, bd_run.OUTPUT_DIR / day.isoformat(),
-                           "%s-%s-%s" % (spec["kind"], part, dt.datetime.now().strftime("%H%M%S")))
-    tob.drop(mp, by="text_bundles", day=day.isoformat())
-    return {"bundle": bundle, "part": part, "late": True, "queued": True}
+    only = C.GROUP_ONLY.get((bundle, part))
+    kinds = [C.group_kind(C.late_kind(bundle), g) for g in only] if only else [C.late_kind(bundle)]
+    for k in kinds:                  # a page some chats never get stays theirs when late too
+        spec = {"kind": k, "title": text or "",
+                "text": "" if images else (text or ""),
+                "by_campaign": {C.TEXT_CAMPAIGN: [str(p) for p in images]}}
+        mp = tp.write_manifest(spec, bd_run.OUTPUT_DIR / day.isoformat(),
+                               "%s-%s-%s" % (spec["kind"], part, dt.datetime.now().strftime("%H%M%S")))
+        tob.drop(mp, by="text_bundles", day=day.isoformat())
+    return {"bundle": bundle, "part": part, "late": True, "queued": True, "kinds": kinds}

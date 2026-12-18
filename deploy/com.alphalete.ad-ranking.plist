@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.alphalete.ad-ranking</string>
+
+    <!-- Carlos 2026-12-18: "Remake this every morning and add to the morning
+         files in the Aplayers text chain" (his Indeed ads ranked by cost per
+         2nd round, the PDF built for him 12/17). Daily 5:00 on LUCY 2, after
+         the 4 AM Indeed sweep on his Mac mini fills the Ad Ledger and before
+         the 6:30 Morning Reports PDF. 5:30 / 6:00 / 6:15 are retries: a tick
+         that finds today's page in the bundle stops at once, and a run still
+         going holds a lock. The page is a text_bundles part only A Players
+         gets; it is never texted alone. Install: install_ad_ranking_agent.
+         Log: output/logs/ad-ranking-<date>.log -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/ad_ranking.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/megan/1st Claude Folder</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/megan/1st Claude Folder</string>
+    </dict>
+
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>15</integer></dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/ad-ranking.launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/ad-ranking.launchd.err.log</string>
+</dict>
+</plist>

@@ -67,6 +67,37 @@ def table_rows(html: str, keep_blank: bool = False) -> Tuple[List[str], List[Lis
     return others, out
 
 
+class OwnerMismatch(RuntimeError):
+    """The report came back for somebody else's office."""
+
+
+def dump(wins, keep_blank: bool = False, log=print) -> Tuple[List[str], List[List[str]]]:
+    """(report column names, rows) for every window, one ApplicantStream
+    session. Each row = [label, start, end, inbox, subject] + those columns.
+    Raises OwnerMismatch when a window comes back for another owner."""
+    fetch.GROUP_SUBJECT = True
+    from automations.shared.tableau_patchright import appstream_direct_session
+    header, rows = None, []
+    with appstream_direct_session(headless=True, verbose=False,
+                                  allow_form_login=False) as page:
+        tok = fetch.token(page)
+        fetch.select_office(page, tok, OFFICE_ID)
+        for label, start, end in wins:
+            html, owner, _n = fetch.source_report(page, tok, start, end)
+            got = {w for w in str(owner).lower().split() if w.isalpha()}
+            if not (got & {w for w in OWNER.lower().split()}):
+                raise OwnerMismatch("%s came back for %r, not %s" % (label, owner, OWNER))
+            others, got_rows = table_rows(html, keep_blank=keep_blank)
+            if header is None and others:
+                header = others
+            for r in got_rows:
+                vals = dict(zip(others, r[2:]))
+                rows.append([label, start, end, r[0], r[1]]
+                            + [vals.get(c, "") for c in (header or others)])
+            log("[source_dump] %s %s..%s: %d rows" % (label, start, end, len(got_rows)))
+    return header or [], rows
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--window", action="append", required=True,
@@ -78,28 +109,11 @@ def main(argv=None) -> int:
     wins = [parse_window(w) for w in a.window]
     fetch.GROUP_SUBJECT = True
 
-    from automations.shared.tableau_patchright import appstream_direct_session
-    header, rows = None, []
-    with appstream_direct_session(headless=True, verbose=False,
-                                  allow_form_login=False) as page:
-        tok = fetch.token(page)
-        fetch.select_office(page, tok, OFFICE_ID)
-        for label, start, end in wins:
-            html, owner, _n = fetch.source_report(page, tok, start, end)
-            got = {w for w in str(owner).lower().split() if w.isalpha()}
-            if not (got & {w for w in OWNER.lower().split()}):
-                print("[source_dump] ABORT -- %s came back for %r, not %s; "
-                      "nothing written." % (label, owner, OWNER), flush=True)
-                return 3
-            others, got_rows = table_rows(html, keep_blank=a.keep_blank)
-            if header is None and others:
-                header = others
-            for r in got_rows:
-                vals = dict(zip(others, r[2:]))
-                rows.append([label, start, end, r[0], r[1]]
-                            + [vals.get(c, "") for c in (header or others)])
-            print("[source_dump] %s %s..%s: %d rows" % (label, start, end, len(got_rows)),
-                  flush=True)
+    try:
+        header, rows = dump(wins, keep_blank=a.keep_blank)
+    except OwnerMismatch as e:
+        print("[source_dump] ABORT -- %s; nothing written." % e, flush=True)
+        return 3
 
     from automations.recruiting_report.fill import open_by_key, _retry
     full = [LEAD + (header or [])] + rows

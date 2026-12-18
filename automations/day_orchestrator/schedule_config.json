@@ -20129,6 +20129,48 @@
    "timeout_minutes": 15,
    "machine": "Lucy 1"
   },
+  "ad_ranking_carlos": {
+   "on_scheduler": false,
+   "machine": "Lucy 2",
+   "_off_scheduler_note": "on_scheduler:false. Carlos 2026-12-18: 'Remake this every morning and add to the morning files in the Aplayers text chain' -- his Indeed ads ranked by cost per 2nd round (Ad Ledger spend + Source Report by inbox + ApplicantStream offers / upcoming 2nds / first days, matched to ads by the Call List). The real schedule is com.alphalete.ad-ranking (5:00, retries 5:30/6:00/6:15) -> text_bundles part 'ad_ranking', A Players only. By hand: `lucy rerun ad_ranking_carlos --machine \"Lucy 2\" -- --preview-tab` = the picture in Lucy 2's 'Claude Preview' tab, texts nobody. READ ONLY everywhere.",
+   "display_name": "Carlos's Indeed ads ranked (morning PDF page, A Players)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.ad_ranking.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "timeout_minutes": 40,
+   "verify": null
+  },
+  "install_ad_ranking_agent": {
+   "on_scheduler": false,
+   "_note": "Installer for com.alphalete.ad-ranking on Lucy 2: deploy/ad_ranking.sh -> automations.ad_ranking.run --drop daily 5:00 (retries 5:30/6:00/6:15), Carlos's ad ranking page into the Morning Reports PDF for A Players only (Carlos 2026-12-18). `lucy rerun install_ad_ranking_agent` after `lucy update`; `... --remove` to stop it.",
+   "display_name": "Install Carlos ad ranking agent (morning PDF page)",
+   "source_type": "none",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "ad-ranking"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 15,
+   "machine": "Lucy 2"
+  },
   "install_text_bundles_agent": {
    "on_scheduler": false,
    "_note": "One-shot installer for com.alphalete.text-bundles on Lucy 2: deploy/text_bundles.sh -> automations.text_bundles.run --due at 7:30/7:45/8:00/8:30 (Morning Reports PDF, both chains, daily) and 11:35/11:45/12:00 (Week Tables PDF, A Players, Mon-Fri). Carlos 2026-11-27: 'can all of these be posted in one pdf file? in the morning' / 'Lets post these all at once in one PDF file as well'. Parts drop in through BUNDLE:<bundle>:<part> text routes. Log: `logtail text-bundles-<YYYY-MM-DD>`. Run `lucy rerun install_text_bundles_agent` after `lucy update`.",
