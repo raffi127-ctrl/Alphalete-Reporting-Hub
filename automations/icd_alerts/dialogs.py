@@ -288,6 +288,27 @@ def buttons(prompt: str, options):
     return choose(prompt, options)
 
 
+def nudge(prompt: str, options, seconds: int):
+    """buttons(), but it closes by itself after `seconds`: for a box Lucy opens
+    with nobody asking, so they never pile up on an empty desk (Eve 2026-12-18).
+    The button pressed, "" when nobody pressed one, None when no box could be
+    shown (off a Mac, or the Mac refused). Never raises."""
+    options = list(options)[:3]
+    if not IS_MAC:
+        return None
+    items = ", ".join('"%s"' % _esc_applescript(o) for o in options)
+    try:
+        _osascript("beep")
+        out = _osascript('button returned of (display dialog "%s" with title "%s" '
+                         'buttons {%s} default button "%s" with icon caution '
+                         'giving up after %d)'
+                         % (_esc_applescript(prompt), LOUD_TITLE, items,
+                            _esc_applescript(options[0]), int(seconds)))
+    except Exception:  # noqa: BLE001 -- a box is never worth breaking the job
+        return None
+    return out if out in options else ""
+
+
 def notice(body: str) -> None:
     """message(), loud: yellow icon, action-needed title, a sound. Never raises."""
     if not IS_MAC:

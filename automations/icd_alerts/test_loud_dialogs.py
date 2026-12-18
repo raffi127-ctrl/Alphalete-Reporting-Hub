@@ -40,6 +40,20 @@ class LoudButtonsTest(unittest.TestCase):
             self.assertEqual(D.buttons("Q?", ["Yes", "No"]), "No")
         ch.assert_called_once()
 
+    def test_nudge_closes_by_itself(self):
+        for out, want in (("Open Gmail", "Open Gmail"), ("", "")):
+            with mock.patch.object(D, "IS_MAC", True), \
+                    mock.patch.object(D, "_osascript", return_value=out) as osa:
+                self.assertEqual(D.nudge("Q?", ["Open Gmail"], 300), want)
+            self.assertIn("giving up after 300", osa.call_args[0][0])
+
+    def test_nudge_that_cannot_show_says_so(self):
+        with mock.patch.object(D, "IS_MAC", False):
+            self.assertIsNone(D.nudge("Q?", ["Open Gmail"], 300))
+        with mock.patch.object(D, "IS_MAC", True), \
+                mock.patch.object(D, "_osascript", side_effect=RuntimeError("x")):
+            self.assertIsNone(D.nudge("Q?", ["Open Gmail"], 300))
+
     def test_offer_text_starts_short(self):
         from automations.icd_alerts import code_forward as CF
         self.assertTrue(CF.OFFER.startswith("One last thing.\n\nThis lets Lucy"))

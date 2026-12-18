@@ -123,12 +123,25 @@ TRY_LATER = ("No problem, there's nothing to do right now.\n\n"
              "Lucy couldn't finish this today. She'll try again by herself the "
              "next time SaraPlus asks for a code. We've been told, so we'll "
              "look into it too.")
-SIGN_IN_LATER = ("No problem, there's nothing to do right now.\n\n"
-                 "Lucy will ask again the next time SaraPlus asks for a code. "
-                 "Then just sign in to Gmail in the window Lucy opens.")
-TAP_LATER = ("No problem, there's nothing to do right now.\n\n"
-             "Lucy will ask again the next time SaraPlus asks for a code. Then "
-             "just tap the number Lucy shows you on your phone.")
+# NOT "NO PROBLEM" ANY MORE (Eve 2026-12-18). Dana had one step left since 12/9
+# and every time she skipped it the box said there was nothing to do.
+NUDGE = ("SaraPlus logged Lucy out, so your sales stopped updating.\n\n"
+         "Sign in to Gmail now so this stops happening. It takes 1 minute:\n\n"
+         "1. Click Open Gmail and sign in to %s.\n"
+         "2. If your phone shows a number, tap the same number.\n\n"
+         "Lucy does the rest and closes the window by herself.")
+MISSING = ("One step is still missing: %s\n\n"
+           "Until it's done, your sales stop every time SaraPlus asks for a code, "
+           "until someone types it by hand.\n\n"
+           "It takes 1 minute, and you only do it once.")
+STILL_MISSING = ("That step is still missing.\n\n"
+                 "Lucy will open Gmail again the next time SaraPlus asks for a "
+                 "code. Please sign in then, so your sales don't stop.")
+OPEN_GMAIL = "Open Gmail"
+AGAIN = "Open Gmail again"
+NOT_NOW = "Remind me later"
+NUDGE_S = 300              # nobody at the desk: the box closes by itself
+NUDGE_PATH = C.APP_DIR / "sara-forward-nudge.txt"      # the day it was answered
 FAULT_STAGE = "codeforward"
 LEFT_OPEN = ("Your sign-in worked and Lucy is running, so nothing is broken.\n\n"
              "This last step isn't finished yet. No problem: you'll see it "
@@ -258,18 +271,25 @@ def _finish(ask, say=print, address: str = "", office_key: str = "",
         def say_and_keep(m=""):
             heard.append(str(m))
             say(m)
-        made = GB.STUCK
-        for _ in range(2):
+        made, tries, asked = GB.STUCK, 0, None
+        while tries < 2:
             made = GB.make_filter(ask, address, say_and_keep)
             _step(office_key, "lucy's gmail filter: %s" % made)
             if made == GB.MADE:
                 _mark(REPORTING_INBOX)
                 ask.message(ALL_SET)
                 return "done"
-            if made in _owners_part() or made == GB.NO_BROWSER:
+            if made == GB.NO_BROWSER:
                 break
+            if made in _owners_part():
+                if asked is None:
+                    asked = _wants_again(ask, made, address)
+                    if asked:
+                        continue
+                break
+            tries += 1
         if made != GB.NO_BROWSER:
-            return _not_today(ask, office_key, made, heard)
+            return _not_today(ask, office_key, made, heard, told=asked is False)
     if LUCY_MAKES_FILTER:
         from automations.icd_alerts import gmail_filters as G
         made = G.set_up(ask, address, [FILTER], say)
@@ -398,10 +418,11 @@ def _lucy_adds(ask, say, address: str, office_key: str) -> str:
             _step(office_key, "gmail did not confirm in time")
         return NOT_YET
 
-    what = GB.STUCK
-    for attempt in range(2):
+    what, tries, asked, first = GB.STUCK, 0, None, True
+    while tries < 2:
         added, made = GB.add_and_filter(ask, address, confirmed, say_and_keep,
-                                        introduce=attempt == 0)
+                                        introduce=first)
+        first = False
         _step(office_key, "lucy's gmail: %s / filter: %s" % (added, made))
         if added == GB.NO_BROWSER:
             return ""
@@ -419,19 +440,40 @@ def _lucy_adds(ask, say, address: str, office_key: str) -> str:
         else:
             what = added
         if what in _owners_part():
+            if asked is None:
+                asked = _wants_again(ask, what, address)
+                if asked:
+                    continue
             break
-    return _not_today(ask, office_key, what, heard)
+        tries += 1
+    return _not_today(ask, office_key, what, heard, told=asked is False)
 
 
-def _not_today(ask, office_key: str, what: str, heard) -> str:
-    """Lucy's window didn't make it. The owner: nothing to do, it comes back.
-    Us: a fault naming where Gmail stopped, unless it was the owner's part."""
+def _missing(what: str, address: str) -> str:
+    from automations.icd_alerts import gmail_browser as GB
+    return MISSING % {
+        GB.NO_TAP: "the number on your phone wasn't tapped.",
+        GB.WRONG_ACCOUNT: "Gmail opened with another account. It has to be %s." % address,
+        GB.CLOSED: "the Gmail window was closed before Lucy finished.",
+    }.get(what, "nobody signed in to Gmail.")
+
+
+def _wants_again(ask, what: str, address: str) -> bool:
+    """The owner's part was left out: say so, with a button that opens Gmail
+    again. Asked once per sitting, and there is always a way out."""
+    return getattr(ask, "buttons", ask.choose)(
+        _missing(what, address), [AGAIN, NOT_NOW]) == AGAIN
+
+
+def _not_today(ask, office_key: str, what: str, heard, told: bool = False) -> str:
+    """Lucy's window didn't make it. The owner's part: it comes back (told =
+    they just chose "later", no second box). Ours: a fault naming where Gmail
+    stopped."""
     from automations.icd_alerts import gmail_browser as GB
     from automations.icd_alerts import relay as R
-    if what == GB.NO_TAP:
-        ask.message(TAP_LATER)
-    elif what in _owners_part():
-        ask.message(SIGN_IN_LATER)
+    if what in _owners_part():
+        if not told:
+            ask.message(STILL_MISSING)
     else:
         where = next((h.strip() for h in reversed(heard) if "gmail" in h.lower()), "")
         R.report_fault(FAULT_STAGE,
@@ -444,9 +486,10 @@ def _not_today(ask, office_key: str, what: str, heard) -> str:
 
 
 def _owners_part():
-    """Not ours to fix: the owner didn't sign in, or didn't tap the phone."""
+    """Not ours to fix: the owner didn't sign in, didn't tap the phone, or
+    closed the window."""
     from automations.icd_alerts import gmail_browser as GB
-    return (GB.NO_SIGNIN, GB.WRONG_ACCOUNT, GB.NO_TAP)
+    return (GB.NO_SIGNIN, GB.WRONG_ACCOUNT, GB.NO_TAP, GB.CLOSED)
 
 
 NOT_TODAY = "not done yet"
@@ -551,13 +594,39 @@ def only_filter_missing(office_key: str = "") -> bool:
     return R.forward_confirmed(office_key) and not R.forward_working(office_key)
 
 
+def _nudged_today() -> bool:
+    try:
+        return NUDGE_PATH.read_text().strip() == dt.date.today().isoformat()
+    except Exception:  # noqa: BLE001 -- never shown yet
+        return False
+
+
+def _nudge_done() -> None:
+    try:
+        NUDGE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        NUDGE_PATH.write_text(dt.date.today().isoformat() + "\n")
+    except Exception:  # noqa: BLE001 -- worst case it is shown again
+        pass
+
+
+def _hold_autoprompt() -> None:
+    """Restart autoprompt's 20 minutes: a second window on top of this one
+    would fight over the same browser."""
+    try:
+        from automations.icd_alerts import autoprompt as A
+        A._remember("saraplus_forward")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def by_itself(office_key: str = "", say=print, ask=None) -> int:
     """Lucy's Gmail window, opened by autoprompt: nobody ran a line.
 
-    NO BOX BEFORE OR AFTER unless the filter is saved (or Google wants the
-    phone): this opens about every half hour while somebody is at the screen,
-    and a box waits for a click, so an owner away from the desk would come back
-    to a pile of them. The blue bar in the window says the one thing to do."""
+    ONE LOUD BOX A DAY BEFORE IT, and one after if it was left undone (Eve
+    2026-12-18: the window alone came and went for days). This opens about every
+    half hour while somebody is at the screen, so both boxes close by themselves
+    -- an owner away from the desk never comes back to a pile -- and once the day's
+    box was answered the rest of the day is the window alone, as before."""
     from automations.icd_alerts import gmail_browser as GB
     from automations.icd_alerts import relay as R
     if ask is None:
@@ -570,8 +639,23 @@ def by_itself(office_key: str = "", say=print, ask=None) -> int:
     def say_and_keep(m=""):
         heard.append(str(m))
         say(m)
-    made = GB.make_filter(ask, _login_email(), say_and_keep)
+    address = _login_email()
+    boxed = False
+    if not _nudged_today():
+        got = ask.nudge(NUDGE % address, [OPEN_GMAIL], NUDGE_S)
+        if got == "":
+            _step(office_key, "the box before gmail: nobody pressed it")
+            return 1
+        boxed = got == OPEN_GMAIL
+        if boxed:
+            _nudge_done()
+    made = GB.make_filter(ask, address, say_and_keep)
     _step(office_key, "lucy's gmail filter, opened by itself: %s" % made)
+    if boxed and made in _owners_part() and ask.nudge(
+            _missing(made, address), [AGAIN, NOT_NOW], NUDGE_S) == AGAIN:
+        _hold_autoprompt()
+        made = GB.make_filter(ask, address, say_and_keep)
+        _step(office_key, "lucy's gmail filter, opened again: %s" % made)
     if made != GB.MADE:
         if made not in _owners_part() and made != GB.NO_BROWSER:
             where = next((h.strip() for h in reversed(heard) if "gmail" in h.lower()), "")

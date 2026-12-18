@@ -7,6 +7,7 @@ read back from the filter list. What is pinned here is what needs no browser.
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from automations.icd_alerts import code_answer as CA
 from automations.icd_alerts import gmail_browser as GB
@@ -340,6 +341,31 @@ class TheStuckFilterSaysWhatGmailShowed(unittest.TestCase):
     def test_a_page_with_no_address_still_says_the_step(self):
         line = self._stall(["none", "none"], _FilterPage())
         self.assertIn("gmail showed no filter box", line)
+
+
+class ClosedWindow(unittest.TestCase):
+    """Dana, 2026-12-17: a window somebody shut was alerted as ours to fix."""
+
+    def test_waiting_for_the_sign_in_stops_at_once(self):
+        pg = mock.Mock()
+        pg.is_closed.return_value = True
+        self.assertEqual(GB._wait_signed_in(pg, "a@gmail.com", sleep=mock.Mock(
+            side_effect=AssertionError("it must not wait"))), GB.CLOSED)
+
+    def test_playwrights_closed_error_is_closed_not_stuck(self):
+        class TargetClosedError(Exception):
+            pass
+        for err, want in ((TargetClosedError("Page.goto: Target page, context or "
+                                             "browser has been closed"), GB.CLOSED),
+                          (RuntimeError("boom"), GB.STUCK)):
+            fake = mock.MagicMock()
+            with mock.patch.dict("sys.modules", {"patchright": mock.MagicMock(),
+                                                 "patchright.sync_api": fake}), \
+                    mock.patch.object(GB, "_launch", side_effect=err):
+                fake.sync_playwright.return_value.__exit__.return_value = False
+                self.assertEqual(GB._session("a@gmail.com", mock.Mock(), lambda *_: None,
+                                             None, introduce=False), want)
+
 
 if __name__ == "__main__":
     unittest.main()

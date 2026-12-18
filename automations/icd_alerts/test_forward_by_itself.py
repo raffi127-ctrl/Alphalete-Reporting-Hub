@@ -4,7 +4,9 @@ Dana, 2026-12-14: Gmail had confirmed our address on 12/9 and the filter was
 never saved, so no code reached Lucy -- and every window she opened by herself
 was the SaraPlus one, which asks for the code the filter would have brought.
 """
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from automations.icd_alerts import autoprompt as A
@@ -61,13 +63,22 @@ class OnlyFilterMissingTest(unittest.TestCase):
 
 
 class ByItselfTest(unittest.TestCase):
-    def _run(self, made, held=True):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.stamp = Path(tmp.name) / "nudge.txt"
+
+    def _run(self, made, held=True, presses=(None, None)):
         ask = mock.Mock()
+        ask.nudge.side_effect = list(presses)
         with mock.patch.object(CF, "only_filter_missing", return_value=True), \
+             mock.patch.object(CF, "NUDGE_PATH", self.stamp), \
+             mock.patch.object(A, "_remember") as self.remember, \
              mock.patch.object(CF, "_login_email", return_value="a@gmail.com"), \
              mock.patch.object(CF, "_mark") as mark, \
              mock.patch.object(CF, "_step"), \
-             mock.patch.object(GB, "make_filter", return_value=made), \
+             mock.patch.object(GB, "make_filter", side_effect=(
+                 made if isinstance(made, list) else [made])) as self.gmail, \
              mock.patch.object(R, "report_fault") as fault, \
              mock.patch.object(SR, "SARA_HOLD_PATH", mock.Mock(exists=lambda: held)), \
              mock.patch.object(SC, "launch") as launch:
@@ -89,6 +100,30 @@ class ByItselfTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         for m in (ask.message, mark, fault, launch):
             m.assert_not_called()
+
+    def test_the_box_comes_before_gmail_once_a_day(self):
+        ask = self._run(GB.NO_SIGNIN, presses=(CF.OPEN_GMAIL, CF.NOT_NOW))[1]
+        self.assertEqual(ask.nudge.call_args_list[0][0][0], CF.NUDGE % "a@gmail.com")
+        ask = self._run(GB.NO_SIGNIN)[1]
+        ask.nudge.assert_not_called()
+        self.gmail.assert_called_once()
+
+    def test_nobody_at_the_desk_no_gmail_and_it_asks_again_later(self):
+        rc, ask, _, fault, _ = self._run(GB.MADE, presses=("", None))
+        self.assertEqual(rc, 1)
+        self.gmail.assert_not_called()
+        fault.assert_not_called()
+        self.assertFalse(self.stamp.exists())
+
+    def test_open_again_after_it_was_left_undone(self):
+        rc, _, mark, _, _ = self._run([GB.NO_SIGNIN, GB.MADE],
+                                      presses=(CF.OPEN_GMAIL, CF.AGAIN))
+        self.assertEqual(rc, 0)
+        mark.assert_called_once()
+        self.remember.assert_called_once_with("saraplus_forward")
+
+    def test_a_closed_window_is_not_an_alert(self):
+        self._run(GB.CLOSED)[3].assert_not_called()
 
     def test_gmail_looked_different_is_ours(self):
         self._run(GB.STUCK)[3].assert_called_once()

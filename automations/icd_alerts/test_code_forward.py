@@ -357,16 +357,51 @@ class LucyClicksGmail(unittest.TestCase):
         self.add.return_value = self.GB.NO_SIGNIN
         ask = FakeAsk(CF.YES)
         self.assertEqual(self._go(ask), CF.NOT_TODAY)
-        self.assertEqual(self.add.call_count, 1, "no retry: it is the owner's part")
-        self.assertEqual(ask.shown, [CF.SIGN_IN_LATER])
+        self.assertEqual(self.add.call_count, 1, "only if the owner asks for it")
+        self.assertEqual(ask.shown, [], "said Later: no second box")
         self.assertFalse([f for f in self.faults if f[0] == CF.FAULT_STAGE])
 
     def test_no_tap_on_the_phone_is_asked_again_not_reported(self):
         self.made.return_value = self.GB.NO_TAP
         ask = FakeAsk(CF.YES)
         self.assertEqual(self._go(ask), CF.NOT_TODAY)
-        self.assertEqual(ask.shown, [CF.TAP_LATER])
         self.assertFalse([f for f in self.faults if f[0] == CF.FAULT_STAGE])
+
+    def _pressing(self, button):
+        ask = FakeAsk(CF.YES)
+        ask.asked = []
+
+        def buttons(prompt, options):
+            ask.asked.append(prompt)
+            return button if button in options else CF.YES
+        ask.buttons = buttons
+        return ask
+
+    def test_open_gmail_again_finishes_it(self):
+        self.add.side_effect = [self.GB.NO_SIGNIN, self.GB.ADDED]
+        ask = self._pressing(CF.AGAIN)
+        self.assertEqual(self._go(ask), "done")
+        self.assertIn("nobody signed in to Gmail", ask.asked[-1])
+        self.assertEqual(ask.shown, [CF.ALL_SET])
+
+    def test_open_again_is_offered_once_never_a_loop(self):
+        self.add.return_value = self.GB.CLOSED
+        ask = self._pressing(CF.AGAIN)
+        self.assertEqual(self._go(ask), CF.NOT_TODAY)
+        self.assertEqual(self.add.call_count, 2)
+        self.assertEqual(ask.shown, [CF.STILL_MISSING])
+        self.assertFalse([f for f in self.faults if f[0] == CF.FAULT_STAGE],
+                         "a closed window is not ours to fix")
+
+    def test_the_filter_alone_can_be_opened_again_too(self):
+        self.alone.side_effect = [self.GB.NO_SIGNIN, self.GB.MADE]
+        with mock.patch.object(R, "forward_confirmed", return_value=True):
+            self.assertEqual(self._go(self._pressing(CF.AGAIN)), "done")
+        self.assertEqual(self.alone.call_count, 2)
+
+    def test_no_box_says_there_is_nothing_to_do(self):
+        for text in (CF.NUDGE, CF.MISSING, CF.STILL_MISSING):
+            self.assertNotIn("nothing to do", text)
 
     def test_a_filter_lucy_could_not_make_is_reported_no_filter_box(self):
         self.made.return_value = self.GB.STUCK

@@ -68,6 +68,7 @@ WRONG_ACCOUNT = "signed in to another account"
 NO_BROWSER = "no browser"
 STUCK = "gmail looked different"
 NO_TAP = "owner did not tap the phone"     # asked, and nothing came of it
+CLOSED = "the window was closed"           # before Lucy was done (Dana, 12/17)
 
 SIGN_IN = ("Lucy will set this up for you. You only do 2 things.\n\n"
            "1. A Gmail window opens. Sign in to %s.\n"
@@ -257,6 +258,13 @@ _SIGNIN_BAR = """(text) => {
 SIGNIN_TEXT = "SIGN IN HERE to %s - that's all. Lucy does the rest."
 
 
+def _is_closed(pg) -> bool:
+    try:
+        return pg.is_closed() is True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _wait_signed_in(pg, address: str, clock=time.time, sleep=time.sleep,
                     max_s: int = SIGNIN_MAX_S, bar: bool = False) -> str:
     """Until Gmail shows THAT account. '' when it does, else a reason word.
@@ -264,6 +272,8 @@ def _wait_signed_in(pg, address: str, clock=time.time, sleep=time.sleep,
     end = clock() + max_s
     seen = ""
     while clock() < end:
+        if _is_closed(pg):
+            return CLOSED          # not ten minutes of waiting for nobody
         try:
             seen = _account_in(pg.title())
         except Exception:  # noqa: BLE001 -- mid-navigation
@@ -572,7 +582,10 @@ def _session(address: str, ask, say, work, introduce: bool) -> str:
                 pg = ctx.pages[0] if ctx.pages else ctx.new_page()
                 pg.goto(gmail_url(address, "inbox"), wait_until="domcontentloaded",
                         timeout=60000)
-                if _wait_signed_in(pg, address, max_s=8):
+                why = _wait_signed_in(pg, address, max_s=8)
+                if why == CLOSED:
+                    return why
+                if why:
                     pg.goto(signin_url(address), wait_until="domcontentloaded", timeout=60000)
                     why = _wait_signed_in(pg, address, bar=True)
                     if why:
@@ -583,6 +596,9 @@ def _session(address: str, ask, say, work, introduce: bool) -> str:
                 _quiet(ctx.close)
     except Exception as e:  # noqa: BLE001 -- never into a setup
         say("      gmail window: %s: %s" % (type(e).__name__, str(e)[:120]))
+        # Somebody shut the window (Dana, 12/17: an "ours to fix" alert for it).
+        if type(e).__name__ == "TargetClosedError" or "has been closed" in str(e):
+            return CLOSED
         return STUCK
 
 
