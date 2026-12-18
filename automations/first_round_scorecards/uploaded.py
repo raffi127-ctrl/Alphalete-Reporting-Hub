@@ -416,6 +416,50 @@ def report(day: dt.date, graded: Dict[str, List], note: Dict) -> str:
     return "\n".join(out)
 
 
+def count(day: dt.date, who=()) -> Tuple[str, int]:
+    """(text, how many failed). How much of a day's uploads Fathom has too, from
+    the 90 s clip alone: nothing graded, saved or posted. Minutes are the files'
+    real length, so the text says how long the rest would take to hear."""
+    from automations.shared import pkg
+    files, closed = find([day], who)
+    pkg.ensure("faster_whisper", "faster-whisper")
+    fday = FathomDay(fathom.meetings_on(day))
+
+    def one(f):
+        try:
+            with _HEAVY, tempfile.TemporaryDirectory() as tmp:
+                src = Path(tmp) / ("in" + Path(f["name"]).suffix.lower())
+                _download(f["id"], src)
+                audio = zoom_local._decode(src)
+                mins = len(audio) / 16000 / 60
+                at = int(len(audio) * 0.35)
+                clip = audio[at:at + CLIP_SECONDS * 16000].copy()
+                del audio
+            if not MIN_MINUTES <= mins <= MAX_MINUTES:
+                kind, got = "length", (0.0, 0.0)
+            else:
+                got = fday.best(" ".join(t for _, _, t in zoom_local.hear(clip)))[:2]
+                kind = verdict(*got)
+        except Exception as exc:  # noqa: BLE001 -- the count says how many it lacks
+            print(f"  {f['who']} {f['name']}: FAILED {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+            return f["who"], "failed", 0.0
+        print(f"  {f['who']} {f['name']}: {mins:.1f} min {kind} {got[0]:.2f} {got[1]:.2f}", flush=True)
+        return f["who"], kind, mins
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        rows = list(pool.map(one, files))
+    kinds = ("new", "same", "unsure", "length", "failed")
+    out = [f"COUNT {day}: {len(rows)} uploads, {len(fday.docs)} Fathom recordings, "
+           f"links that don't open: {len(closed)}"]
+    for k in kinds:
+        mine = [m for _, x, m in rows if x == k]
+        out.append(f"COUNT {k}: {len(mine)} ({sum(mine) / 60:.1f} h)")
+    for w in sorted({w for w, _, _ in rows}):
+        out.append(f"COUNT {w}: " + ", ".join(
+            f"{k} {n}" for k in kinds for n in [sum(1 for a, x, _ in rows if (a, x) == (w, k))] if n))
+    return "\n".join(out), sum(1 for _, x, _ in rows if x == "failed")
+
+
 def speed_test(day: dt.date, who=()) -> Tuple[str, int]:
     """(text, how many failed). The recordings this machine already did, heard
     again on the Mac's graphics chip (CTranslate2's "mps", experimental) and
@@ -515,6 +559,8 @@ def main(argv=None) -> int:
     ap.add_argument("--who", action="append", default=[], help="only this interviewer (repeatable)")
     ap.add_argument("--list", action="store_true", help="the files found, nothing transcribed")
     ap.add_argument("--post", action="store_true", help="send the sample to Eve's DM")
+    ap.add_argument("--count", action="store_true",
+                    help="how many Fathom has too; only prints, never posts (even with --post)")
     ap.add_argument("--speed-test", action="store_true",
                     help="re-hear what this machine already graded on the graphics chip and compare")
     a = ap.parse_args(argv)
@@ -526,6 +572,10 @@ def main(argv=None) -> int:
         print(f"{len(files)} recordings, {sum(int(f['size']) for f in files) / 1e9:.1f} GB; "
               f"links that don't open: {closed or 'none'}")
         return 0
+    if a.count:
+        text, bad = count(day, a.who)
+        print(text)
+        return 1 if bad else 0
     if a.speed_test:
         text, bad = speed_test(day, a.who)
         print(text)

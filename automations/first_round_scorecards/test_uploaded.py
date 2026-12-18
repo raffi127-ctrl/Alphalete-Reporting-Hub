@@ -125,6 +125,28 @@ class SpeedTest(unittest.TestCase):
         keep.assert_not_called()
 
 
+class CountTest(unittest.TestCase):
+    def test_counts_without_saving_grading_or_posting(self):
+        from unittest import mock
+        import numpy as np
+        from automations.first_round_scorecards import grade
+        from automations.shared import pkg, slack_metrics_post as smp
+        files = [{"key": k, "id": k, "name": k + ".m4a", "who": "Ana"} for k in ("a", "b")]
+        said = "i worked at a bakery in dallas for three years with my cousin"
+        other = "we sold cars in miami before the store closed down last summer"
+        with mock.patch.object(up, "find", return_value=(files, [])), \
+                mock.patch.object(up, "_keep") as keep, mock.patch.object(up, "_download"), \
+                mock.patch.object(pkg, "ensure"), mock.patch.object(smp, "_client") as slack, \
+                mock.patch.object(grade, "grade_checked") as graded, \
+                mock.patch.object(fathom, "meetings_on",
+                                  return_value=[{"transcript": [{"text": said}]}]), \
+                mock.patch.object(zoom_local, "_decode", return_value=np.zeros(16000 * 600)), \
+                mock.patch.object(zoom_local, "hear", side_effect=[[(0, 1, said)], [(0, 1, other)]]):
+            self.assertEqual(up.main(["--date", "2026-12-16", "--count", "--post"]), 0)
+        for never in (keep, slack, graded):
+            never.assert_not_called()
+
+
 class SafeTest(unittest.TestCase):
     def test_off_until_eve_says_so(self):
         self.assertFalse(up.LIVE)
