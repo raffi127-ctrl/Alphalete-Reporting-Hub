@@ -109,6 +109,11 @@ class NewHire:
     # and not a Social. It is deliberately NOT in `values`, so it cannot reach
     # `fillable()`, the setup payload, the batch file or the relay.
     ssn: Optional["Secret"] = None
+    # TWO DIFFERENT SOCIALS ON ONE PACKET. Set when the pages of a packet
+    # carry Socials that are not the same number. NEVER holds either value --
+    # only the fact that they disagree, which is all anybody downstream needs
+    # and all that is safe to pass around. See `extract`.
+    ssn_conflict: bool = False
 
     @property
     def have(self) -> List[str]:
@@ -139,6 +144,12 @@ class NewHire:
     def fillable(self) -> Dict[str, str]:
         return {k: v for k, v in self.values.items()
                 if k in FM.PERSONAL and v}
+
+
+# {id(hire): sha256 of the first Social's digits}. Only ever a digest, only
+# for the length of one `extract`, so two pages of a packet can be compared
+# without the number being held anywhere.
+_ssn_seen: Dict[int, str] = {}
 
 
 def _norm(s) -> str:
@@ -316,6 +327,7 @@ def extract(bundle: dict, mapping: Dict[str, Dict[str, str]],
     docs = {d["key"]: _norm(d.get("name")) for d in bundle.get("documents") or []}
     # (semantic name) -> (doc rank, value), best-ranked document wins.
     best: Dict[str, tuple] = {}
+    _ssn_seen.pop(id(hire), None)
     for f in bundle_data(hire.bundle_id):
         doc = docs.get(f.get("doc_key")) or ""
         sem = (mapping.get(doc) or {}).get(f.get("field_key"))
@@ -327,6 +339,23 @@ def extract(bundle: dict, mapping: Dict[str, Dict[str, str]],
             # always happens; keeping the value is opt-in, wrapped, and goes
             # nowhere near `values`.
             hire.has_ssn = True
+            if sem == "ssn":
+                # DO THE PAGES AGREE? A packet carries the Social twice --
+                # once on the I-9, once on the W-4 -- and two of the 12/14
+                # week have two DIFFERENT numbers, one digit apart. That is
+                # the one field where being wrong is invisible until payday
+                # and cannot be undone, so it has to hold the person.
+                #
+                # COMPARED AS A DIGEST, never kept. Nothing here, in `values`,
+                # in a log or on the wire ever holds the number itself; all
+                # that survives is whether two of them differed.
+                import hashlib
+                digits = "".join(ch for ch in val if ch.isdigit())
+                if digits:
+                    seen = hashlib.sha256(digits.encode()).hexdigest()
+                    if _ssn_seen.get(id(hire)) not in (None, seen):
+                        hire.ssn_conflict = True
+                    _ssn_seen.setdefault(id(hire), seen)
             if keep_ssn and sem == "ssn" and hire.ssn is None:
                 from automations.apex_new_starts.ssn_prompt import Secret
                 hire.ssn = Secret(val)

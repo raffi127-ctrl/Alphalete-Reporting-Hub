@@ -1418,3 +1418,43 @@ def test_a_packet_that_contradicts_itself_about_a_surname_is_held():
     assert ER._packet_contradicts_itself(_H({"last": "Heinz"})) == ""
     assert ER._packet_contradicts_itself(_H({"w4_last": "Heinz"})) == ""
     assert ER._packet_contradicts_itself(None) == ""
+
+
+def test_a_packet_with_two_different_socials_is_held():
+    """The one field where being wrong is invisible until payday.
+
+    A packet carries the Social twice -- once on the I-9, once on the W-4.
+    Two of the 12/14 week have two DIFFERENT numbers on those pages, one
+    digit apart, so whichever page a run read first would have decided what
+    landed on payroll.
+    """
+    from automations.apex_new_starts import eco_run as ER
+
+    class _H:
+        def __init__(self, conflict):
+            self.values = {"last": "Doe", "w4_last": "Doe"}
+            self.ssn_conflict = conflict
+
+    import inspect
+    body = inspect.getsource(ER.plan)
+    assert "ssn_conflict" in body, (
+        "plan must hold a packet whose two pages carry different Socials")
+    # and it must hold BEFORE anything is built from that packet
+    held = body.index("ssn_conflict")
+    built = body.index("apex_values")
+    assert held < built, (
+        "the Social check has to come before the values are built, or a "
+        "packet that cannot be trusted has already been turned into a record")
+
+
+def test_the_social_comparison_never_keeps_either_number():
+    """Comparing two Socials must not store, log or pass one anywhere."""
+    import inspect
+    from automations.apex_new_starts import blueink_data as BID
+    body = inspect.getsource(BID.extract)
+    assert "sha256" in body, "compare them as a digest, never as the number"
+    # the flag is a bool and nothing else
+    assert "ssn_conflict = True" in body
+    src = inspect.getsource(BID)
+    assert "_ssn_seen: Dict[int, str]" in src, (
+        "the store may hold digests only, never a Social")

@@ -253,6 +253,18 @@ def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
         # Nothing guesses which spelling is right -- a nickname, a married
         # name and a typo all look the same from here. It holds, and says
         # what each source claims.
+        # TWO DIFFERENT SOCIALS ON ONE PACKET -- held before anything else.
+        # Of the 12/14 week, two packets carry the Social twice with two
+        # different numbers, one digit apart. Whichever page a run happens to
+        # read first decides what lands on payroll, and a wrong Social is the
+        # one error nobody sees until payday and nobody can undo.
+        if hire is not None and getattr(hire, "ssn_conflict", False):
+            blocked.append({"name": p.name,
+                            "why": "the packet carries two DIFFERENT social "
+                                   "security numbers — the I-9's and the "
+                                   "W-4's are not the same number, so neither "
+                                   "can be typed until the packet is fixed"})
+            continue
         torn = _packet_contradicts_itself(hire)
         if torn:
             blocked.append({"name": p.name, "why": torn})
