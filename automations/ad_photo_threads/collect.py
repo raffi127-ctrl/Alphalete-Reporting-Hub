@@ -157,6 +157,9 @@ def source_channels() -> List[str]:
     return [ch] if isinstance(ch, str) else list(ch)
 
 
+_EOD_TITLE = re.compile(r"^\W*eod\b", re.I)
+
+
 def find_thread(cl, thread_re, day: dt.date) -> Optional[dict]:
     """The day's parent post, matched on its wording and posted that day (CT),
     in whichever of the office's channels has it. Carries `_channel`."""
@@ -170,6 +173,11 @@ def find_thread(cl, thread_re, day: dt.date) -> Optional[dict]:
             if not thread_re.search(m.get("text", "") or ""):
                 continue
             (today if float(m["ts"]) >= lo else prev).append(dict(m, _channel=ch))
+    # Algemar 12/17: his pattern takes "EOD - 12/17 - ..." too (12/15 that WAS
+    # the 1st-rounds thread), and the 4 PM recap won over the morning's
+    # "December 17th - 1st Rounds" because only the recap's date is in mm/dd.
+    # An EOD title counts only when nothing else that day does.
+    today = [m for m in today if not _EOD_TITLE.search(m.get("text") or "")] or today
     # Jennifer 12/16: Carmen opens TOMORROW's thread the night before
     # ("... 1ST ROUNDS - 12/17" posted 12/16 6 PM). So a thread titled with
     # this day counts even if it went up the evening before, and one titled

@@ -194,6 +194,8 @@ class RashadThreadTitle(unittest.TestCase):
         rx = next(o for o in config.OFFICES if o["key"] == "rashad")["sources"][0]["thread_re"]
         self.assertTrue(rx.search("FIRST ROUND THREAD: 12/04"))
         self.assertTrue(rx.search("ELEVATE SPECIALIZED ACQUISITIONS- 1st ROUNDS -OCTOBER 20"))
+        self.assertTrue(rx.search(":sparkles: *Elevate- 1st rounds - December 17th* :sparkles:"))
+        self.assertFalse(rx.search(":sparkles: *EOD-ELEVATE 1st ROUNDS* :sparkles:"))
         self.assertFalse(rx.search("EOD-ELEVATE SPECIALIZED ACQUISITIONS 1st ROUNDS"))
         self.assertFalse(rx.search("EOD - 12/04 - INTERVIEWERS DAILY REPORT"))
         self.assertFalse(rx.search(":clipboard: *1st Round Scorecards - Rashad Reed's office*"))

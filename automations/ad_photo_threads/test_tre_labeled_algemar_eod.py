@@ -60,6 +60,21 @@ class AlgemarEodTitle(unittest.TestCase):
         got = collect.find_thread(Cl(), rx, dt.date(2026, 12, 15))
         self.assertEqual(got["ts"], "1797345580.462269")
 
+    def test_eod_recap_never_beats_the_mornings_thread(self):
+        """12/17: the recap has the date in mm/dd, the real thread spells it."""
+        rx = config.office("algemar")["sources"][0]["thread_re"]
+
+        class Cl:
+            def conversations_history(self, channel, oldest, latest, limit=200):
+                return {"messages": [
+                    {"ts": "1797544939.410609", "text": "*EOD - 12/17 - SE7EN SUMMIT ACQUISITIONS*"},
+                    {"ts": "1797517036.243449",
+                     "text": "*SE7EN SUMMIT ACQUISITIONS - December 17th - 1st Rounds*"}]}
+        import datetime as dt
+        config.use(config.office("algemar"))
+        got = collect.find_thread(Cl(), rx, dt.date(2026, 12, 17))
+        self.assertEqual(got["ts"], "1797517036.243449")
+
 
 if __name__ == "__main__":
     unittest.main()

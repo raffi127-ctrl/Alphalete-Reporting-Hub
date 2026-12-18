@@ -416,7 +416,9 @@ _MORE = [
      # Maddie 12/7: since 10/27 the thread is "FIRST ROUND THREAD: 12/04"
      # (no company name) -- every photo since went "No screenshot".
      ["C0APEHLHDD2", "C0BEWHY5KQ9"], "C0C3XGN9K0S",
-     r"^\W*elevate\s*specialized.*1st\s*round|^\W*first\s*round\s*(interview\s*)?thread"),
+     # 12/17 a new interviewer titles it ":sparkles: *Elevate- 1st rounds -
+     # December 17th*": emoji first, company name cut short.
+     r"^\W*(?::[\w+'-]+:\W*)*elevate\b.*1st\s*round|^\W*first\s*round\s*(interview\s*)?thread"),
     ("haytham", "Haytham Nagi", ARS_D_TO_I, "Haytham Nagi", "22524", "Horizon Edge Alliance",
      # 11/13 on the thread is just "First rounds 11/23" (no "Horizon Edge").
      "C0AUUSCSEV7", "C0C4S176UQG", r"horizon\s*edge.*1st\s*round|^\W*first\s*rounds?\s+\d"),
