@@ -10,7 +10,7 @@ everything on their Line Up (GAP blank columns in between) and owns it:
             (merged across the block, blue band)
     row 2   City, State | Zip Code | Fiber Leads | Current Penetration Rate |
             Current sales - 1.5% or above sales needed |
-            Sales needed for 0.6% | Sales needed for 0.6% minus Current sales |
+            Sales needed for 0.66% | Sales needed for 0.66% minus Current sales |
             Sales needed to be 1.5%+ Over 17 weeks | Total Current Sales |
             Sales Needed to be at 2% Over 17 wks |
             Expected Fiber Sales over 17 wks for 2% | Days since last Sale
@@ -33,7 +33,8 @@ Raf Slack 2026-12-17: the two 0.6% columns from his own table (core.py), in
 the same place (right before the 1.5% column). Like the 1.5% columns, the
 block has no Fiber doors, so 0.6% is of Fiber Leads. The block went 10 -> 12
 wide; an old 10-wide block grows in place (or moves right if that would put
-it closer than GAP to the next thing on its right).
+it closer than GAP to the next thing on its right). 2026-12-18: 0.6% became
+0.66% (core.GOAL).
 """
 from __future__ import annotations
 
@@ -41,7 +42,7 @@ import csv
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
-from automations.fiber_zip_penetration.core import a1, norm
+from automations.fiber_zip_penetration.core import GOAL_TEXT, a1, norm
 
 WIDTH = 12
 GAP = 3                 # blank columns between the owner's board and the block
@@ -49,14 +50,15 @@ GAP = 3                 # blank columns between the owner's board and the block
 # same as Raf's own table. The block has no Fiber doors, so 1.5% is of Fiber Leads.
 HEADERS = ["City, State", "Zip Code", "Fiber Leads", "Current Penetration Rate",
            "Current sales - 1.5% or above sales needed",
-           "Sales needed for 0.6%", "Sales needed for 0.6% minus Current sales",
+           "Sales needed for " + GOAL_TEXT,
+           "Sales needed for " + GOAL_TEXT + " minus Current sales",
            "Sales needed to be 1.5%+ Over 17 weeks", "Total Current Sales",
            "Sales Needed to be at 2% Over 17 wks",
            "Expected Fiber Sales over 17 wks for 2%", "Days since last Sale"]
 LEADS_OFFSET = 2
 PCT_OFFSET = 3          # Current Penetration Rate = 4th column of the block
 GAP15_OFFSET = 4        # Current sales - 1.5% (colored like the row's rate)
-NEED06_OFFSET = 5       # Raf 12/17: Fiber Leads * 0.6%
+NEED06_OFFSET = 5       # Raf 12/17: Fiber Leads * the goal (0.66%)
 GAP06_OFFSET = 6        # Raf 12/17: that - Total Current Sales (+ = still short)
 NEED15_OFFSET = 7
 SALES_OFFSET = 8
@@ -178,9 +180,9 @@ def rows_for(data: Dict[str, dict]) -> List[Tuple[str, dict]]:
 
 
 def _need06(r: int, col: int) -> List[str]:
-    """Raf's 0.6% pair on one row: Fiber Leads * 0.6%, then that - sales."""
+    """Raf's goal pair on one row: Fiber Leads * 0.66%, then that - sales."""
     need = a1(r, col + NEED06_OFFSET)
-    return ["=%s*0.6%%" % a1(r, col + LEADS_OFFSET),
+    return ["=%s*%s" % (a1(r, col + LEADS_OFFSET), GOAL_TEXT),
             "=%s-%s" % (need, a1(r, col + SALES_OFFSET))]
 
 

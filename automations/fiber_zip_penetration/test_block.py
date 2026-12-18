@@ -21,14 +21,14 @@ class BlockTest(unittest.TestCase):
         self.assertEqual(g[2][0], "Allen, TX")
         self.assertEqual(g[2][3], "2.00%")
         self.assertEqual(g[2][4], "=S3-R3")                        # sales - needed 1.5%
-        self.assertEqual(g[2][5], "=M3*0.6%")                      # Raf 12/17: leads * 0.6%
+        self.assertEqual(g[2][5], "=M3*0.66%")                      # Raf 12/17: leads * 0.6%
         self.assertEqual(g[2][6], "=P3-S3")                        # needed 0.6% - sales
         self.assertEqual(g[2][7], "=M3*1.5%")                      # leads column = col+2 = M
         self.assertEqual(g[2][8], 6)                               # Total Current Sales
         self.assertEqual(total, 4)
         self.assertEqual(g[4][0], "Total")
         self.assertEqual(g[4][2], "=SUM(M3:M4)")
-        self.assertEqual(g[4][5], "=M5*0.6%")
+        self.assertEqual(g[4][5], "=M5*0.66%")
         self.assertEqual(g[4][6], "=P5-S5")
         self.assertEqual(g[4][7], "=M5*1.5%")
         self.assertEqual(g[4][8], "=SUM(S3:S4)")

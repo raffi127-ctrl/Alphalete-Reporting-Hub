@@ -98,16 +98,25 @@ class T(unittest.TestCase):
                           "Sales needed to be 1.5%+ Over 17 weeks", "Total Current Sales",
                           "Days since last Sale"]
         r3 = row("75001")[:38] + [""]
-        r3[33], r3[34] = "=AC3*0.6%", "=AH3-AK3"                   # Raf's own: kept
+        r3[33], r3[34] = "=AC3*0.6%", "=AH3-AK3"                   # 0.6% -> the 12/18 goal
         r4 = row("75024")[:38] + [""]
         vals = [[""], hdr, r3, r4]
         lay = C.layout(vals)
         self.assertEqual((lay["need06"], lay["gap06"], lay["need15"]), (33, 34, 35))
         w, _ = C.plan(vals, vals, lay, C.parse_zips(CSV)["Rafael Hidalgo"])
         got = {x["range"]: x["values"][0][0] for x in w}
-        self.assertNotIn("AH3", got)
+        self.assertEqual(got["AH3"], "=AC3*0.66%")
         self.assertNotIn("AI3", got)
-        self.assertEqual(got["AH4"], "=AC4*0.6%")
+        self.assertEqual((got["AH2"], got["AI2"]),
+                         ("sales needed for 0.66%", "Current sales minues 0.66%"))
+        # typed by hand: kept. Already at the goal: nothing to write.
+        r3[33], r4[33], r4[34] = "12", "=AC4*0.66%", "=AH4-AK4"
+        hdr[33], hdr[34] = "sales needed for 0.66%", "Current sales minus 0.66%"
+        lay = C.layout(vals)
+        self.assertEqual((lay["need06"], lay["gap06"]), (33, 34))
+        w2, _ = C.plan(vals, vals, lay, C.parse_zips(CSV)["Rafael Hidalgo"])
+        self.assertFalse({"AH2", "AI2", "AH3", "AH4", "AI4"} & {x["range"] for x in w2})
+        self.assertEqual(got["AH4"], "=AC4*0.66%")
         self.assertEqual(got["AI4"], "=AH4-AK4")
         # fixed spelling still matches
         self.assertIsNotNone(C.H_GAP06.match(C.norm("Current sales minus 0.6%")))

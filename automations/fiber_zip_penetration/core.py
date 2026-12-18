@@ -27,6 +27,10 @@ columns he typed onto his Line Up himself, right before the 1.5% column:
 His headers say 0.06% (and "minues"); the math is 0.6%. Matched loosely so a
 fixed spelling still matches. Lucy only fills an empty cell (new zip rows,
 next week's tab); his own formulas are never touched. No colors.
+
+Raf 2026-12-18: the number to be at is 0.66%, not 0.6% (GOAL_TEXT). Lucy moves
+these two headers and the old '* 0.6%' formulas to it; anything else typed
+there is kept.
 """
 from __future__ import annotations
 
@@ -49,6 +53,11 @@ T_EXPECTED = ("Expected Fiber Sales", "Expected Fiber Sales (copy)")
 T_DAYS = "Days Since Last Sale"
 T_STATE = "Zip State"          # optional: only the block's City, State uses it
 
+# Raf's minimum penetration: the daily message, its box and the 'Sales needed
+# for' columns all use this one number.
+GOAL = 0.0066
+GOAL_TEXT = "%.2f%%" % (GOAL * 100)
+
 # --- sheet headers (lower-cased, spaces collapsed) -------------------------
 H_ZIP = "zip code"
 H_DOORS = "fiber doors"
@@ -56,8 +65,9 @@ H_PCT = "current penetration rate"
 H_NEED1 = "sales needed to be 1%+ over 17 weeks"
 H_NEED15 = "sales needed to be 1.5%+ over 17 weeks"
 H_GAP15 = "current sales - 1.5% or above sales needed"
-H_NEED06 = re.compile(r"^sales needed for 0?\.0?6 ?%$")
-H_GAP06 = re.compile(r"^current sales minu?e?s 0?\.0?6 ?%$")
+H_NEED06 = re.compile(r"^sales needed for 0?\.(?:0?6|66) ?%$")
+H_GAP06 = re.compile(r"^current sales minu?e?s 0?\.(?:0?6|66) ?%$")
+OLD_GOAL = re.compile(r"^=\$?[A-Z]+\$?\d+\*0?\.6%$", re.I)   # until 12/18
 # sheet header -> crosstab field key
 FIELDS = {
     H_PCT: "pct",
@@ -210,7 +220,7 @@ def plan(values: List[List[str]], formulas: List[List[str]], lay: dict,
     """Cell writes for every zip row + a summary. Only the mapped columns are
     touched; a zip Tableau doesn't have gets its cells blanked (no stale
     numbers), never another column."""
-    writes, matched, missing = [], [], []
+    writes, matched, missing = goal_header_writes(values, lay), [], []
     last = lay["header_row"]
     for r in range(lay["header_row"] + 1, len(values)):
         row = values[r]
@@ -254,6 +264,18 @@ def _stale(f: str) -> bool:
     return not f or f == "?" or "/17" in f.replace(" ", "")
 
 
+def goal_header_writes(values: List[List[str]], lay: dict) -> List[dict]:
+    """The goal on the two 'Sales needed for' headers, the rest as Raf typed it."""
+    out, r = [], lay["header_row"]
+    for c in (lay.get("need06"), lay.get("gap06")):
+        if c is None:
+            continue
+        new = re.sub(r"0?\.\d+ ?%", GOAL_TEXT, str(values[r][c]))
+        if new != str(values[r][c]):
+            out.append({"range": a1(r, c), "values": [[new]]})
+    return out
+
+
 def _need15_writes(formulas: List[List[str]], lay: dict, r: int) -> List[dict]:
     """1.5% and 0.6% columns on one row (zip or Total). A hand-typed number or
     any other formula is kept."""
@@ -265,10 +287,12 @@ def _need15_writes(formulas: List[List[str]], lay: dict, r: int) -> List[dict]:
     if gap is not None and n15 is not None and sales is not None             and _stale(_cell(formulas, r, gap)):
         out.append({"range": a1(r, gap),
                     "values": [["=%s-%s" % (a1(r, sales), a1(r, n15))]]})
-    # Raf 12/17: 0.6% columns, his exact formulas.
+    # Raf 12/17: his exact formulas, at the goal of 12/18.
     n06, gap06 = lay.get("need06"), lay.get("gap06")
-    if n06 is not None and doors is not None and _stale(_cell(formulas, r, n06)):
-        out.append({"range": a1(r, n06), "values": [["=%s*0.6%%" % a1(r, doors)]]})
+    have = _cell(formulas, r, n06) if n06 is not None else ""
+    if n06 is not None and doors is not None \
+            and (_stale(have) or OLD_GOAL.match(have.replace(" ", ""))):
+        out.append({"range": a1(r, n06), "values": [["=%s*%s" % (a1(r, doors), GOAL_TEXT)]]})
     if gap06 is not None and n06 is not None and sales is not None \
             and _stale(_cell(formulas, r, gap06)):
         out.append({"range": a1(r, gap06),

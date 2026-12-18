@@ -39,8 +39,7 @@ from automations.fiber_zip_penetration import core, feed, tracker
 
 # Raf 2026-12-18: "the number we gotta be at is 0.66%" (it was 0.6%). Every day
 # on the picture and the box is counted against this, the old days too.
-LIMIT = 0.0066
-LIMIT_TEXT = "%.2f%%" % (LIMIT * 100)
+LIMIT, LIMIT_TEXT = core.GOAL, core.GOAL_TEXT
 # 0.66-0.69% = out, but not safe (Eve 2026-12-13; from 0.60 back then). Over
 # the first 14 days on the
 # tracker every zip that fell under from one day to the next came from 0.60-0.62,
