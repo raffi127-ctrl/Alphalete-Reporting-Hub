@@ -2375,3 +2375,37 @@ def test_typing_into_a_dropdown_reports_a_half_set_pair_rather_than_passing():
     for probe in ('if seen != str(want_text)', 'if model == ""'):
         assert typed.index(probe) < good, (
             "%s has to be checked before the pick is called a success" % probe)
+
+
+def test_the_tax_tabs_dropdown_setter_checks_the_half_that_is_submitted():
+    """The visible box is not the choice; the hidden one is.
+
+    fill_tax goes through set_dropdown_by_name, NOT pick_dropdown -- so a fix
+    to the latter left the tax tab exactly as broken (2026-12-18, batch 3).
+    This setter must look at the hidden half of the pair itself.
+    """
+    import inspect
+    from automations.apex_new_starts import drive
+
+    body = inspect.getsource(drive.set_dropdown_by_name)
+    assert "_model_half_is_empty" in body, (
+        "a pick that fills only the visible box posts nothing")
+    assert "_type_and_enter" in body, (
+        "typing is the way the hidden half fills")
+    # the success log must come AFTER the hidden-half check
+    assert body.index("_model_half_is_empty") < body.index('"    %s: set via %s"')
+
+
+def test_a_widget_with_no_hidden_half_is_not_judged_by_one():
+    """Not every box is a pair: one without a hidden half is left alone."""
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive._model_half_is_empty)
+    assert "if (!hid) return false" in body
+
+
+def test_fill_tax_uses_the_setter_that_checks_both_halves():
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive.fill_tax)
+    assert "set_dropdown_by_name" in body

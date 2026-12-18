@@ -1407,6 +1407,25 @@ def close_list(page, *, seconds: float = 3.0) -> bool:
     return False
 
 
+def _model_half_is_empty(page, base: str) -> bool:
+    """Is the hidden half of a Kendo pair still empty?
+
+    `base` is the pair's name without the `_input` suffix. True only when the
+    hidden input exists AND holds nothing: a widget with no hidden half at all
+    cannot be judged this way, so it is left alone.
+    """
+    try:
+        return bool(page.evaluate(
+            """(s) => {
+                 const hid = [...document.querySelectorAll('input')]
+                   .find(e => (e.name || e.id || '').toLowerCase()
+                                === s.toLowerCase());
+                 if (!hid) return false;          // no pair: nothing to judge
+                 return String(hid.value || '').trim() === ''; }""", base))
+    except Exception:      # noqa: BLE001 -- mid-navigation; let the save speak
+        return False
+
+
 def set_dropdown_by_name(page, name: str, value: str, log=print) -> bool:
     """Pick `value` in the dropdown whose input is called `name`."""
     # PUT THE LAST LIST AWAY FIRST. A popup still on screen covers this
@@ -1529,8 +1548,35 @@ def set_dropdown_by_name(page, name: str, value: str, log=print) -> bool:
              return vis.length ? String(vis[0].value || '').trim() : ''; }""",
         _MARK)
     ok = bool(shown) and value.lower() in shown.lower()
-    log("    %s: %s via %s" % (name, "set" if ok else "shows %r" % shown, opened))
-    return ok
+    if not ok:
+        log("    %s: shows %r via %s" % (name, shown, opened))
+        return False
+    # AND THE HALF THE FORM ACTUALLY SUBMITS. What is above reads only what a
+    # person can see. A Kendo pair is two inputs -- `<name>_input`, the box on
+    # screen, and `<name>`, the hidden one that is posted -- and on the tax
+    # tab clicking the row fills the first and leaves the second empty. Apex
+    # then posts NOTHING: no error, no red box, no request, and the page
+    # comes back blank. That is the "pressed Save, nothing posted and the
+    # record still reads empty" that held eleven people on 2026-12-18, with
+    # the read-back naming all five boxes -- the visible ones included,
+    # because the form had re-rendered empty by then.
+    #
+    # filler.py has warned about exactly this since 2026-11-12: "an empty id
+    # under a display showing the right words ... nothing readable on the
+    # page tells them apart". It stopped forgiving it; this function never
+    # started. Typed and committed with Return, both halves fill.
+    base = name[:-6] if name.lower().endswith("_input") else name
+    if _model_half_is_empty(page, base):
+        log("    %s: the box reads %r but the hidden half is empty -- typing "
+            "it instead" % (name, value))
+        if not _type_and_enter(page, base, value, log=log):
+            return False
+        if _model_half_is_empty(page, base):
+            log("    %s: still empty after typing -- Apex would post nothing, "
+                "so this is reported rather than saved" % name)
+            return False
+    log("    %s: set via %s" % (name, opened))
+    return True
 
 
 def type_by_name(page, name: str, value, log=print, *, secret: bool = False) -> bool:
@@ -3058,9 +3104,22 @@ def roster_snapshot(page, log=print) -> dict:
             before = len(out)
             if not _next_page(page):
                 break
-        log("  roster read: %d on %s (%d page(s))"
-            % (sum(1 for v in out.values() if v["status"] == want.lower()),
-               want, seen_pages))
+        got = sum(1 for v in out.values() if v["status"] == want.lower())
+        log("  roster read: %d on %s (%d page(s))" % (got, want, seen_pages))
+        # NOBODY ON PENDING IS NOT AN ANSWER, it is a read that did not work.
+        # Arlington alone had 102 on Pending an hour before a read came back
+        # with 0 (2026-12-18) -- a filter the account still held, most likely,
+        # since Apex remembers them per user and this account is driven from
+        # more than one place. An empty answer taken at face value triages
+        # every one of them as absent.
+        #
+        # Said out loud, and the per-person search still runs as the fallback
+        # it was built to be, so a wrong-looking read costs time, never a
+        # second payroll record.
+        if got == 0:
+            log("  nobody at all read back on %s -- treating that as a read "
+                "that did not work, not as an empty tab. Each name is looked "
+                "up on its own instead." % want)
     return out
 
 
