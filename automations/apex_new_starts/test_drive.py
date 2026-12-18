@@ -2489,3 +2489,16 @@ def test_the_form_description_only_reads():
     body = inspect.getsource(drive._describe_form)
     for danger in (".click(", "page.click", "keyboard"):
         assert danger not in body, "%s has no place in a read" % danger
+
+
+def test_every_filter_box_is_cleared_before_the_roster_is_read():
+    """Apex remembers filters per account, and this one is driven from
+    several places. A Status left on Active in a browser is why a read came
+    back with 0 on Pending an hour after 102 were there (2026-12-18); an
+    Office or Job Title left behind cuts it the same way.
+    """
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive._set_status_filter)
+    assert "for i in range(5)" in body, "all five, not just the names"
+    assert "data-ans-nm" in body

@@ -3277,8 +3277,14 @@ def _set_status_filter(page, value: str, log=print) -> bool:
              // The filter row sits under the headings in column order:
              // First, Last, User Name, Job Title, Office, Status.
              ins[5].setAttribute('data-ans-st', '1');
-             ins[0].setAttribute('data-ans-nm', 'first');
-             ins[1].setAttribute('data-ans-nm', 'last');
+             // EVERY OTHER BOX IN THE ROW, not just the two name ones.
+             // Apex remembers a filter per ACCOUNT, and this account is
+             // driven from more than one place: a Status left on Active in
+             // somebody's browser is why a read came back with 0 on Pending
+             // an hour after 102 were there (2026-12-18). An Office or Job
+             // Title left behind cuts it the same way and says even less.
+             for (let i = 0; i < 5; i++) {
+               ins[i].setAttribute('data-ans-nm', String(i)); }
              return true; }""")
     if not ok:
         return False
@@ -3287,8 +3293,8 @@ def _set_status_filter(page, value: str, log=print) -> bool:
         # filters the snapshot down to one family (watched by hand,
         # 2026-12-18 -- "ArlingtonArlington" from typing into a box that
         # already held a value).
-        for mark in ("[data-ans-nm='first']", "[data-ans-nm='last']"):
-            page.fill(mark, "", timeout=6000)
+        for i in range(5):
+            page.fill("[data-ans-nm='%d']" % i, "", timeout=6000)
         page.fill("[data-ans-st]", "", timeout=6000)
         page.type("[data-ans-st]", value, delay=35, timeout=8000)
     except Exception as e:      # noqa: BLE001
