@@ -1,0 +1,471 @@
+"""1st rounds Fathom never recorded: grade the files uploaded on the ARS Recordings web.
+
+Megan, 2026-12-17: the nightly scorecards only grade Fathom, so anything an
+interviewer records herself (breakout rooms, phone voice memos) and uploads is
+never graded. This takes those uploads and puts them in the same day thread.
+
+    ARS Recordings sheet, tab 'Recordings' (Fecha | Entrevistador/a | Link | Subido | Oficina)
+      -> the Drive folder / file behind each non-Fathom link
+      -> which DAY each recording is from (people keep one folder for weeks)
+      -> skip the ones Fathom recorded too (a 90 s clip compared with that
+         day's Fathom transcripts; only a doubtful one is compared whole)
+      -> whisper (zoom_local) -> grade.py -> run.post(), like a Fathom one
+
+The same file uploaded twice is graded once: its id here is Drive's md5.
+Transcripts and grades are kept in output/first_round_scorecards/uploaded/, so
+a second run pays for nothing again.
+
+LIVE is False until Eve OKs the sample: tick() does nothing.
+
+    python -m automations.first_round_scorecards.uploaded --date 2026-12-16 --list   # files only, no AI
+    python -m automations.first_round_scorecards.uploaded --date 2026-12-16 --post   # sample, Eve's DM
+    ... --who Valentina        only that interviewer (repeatable)
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import math
+import re
+import sys
+import tempfile
+import threading
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from automations.first_round_scorecards import fathom, uploads, zoom_local
+
+LIVE = False                     # the nightly tick; on only with Eve's OK to the sample
+LOOKBACK_DAYS = 3                # live: uploads come in the same night or the next day
+CACHE = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "uploaded"
+FIELDS = "id,name,mimeType,size,createdTime,modifiedTime,md5Checksum"
+FOLDER = "application/vnd.google-apps.folder"
+CLIP_SECONDS = 90
+MIN_MINUTES, MAX_MINUTES = 3, 45   # over 45: several interviews in one file (12/16, 64 min)
+WORKERS = 4
+
+_LINK = re.compile(r"drive\.google\.com/(?:drive/(?:u/\d+/)?folders/|file/d/|open\?id=)([\w-]+)")
+_ZOOM = re.compile(r"^(?:audio|video)\d{6,}\.(?:m4a|mp4)$", re.I)
+_WHATSAPP = re.compile(r"(\d{4})-(\d{2})-(\d{2}) at \d{1,2}\.\d{2}\.\d{2}", re.I)
+_FOLDER_DAY = re.compile(r"(?<!\d)(\d{1,2})[/\-.](\d{1,2})(?!\d)")
+_SLOT = re.compile(r"(?<![\d.])(\d{1,2})[:;](\d{2})(?!\d)")
+
+
+# ---- which day (pure) --------------------------------------------------------
+def _ct(stamp: str) -> dt.datetime:
+    return fathom._utc(stamp).astimezone(fathom.CT)
+
+
+def _iso(t: dt.datetime) -> str:
+    return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def file_day(f: Dict, row_days: List[dt.date]) -> dt.date:
+    """The day a recording is from. In order: the date in its name (WhatsApp),
+    its subfolder's ('12/16'), the moment Zoom saved it, else the upload: the
+    last day this folder was registered for that isn't after the upload
+    (a 12/15 upload registered on the morning of 12/16 is 12/15)."""
+    m = _WHATSAPP.search(f["name"])
+    if m:
+        return dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    made = _ct(f["createdTime"]).date()
+    m = _FOLDER_DAY.search(f.get("folder") or "")
+    if m:
+        try:
+            d = dt.date(made.year, int(m.group(1)), int(m.group(2)))
+            return d if d <= made else d.replace(year=made.year - 1)
+        except ValueError:
+            pass
+    if _ZOOM.match(f["name"]):
+        return _ct(f["modifiedTime"]).date()
+    near = [d for d in row_days if dt.timedelta(0) <= made - d <= dt.timedelta(days=4)]
+    return max(near) if near else made
+
+
+def slot_start(name: str, day: dt.date) -> Optional[dt.datetime]:
+    """'Slot 9:45.m4a' -> 9:45 AM that day; 1-6 is the afternoon."""
+    m = None if _WHATSAPP.search(name) else _SLOT.search(name)
+    if not m or not (1 <= int(m.group(1)) <= 12 and int(m.group(2)) < 60):
+        return None
+    h = int(m.group(1))
+    return dt.datetime(day.year, day.month, day.day, h + 12 if h < 7 else h,
+                       int(m.group(2)), tzinfo=fathom.CT)
+
+
+def owner_of(office: str) -> str:
+    """'ALPHALETE MARKETING (Irving) — Rafael Hidalgo' -> 'Rafael Hidalgo'."""
+    return re.split(r"\s+[—–-]\s+", (office or "").strip())[-1].strip()
+
+
+# ---- also on Fathom? (pure) ----------------------------------------------------
+def _grams(text: str, n: int = 4) -> set:
+    t = re.findall(r"[a-z']+", text.lower())
+    return {tuple(t[i:i + n]) for i in range(len(t) - n + 1)}
+
+
+class FathomDay:
+    """The day's Fathom transcripts. Everyone reads the same script, so a phrase
+    weighs by how FEW recordings have it: the applicant's words decide."""
+
+    def __init__(self, meetings: List[Dict]):
+        self.docs = [(m, _grams(" ".join(x.get("text") or "" for x in m.get("transcript") or [])))
+                     for m in meetings]
+        self.df = Counter(g for _, s in self.docs for g in s)
+
+    def _weight(self, grams: set) -> float:
+        n = len(self.docs) + 1
+        return sum(math.log(n / (self.df[g] + 1)) + 0.05 for g in grams)
+
+    def best(self, text: str) -> Tuple[float, float, Optional[Dict]]:
+        """(closest score, second closest, the closest meeting)."""
+        q = _grams(text)
+        total = self._weight(q)
+        if not total or not self.docs:
+            return 0.0, 0.0, None
+        got = sorted(((self._weight(q & s) / total, i) for i, (_, s) in enumerate(self.docs)),
+                     reverse=True)
+        return got[0][0], got[1][0] if len(got) > 1 else 0.0, self.docs[got[0][1]][0]
+
+
+def verdict(top: float, second: float) -> str:
+    """'new' / 'same' / 'unsure'. Measured on 12/16: recorded by Fathom too =
+    0.64 and 0.83; not on Fathom = 0.02 to 0.23; but ANOTHER interview by the
+    same person reached 0.61, so 'same' also has to stand out from the second."""
+    if top < 0.35:
+        return "new"
+    return "same" if top >= 0.5 and top >= 1.25 * second else "unsure"
+
+
+# ---- Drive -----------------------------------------------------------------------
+def rows_for(days: List[dt.date], values: List[List[str]], who=()) -> List[Dict]:
+    """One entry per (person, Drive link) registered on those days or the few
+    after, with every day that link was ever registered for."""
+    lo, hi = min(days), max(days) + dt.timedelta(days=LOOKBACK_DAYS)
+    out: Dict[tuple, Dict] = {}
+    seen: Dict[tuple, set] = {}
+    for r in values:
+        r = (list(r) + [""] * 5)[:5]
+        m = _LINK.search(r[2])
+        if not m or not r[1].strip():
+            continue
+        try:
+            d = dt.date.fromisoformat(r[0].strip()[:10])
+        except ValueError:
+            continue
+        if who and not any(uploads._fold(w) in uploads._fold(r[1]) for w in who):
+            continue
+        key = (r[1].strip(), m.group(1))
+        seen.setdefault(key, set()).add(d)
+        if lo <= d <= hi:
+            out.setdefault(key, {"who": key[0], "id": key[1], "offices": {}})["offices"][d] = owner_of(r[4])
+    for key, e in out.items():
+        e["days"] = sorted(seen[key])
+    return list(out.values())
+
+
+def _files(entry: Dict) -> List[Dict]:
+    """The recordings behind one link (a folder and its subfolders, or one file)."""
+    from automations.first_round_scorecards import drive_auth
+    svc = drive_auth.service()
+
+    def walk(fid: str, folder: str, depth: int) -> List[Dict]:
+        got, tok = [], None
+        while True:
+            r = svc.files().list(q=f"'{fid}' in parents and trashed=false",
+                                 fields=f"nextPageToken,files({FIELDS})", pageSize=200,
+                                 pageToken=tok, supportsAllDrives=True,
+                                 includeItemsFromAllDrives=True).execute()
+            got += r.get("files", [])
+            tok = r.get("nextPageToken")
+            if not tok:
+                break
+        out = [dict(f, folder=folder) for f in zoom_local.pick_audio(got)]
+        if depth:
+            for f in got:
+                if f["mimeType"] == FOLDER:
+                    out += walk(f["id"], f["name"], depth - 1)
+        return out
+
+    top = svc.files().get(fileId=entry["id"], fields=FIELDS, supportsAllDrives=True).execute()
+    if top["mimeType"] == FOLDER:
+        return walk(entry["id"], top["name"], 2)
+    return [dict(f, folder="") for f in zoom_local.pick_audio([top])]
+
+
+def find(days: List[dt.date], who=()) -> Tuple[List[Dict], List[str]]:
+    """(recordings of those days, links that didn't open). One per md5."""
+    values = uploads._values(uploads.UPLOADS_SHEET, f"'{uploads.UPLOADS_TAB}'!A:E")[1:]
+    entries = rows_for(days, values, who)
+
+    def one(e):
+        try:
+            return _files(e), ""
+        except Exception as exc:  # noqa: BLE001 -- one private folder can't hold the rest
+            return [], f"{e['who']} ({type(exc).__name__} {getattr(exc, 'status_code', '')})"
+
+    out, closed, seen = [], [], set()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for e, (files, err) in zip(entries, pool.map(one, entries)):
+            if err:
+                closed.append(err)
+            for f in files:
+                key = f.get("md5Checksum") or f["id"]
+                day = file_day(f, e["days"])
+                if day not in days or key in seen:
+                    continue
+                seen.add(key)
+                # the office typed for that day, else the closest one for this link
+                near = min(e["offices"], key=lambda d: abs((d - day).days))
+                out.append(dict(f, key=key, day=day, who=e["who"], owner=e["offices"][near]))
+    return out, closed
+
+
+# ---- one recording ---------------------------------------------------------------
+_HEAVY = threading.Semaphore(2)     # downloads are up to 300 MB each
+
+
+def _download(file_id: str, path: Path) -> None:
+    from googleapiclient.http import MediaIoBaseDownload
+    from automations.first_round_scorecards import drive_auth
+    with path.open("wb") as out:
+        dl = MediaIoBaseDownload(out, drive_auth.service().files().get_media(
+            fileId=file_id, supportsAllDrives=True), chunksize=32 * 1024 * 1024)
+        done = False
+        while not done:
+            _, done = dl.next_chunk(num_retries=3)
+
+
+def memo_start(path: Path) -> Optional[dt.datetime]:
+    """When an iPhone voice memo STARTED (checked 12/16: the same minute as
+    Fathom's). Zoom's and other apps' stamp is when the file was saved: no use."""
+    import av
+    with av.open(str(path)) as c:
+        meta = dict(c.metadata)
+    if "voice-memo-uuid" not in meta or not meta.get("creation_time"):
+        return None
+    return _ct(meta["creation_time"].split(".")[0].rstrip("Z") + "Z")
+
+
+def _cache(key: str) -> Dict:
+    try:
+        return json.loads((CACHE / f"{key}.json").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _keep(key: str, data: Dict) -> None:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    (CACHE / f"{key}.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def listen(f: Dict, fday: FathomDay) -> Dict:
+    """{minutes, start, lines, skip, match}: transcribed unless Fathom has it."""
+    data = _cache(f["key"])
+    if data.get("heard"):
+        return data
+    with _HEAVY, tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / ("in" + Path(f["name"]).suffix.lower())
+        _download(f["id"], src)
+        started = memo_start(src)
+        audio = zoom_local._decode(src)
+        data = {"heard": True, "minutes": round(len(audio) / 16000 / 60, 1), "skip": "",
+                "start": started.isoformat() if started else "", "lines": []}
+        if data["minutes"] < MIN_MINUTES:
+            data["skip"] = f"under {MIN_MINUTES} minutes"
+        elif data["minutes"] > MAX_MINUTES:
+            data["skip"] = f"{data['minutes']:.0f} minutes: more than one interview in the same file"
+        else:
+            at = int(len(audio) * 0.35)
+            clip = zoom_local.hear(audio[at:at + CLIP_SECONDS * 16000])
+            top, second, _ = fday.best(" ".join(t for _, _, t in clip))
+            kind = verdict(top, second)
+            if kind != "same":
+                cues = zoom_local.hear(audio)
+                data["lines"] = [[zoom_local._stamp(a)[:8], t] for a, _, t in cues]
+                if kind == "unsure":
+                    top, second, _ = fday.best(" ".join(t for _, _, t in cues))
+                    kind = verdict(top, second)
+            data["match"] = [round(top, 2), round(second, 2), kind]
+            if kind == "same":
+                data["skip"] = "Fathom recorded it too"
+    _keep(f["key"], data)
+    return data
+
+
+def meeting(f: Dict, heard: Dict, order: int = 0) -> Dict:
+    """The upload in the shape run.py / day_pdf.py read a Fathom meeting in.
+    No start time on the file = 8 AM + its place in the day (so they stay in
+    order) and time_known False: the PDF never shows that clock as real."""
+    start = dt.datetime.fromisoformat(heard["start"]) if heard.get("start") \
+        else slot_start(f["name"], f["day"])
+    known = start is not None
+    if start is None:
+        start = dt.datetime(f["day"].year, f["day"].month, f["day"].day, 8,
+                            tzinfo=fathom.CT) + dt.timedelta(minutes=order)
+    return {"recording_id": "upload-" + f["key"], "source": "upload", "time_known": known,
+            "recording_start_time": _iso(start),
+            "recording_end_time": _iso(start + dt.timedelta(minutes=heard["minutes"])),
+            "share_url": f"https://drive.google.com/file/d/{f['id']}/view",
+            "owner": f["owner"], "recorded_by": {"name": f["who"]},
+            "transcript": [{"timestamp": s, "text": t, "speaker": {"display_name": "?"}}
+                           for s, t in heard["lines"]]}
+
+
+def use_slot(m: Dict) -> None:
+    """No start time of its own: the slot AppStream has for that applicant."""
+    if m["time_known"]:
+        return
+    sched = m.get("scheduled_ct")
+    if not isinstance(sched, dt.datetime):
+        m.pop("scheduled_ct", None)
+        return
+    length = fathom._utc(m["recording_end_time"]) - fathom._utc(m["recording_start_time"])
+    m["recording_start_time"], m["recording_end_time"] = _iso(sched), _iso(sched + length)
+
+
+def _grade(f: Dict, m: Dict, heard: Dict):
+    """(result or None, why not). A failed grade raises: the next run retries it."""
+    from automations.first_round_scorecards import grade, run
+    if len(m["transcript"]) < run.MIN_TRANSCRIPT_LINES:
+        return None, "the recording has almost no talking"
+    if not heard.get("result"):
+        heard["result"] = grade.grade_checked(
+            fathom.transcript_text(m), interviewer_speaker=zoom_local.UNLABELED,
+            owner=f["owner"], known=f["who"], who=lambda r: f["who"])
+        _keep(f["key"], heard)
+    res = heard["result"]
+    if not res.get("is_interview", True):
+        return None, res.get("not_interview_reason") or "not a 1st round interview"
+    return res, ""
+
+
+def build(days: List[dt.date], *, who=(), skip=()) -> Tuple[Dict[dt.date, Dict[str, List]], Dict]:
+    """({day: {interviewer: [(meeting, result, why not)]}}, what happened)."""
+    from automations.first_round_scorecards import names, run
+    from automations.shared import pkg
+    t0 = time.monotonic()
+    files, closed = find(days, who)
+    files = [f for f in files if "upload-" + f["key"] not in skip]
+    files.sort(key=lambda f: (f["who"], f["day"], f["modifiedTime"], zoom_local._natural(f["name"])))
+    note: Dict = {"files": len(files), "closed": closed, "fathom": [], "skipped": [],
+                  "failed": [], "minutes": 0.0, "took": 0}
+    print(f"{len(files)} uploaded recording(s); {len(closed)} link(s) that don't open")
+    if not files:
+        return {}, note
+    pkg.ensure("faster_whisper", "faster-whisper")       # once, before the threads
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        compare = dict(zip(days, pool.map(lambda d: FathomDay(fathom.meetings_on(d)), days)))
+    tracker = names.load_safe(max(days))
+
+    def one(pair):
+        i, f = pair
+        tag = f"{f['who']} {f['day']:%m/%d} {f['name']}"
+        try:
+            heard = listen(f, compare[f["day"]])
+            if heard.get("skip"):
+                print(f"  {tag}: {heard['skip']} {heard.get('match', '')}", flush=True)
+                return f, heard, None, None, heard["skip"]
+            m = meeting(f, heard, i)
+            result, why = _grade(f, m, heard)
+            print(f"  {tag}: {'graded' if result else why} {heard.get('match', '')}", flush=True)
+            return f, heard, m, result, why
+        except Exception as exc:  # noqa: BLE001 -- left out, the next run retries it
+            print(f"  {tag}: FAILED {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+            return f, {}, None, None, None
+
+    out: Dict[dt.date, Dict[str, List]] = {}
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        for f, heard, m, result, why in pool.map(one, enumerate(files)):
+            note["minutes"] += heard.get("minutes", 0)
+            if why is None:
+                note["failed"].append(f"{f['who']} {f['name']}")
+            elif m is None:
+                key = "fathom" if why.startswith("Fathom") else "skipped"
+                note[key].append(f"{f['who']} {f['name']} ({why})")
+            else:
+                name = tracker.display(tracker._known(f["who"])) if tracker else f["who"]
+                day = fathom.start_ct(m).date()     # a voice memo knows its own day
+                out.setdefault(day, {}).setdefault(name, []).append((m, result, why))
+    for day, graded in out.items():
+        run._add_scheduled(day, graded)
+        for rows in graded.values():
+            for m, _, _ in rows:
+                use_slot(m)
+            rows.sort(key=lambda r: fathom.start_ct(r[0]))
+    note["took"] = round((time.monotonic() - t0) / 60)
+    return out, note
+
+
+def report(day: dt.date, graded: Dict[str, List], note: Dict) -> str:
+    n = sum(1 for rows in graded.values() for _, r, _ in rows if r)
+    out = [f":test_tube: *Sample – uploaded recordings, {day:%A} {day.month}/{day.day}* (only you see this)",
+           f"• {note['files']} recordings uploaded · {note['minutes'] / 60:.1f} hours of audio",
+           f"• {n} graded, {len(graded)} interviewers (next thread)",
+           f"• {len(note['fathom'])} skipped: Fathom recorded them too"]
+    for label, key in (("not gradable", "skipped"), ("failed", "failed"),
+                       ("links Lucy can't open", "closed")):
+        if note[key]:
+            more = f" and {len(note[key]) - 8} more" if len(note[key]) > 8 else ""
+            out.append(f"• {len(note[key])} {label}: " + "; ".join(note[key][:8]) + more)
+    out.append(f"• Lucy took {note['took']} minutes")
+    return "\n".join(out)
+
+
+def tick(today: dt.date) -> int:
+    """Live: the uploads of the last days whose scorecards are already posted go
+    into those same threads (run.post adds only what its ledger doesn't have and
+    swaps the person's PDF for one with the whole day)."""
+    if not LIVE:
+        return 0
+    from automations.first_round_scorecards import board, run
+    done = run._ledger()
+    days = [d for d in (today - dt.timedelta(days=k) for k in range(LOOKBACK_DAYS + 1))
+            if d.isoformat() in done.get("_days_done", [])]
+    if not days:
+        return 0
+    graded, note = build(days, skip=set(done))
+    rc = 1 if note["failed"] else 0
+    for day in sorted(set(graded) & set(days)):
+        rc = run.post(day, graded[day], preview=False) or rc
+        board.update(day)
+    return rc
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="first_round_scorecards.uploaded")
+    ap.add_argument("--date", required=True, help="YYYY-MM-DD")
+    ap.add_argument("--who", action="append", default=[], help="only this interviewer (repeatable)")
+    ap.add_argument("--list", action="store_true", help="the files found, nothing transcribed")
+    ap.add_argument("--post", action="store_true", help="send the sample to Eve's DM")
+    a = ap.parse_args(argv)
+    day = dt.date.fromisoformat(a.date)
+    if a.list:
+        files, closed = find([day], a.who)
+        for w, n in sorted(Counter(f["who"] for f in files).items()):
+            print(f"{w:<28}{n:>3}  {', '.join(f['name'] for f in files if f['who'] == w)[:120]}")
+        print(f"{len(files)} recordings, {sum(int(f['size']) for f in files) / 1e9:.1f} GB; "
+              f"links that don't open: {closed or 'none'}")
+        return 0
+    by_day, note = build([day], who=a.who)
+    graded = by_day.get(day, {})
+    text = report(day, graded, note)
+    print(text)
+    if not a.post:
+        print("DRY-RUN: nothing posted")
+        return 0
+    from automations.first_round_scorecards import run
+    from automations.shared import slack_metrics_post as smp
+    cl = smp._client()
+    cl.chat_postMessage(channel=run._dm_channel(cl), text=text)
+    rc = run.post(day, graded, preview=True, one_thread=True, write_docs=False) if graded else 0
+    return 1 if rc or note["failed"] else 0
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    raise SystemExit(main())

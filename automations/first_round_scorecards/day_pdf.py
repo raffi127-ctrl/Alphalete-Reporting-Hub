@@ -548,6 +548,14 @@ def _breakdown(note: str) -> Tuple[List[str], List[str]]:
     return bad, good
 
 
+def _start_text(m: Dict, tz: str = "") -> str:
+    """The interview's clock. An uploaded file without its own start time
+    (uploaded.py) shows the booked slot, or no clock at all."""
+    if m.get("time_known", True) or m.get("scheduled_ct"):
+        return _clock(fathom.start_ct(m)) + tz
+    return "Uploaded"
+
+
 def _clock(t: dt.datetime) -> str:
     return t.strftime("%I:%M %p").lstrip("0")          # no %-I: breaks on Windows
 
@@ -813,7 +821,7 @@ def _tabs(rows, on: int) -> str:
     out = [f'<a href="#overall" class="{"on" if on == 0 else ""}">Overall</a>']
     for i, (m, r, why) in enumerate(rows, 1):
         out.append(f'<a href="#call-{i}" class="{"on" if on == i else ""}">'
-                   f'{_clock(fathom.start_ct(m))} {_dot(r, why)}</a>')
+                   f'{_start_text(m)} {_dot(r, why)}</a>')
     if any(r and not why for _, r, why in rows):
         out.append(f'<a href="#script" class="script{" on" if on == -1 else ""}">📜 Script</a>')
     return f'<div class="tabs">{"".join(out)}</div>'
@@ -902,13 +910,13 @@ def _call_page(i: int, rows, name: str, doc_link: str) -> str:
     m, r, why = rows[i - 1]
     share = m.get("share_url") or m.get("url") or ""
     start = fathom.start_ct(m)
-    kick = (f"Interview {i} of {len(rows)} · {start:%a %b} {start.day} · {_clock(start)} CT · "
+    kick = (f"Interview {i} of {len(rows)} · {start:%a %b} {start.day} · {_start_text(m, ' CT')} · "
             f"{fathom.minutes(m)} min")
     if m.get("owner"):
         kick += f" · {html.escape(m['owner'])}'s office"
     # Megan, 2026-12-09: no "Full audit doc" button -- this page IS the audit
     btns = f'<a href="{html.escape(share)}">▶ Watch the recording</a>' if share else ""
-    title = f"{_clock(start)} · {_who(r) or 'Applicant'}"
+    title = f"{_start_text(m)} · {_who(r) or 'Applicant'}"
     if why or not r:
         return (f'<div class="page" id="call-{i}">{_tabs(rows, i)}'
                 f'<div class="head"><div><div class="kick">{kick}</div><h2>{html.escape(title)}</h2>'

@@ -122,13 +122,15 @@ def pick_audio(files: List[Dict]) -> List[Dict]:
         if n.startswith("video") and n.endswith(".mp4") \
                 and "audio" + n[len("video"):-len(".mp4")] + ".m4a" in names:
             continue
-        if f.get("size") and int(f["size"]) < MIN_AUDIO_BYTES:
+        # a WhatsApp voice note packs a 6 min interview in 0.9 MB (12/15)
+        least = MIN_AUDIO_BYTES // 4 if n.endswith((".ogg", ".opus")) else MIN_AUDIO_BYTES
+        if f.get("size") and int(f["size"]) < least:
             continue
         out.append(f)
     return out
 
 
-AUDIO_EXTS = (".m4a", ".mp3", ".wav", ".aac", ".mp4", ".mov")
+AUDIO_EXTS = (".m4a", ".mp3", ".wav", ".aac", ".mp4", ".mov", ".ogg", ".opus")
 # faster-whisper: pip-only (decodes m4a itself, no ffmpeg / brew), runs on the
 # Macs and on Windows. 12/10 Lucy 1 had the old whisper model file but no
 # whisper-cli, so the brew route isn't something every Lucy has.
@@ -182,20 +184,24 @@ def _decode(path: Path):
     return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
-def transcribe(file_id: str, name: str) -> str:
-    """Audio file on Drive -> WEBVTT text, with a local whisper (free, no API)."""
+def hear(audio) -> List[Tuple[float, float, str]]:
+    """16 kHz audio -> [(start s, end s, text)], one whisper at a time."""
     global _MODEL
     from automations.shared import pkg
     fw = pkg.ensure("faster_whisper", "faster-whisper")
+    with _WHISPER_LOCK:
+        if _MODEL is None:
+            _MODEL = fw.WhisperModel(WHISPER_SIZE, device="cpu", compute_type="int8")
+        segments, _ = _MODEL.transcribe(audio, language="en", vad_filter=True)
+        return [(x.start, x.end, x.text.strip()) for x in segments if x.text.strip()]
+
+
+def transcribe(file_id: str, name: str) -> str:
+    """Audio file on Drive -> WEBVTT text, with a local whisper (free, no API)."""
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / ("in" + Path(name).suffix.lower())
         src.write_bytes(_bytes(file_id))
-        with _WHISPER_LOCK:
-            if _MODEL is None:
-                _MODEL = fw.WhisperModel(WHISPER_SIZE, device="cpu", compute_type="int8")
-            segments, _ = _MODEL.transcribe(_decode(src), language="en", vad_filter=True)
-            cues = [f"{_stamp(s.start)} --> {_stamp(s.end)}\n{s.text.strip()}"
-                    for s in segments if s.text.strip()]
+        cues = [f"{_stamp(a)} --> {_stamp(b)}\n{t}" for a, b, t in hear(_decode(src))]
     return "WEBVTT\n\n" + "\n\n".join(cues) + "\n"
 
 

@@ -20923,6 +20923,28 @@
    "timeout_minutes": 30,
    "verify": null
   },
+  "first_round_uploaded_sample": {
+   "hand_run_only": true,
+   "on_scheduler": false,
+   "_note": "SAMPLE (Megan 2026-12-17 / Eve): grades one day's recordings uploaded on the ARS Recordings web that Fathom doesn't have. Result goes ONLY to Eve's DM. Run it on Lucy 3, not Lucy 1 (hours of local whisper; Lucy 3 has the grading key). `lucy rerun first_round_uploaded_sample --machine \"Lucy 3\" --date YYYY-MM-DD [--who <name>]`.",
+   "display_name": "1st Round uploaded recordings — sample to Eve",
+   "source_type": "api",
+   "command": [
+    "automations.first_round_scorecards.uploaded"
+   ],
+   "base_args": [
+    "--post"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "timeout_minutes": 600,
+   "verify": null
+  },
   "first_round_zoom_local_test": {
    "hand_run_only": true,
    "on_scheduler": false,
