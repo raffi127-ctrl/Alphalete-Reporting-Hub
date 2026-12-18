@@ -20,6 +20,7 @@ LIVE is False until Eve OKs the sample: tick() does nothing.
     python -m automations.first_round_scorecards.uploaded --date 2026-12-16 --list   # files only, no AI
     python -m automations.first_round_scorecards.uploaded --date 2026-12-16 --post   # sample, Eve's DM
     ... --who Valentina        only that interviewer (repeatable)
+    ... --speed-test --post    the Mac's graphics chip against the saved run; Eve's DM
 """
 from __future__ import annotations
 
@@ -415,6 +416,79 @@ def report(day: dt.date, graded: Dict[str, List], note: Dict) -> str:
     return "\n".join(out)
 
 
+def speed_test(day: dt.date, who=()) -> Tuple[str, int]:
+    """(text, how many failed). The recordings this machine already did, heard
+    again on the Mac's graphics chip (CTranslate2's "mps", experimental) and
+    graded from that text: how fast, and does the score move? The saved
+    transcripts and grades are only read. One recording is also timed the usual
+    way, so both speeds come from the same machine on the same day."""
+    import difflib
+    from automations.first_round_scorecards import grade
+    from automations.shared import pkg
+    files = [f for f in find([day], who)[0] if _cache(f["key"]).get("result") and _cache(f["key"]).get("lines")]
+    files.sort(key=lambda f: zoom_local._natural(f["name"]))
+    if not files:
+        return f"Speed test {day}: nothing from that day is graded on this machine", 1
+    fw = pkg.ensure("faster_whisper", "faster-whisper")
+    chip = fw.WhisperModel(zoom_local.WHISPER_SIZE, device="mps", compute_type="float16")
+    rows, failed, usual = [], [], 0.0
+    for f in files:
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                src = Path(tmp) / ("in" + Path(f["name"]).suffix.lower())
+                _download(f["id"], src)
+                audio = zoom_local._decode(src)
+            secs = len(audio) / 16000
+            if not usual:
+                zoom_local.hear(audio[:16000 * 5])       # loads the usual model off the clock
+                t = time.monotonic()
+                zoom_local.hear(audio)
+                usual = secs / (time.monotonic() - t)
+            t = time.monotonic()
+            cues = zoom_local.hear(audio, chip)
+            took = time.monotonic() - t
+            old = _cache(f["key"])
+            a, b = (re.findall(r"[a-z0-9']+", " ".join(x).lower())
+                    for x in ([t for _, t in old["lines"]], [t for _, _, t in cues]))
+            same = difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+            rows.append({"f": f, "old": old, "secs": secs, "took": took, "same": same,
+                         "heard": {"minutes": old["minutes"], "start": old.get("start"),
+                                   "lines": [[zoom_local._stamp(s)[:8], t] for s, _, t in cues]}})
+            print(f"  {f['name']}: {secs / 60:.1f} min in {took:.0f} s, same words {same:.0%}", flush=True)
+        except Exception as exc:  # noqa: BLE001 -- the others still say something
+            failed.append(f["name"])
+            print(f"  {f['name']}: FAILED {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+
+    def regrade(r):
+        f = r["f"]
+        try:
+            new = grade.grade_checked(
+                fathom.transcript_text(meeting(f, r["heard"])),
+                interviewer_speaker=zoom_local.UNLABELED, owner=f["owner"], known=f["who"],
+                who=lambda _: f["who"])
+            return tuple(grade.score(x)["score"] if x.get("is_interview", True) else None
+                         for x in (r["old"]["result"], new))
+        except Exception as exc:  # noqa: BLE001
+            failed.append(f["name"] + " (grade)")
+            print(f"  {f['name']}: GRADE FAILED {type(exc).__name__}: {str(exc)[:200]}", flush=True)
+            return None, None
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        marks = list(pool.map(regrade, rows))
+    out = [f":test_tube: *Prueba de velocidad – grabaciones del {day.day}/{day.month}* (solo la ves vos)"]
+    if rows:
+        fast = sum(r["secs"] for r in rows) / sum(r["took"] for r in rows)
+        out += [f"• {len(rows)} entrevistas, {sum(r['secs'] for r in rows) / 3600:.1f} horas de audio",
+                f"• Pasarlas a texto: {sum(r['took'] for r in rows) / 60:.0f} minutos",
+                f"• Por cada minuto escucha {fast:.0f} minutos de audio; como hasta ahora, {usual:.0f}",
+                "• Nota de hoy → nota nueva:"]
+        out += [f"    {Path(r['f']['name']).stem}: {'–' if a is None else a} → {'–' if b is None else b}"
+                f"  (mismo texto {r['same']:.0%})" for r, (a, b) in zip(rows, marks)]
+    if failed:
+        out.append(f"• Fallaron {len(failed)}: " + ", ".join(failed))
+    return "\n".join(out), len(failed)
+
+
 def tick(today: dt.date) -> int:
     """Live: the uploads of the last days whose scorecards are already posted go
     into those same threads (run.post adds only what its ledger doesn't have and
@@ -441,6 +515,8 @@ def main(argv=None) -> int:
     ap.add_argument("--who", action="append", default=[], help="only this interviewer (repeatable)")
     ap.add_argument("--list", action="store_true", help="the files found, nothing transcribed")
     ap.add_argument("--post", action="store_true", help="send the sample to Eve's DM")
+    ap.add_argument("--speed-test", action="store_true",
+                    help="re-hear what this machine already graded on the graphics chip and compare")
     a = ap.parse_args(argv)
     day = dt.date.fromisoformat(a.date)
     if a.list:
@@ -450,6 +526,15 @@ def main(argv=None) -> int:
         print(f"{len(files)} recordings, {sum(int(f['size']) for f in files) / 1e9:.1f} GB; "
               f"links that don't open: {closed or 'none'}")
         return 0
+    if a.speed_test:
+        text, bad = speed_test(day, a.who)
+        print(text)
+        if a.post:
+            from automations.first_round_scorecards import run
+            from automations.shared import slack_metrics_post as smp
+            cl = smp._client()
+            cl.chat_postMessage(channel=run._dm_channel(cl), text=text)
+        return 1 if bad else 0
     by_day, note = build([day], who=a.who)
     graded = by_day.get(day, {})
     text = report(day, graded, note)

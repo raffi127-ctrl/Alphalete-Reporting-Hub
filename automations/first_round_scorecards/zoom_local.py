@@ -184,15 +184,16 @@ def _decode(path: Path):
     return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
-def hear(audio) -> List[Tuple[float, float, str]]:
-    """16 kHz audio -> [(start s, end s, text)], one whisper at a time."""
+def hear(audio, model=None) -> List[Tuple[float, float, str]]:
+    """16 kHz audio -> [(start s, end s, text)], one whisper at a time.
+    model = another loaded whisper (uploaded.speed_test), else the usual one."""
     global _MODEL
     from automations.shared import pkg
     fw = pkg.ensure("faster_whisper", "faster-whisper")
     with _WHISPER_LOCK:
-        if _MODEL is None:
+        if model is None and _MODEL is None:
             _MODEL = fw.WhisperModel(WHISPER_SIZE, device="cpu", compute_type="int8")
-        segments, _ = _MODEL.transcribe(audio, language="en", vad_filter=True)
+        segments, _ = (model or _MODEL).transcribe(audio, language="en", vad_filter=True)
         return [(x.start, x.end, x.text.strip()) for x in segments if x.text.strip()]
 
 

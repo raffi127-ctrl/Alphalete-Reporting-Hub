@@ -102,6 +102,29 @@ class FathomTest(unittest.TestCase):
         self.assertIsNone(up.FathomDay([]).best("anything at all said here")[2])
 
 
+class SpeedTest(unittest.TestCase):
+    def test_compares_and_leaves_the_saved_grade_alone(self):
+        from unittest import mock
+        import numpy as np
+        from automations.first_round_scorecards import grade
+        from automations.shared import pkg
+        x = {"key": "k", "id": "i", "name": "a 1.m4a", "day": D(2026, 12, 16), "who": "Ana", "owner": ""}
+        saved = {"minutes": 1.0, "start": "", "lines": [["00:00:01", "hi there"]], "result": {"s": 80}}
+        with mock.patch.object(up, "find", return_value=([x], [])), \
+                mock.patch.object(up, "_cache", return_value=saved), \
+                mock.patch.object(up, "_keep") as keep, mock.patch.object(up, "_download"), \
+                mock.patch.object(pkg, "ensure") as fw, \
+                mock.patch.object(zoom_local, "_decode", return_value=np.zeros(16000 * 60)), \
+                mock.patch.object(zoom_local, "hear", return_value=[(1.0, 2.0, "Hi there")]), \
+                mock.patch.object(grade, "grade_checked", return_value={"s": 90}), \
+                mock.patch.object(grade, "score", side_effect=lambda r: {"score": r["s"]}):
+            text, bad = up.speed_test(D(2026, 12, 16))
+        self.assertEqual(bad, 0)
+        self.assertIn("a 1: 80 → 90  (mismo texto 100%)", text)
+        self.assertEqual(fw.return_value.WhisperModel.call_args.kwargs["device"], "mps")
+        keep.assert_not_called()
+
+
 class SafeTest(unittest.TestCase):
     def test_off_until_eve_says_so(self):
         self.assertFalse(up.LIVE)
