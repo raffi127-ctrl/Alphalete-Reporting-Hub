@@ -153,16 +153,16 @@ def _filtered_url(base: str, field: Optional[str], value: Optional[str]) -> str:
 # Jamis + Blake 2026-12-14 (Eve): Jamis and Ben left Blake's captainship but
 # Tableau still files them under "Blake's Team". Go back to the team value once
 # SmartCircle creates "Jamis's Team" and moves them.
-_BOARD_ROSTER = {"carlos": "Carlos", "luis": "Luis",
+#
+# 2026-12-17: every B2B captain goes by Owner Name now, Eveliz included, and the
+# team field is NOT in the URL. SmartCircle saved the base view's team filter in
+# EXCLUDE mode ("Unassigned" struck out) when they added "Jamis's Team", so a
+# team value in the URL REMOVES that team: Eveliz's shot showed everyone but her,
+# and Blake's (which listed every team) was empty. Owner Name is an include
+# filter and reads the same whichever mode the team filter is left in. Anyone
+# Tableau files under "Unassigned" does not show — true of nobody on these boards.
+_BOARD_ROSTER = {"carlos": "Carlos", "luis": "Luis", "eveliz": "Eveliz",
                  "jamis": "Jamis", "blake": "Blake"}
-# Every value of _B2B_FIELD (dropdown read 2026-12-14). The base view's saved team filter
-# leaves out Unassigned/Devin/Luke, so an Owner Name filter alone drops anyone
-# sitting there; listing all of them shows the board's "(Todo)". A team
-# SmartCircle adds later is NOT in here — an owner moved onto it vanishes from
-# the shot, so add it. (An empty value hangs the render — don't try it.)
-_B2B_ALL_TEAMS = ("Blake's Team", "Cody's Team", "Devin's Team", "Eveliz's Team",
-                  "Josh Rawlin's Team", "Kinsey's Team", "Luis's Team",
-                  "Luke's Team", "Mitch's Team", "Ricky's Team", "Unassigned")
 
 
 def _owner_filter_values(names, aliases: dict) -> list:
@@ -185,16 +185,14 @@ def _owner_filter_values(names, aliases: dict) -> list:
 
 
 def _board_roster_url(base: str, captain: str) -> str:
-    """The B2B view filtered to every team and to the captain's board owners.
+    """The B2B view filtered to the captain's board owners, team filter untouched.
     Raises if the board block is missing/empty (board_roster refuses) — the
     caller degrades that to the pending note, never an unfiltered board."""
     from automations.carlos_captainship_headcount.roster import board_roster
     from automations.focus_office_att.aliases import load_aliases
     owners = _owner_filter_values(board_roster(captain), load_aliases())
-    teams = ",".join(quote(t) for t in _B2B_ALL_TEAMS)
     names = ",".join(quote(n) for n in owners)
-    return (f"{base}?{quote(_B2B_FIELD)}={teams}"
-            f"&{quote('Owner Name')}={names}&:iid=1")
+    return f"{base}?{quote('Owner Name')}={names}&:iid=1"
 
 
 def _spec_for(captain_key: str, flavor: str) -> Optional[dict]:

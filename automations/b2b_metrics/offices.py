@@ -102,9 +102,9 @@ WEEK_FIELD_OOB = "Sale Date Week Ending (copy)_1603000001376837642"
 # views and the base views keep a saved team filter that leaves Unassigned out,
 # so every Carlos section rendered BLANK from 10/13 while Jamis (still on a
 # team) kept posting. An office with `all_teams` gets every team value added to
-# each URL, so its owner filter decides what shows, not the team. Same fix as
-# captainship_drafts.tableau_shot._B2B_ALL_TEAMS — a team SmartCircle adds
-# later must go in BOTH lists. Views without the field ignore the param.
+# each URL, so its owner filter decides what shows, not the team. A team
+# SmartCircle adds later must go in this list. (captainship_drafts stopped doing
+# this 12/17: on CaptainsTeam the filter is in Exclude mode, so it emptied §2.) Views without the field ignore the param.
 B2B_TEAM_FIELD = "B2B Captain's Teams (SFDC)"
 B2B_ALL_TEAMS = ("Blake's Team", "Cody's Team", "Devin's Team", "Eveliz's Team",
                  "Luis's Team", "Luke's Team", "Ricky's Team", "Unassigned")

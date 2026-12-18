@@ -367,6 +367,12 @@ def roster_for(captain: str, page, *, today: Optional[dt.date] = None,
             raise ValueError(f"no saved roster view for {captain} — save one on "
                              f"the captain-view tab and add it to PROGRAM_PULLS")
         how = "saved view"
+    elif pull.get("team_list"):
+        # No team in the URL: since 12/17 the b2b view's team filter is saved in
+        # EXCLUDE mode, so naming Eveliz's Team exports everyone BUT her. The
+        # view as saved lists every named team and each row says which is which.
+        url = pull["view"]
+        how = f"every team, keeping {team!r}"
     else:                                    # one view + a URL filter
         url = f"{pull['view']}?{quote(pull['field'])}={quote(team)}"
         how = f"{pull['field']}={team!r}"

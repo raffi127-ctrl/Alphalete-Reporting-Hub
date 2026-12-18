@@ -53,6 +53,30 @@ class TeamListOwners(unittest.TestCase):
             cr._team_list_owners(_file(""), "Carlos's Team")
 
 
+class B2BUrl(unittest.TestCase):
+    def test_no_team_in_the_url(self):
+        # 12/17: the view's team filter is in Exclude mode -> naming the team
+        # exports everyone but it.
+        from unittest import mock
+        from automations.shared import tableau_patchright as tp
+        seen = []
+
+        def fake(url, sheet, out, **kw):
+            seen.append(url)
+            Path(out).write_text(
+                HEADER + "Blake's Team\tSomeone Else\t1.0%\t70.0%\n"
+                "Eveliz's Team\tEveliz Wright\t1.0%\t70.0%\n",
+                encoding="utf-8")
+
+        with mock.patch.object(tp, "download_crosstab_patchright", fake), \
+             mock.patch.object(cr, "_b2b_sellers",
+                               return_value={"eveliz wright", "someone else"}):
+            got = cr.roster_for("Eveliz", None, out_dir=Path(tempfile.mkdtemp()),
+                                logfn=lambda *_: None)
+        self.assertEqual(list(got.values()), ["Eveliz Wright"])
+        self.assertNotIn("?", seen[0])
+
+
 class ScanOrder(unittest.TestCase):
     def test_nds_runs_before_b2b(self):
         seen = []

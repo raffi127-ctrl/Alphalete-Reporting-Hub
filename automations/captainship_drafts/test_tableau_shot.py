@@ -19,15 +19,21 @@ class OwnerFilterValues(unittest.TestCase):
 
 
 class BoardRosterUrl(unittest.TestCase):
-    def test_every_team_and_the_board_owners(self):
+    def test_board_owners_and_no_team_filter(self):
         with mock.patch("automations.carlos_captainship_headcount.roster."
                         "board_roster", return_value=["Atef Choudhury"]), \
              mock.patch("automations.focus_office_att.aliases.load_aliases",
                         return_value={}):
             url = t._board_roster_url(t._B2B_VIEW, "Atef")
-        self.assertIn("Unassigned", url)
+        # 12/17: the team filter is in Exclude mode; any team value hides it.
+        self.assertNotIn("Captain", url.split("?")[1])
         self.assertIn("Owner%20Name=Atef%20Choudhury", url)
         self.assertNotIn("Atef%27s%20Team", url)
+
+    def test_every_b2b_captain_goes_by_owner(self):
+        for key, (view, _f, _v) in t._TEAMSTATS.items():
+            if view == t._B2B_VIEW:
+                self.assertIn(key, t._BOARD_ROSTER)
 
     def test_spec_for_does_not_read_the_board(self):
         # email_build calls _spec_for just to ask "configured?" — no Sheets read.
