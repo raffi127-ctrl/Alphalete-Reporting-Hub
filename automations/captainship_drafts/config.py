@@ -692,7 +692,7 @@ RECIPIENTS: dict = {
     "starr": [
         "iraffi127@icloud.com",
         "adreyb15@gmail.com", "dylanjtwaddle@gmail.com",
-        "jpascual@elevaremanagementinc.com",
+        # OUT 2026-12-18 (Eve): JC Pascual, oficina 22976 cerrada (distro_remove).
         "maudmiller4@gmail.com", "milly.vinceremarketing@gmail.com",
         # OUT 2026-11-05 (Starr, respondiendo su Captainship Report 11/4:
         # "remove Juan and add Miguel"): Juan Botero Berrio

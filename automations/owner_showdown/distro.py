@@ -66,7 +66,8 @@ COMPETITORS: List[Tuple[str, str]] = [   # (email, name)
     ("turzynskialex@yahoo.com", "Alex Turzynski"),
     ("f.castillo0021@gmail.com", "Francisco Castillo"),
     ("ericzech23@gmail.com", "Eric Zech"),
-    ("jpascual@elevaremanagementinc.com", "JC Gerard Pascual"),
+    # OUT 2026-12-18 (Eve): JC Gerard Pascual, oficina cerrada, sin mails. Sale
+    # tambien del grupo vivo; sigue en roster.py (reporte).
     ("Juanbotero0120@gmail.com", "Juan Botero-Berrio"),
     ("doverjacob94@gmail.com", "Jacob Dover"),
     ("joseph@loganlegacygroup.com", "Joseph Logan"),

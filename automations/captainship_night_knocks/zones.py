@@ -90,7 +90,7 @@ ICD_TIMEZONES: Dict[str, str] = {
     # starr — the first PACIFIC offices anyone has measured: the 11 PM Central
     # wave is real now.
     "Blue Mendoza":     "America/New_York",              # Charlotte, NC
-    "JC Pascual":       "America/Los_Angeles",           # San Leandro, CA
+    # JC Pascual OUT 2026-12-18: office 22976 closed (Eve).
     # Juan Botero Berrio (Concord, CA) OUT 2026-11-05: off Starr's captainship.
     "Miguel Zaragoza":  "America/Los_Angeles",           # 24145; came off Starr's Bay Area team — VERIFY city
     "Milly Villagrana": "America/Los_Angeles",           # Gold River, CA

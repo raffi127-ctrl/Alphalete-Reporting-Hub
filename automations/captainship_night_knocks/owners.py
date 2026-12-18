@@ -63,7 +63,7 @@ OWNER_EMAILS: Dict[str, str] = {
     "Jaden Prevost":       "jaden.m.prevost@gmail.com",
     # starr
     "Blue Mendoza":        "adreyb15@gmail.com",
-    "JC Pascual":          "jpascual@elevaremanagementinc.com",
+    # JC Pascual OUT 2026-12-18: office 22976 closed (Eve).
     # Juan Botero Berrio (juanbotero0120@gmail.com) OUT 2026-11-05: off Starr's
     # captainship (Starr). Miguel Zaragoza IN the same day.
     "Miguel Zaragoza":     "nobilismarketinggroup@gmail.com",

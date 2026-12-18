@@ -114,6 +114,8 @@ REMOVALS: dict = {
         ("Steven Sykes", "sykes.meridian@gmail.com"),
     ],
     "Starr's Captainship": [
+        # 2026-12-18 (Eve): JC Pascual, oficina 22976 cerrada, sin mails.
+        ("JC Pascual", "jpascual@elevaremanagementinc.com"),
         ("Jason Strid", "jason.vyzahinc@gmail.com"),
         # 2026-08-25 (Eve): two-week zero rule — WE 08.23 and WE 08.16 at 0
         # in BOTH of Starr's fiber boxes. Kobe Cireus flagged the same day
@@ -172,6 +174,8 @@ REMOVALS: dict = {
     # 2026-09-14 (Eve): Eric Martinez, ver "Chan's Captainship". Su segunda
     # tarjeta (sin nombre, la misma direccion) no esta en ningun grupo.
     "Aug Owner Showdown": [
+        # 2026-12-18 (Eve): JC Pascual, oficina 22976 cerrada, sin mails.
+        ("JC Pascual", "jpascual@elevaremanagementinc.com"),
         ("Eric Martinez", "ericdmartinez222@gmail.com"),
         # 2026-09-14 (Eve): Kimberly Rodriguez, mismo caso (shut down 2026-09-09);
         # en el 9/9 solo habia salido de Chan's. Su tarjeta aca se llama "Kim
@@ -225,6 +229,8 @@ REMOVALS: dict = {
     # (raffi127 + alphaletereporting, ALL_TARGETS de fiber_owners_distro.run) y este
     # módulo sólo escribe en alphaletereporting.
     "ATT Fiber Owners": [
+        # 2026-12-18 (Eve): JC Pascual, oficina 22976 cerrada, sin mails.
+        ("JC Pascual", "jpascual@elevaremanagementinc.com"),
         ("Jesus Hawthorne", "jesus_hawthorne@yahoo.com"),
         # 2026-09-14 (Eve): Eric Martinez, shut down — va tambien en
         # fiber_owners_distro/excludes.json para que el reset semanal no lo reponga.
