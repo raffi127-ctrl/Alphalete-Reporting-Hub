@@ -2297,3 +2297,13 @@ Carlos: a rep is gone, "why is he still showing here. and looks we need more roo
 **4. Lucy jobs, same idea** (main `add102830`): `shared/vantura_stations.py` (`ride_box` / `ride_grid`) is used by `car_rides` (was A5:F14, so a 10th car in row 15 was never reconciled) and `nds_oof` (no-dispositions text + borrowed car rides; was C6:F15). No "Stations" title = they read nothing, so station names can never be taken for car rides.
 
 **5. Verizon auto Off list (now L44)** had slid to `'Roll Call'!$E$88:…`, so anyone marked Off above row 88 did not show (2 of 3 on 12/16). Rewritten with INDIRECT on rows 3–1500; `stationsHelperGuard` only fills it when empty, so it stays.
+
+## 2026-12-17 — Teams box counts this week's new starts; Verizon Stations dropdowns repaired
+
+Carlos: "The in-training should also count the new starts that are starting this week, even though they're not on the sales board."
+
+- **NDS Sales Board, "Teams — Current Week" box:** Total Head Count and In Training now add this week's new starts, read from the hidden helper the Stations rep list uses (`Stations!X5:X47`: New Start on the Roll Call for the board's week, no Date Gone, not on the board yet). Each goes on the team of their Roll Call **Trainer**; no trainer typed = the AT&T NDS row only. Sales Avg by Rep divides by head count, so it drops.
+- **The bound script does not know this rule.** `_refreshTeamsBoxOn` rewrites the box when a team is added or emptied and leaves the new starts out. `automations/sales_boards/teams_box.py` (`count_new_starts`) puts the extra part back before every picture (6:27am thread + Morning Reports PDF, 11:35 Week Tables; main `564f0b572`). To make the live sheet hold by itself, the same part has to go into Code.gs (HEAD push + webapp version bump) — not done.
+- Monday's last-week copy leaves them out on purpose (`board_shots.last_week_heads`): the helper has already moved to the new week.
+- The Verizon box is unchanged. Backup of the old formulas: `nds_teams_box_2026-12-17.json` (in `~/.config/recruiting-report/backups/`).
+- **Verizon Stations (rows 38–61, A–E):** 68 name dropdowns pointed at `#REF!` and refused every name. They now read `Stations!$W$5:$W$67`, not strict, like the cells around them. Backup `stations_vz_dropdowns_2026-12-17.json`.
