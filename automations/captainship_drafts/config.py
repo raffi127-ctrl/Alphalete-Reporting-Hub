@@ -1046,6 +1046,7 @@ RECIPIENTS["blake"] = [
     # (B2B - All Units de Blake en 0 WE 12.13 / 12.06). Sale tambien del grupo
     # vivo "Blake's Captainship"; si queda aca seed_groups lo repone.
     "mdiallo.mobility@gmail.com",       # Mamadou Diallo
+    "rudyochoa1992@gmail.com",          # Rudy Ochoa, 2026-12-18 (Eve)
     # OUT 2026-12-14 (Eve): Jamis Garay y Ben Krownbell pasan a la capitania
     # nueva de Jamis (RECIPIENTS["jamis"]). Salieron tambien del grupo vivo.
     "CarlosHidalgo349@gmail.com",
