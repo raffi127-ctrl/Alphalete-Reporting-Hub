@@ -2394,6 +2394,11 @@ def test_the_tax_tabs_dropdown_setter_checks_the_half_that_is_submitted():
         "typing is the way the hidden half fills")
     # the success log must come AFTER the hidden-half check
     assert body.index("_model_half_is_empty") < body.index('"    %s: set via %s"')
+    # SUPERSEDED 2026-12-18: it REPORTS an empty hidden half, it does not
+    # refuse on one. Being strict turned two profile fields that had been
+    # saving perfectly well into refusals -- some widgets fill their hidden
+    # half only at submit. The read-back after Save is the judge.
+    assert "letting Save decide" in body
 
 
 def test_a_widget_with_no_hidden_half_is_not_judged_by_one():
@@ -2434,3 +2439,18 @@ def test_a_form_that_went_blank_is_named_before_save_is_pressed():
     assert "THE FORM WENT BLANK" in body
     # and a box that blanked must not still be counted as set
     assert "set_.remove(b)" in body
+
+
+
+def test_typing_can_find_a_visible_box_that_is_not_called_input():
+    """Not every Kendo pair names its visible half.
+
+    The tax tab's boxes are `<name>_input`; the profile tab's State and
+    Country are a named hidden input beside an UNNAMED visible one. Looking
+    only for the _input name found nothing there (2026-12-18).
+    """
+    import inspect
+    from automations.apex_new_starts import drive
+    typed = inspect.getsource(drive._type_and_enter)
+    assert "k-widget, .k-dropdown, .k-combobox" in typed
+    assert "data-ans-typed" in typed

@@ -1569,12 +1569,17 @@ def set_dropdown_by_name(page, name: str, value: str, log=print) -> bool:
     if _model_half_is_empty(page, base):
         log("    %s: the box reads %r but the hidden half is empty -- typing "
             "it instead" % (name, value))
-        if not _type_and_enter(page, base, value, log=log):
-            return False
-        if _model_half_is_empty(page, base):
-            log("    %s: still empty after typing -- Apex would post nothing, "
-                "so this is reported rather than saved" % name)
-            return False
+        typed = _type_and_enter(page, base, value, log=log)
+        if not typed or _model_half_is_empty(page, base):
+            # SAID, NOT REFUSED. Being strict here turned two profile fields
+            # that had been saving perfectly well into refusals and cost a
+            # whole run (2026-12-18): some widgets fill their hidden half
+            # only at submit, so empty-now is not the same as empty-then.
+            # The read-back after Save is the judge that can tell; this line
+            # is what makes a quiet failure legible when it is not.
+            log("    %s: the box reads %r and the hidden half is still "
+                "empty -- letting Save decide, and the read-back will say"
+                % (name, value))
     log("    %s: set via %s" % (name, opened))
     return True
 
@@ -3324,10 +3329,28 @@ def _type_and_enter(page, id_suffix: str, want_text: str, log=print) -> bool:
                  document.querySelectorAll('[data-ans-typed]')
                    .forEach(e => e.removeAttribute('data-ans-typed'));
                  const all = [...document.querySelectorAll('input')];
-                 const vis = all.find(e => (e.name || e.id || '')
-                                 .toLowerCase() === (s + '_input').toLowerCase());
                  const hid = all.find(e => (e.name || e.id || '')
                                  .toLowerCase() === s.toLowerCase());
+                 let vis = all.find(e => (e.name || e.id || '')
+                                 .toLowerCase() === (s + '_input').toLowerCase());
+                 /* NOT EVERY PAIR NAMES ITS VISIBLE HALF. The tax tab's boxes
+                    are `<name>_input`; the profile tab's State and Country
+                    are a named hidden input beside an UNNAMED visible one.
+                    Looking only for the _input name found nothing there and
+                    reported two fields as refused that had been saving
+                    perfectly well (2026-12-18). So fall back to the visible
+                    input inside the same widget. */
+                 if (!vis && hid) {
+                   let box = hid, d = 0;
+                   while (box && d < 5 && !box.querySelector(
+                            '.k-widget, .k-dropdown, .k-combobox')) {
+                     box = box.parentElement; d++; }
+                   const w = box && box.querySelector(
+                            '.k-widget, .k-dropdown, .k-combobox');
+                   const cand = w ? [...w.querySelectorAll('input')]
+                     .filter(i => i.offsetParent && i !== hid) : [];
+                   vis = cand.length ? cand[0] : undefined;
+                 }
                  if (!vis) return '';
                  vis.setAttribute('data-ans-typed', '1');
                  return hid ? 'pair' : 'visible-only'; }""", id_suffix)
@@ -3349,8 +3372,7 @@ def _type_and_enter(page, id_suffix: str, want_text: str, log=print) -> bool:
         state = page.evaluate(
             """(s) => {
                  const all = [...document.querySelectorAll('input')];
-                 const vis = all.find(e => (e.name || e.id || '')
-                                 .toLowerCase() === (s + '_input').toLowerCase());
+                 const vis = document.querySelector('[data-ans-typed]');
                  const hid = all.find(e => (e.name || e.id || '')
                                  .toLowerCase() === s.toLowerCase());
                  return {seen: vis ? String(vis.value || '') : '',
