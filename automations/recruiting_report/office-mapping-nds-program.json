@@ -187,6 +187,24 @@
       "as_company": "Legacy Marketing, Inc",
       "confidence": 1.0,
       "campaign": "NDS"
+    },
+    {
+      "sheet_tab": "JC Lopez - NDS",
+      "office_id": "24035",
+      "as_owner": "Jean Lopez",
+      "as_company": "Relentless Premier Management, Inc.",
+      "confidence": 1.0,
+      "promoted_from_sales_only": true,
+      "was_sales_only_reason": "2026-10-26: Rafael asked eStream for JC Lopez's AppStream on 10/25 and Jovanna confirmed 'All set' the same day. Moved out of skip so the next AppStream pull promotes him by itself. If the name does not match, backfill_new_icds prints every office sharing his last name -> pin it with promote_office_id. Mirrored onto the ATT Program as 'JC Lopez (NDS)' (mirror_nds_tab)."
+    },
+    {
+      "sheet_tab": "Sarah Park - NDS",
+      "office_id": "23359",
+      "as_owner": "Sarah Park",
+      "as_company": "Everett Management, Inc",
+      "confidence": 1.0,
+      "promoted_from_sales_only": true,
+      "was_sales_only_reason": "2026-11-20: Maud asked AppStream for access (Eve). Moved out of skip so the next AppStream pull promotes her by itself and backfills recruiting. If the name does not match, pin it with promote_office_id. Mirrored onto the ATT Program as 'Sarah Park (NDS)' (mirror_nds_tab)."
     }
   ],
   "needs_review": [],
@@ -314,28 +332,14 @@
       "reason": "2026-11-09: new NDS owner on the tracker (digest flagged no tab). No AppStream office visible to us (Rafael: don't ask for access). Tab carries 'No access to this office' in A22."
     }
   ],
-  "sales_only_count": 3,
+  "sales_only_count": 1,
   "sales_only": [
-    {
-      "sheet_tab": "JC Lopez - NDS",
-      "as_owner": "JC Lopez",
-      "promote_when_visible": true,
-      "promote_office_id": "24035",
-      "reason": "2026-10-26: Rafael asked eStream for JC Lopez's AppStream on 10/25 and Jovanna confirmed 'All set' the same day. Moved out of skip so the next AppStream pull promotes him by itself. If the name does not match, backfill_new_icds prints every office sharing his last name -> pin it with promote_office_id. Mirrored onto the ATT Program as 'JC Lopez (NDS)' (mirror_nds_tab)."
-    },
     {
       "sheet_tab": "Justin Fermin - NDS",
       "as_owner": "Justin Fermin",
       "office_id_was": "23425",
       "reason": "2026-10-28: Camila (ARS) 'cerró' — Eve: turn recruiting OFF for now, keep sales. Moved confirmed -> sales_only WITHOUT promote_when_visible, so AppStream seeing the office never flips it back. Recruiting rows keep their history, stop updating.",
       "campaign": "NDS"
-    },
-    {
-      "sheet_tab": "Sarah Park - NDS",
-      "as_owner": "Sarah Park",
-      "promote_when_visible": true,
-      "promote_office_id": "23359",
-      "reason": "2026-11-20: Maud asked AppStream for access (Eve). Moved out of skip so the next AppStream pull promotes her by itself and backfills recruiting. If the name does not match, pin it with promote_office_id. Mirrored onto the ATT Program as 'Sarah Park (NDS)' (mirror_nds_tab)."
     }
   ]
 }

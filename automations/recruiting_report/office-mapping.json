@@ -1,5 +1,5 @@
 {
-  "confirmed_count": 56,
+  "confirmed_count": 58,
   "needs_review_count": 0,
   "skip_count": 42,
   "confirmed": [
@@ -428,6 +428,25 @@
       "as_company": "",
       "confidence": 1.0,
       "note": "tab added 2026-12-01 (Maud). He recruits under Raf's AppStream office \"Algemar Kennel El Paso\" (23965, Raf's old funnel renamed 11/10) until he has his own account: switch office_id then. as_owner is on purpose Algemar's name (Tableau fallback), not Raf's, so Raf's numbers never land here."
+    },
+    {
+      "sheet_tab": "Miguel Zaragoza",
+      "office_id": "24145",
+      "as_owner": "Miguel Zaragoza",
+      "as_company": "Nobilis Marketing Group, Inc.",
+      "confidence": 1.0,
+      "promoted_from_sales_only": true,
+      "was_sales_only_reason": "tab added 2026-10-26 (Maud's mail: add Miguel Zaragoza to next week's 1on1s, Starr asked). New owner, office 24145 Nobilis Marketing Group, came off Starr Rodenhurst's team (was 'Miguel Zaragoza Carranza' as a rep). OPT fills now; recruiting promotes itself (with backfill) the day AppStream sees 24145."
+    },
+    {
+      "sheet_tab": "Spencer Brown",
+      "office_id": "23647",
+      "as_owner": "Spencer Brown",
+      "as_company": "Ascent Marketing Group, Inc.",
+      "confidence": 1.0,
+      "promoted_from_sales_only": true,
+      "was_sales_only_reason": "2026-11-20 (Maud/Starr, Eve): tab for Starr's Monday 1on1. LeafGuard owner; Maud asked AppStream for access. Next AppStream pull promotes him by itself and backfills recruiting. opt_source none: no Tableau source carries LeafGuard sales, so Raf's OPT phase skips him instead of reporting a bogus alias gap every week.",
+      "opt_source": "none"
     }
   ],
   "needs_review": [],
@@ -638,29 +657,12 @@
       "promote_when_visible": true
     },
     {
-      "sheet_tab": "Miguel Zaragoza",
-      "office_id": "24145",
-      "as_owner": "Miguel Zaragoza",
-      "as_company": "Nobilis Marketing Group",
-      "confidence": 1.0,
-      "promote_when_visible": true,
-      "promote_office_id": "24145",
-      "was_sales_only_reason": "tab added 2026-10-26 (Maud's mail: add Miguel Zaragoza to next week's 1on1s, Starr asked). New owner, office 24145 Nobilis Marketing Group, came off Starr Rodenhurst's team (was 'Miguel Zaragoza Carranza' as a rep). OPT fills now; recruiting promotes itself (with backfill) the day AppStream sees 24145."
-    },
-    {
       "sheet_tab": "Calvin Ribera (BOX)",
       "as_owner": "Calvin Ribera",
       "office_id_was": "22162",
       "reason": "2026-10-28: Camila (ARS) 'cerr\u00f3' \u2014 Eve: turn recruiting OFF for now, keep sales. Moved confirmed -> sales_only WITHOUT promote_when_visible, so AppStream seeing the office never flips it back. Recruiting rows keep their history, stop updating.",
       "opt_source": "b2b"
-    },
-    {
-      "sheet_tab": "Spencer Brown",
-      "as_owner": "Spencer Brown",
-      "promote_when_visible": true,
-      "opt_source": "none",
-      "reason": "2026-11-20 (Maud/Starr, Eve): tab for Starr's Monday 1on1. LeafGuard owner; Maud asked AppStream for access. Next AppStream pull promotes him by itself and backfills recruiting. opt_source none: no Tableau source carries LeafGuard sales, so Raf's OPT phase skips him instead of reporting a bogus alias gap every week."
     }
   ],
-  "sales_only_count": 5
+  "sales_only_count": 3
 }
