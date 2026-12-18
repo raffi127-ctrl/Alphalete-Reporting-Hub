@@ -23,6 +23,36 @@ class T(unittest.TestCase):
         self.assertTrue(R.is_new_week({"week": "2026-12-06"}, "2026-12-13"))
         self.assertFalse(R.is_new_week({"week": "2026-12-13"}, "2026-12-13"))
 
+    def test_friday_warns_only_if_nothing_went_this_week(self):
+        fri = dt.date(2026, 12, 18)
+        self.assertTrue(R.sent_this_week({"sent_day": "2026-12-17"}, fri))
+        self.assertFalse(R.sent_this_week({"sent_day": "2026-12-11"}, fri))
+        self.assertFalse(R.sent_this_week({}, fri))
+
+    def test_friday_heads_up_end_to_end(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from automations.shared import slack_metrics_post as smp
+
+        class Friday(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 18, 14, 0, tzinfo=tz)
+
+        for sent_day, dms in (("2026-12-17", 0), ("2026-12-11", 1)):
+            with tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(R, "STATE_PATH", Path(tmp) / "s.json"), \
+                    mock.patch.object(R, "pull", return_value=(R.parse_weeks(WOW), [])), \
+                    mock.patch.object(R, "render_png", return_value=Path(tmp) / "x.png"), \
+                    mock.patch.object(R.dt, "datetime", Friday), \
+                    mock.patch.object(smp, "dm_user_with_file") as dm:
+                R._save_state({"week": "2026-07-12", "sent_day": sent_day})
+                self.assertEqual(R.main(["--send"]), 0)
+                self.assertEqual(dm.call_count, dms)
+                if dms:
+                    self.assertEqual(dm.call_args[1]["user"], R.EVE)
+
     def test_parse_weeks(self):
         w = R.parse_weeks(WOW)
         v = w[dt.date(2026, 7, 5)]

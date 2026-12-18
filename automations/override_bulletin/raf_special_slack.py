@@ -21,7 +21,7 @@ whenever it gets updated"; was Friday 14:00 since 2026-11-06). The agent tries
 Thursday 2:00-6:00 CT hourly, then 8/10/12; each --send goes out ONLY when
 Tableau shows a week newer than the last one Raf got (state file), so the
 first try after the refresh sends and the rest skip. Friday 14:00 is the last
-try (any Friday run, or --last-try): if Tableau still hasn't moved, Eve gets a heads-up DM
+try (any Friday run, or --last-try): if nothing went to Raf since Monday, Eve gets a heads-up DM
 instead of Raf getting last week again.
 
 LUCY 1 (Raf's Tableau login; its Slack token posts as Lucy).
@@ -311,6 +311,12 @@ def is_new_week(state: dict, newest: str) -> bool:
     return not state.get("week") or newest > state["week"]
 
 
+def sent_this_week(state: dict, today: dt.date) -> bool:
+    """True when Raf already got his DM since Monday of `today`'s week."""
+    monday = today - dt.timedelta(days=today.weekday())
+    return (state.get("sent_day") or "") >= monday.isoformat()
+
+
 def _save_state(d: dict) -> None:
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     STATE_PATH.write_text(json.dumps(d, indent=1), encoding="utf-8")
@@ -352,7 +358,9 @@ def main(argv=None) -> int:
         print("Raf already had WE %s (sent %s) -- Tableau has no newer week yet"
               % (_md(shown[-1][0]), state.get("sent_at")))
         # Friday's run is the last try even from the agent (one arg list for all slots).
-        if (a.last_try or today.weekday() == 4) and state.get("stale_warned") != newest:
+        # Thursday's send already went -> nothing is missing, so no heads-up.
+        if ((a.last_try or today.weekday() == 4) and not sent_this_week(state, today)
+                and state.get("stale_warned") != newest):
             note = ("Heads-up: Raf's Special Override DM did NOT go this week -- "
                     "Tableau (ResATTSpecialDealOverride-Raf -> Payout- Raf wow) still "
                     "ends at WE %s, the week he already got." % _md(shown[-1][0]))
