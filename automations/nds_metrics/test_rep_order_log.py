@@ -375,6 +375,24 @@ class Lines(unittest.TestCase):
         dead = ROL.rep_lines(self.cols, [mk(1, **{"DTR Status": "Canceled", "spe.Status": "Canceled"})], TODAY, tier_by_line=held)
         self.assertEqual(dead["Rep One"][0]["Tier"], "")        # nothing to earn, nothing to take off
 
+    def test_double_tier_week_floors_a_lagging_stamp(self):
+        """Carlos 12/17: "Tableau may not reflect it right away early in the morning, but any sales made today was
+        technically double tiers" -- an unpaid line Smart Circle stamped at its single count earns the double count's
+        tier; a paid line keeps what the deposit paid; a week with no double day keeps the stamp."""
+        mk = lambda n, **kw: _row(**dict({"Rep": "Rep One", "sp.Order Date (copy)": "11/17/2026",
+                                          "DTR Status": "Shipped", "spe.Status": "Shipped", "DTR Active Date": "",
+                                          "spe.TN": "21455505%02d" % n, "sp.SPM Number": "F%d" % n,
+                                          "Rep Tier Bonus Status": "30"}, **kw))
+        rows = [mk(n) for n in range(3)] + [mk(3, **{"sp.Order Date (copy)": "11/18/2026"})]   # 11/18 = the double day
+        rows.append(mk(4, **{"cl.DD Date": "11/24/2026", "DTR Status": "Posted"}))           # paid already
+        with mock.patch("automations.nds_metrics.double_tier.days", lambda seed, log=print: {"2026-11-18"}):
+            dbl = ROL.line_tier_rates(self.cols, rows, log=lambda *_a: None)
+        with mock.patch("automations.nds_metrics.double_tier.days", lambda seed, log=print: set()):
+            single = ROL.line_tier_rates(self.cols, rows, log=lambda *_a: None)
+        key = lambda n: ROL.line_key("F%d" % n, "21455505%02d" % n)
+        self.assertEqual([dbl[key(n)] for n in range(5)], [50.0] * 4 + [30.0])   # 4 orders + 2 for the double = 6: Tier 2
+        self.assertEqual({single[key(n)] for n in range(5)}, {30.0})
+
     def test_dnq_box(self):
         bands = [(4, 30.0), (5, 50.0), (7, 75.0), (9, 110.0)]
         week = (dt.date(2026, 12, 7), dt.date(2026, 12, 13))

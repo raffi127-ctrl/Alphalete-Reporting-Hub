@@ -107,18 +107,34 @@ def tier_counts(cols, rows: Sequence, rates: dict, double_days) -> Dict[tuple, i
     return out
 
 
-def tier_dollars(status: str, rep: str, sold: Optional[dt.date], counts: Dict[tuple, int], rates: dict, dnq=()) -> float:
+def tier_dollars(status: str, rep: str, sold: Optional[dt.date], counts: Dict[tuple, int], rates: dict, dnq=(),
+                 floor_weeks=()) -> float:
     """SCI's own $ for the line ('0' / '30' / '50' ...; DNQ = 0), else our count for the sale week -- $0 when
-    (rep, its Monday) is in `dnq` (rep_dnq.weeks)."""
+    (rep, its Monday) is in `dnq` (rep_dnq.weeks). `floor_weeks` = the tier-week Mondays that hold a double-tier
+    day, for a line no deposit has paid yet: there SCI's number never goes below our own count, which counts the
+    double day twice (Carlos 12/17: "Tableau may not reflect it right away ... any sales made today was technically
+    double tiers"). A DNQ stamp is still $0, and a paid line is what the deposit paid."""
+    week = LR.tier_week(sold) if sold is not None else None
+    ours = None if week is None or (rep, week) in dnq else LR.tier_rate(counts.get((rep, week), 0), rates)
     s = (status or "").strip()
     if s:
         try:
-            return float(s.replace("$", ""))
+            stamped = float(s.replace("$", ""))
         except ValueError:
             return 0.0                       # DNQ
-    if sold is None or (rep, LR.tier_week(sold)) in dnq:
-        return 0.0
-    return LR.tier_rate(counts.get((rep, LR.tier_week(sold)), 0), rates)
+        return max(stamped, ours) if ours is not None and week in floor_weeks else stamped
+    return 0.0 if ours is None else ours
+
+
+def floor_weeks_of(double_days) -> set:
+    """The tier-week Mondays holding a double-tier day ('2026-12-17' -> Mon 12/14)."""
+    out = set()
+    for d in double_days or ():
+        try:
+            out.add(LR.tier_week(dt.date.fromisoformat(str(d)[:10])))
+        except ValueError:
+            continue
+    return out
 
 
 def pay_day(act: Optional[dt.date], dd: Optional[dt.date], base: float, landed) -> Optional[dt.date]:
@@ -147,6 +163,7 @@ def compute(cols, rows: Sequence, today: dt.date, rates: Optional[dict] = None, 
     g = lambda r, i: _c(cols, r, i) if i is not None else ""   # noqa: E731
     dead_word = lambda s: any(w in s.lower() for w in ("disconnect", "cancel")) and "pending" not in s.lower()   # noqa: E731
     counts = tier_counts(cols, logins, rates, double_days)
+    floor = floor_weeks_of(double_days or rates["rep_tier"].get("double_days") or [])   # tier_counts' own days
     dnq = rep_dnq.weeks(cols, logins)
     closed = collections.Counter(_parse_date(g(r, i_dd)) for r in rows)
     landed = {d for d, n in closed.items() if d is not None and n >= LANDED}
@@ -171,7 +188,8 @@ def compute(cols, rows: Sequence, today: dt.date, rates: Optional[dict] = None, 
         if port:
             plan = LR.addon_of(rec["package"], rates)
             nu = float(rates["addons"].get("next_up", 15)) if RX.has_next_up(rec) else 0.0
-            tier = tier_dollars(g(r, i_tier), g(login, i_rep), sold, counts, rates, dnq)
+            tier = tier_dollars(g(r, i_tier), g(login, i_rep), sold, counts, rates, dnq,
+                                floor if dd is None else ())        # unpaid: a lagging stamp can't undercount a double day
             oof = str(rec["if_oof"]).strip().upper() != "IF"
             bundle = float(rates["addons"].get("oof_bundle_with_internet_air", 25)) if oof and g(r, i_spm) in with_air else 0.0
         where = "open"

@@ -154,6 +154,38 @@ class Reps(unittest.TestCase):
         self.assertEqual(posted([line(spm="S1"), line(spm="S1", act="12/8/26")], protect=pr), 213 + 15)
 
 
+class DoubleTierFloor(unittest.TestCase):
+    """Carlos 12/17: "Tableau may not reflect it right away early in the morning, but any sales made today was
+    technically double tiers" -- in a week holding a double-tier day, a stamp SCI has not caught up on never
+    undercounts a line no deposit has paid yet."""
+    WED = dt.date(2026, 12, 9)                         # the double day, in the week of 12/7 - 12/13
+
+    def test_tier_dollars(self):
+        mon = LR.tier_week(self.WED)
+        counts = {("Rep One", mon): 5}                  # 3 orders + 1 on the double day = 5: Tier 2, $50
+        fw = LOG.floor_weeks_of(["2026-12-09"])
+        self.assertEqual(fw, {mon})
+        self.assertEqual(LOG.tier_dollars("30", "Rep One", self.WED, counts, RATES, floor_weeks=fw), 50.0)
+        self.assertEqual(LOG.tier_dollars("30", "Rep One", self.WED, counts, RATES), 30.0)          # no double day: SCI's
+        self.assertEqual(LOG.tier_dollars("110", "Rep One", self.WED, counts, RATES, floor_weeks=fw), 110.0)   # never lowered
+        self.assertEqual(LOG.tier_dollars("DNQ", "Rep One", self.WED, counts, RATES, floor_weeks=fw), 0.0)
+        self.assertEqual(LOG.tier_dollars("30", "Rep One", self.WED, counts, RATES,
+                                          dnq={("Rep One", mon): "churn"}, floor_weeks=fw), 30.0)
+        self.assertEqual(LOG.tier_dollars("", "Rep One", self.WED, counts, RATES, floor_weeks=fw), 50.0)
+        self.assertEqual(LOG.floor_weeks_of(["not a day", "2026-12-17"]), {dt.date(2026, 12, 14)})
+
+    def test_only_lines_no_deposit_has_paid(self):
+        def rows(dd=""):
+            out = [line(spm="S%d" % i, sold="12/8/2026", act="12/9/26", tier="30", dd=dd) for i in range(3)]
+            return out + [line(spm="S3", sold="12/9/2026", act="12/9/26", tier="30", dd=dd)]
+
+        def this_week(rs, days):
+            return LOG.compute(COLS, rs, THU, rates=RATES, double_days=days)["tables"]["this"]["totals"]["posted"]
+        self.assertEqual(this_week(rows(), []), 4 * (213 + 30))                    # SCI's stamp
+        self.assertEqual(this_week(rows(), ["2026-12-09"]), 4 * (213 + 50))        # 3 + 2 = 5 orders: Tier 2
+        self.assertEqual(this_week(rows(dd="12/13/26"), ["2026-12-09"]), 4 * (213 + 30))   # paid: what the deposit paid
+
+
 class Deposit(unittest.TestCase):
     def test_parts(self):
         hdr = ["Week Ending", "Rep Name", "Total $ to ICD", "Campaign", "Product", "Commission Type", "Category"]

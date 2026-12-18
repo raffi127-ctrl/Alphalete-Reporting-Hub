@@ -472,7 +472,11 @@ def line_tier_rates(cols, rows: Sequence, log=print, dbl=None, dnq=()) -> Dict[t
     count in the Mon-Sun week its order is in (tier_weeks: the revenue
     board's counter, a double-tier day twice), or DNQ when (login, that
     Monday) is in `dnq` (rep_dnq.weeks). Paid when the line activates, so a
-    pending line carries what it will earn."""
+    pending line carries what it will earn. In a week that holds a double-tier
+    day, a stamp on a line no deposit has paid yet never goes below our own
+    count (Carlos 12/17: "Tableau may not reflect it right away ... any sales
+    made today was technically double tiers"; log_revenue.tier_dollars)."""
+    from automations.nds_metrics import log_revenue
     from automations.nds_metrics import revenue_extras as RX
     from automations.nds_metrics import rep_dnq
     from automations.nds_metrics.run import _c, _parse_date, tier_bands
@@ -480,6 +484,7 @@ def line_tier_rates(cols, rows: Sequence, log=print, dbl=None, dnq=()) -> Dict[t
     i_od = cols.need("order date", "sp.order date (copy)", "sp.order date", "order date")
     i_rep, i_tn = cols.need("rep", "rep"), cols.find("spe.tn")
     i_spm, i_t = cols.find("sp.spm number", "spm number"), cols.find("rep tier bonus status")
+    i_dd = cols.find("cl.dd date")
     g = lambda r, i: _c(cols, r, i) if i is not None else ""
     ports = []
     for r in rows:
@@ -492,7 +497,10 @@ def line_tier_rates(cols, rows: Sequence, log=print, dbl=None, dnq=()) -> Dict[t
         ports.append((r, rep_dnq.sale_week(od) + dt.timedelta(days=6)))   # keyed by week ending
     if not ports:
         return {}
+    if dbl is None:
+        dbl = double_days(log=log)
     tiers = tier_weeks(cols, rows, sorted({we for _r, we in ports}), log=log, dbl=dbl)
+    floor = {mon + dt.timedelta(days=6) for mon in log_revenue.floor_weeks_of(dbl)}   # week endings
     bands = tier_bands()
     out: Dict[tuple, float] = {}
     for r, we in ports:
@@ -500,11 +508,15 @@ def line_tier_rates(cols, rows: Sequence, log=print, dbl=None, dnq=()) -> Dict[t
         if rep_dnq.is_dnq(stamp) or (g(r, i_rep), we - dt.timedelta(days=6)) in dnq:
             rate = rep_dnq.DNQ
         else:
+            n = tiers.get(we, {}).get(g(r, i_rep), (0, 0))[0]
+            ours = max([float(b) for thr, b in bands if n >= thr] or [0.0])
             try:
                 rate = float(stamp)
             except ValueError:
-                n = tiers.get(we, {}).get(g(r, i_rep), (0, 0))[0]
-                rate = max([float(b) for thr, b in bands if n >= thr] or [0.0])
+                rate = ours
+            else:
+                if we in floor and not g(r, i_dd).strip():
+                    rate = max(rate, ours)          # a double-tier week, not paid yet
         out[line_key(g(r, i_spm), g(r, i_tn))] = rate
     return out
 
