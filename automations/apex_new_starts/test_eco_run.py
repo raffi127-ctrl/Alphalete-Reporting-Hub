@@ -1389,3 +1389,32 @@ def test_a_run_that_hits_the_ceiling_still_says_what_it_did():
             for k in a.keys if isinstance(k, ast.Constant)}
     assert "log_tail" in keys, (
         "the ceiling answers without the log: %s" % sorted(keys))
+
+
+def test_a_packet_that_contradicts_itself_about_a_surname_is_held():
+    """'The packet wins' cannot settle a packet that disagrees with itself.
+
+    One of the 12/14 week signed an I-9 whose Last Name box reads 'Name' --
+    the field's own label typed into it -- while the W-4 on the same packet
+    carries her real surname. The packet-vs-AppStream rule would have typed
+    'Name' onto a payroll record.
+    """
+    from automations.apex_new_starts import eco_run as ER
+
+    class _H:
+        def __init__(self, vals):
+            self.values = dict(vals)
+
+    torn = ER._packet_contradicts_itself(_H({"last": "Name",
+                                             "w4_last": "Heinz"}))
+    assert torn, "a surname the packet gives two ways must hold the person"
+    assert "I-9" in torn and "W-4" in torn, torn
+
+    # and it fires on nothing else
+    assert ER._packet_contradicts_itself(
+        _H({"last": "Heinz", "w4_last": "heinz"})) == ""
+    assert ER._packet_contradicts_itself(
+        _H({"last": "McCrobie", "w4_last": "Mccrobie"})) == ""
+    assert ER._packet_contradicts_itself(_H({"last": "Heinz"})) == ""
+    assert ER._packet_contradicts_itself(_H({"w4_last": "Heinz"})) == ""
+    assert ER._packet_contradicts_itself(None) == ""

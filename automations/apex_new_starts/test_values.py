@@ -55,3 +55,15 @@ def test_a_city_named_after_a_state_is_not_read_as_one():
                 city="Washington") == "DC"
     assert _ask("Buffalo New York 14201", "Doe", zip_="14201", last="Doe",
                 city="Buffalo") == "NEW YORK"
+
+
+def test_a_box_with_no_zip_proves_itself_on_the_city():
+    # Some write only "Dallas tx" in that box. With no ZIP to check, the city
+    # is the only other thing on the line, so that must match instead -- the
+    # box still has to agree with something the I-9 already said.
+    assert _ask("Dallas tx", "Kamara", zip_="75212", last="Kamara",
+                city="Dallas") == "TX"
+    assert _ask("Dallas tx", "Kamara", zip_="75212", last="Kamara",
+                city="Houston") == ""
+    assert _ask("Dallas", "Kamara", zip_="75212", last="Kamara",
+                city="Dallas") == ""

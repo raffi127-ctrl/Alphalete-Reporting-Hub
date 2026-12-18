@@ -50,11 +50,22 @@ def _state_from_w4(hire, v: dict) -> str:
     if not raw:
         return ""
 
-    # GUARD 1: the ZIP. Five digits in this box must be the five the I-9 gave.
+    # GUARD 1: the ZIP, or the CITY when the box carries no ZIP at all.
+    # Some write only "Dallas tx" in it. A box with a ZIP must match the
+    # I-9's; a box with none has to prove it is this person's line some other
+    # way, and the city is the only other thing on it -- so that must match
+    # instead. Either way the box has to agree with something the I-9 already
+    # said, which is what keeps the employer's address out.
     want_zip = re.sub(r"\D", "", str(v.get("zip") or ""))[:5]
     zips = re.findall(r"\b(\d{5})(?:-\d{4})?\b", raw)
-    if not want_zip or want_zip not in zips:
-        return ""
+    if zips:
+        if not want_zip or want_zip not in zips:
+            return ""
+    else:
+        want_city = re.sub(r"[^a-z]", "", str(v.get("city") or "").lower())
+        in_box = re.sub(r"[^a-z]", "", raw.lower())
+        if not want_city or want_city not in in_box:
+            return ""
 
     # GUARD 2: the surname. The W-4 page's own last name must be the I-9's.
     want_last = re.sub(r"[^a-z]", "",

@@ -151,6 +151,35 @@ def starters(rows: List[Dict], day: Optional[dt.date] = None) -> List[Starter]:
     return out
 
 
+def _packet_contradicts_itself(hire) -> str:
+    """"" unless the packet's own two pages disagree about the surname.
+
+    "THE PACKET WINS" (see `_name_disagreement`) settles packet-vs-AppStream.
+    It cannot settle a packet that contradicts ITSELF, because then nobody can
+    say which page is "the packet". One of the 12/14 week signed an I-9 whose
+    Last Name box reads 'Name' -- the field's own label typed into it -- while
+    the W-4 on the same packet says her real surname. Letting the packet win
+    there puts 'Name' on a payroll record, under a name no one would query
+    until payday.
+
+    So this HOLDS, where a disagreement with AppStream only reports. It fires
+    on nothing else: the two pages agree for everybody else in that week, and
+    a packet missing either name is left to the checks that already cover it.
+    """
+    import re as _re
+    if hire is None:
+        return ""
+    fold = lambda t: _re.sub(r"[^a-z]", "", str(t or "").lower())  # noqa: E731
+    i9 = fold(hire.values.get("last"))
+    w4 = fold(hire.values.get("w4_last"))
+    if not i9 or not w4 or i9 == w4:
+        return ""
+    return ("the packet disagrees with itself about this surname — the I-9 "
+            "says %r and the W-4 says %r, so neither can be typed until "
+            "somebody says which is right"
+            % (hire.values.get("last"), hire.values.get("w4_last")))
+
+
 def _name_disagreement(person, hire) -> str:
     """"" when the packet and AppStream agree about this person's name.
 
@@ -224,6 +253,10 @@ def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
         # Nothing guesses which spelling is right -- a nickname, a married
         # name and a typo all look the same from here. It holds, and says
         # what each source claims.
+        torn = _packet_contradicts_itself(hire)
+        if torn:
+            blocked.append({"name": p.name, "why": torn})
+            continue
         said = _name_disagreement(p, hire)
 
         # PASSED ONLY WHEN THERE IS SOMETHING TO PASS. `apex_values` reads
