@@ -148,9 +148,65 @@ class CountTest(unittest.TestCase):
 
 
 class SafeTest(unittest.TestCase):
-    def test_off_until_eve_says_so(self):
-        self.assertFalse(up.LIVE)
-        self.assertEqual(up.tick(D(2026, 12, 16)), 0)
+    def test_night_hours(self):
+        at = lambda d, h, m=0: up.night_of(dt.datetime(2026, 12, d, h, m, tzinfo=fathom.CT))
+        self.assertIsNone(at(18, 18, 59))
+        self.assertEqual(at(18, 19), D(2026, 12, 18))
+        self.assertEqual(at(19, 2, 29), D(2026, 12, 18))      # Friday's night, Saturday's clock
+        self.assertIsNone(at(19, 2, 30))
+        self.assertIsNone(at(19, 20))                         # Saturday
+        self.assertIsNone(at(21, 1))                          # Sunday's night
+
+    def test_no_backlog_and_no_weekend(self):
+        self.assertEqual(up.night_days(D(2026, 12, 18)), [D(2026, 12, 18)])
+        self.assertEqual(up.night_days(D(2026, 12, 21)), [D(2026, 12, 21), D(2026, 12, 18)])
+
+    def test_grades_survive_the_trip(self):
+        at = dt.datetime(2026, 12, 18, 9, 45, tzinfo=fathom.CT)
+        sent = {D(2026, 12, 18): {"Ana": [({"recording_id": "upload-k", "scheduled_ct": at}, {"s": 1}, ""),
+                                          ({"recording_id": "upload-j", "scheduled_ct": ""}, None, "short")]}}
+        self.assertEqual(up._unpack(up._pack(D(2026, 12, 18), sent)), sent)
+
+    def test_posted_once_and_only_after_the_days_own_post(self):
+        from unittest import mock
+        from automations.first_round_scorecards import board, drive_auth, run
+        day = D(2026, 12, 18)
+        svc = mock.MagicMock()
+        svc.files().list().execute.return_value = {"files": [{"id": "f1", "name": "2026-12-18.json"}]}
+        svc.files().get_media().execute.return_value = up._pack(
+            day, {day: {"Ana": [({"recording_id": "upload-k"}, {"s": 1}, "")]}}).encode()
+        book = {"_days_done": []}
+        with mock.patch.object(drive_auth, "service", return_value=svc), \
+                mock.patch.object(up, "_handoff", return_value="h"), \
+                mock.patch.object(run, "_ledger", side_effect=lambda: book), \
+                mock.patch.object(run, "_save", side_effect=book.update), \
+                mock.patch.object(board, "update"), \
+                mock.patch.object(run, "post", side_effect=[1, 0]) as post:
+            up.post_ready(day)
+            self.assertEqual(post.call_count, 0)              # Fathom's post isn't out yet
+            book["_days_done"] = [day.isoformat()]
+            up.post_ready(day)                                # failed: tried again
+            up.post_ready(day)
+            up.post_ready(day)
+        self.assertEqual(post.call_count, 2)
+
+    def test_night_runs_once_and_never_resends(self):
+        from unittest import mock
+        from automations.first_round_scorecards import doc, drive_auth
+        day, saved = D(2026, 12, 18), {}
+        now = dt.datetime(2026, 12, 18, 19, 5, tzinfo=fathom.CT)
+        note = {"files": 1, "closed": [], "fathom": [], "skipped": [], "failed": [], "later": [],
+                "minutes": 10, "took": 3}
+        rows = {day: {"Ana": [({"recording_id": "upload-k"}, {"s": 1}, "")]}}
+        with mock.patch.object(up, "build", return_value=(rows, note)) as build, \
+                mock.patch.object(drive_auth, "service"), mock.patch.object(doc, "_folder"), \
+                mock.patch.object(up, "_cache", side_effect=lambda k: saved.get(k, {})), \
+                mock.patch.object(up, "_keep", side_effect=saved.__setitem__):
+            self.assertEqual(up.night(now), 0)
+            self.assertEqual(up.night(now + dt.timedelta(hours=1)), 0)
+            self.assertEqual(build.call_count, 1)
+            up.night(now + dt.timedelta(days=3))
+        self.assertEqual(build.call_args.kwargs["skip"], {"upload-k"})
 
     def test_whatsapp_notes_are_small(self):
         got = zoom_local.pick_audio([{"name": "a.ogg", "size": "900000"},

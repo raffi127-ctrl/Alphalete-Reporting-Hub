@@ -21166,6 +21166,28 @@
    "timeout_minutes": 20,
    "verify": null
   },
+  "install_first_round_uploaded_agent": {
+   "on_scheduler": false,
+   "_note": "One-shot installer for com.alphalete.first-round-uploaded on LUCY 3: 7 PM - 2:30 AM CT she hears and grades the 1st rounds uploaded without Fathom and leaves the grades in Drive; Lucy 1's first-round-scorecards tick posts them in the day's thread (Megan 2026-12-17, Eve 2026-12-18). Off switch: LIVE in first_round_scorecards/uploaded.py. Run after `lucy update`.",
+   "machine": "Lucy 3",
+   "display_name": "Install 1st Round uploaded recordings agent (Lucy 3, nightly)",
+   "source_type": "none",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "first-round-uploaded"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 15
+  },
   "install_first_round_scorecards_agent": {
    "on_scheduler": false,
    "_note": "One-shot installer for com.alphalete.first-round-scorecards — see first_round_scorecards. Run `lucy rerun install_first_round_scorecards_agent` after `lucy update`.",

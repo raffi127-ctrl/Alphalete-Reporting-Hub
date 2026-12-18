@@ -15,7 +15,12 @@ The same file uploaded twice is graded once: its id here is Drive's md5.
 Transcripts and grades are kept in output/first_round_scorecards/uploaded/, so
 a second run pays for nothing again.
 
-LIVE is False until Eve OKs the sample: tick() does nothing.
+Live since 2026-12-18 (Eve), in two halves, because hearing a day takes hours
+and Lucy 1 is the busy one:
+    Lucy 3  night()       deploy/first_round_uploaded.sh, 7 PM CT: hears and grades,
+                          leaves the grades in Drive
+    Lucy 1  post_ready()  on run.py's own tick: puts them in the day's thread
+LIVE = False turns both off.
 
     python -m automations.first_round_scorecards.uploaded --date 2026-12-16 --list   # files only, no AI
     python -m automations.first_round_scorecards.uploaded --date 2026-12-16 --post   # sample, Eve's DM
@@ -40,7 +45,10 @@ from typing import Dict, List, Optional, Tuple
 
 from automations.first_round_scorecards import fathom, uploads, zoom_local
 
-LIVE = False                     # the nightly tick; on only with Eve's OK to the sample
+LIVE = True                      # Eve, 2026-12-18: "prendamoslo directamente"
+START = dt.date(2026, 12, 18)    # the first day graded: no backlog
+NIGHT_FROM, NIGHT_UNTIL = dt.time(19, 0), dt.time(2, 30)   # CT; Lucy 3's 4 AM run comes after
+HANDOFF = "Lucy - uploaded 1st round grades"
 LOOKBACK_DAYS = 3                # live: uploads come in the same night or the next day
 CACHE = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "uploaded"
 FIELDS = "id,name,mimeType,size,createdTime,modifiedTime,md5Checksum"
@@ -344,7 +352,7 @@ def _grade(f: Dict, m: Dict, heard: Dict):
     return res, ""
 
 
-def build(days: List[dt.date], *, who=(), skip=()) -> Tuple[Dict[dt.date, Dict[str, List]], Dict]:
+def build(days: List[dt.date], *, who=(), skip=(), stop_at=None) -> Tuple[Dict[dt.date, Dict[str, List]], Dict]:
     """({day: {interviewer: [(meeting, result, why not)]}}, what happened)."""
     from automations.first_round_scorecards import names, run
     from automations.shared import pkg
@@ -353,7 +361,7 @@ def build(days: List[dt.date], *, who=(), skip=()) -> Tuple[Dict[dt.date, Dict[s
     files = [f for f in files if "upload-" + f["key"] not in skip]
     files.sort(key=lambda f: (f["who"], f["day"], f["modifiedTime"], zoom_local._natural(f["name"])))
     note: Dict = {"files": len(files), "closed": closed, "fathom": [], "skipped": [],
-                  "failed": [], "minutes": 0.0, "took": 0}
+                  "failed": [], "later": [], "minutes": 0.0, "took": 0}
     print(f"{len(files)} uploaded recording(s); {len(closed)} link(s) that don't open")
     if not files:
         return {}, note
@@ -365,6 +373,8 @@ def build(days: List[dt.date], *, who=(), skip=()) -> Tuple[Dict[dt.date, Dict[s
     def one(pair):
         i, f = pair
         tag = f"{f['who']} {f['day']:%m/%d} {f['name']}"
+        if stop_at and time.time() >= stop_at:
+            return f, {}, None, None, "later"
         try:
             heard = listen(f, compare[f["day"]])
             if heard.get("skip"):
@@ -385,7 +395,8 @@ def build(days: List[dt.date], *, who=(), skip=()) -> Tuple[Dict[dt.date, Dict[s
             if why is None:
                 note["failed"].append(f"{f['who']} {f['name']}")
             elif m is None:
-                key = "fathom" if why.startswith("Fathom") else "skipped"
+                key = "later" if why == "later" else \
+                    "fathom" if why.startswith("Fathom") else "skipped"
                 note[key].append(f"{f['who']} {f['name']} ({why})")
             else:
                 name = tracker.display(tracker._known(f["who"])) if tracker else f["who"]
@@ -408,6 +419,7 @@ def report(day: dt.date, graded: Dict[str, List], note: Dict) -> str:
            f"• {n} graded, {len(graded)} interviewers (next thread)",
            f"• {len(note['fathom'])} skipped: Fathom recorded them too"]
     for label, key in (("not gradable", "skipped"), ("failed", "failed"),
+                       ("left for the next night", "later"),
                        ("links Lucy can't open", "closed")):
         if note[key]:
             more = f" and {len(note[key]) - 8} more" if len(note[key]) > 8 else ""
@@ -533,29 +545,115 @@ def speed_test(day: dt.date, who=()) -> Tuple[str, int]:
     return "\n".join(out), len(failed)
 
 
-def tick(today: dt.date) -> int:
-    """Live: the uploads of the last days whose scorecards are already posted go
-    into those same threads (run.post adds only what its ledger doesn't have and
-    swaps the person's PDF for one with the whole day)."""
+# ---- live: Lucy 3 grades at night, Lucy 1 posts ---------------------------------
+def night_of(now: dt.datetime) -> Optional[dt.date]:
+    """The weekday whose night this is (7 PM to 2:30 AM CT), or None."""
+    if now.time() >= NIGHT_FROM:
+        day = now.date()
+    elif now.time() < NIGHT_UNTIL:
+        day = now.date() - dt.timedelta(days=1)
+    else:
+        return None
+    return day if day.weekday() < 5 else None
+
+
+def night_days(night: dt.date) -> List[dt.date]:
+    """The days a night grades: its own and the few before (late uploads),
+    weekdays only and never before START (no backlog on the first night)."""
+    back = (night - dt.timedelta(days=k) for k in range(LOOKBACK_DAYS + 1))
+    return [d for d in back if d.weekday() < 5 and d >= START]
+
+
+def _pack(night: dt.date, graded: Dict[dt.date, Dict[str, List]]) -> str:
+    return json.dumps({"night": night.isoformat(), "days": {
+        d.isoformat(): {n: [[dict(m, scheduled_ct=m["scheduled_ct"].isoformat())
+                             if isinstance(m.get("scheduled_ct"), dt.datetime) else m, r, why]
+                            for m, r, why in rows] for n, rows in by.items()}
+        for d, by in graded.items()}})
+
+
+def _unpack(text: str) -> Dict[dt.date, Dict[str, List]]:
+    out: Dict[dt.date, Dict[str, List]] = {}
+    for d, by in json.loads(text)["days"].items():
+        for name, rows in by.items():
+            for m, r, why in rows:
+                if m.get("scheduled_ct"):
+                    m["scheduled_ct"] = dt.datetime.fromisoformat(m["scheduled_ct"])
+                out.setdefault(dt.date.fromisoformat(d), {}).setdefault(name, []).append((m, r, why))
+    return out
+
+
+def _handoff(svc) -> str:
+    """The Drive folder the grades travel through. Private to Lucy's Drive, and
+    NOT inside the audit folder: board.py reads every folder there as a person."""
+    from automations.first_round_scorecards import doc
+    return doc._folder(svc, HANDOFF, "root")
+
+
+def night(now: dt.datetime) -> int:
+    """Lucy 3, every 30 min: once a night, grade the new uploads and leave the
+    grades in Drive for Lucy 1. Posts nothing. Whatever is left at 2:30 AM, or
+    failed, is done the next night (transcripts are kept)."""
+    which = night_of(now)
+    if not LIVE or which is None or which < START:
+        return 0
+    state = _cache("_night")
+    if state.get("done") == which.isoformat():
+        return 0
+    sent = set(state.get("sent") or [])
+    end = dt.datetime.combine(which + dt.timedelta(days=1), NIGHT_UNTIL, tzinfo=fathom.CT)
+    days = night_days(which)
+    graded, note = build(days, skip=sent, stop_at=end.timestamp())
+    graded = {d: by for d, by in graded.items() if d in days}
+    print(report(which, {n: rows for by in graded.values() for n, rows in by.items()}, note))
+    if graded:
+        import io
+        from googleapiclient.http import MediaIoBaseUpload
+        from automations.first_round_scorecards import drive_auth
+        svc = drive_auth.service()
+        svc.files().create(body={"name": f"{which.isoformat()}.json", "parents": [_handoff(svc)]},
+                           media_body=MediaIoBaseUpload(io.BytesIO(_pack(which, graded).encode("utf-8")),
+                                                        mimetype="application/json"),
+                           fields="id").execute()
+    sent |= {m["recording_id"] for by in graded.values() for rows in by.values() for m, _, _ in rows}
+    _keep("_night", {"done": which.isoformat(), "sent": sorted(sent)[-3000:]})
+    return 1 if note["failed"] else 0
+
+
+def post_ready(today: dt.date) -> int:
+    """Lucy 1, on the scorecards' own tick: grades Lucy 3 left go into each
+    day's thread (run.post adds only what its ledger doesn't have and swaps the
+    person's PDF for one with the whole day). Nothing is heard or graded here."""
     if not LIVE:
         return 0
-    from automations.first_round_scorecards import board, run
-    done = run._ledger()
-    days = [d for d in (today - dt.timedelta(days=k) for k in range(LOOKBACK_DAYS + 1))
-            if d.isoformat() in done.get("_days_done", [])]
-    if not days:
-        return 0
-    graded, note = build(days, skip=set(done))
-    rc = 1 if note["failed"] else 0
-    for day in sorted(set(graded) & set(days)):
-        rc = run.post(day, graded[day], preview=False) or rc
-        board.update(day)
-    return rc
+    from automations.first_round_scorecards import board, drive_auth, run
+    svc = drive_auth.service()
+    files = svc.files().list(q=f"'{_handoff(svc)}' in parents and trashed = false",
+                             fields="files(id,name)", orderBy="name desc", pageSize=10).execute()["files"]
+    worst = 0
+    for f in sorted(files, key=lambda x: x["name"]):
+        if f["id"] in run._ledger().get("_uploads_posted", []):
+            continue
+        graded = _unpack(svc.files().get_media(fileId=f["id"]).execute().decode("utf-8"))
+        if today in graded and today.isoformat() not in run._ledger().get("_days_done", []):
+            continue                    # tonight's Fathom post opens the thread first
+        rc = 0
+        for day in sorted(graded):
+            print(f"uploaded recordings, {day}: {sum(map(len, graded[day].values()))}")
+            rc = run.post(day, graded[day], preview=False) or rc
+            board.update(day)
+        worst = rc or worst
+        if not rc:
+            data = run._ledger()
+            data["_uploads_posted"] = (data.get("_uploads_posted", []) + [f["id"]])[-60:]
+            run._save(data)
+    return worst
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="first_round_scorecards.uploaded")
-    ap.add_argument("--date", required=True, help="YYYY-MM-DD")
+    ap.add_argument("--date", help="YYYY-MM-DD")
+    ap.add_argument("--night", action="store_true", help="Lucy 3's scheduled tick (see night)")
     ap.add_argument("--who", action="append", default=[], help="only this interviewer (repeatable)")
     ap.add_argument("--list", action="store_true", help="the files found, nothing transcribed")
     ap.add_argument("--post", action="store_true", help="send the sample to Eve's DM")
@@ -564,6 +662,10 @@ def main(argv=None) -> int:
     ap.add_argument("--speed-test", action="store_true",
                     help="re-hear what this machine already graded on the graphics chip and compare")
     a = ap.parse_args(argv)
+    if a.night:
+        return night(dt.datetime.now(dt.timezone.utc).astimezone(fathom.CT))
+    if not a.date:
+        ap.error("--date is needed")
     day = dt.date.fromisoformat(a.date)
     if a.list:
         files, closed = find([day], a.who)

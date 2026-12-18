@@ -1037,6 +1037,14 @@ def main(argv=None) -> int:
             heal_lists(now.date())
         except Exception as exc:  # noqa: BLE001
             print(f"NAME LIST CHECK FAILED {type(exc).__name__}: {exc}")
+    if args.due and args.post:
+        # the recordings Fathom doesn't have, graded overnight on Lucy 3
+        # (Megan 12/17): into the thread of the day they're from
+        from automations.first_round_scorecards import uploaded
+        try:
+            uploaded.post_ready(now.date())
+        except Exception as exc:  # noqa: BLE001
+            print(f"UPLOADED RECORDINGS FAILED {type(exc).__name__}: {exc}")
     if args.due and not due(now):
         if args.post and now.time() >= POST_AFTER:
             # the day is posted: her PDF also goes under the New Script
