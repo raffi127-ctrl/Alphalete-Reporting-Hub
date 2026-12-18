@@ -115,7 +115,7 @@ def _facebook(token: str, page_id: str) -> dict | None:
 def _feedback(company, ig: dict | None, fb: dict | None) -> str:
     try:
         import anthropic, json
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
         data = {"instagram": ig, "facebook": fb}
         resp = client.messages.create(
             model="claude-opus-4-8", max_tokens=400,

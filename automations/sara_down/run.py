@@ -416,7 +416,7 @@ def _polish(text: str) -> str:
     try:
         import anthropic
         from automations.brand_audit import credentials
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
         resp = client.messages.create(
             model=_POLISH_MODEL, max_tokens=600, system=_POLISH_SYSTEM,
             messages=[{"role": "user", "content": raw}],

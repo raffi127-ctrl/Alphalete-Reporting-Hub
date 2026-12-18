@@ -271,7 +271,7 @@ def draft_reply(review: dict, company_name: str, feedback: str = "",
     """Draft the business's public reply to one review. Positive and critical
     reviews get DIFFERENT voices (see _positive_system / _negative_system)."""
     import anthropic
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     stars = review.get("rating")
     cut = AUTO_POST_MIN_STARS if min_stars is None else min_stars
     negative = isinstance(stars, (int, float)) and stars < cut

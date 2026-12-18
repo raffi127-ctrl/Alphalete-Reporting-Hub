@@ -360,8 +360,7 @@ def _claude(img, text: str, schema: dict) -> dict:
     img.save(buf, format="PNG")
     # Short leash, because the posts wait on this. Streamed, so it is how long
     # Claude may go SILENT, not how long a whole answer may take.
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key(),
-                                 timeout=90, max_retries=1)
+    client = credentials.anthropic_client(timeout=90, max_retries=1)
     ask = dict(
         model=MODEL, max_tokens=MAX_TOKENS,
         output_config={"format": {"type": "json_schema", "schema": schema}},

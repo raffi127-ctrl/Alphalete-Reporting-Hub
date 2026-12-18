@@ -3390,7 +3390,7 @@ def _ocr_phone(pg, who="") -> tuple:
         import anthropic
         from automations.brand_audit import credentials as _creds
         png = pg.screenshot(full_page=False)
-        client = anthropic.Anthropic(api_key=_creds.anthropic_api_key())
+        client = _creds.anthropic_client()
         msg = client.messages.create(
             model="claude-haiku-4-5-20251001", max_tokens=200,
             messages=[{"role": "user", "content": [

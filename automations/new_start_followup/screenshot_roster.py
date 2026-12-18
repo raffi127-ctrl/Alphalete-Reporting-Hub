@@ -271,7 +271,7 @@ def extract_rows(image_path) -> List[dict]:
     """[{'interviewer','name','last_name'}, ...] read off the screenshot via Claude."""
     import anthropic
     content = [_image_block(image_path), {"type": "text", "text": _PROMPT}]
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     resp = client.messages.create(
         model=MODEL, max_tokens=8000,
         output_config={"format": {"type": "json_schema", "schema": _SCHEMA}},

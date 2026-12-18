@@ -101,7 +101,7 @@ def extract_rows(image_path: str | Path) -> list[dict]:
         ) from e
 
     content = [_image_block(image_path), {"type": "text", "text": _PROMPT}]
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     resp = client.messages.create(
         model=MODEL,
         max_tokens=4000,

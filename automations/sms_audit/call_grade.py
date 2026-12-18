@@ -163,7 +163,7 @@ def grade(transcript: str, client=None, model: str = MODEL) -> Dict:
     import anthropic
     if client is None:
         from automations.brand_audit import credentials
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
     body = {"output_config": {"format": {"type": "json_schema",
                                          "schema": SCHEMA}}}
     messages = [{"role": "user", "content":

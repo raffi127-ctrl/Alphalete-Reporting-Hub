@@ -102,7 +102,7 @@ def _api_client():
     from automations.shared.pkg import ensure
     anthropic = ensure("anthropic")
     from automations.brand_audit import credentials
-    return anthropic, anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    return anthropic, credentials.anthropic_client()
 
 
 def _shrink(ctype: str, data: bytes) -> Tuple[str, bytes]:

@@ -220,7 +220,7 @@ def intent(question_text: str, rec) -> dict:
     people = known_people(rec)
     cleaned = MENTION_RE.sub("", question_text).strip()
     try:
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
         resp = client.messages.create(
             model=MODEL, max_tokens=300, system=_INTENT_SYSTEM,
             output_config={"format": {"type": "json_schema",
@@ -326,7 +326,7 @@ def answer(question_text: str, rec) -> str:
     import anthropic
     from automations.brand_audit import credentials
 
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     # Mentions are opaque ids in the raw text and read as noise to the model.
     cleaned = MENTION_RE.sub("", question_text).strip()
     resp = client.messages.create(

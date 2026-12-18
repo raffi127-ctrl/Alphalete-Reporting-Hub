@@ -146,7 +146,7 @@ def review(company) -> dict:
         "energetic, and on-brand with the Instagram. Be specific, not vague.")})
 
     import anthropic
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     resp = client.messages.create(
         model=MODEL, max_tokens=2500,
         output_config={"format": {"type": "json_schema", "schema": _SCHEMA}},

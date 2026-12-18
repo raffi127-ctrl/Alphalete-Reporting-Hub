@@ -110,7 +110,7 @@ def generate_draft(company, results: dict, *, custom_topic: str = "") -> dict:
     """Return {type, title, body}. Raises on API failure (caller decides)."""
     import anthropic
     ctype = pick_content_type(results, custom_topic=custom_topic)
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     resp = client.messages.create(
         model=MODEL,
         max_tokens=1024,

@@ -92,7 +92,7 @@ def collect(company) -> CollectorResult:
     )
     try:
         import anthropic
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
         resp = client.messages.create(
             model=MODEL,
             max_tokens=1024,

@@ -106,7 +106,7 @@ def extract(text: str = "", images: Optional[List[Tuple[bytes, str]]] = None,
     import anthropic
     if client is None:
         from automations.brand_audit import credentials
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
     content = []
     for data, media in images or []:
         content.append({"type": "image", "source": {

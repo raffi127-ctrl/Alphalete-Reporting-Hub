@@ -98,7 +98,7 @@ def _ask(img_bytes: bytes, media_type: str, size: Tuple[int, int],
     import anthropic
     if client is None:
         from automations.brand_audit import credentials
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
     w, h = size
     # 16000, not 4000 (9/30): a crowded Zoom grid in Nii's 9/18 shots ran
     # out of room twice ("model stopped: max_tokens") and the day never posted.

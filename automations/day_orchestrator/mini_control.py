@@ -6015,7 +6015,9 @@ _CRED_FILES_MERGE = {
 # Keys pushed for a file-key that shares a file with other secrets: push_cred_file
 # sends ONLY these fields, never the whole file.
 _CRED_PUSH_FIELDS = {
-    "brand-audit-anthropic": ("anthropic_api_key",),
+    # + the plan-credit keys (Megan, 2026-12-18): tried before the main key,
+    # see automations/brand_audit/anthropic_credit.py.
+    "brand-audit-anthropic": ("anthropic_api_key", "anthropic_credit_keys"),
 }
 
 

@@ -57,7 +57,7 @@ Field guide:
 def _ask(facts: Dict, answers: Dict) -> Dict:
     import anthropic
     from automations.brand_audit import credentials
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     user = json.dumps({"business_name": facts["name"], "city": facts["city"], "state": facts["state"],
                        "areas_served": facts["areas"], "what_they_sell": facts["sells"],
                        "brand": facts["brand"], "sells_to_businesses": facts["b2b"],

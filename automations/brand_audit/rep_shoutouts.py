@@ -148,7 +148,7 @@ def extract_reps(review: dict) -> list[str]:
     if not text:
         return []
     import anthropic
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     author = (review.get("author") or "").strip()
     system = (
         "You read a positive Google review of Alphalete Marketing, a direct "

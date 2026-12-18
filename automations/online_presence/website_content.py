@@ -122,7 +122,7 @@ def _facts(p) -> str:
 def _ask(p, got: List[Dict]) -> List[Dict]:
     import anthropic
     from automations.brand_audit import credentials
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     body = "\n\n".join(f"=== PAGE: {x['url']} ===\n{x['text']}" for x in got)
     resp = client.messages.create(
         model=MODEL, max_tokens=3000, system=_SYSTEM,

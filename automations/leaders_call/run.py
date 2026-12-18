@@ -1479,7 +1479,7 @@ def _polish_note(raw: str) -> str:
     try:
         from automations.brand_audit import credentials
         import anthropic
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
         resp = client.messages.create(model=_NOTE_MODEL, max_tokens=120, system=_NOTE_SYS,
                                        messages=[{"role": "user", "content": raw}])
         out = next((b.text for b in resp.content if getattr(b, "type", "") == "text"), "").strip()

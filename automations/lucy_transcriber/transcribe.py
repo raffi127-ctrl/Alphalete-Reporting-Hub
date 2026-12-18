@@ -217,7 +217,7 @@ def label(lines: List[Dict], context: str = DOOR_CONTEXT, client=None,
     if client is None:
         import anthropic
         from automations.brand_audit import credentials
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
     import json
     resp = client.beta.messages.create(
         model=model, max_tokens=16000,

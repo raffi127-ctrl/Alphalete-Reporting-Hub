@@ -135,7 +135,7 @@ def _ask(img: bytes, size: Tuple[int, int], interviewer: str, client=None,
     import anthropic
     if client is None:
         from automations.brand_audit import credentials
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
     content: list = []
     for kind, data, mt, who, why in refs():
         if kind == "official":

@@ -83,7 +83,7 @@ def _suggest(business: str, now: Dict) -> Dict:
     sells = now.get("sells") or ""
     import anthropic
     from automations.brand_audit import credentials
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     user = (f"Business name: {business}\nCategory on Google: {now['category'] or 'unknown'}\n"
             f"City: {now['city'] or 'unknown'}\nWhat they sell: {sells or 'not given'}\n\n"
             f"Current description:\n"

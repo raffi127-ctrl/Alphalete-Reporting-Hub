@@ -94,7 +94,7 @@ def ai_styles(name: str, ideas: str, shields: bool = True) -> List[Dict]:
         "required": ["marks"], "additionalProperties": False}
     sysmsg = _AI_SYSTEM.format(shield="The company's org usually puts its mark on a shield; use a shield in at "
                                       "least two of the three. " if shields else "")
-    resp = anthropic.Anthropic(api_key=credentials.anthropic_api_key()).messages.create(
+    resp = credentials.anthropic_client().messages.create(
         model=AI_MODEL, max_tokens=8000, system=sysmsg,
         output_config={"format": {"type": "json_schema", "schema": schema}},
         messages=[{"role": "user", "content": f"Company: {name}. Owner's idea: {ideas}"}])

@@ -130,7 +130,7 @@ def draft(P, kind: str, source: str, feedback: str = "") -> Dict:
     user = f"{task}\n\n{RULES}\n\nMATERIAL (use only this, invent nothing):\n{source}"
     if feedback:
         user += f"\n\nThe approver rejected the last draft. Apply this: \"{feedback}\""
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     resp = client.messages.create(
         model=MODEL, max_tokens=2000,
         output_config={"format": {"type": "json_schema", "schema": _SCHEMA}},

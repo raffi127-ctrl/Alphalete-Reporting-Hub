@@ -264,7 +264,7 @@ def translate(text: str, client=None) -> Optional[str]:
     if client is None:
         import anthropic
         from automations.brand_audit import credentials
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
     resp = client.beta.messages.create(
         model=config.MODEL, max_tokens=16000,
         # A safety decline re-runs on the model the API picks, same call.

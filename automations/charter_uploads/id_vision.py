@@ -109,7 +109,7 @@ CROP_PROMPT = """This image should show exactly ONE identity document, cropped f
 def _client():
     import anthropic
     from automations.brand_audit import credentials
-    return anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    return credentials.anthropic_client()
 
 
 def _jpeg_b64(img) -> str:

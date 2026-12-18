@@ -276,7 +276,7 @@ def _ask(images: List[bytes], prompt: str, schema: dict, max_tokens: int = 8000)
         "type": "base64", "media_type": "image/png",
         "data": base64.standard_b64encode(b).decode()}} for b in images]
     content.append({"type": "text", "text": prompt})
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     resp = client.messages.create(
         model=MODEL, max_tokens=max_tokens,
         output_config={"format": {"type": "json_schema", "schema": schema}},

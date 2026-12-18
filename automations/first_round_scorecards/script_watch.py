@@ -261,7 +261,7 @@ def read_script(office: str, block: Dict, client=None) -> Dict:
     import anthropic
     if client is None:
         from automations.brand_audit import credentials
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
     body = {"output_config": {"effort": "high",
                               "format": {"type": "json_schema", "schema": SCHEMA}}}
     resp = client.messages.create(

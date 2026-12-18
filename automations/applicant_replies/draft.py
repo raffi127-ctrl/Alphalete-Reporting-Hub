@@ -86,7 +86,7 @@ def prompt(facts_text, convo, turn, reason, detail):
 def _client():
     import anthropic
     from automations.brand_audit import credentials
-    return anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    return credentials.anthropic_client()
 
 
 def write(facts_text, convo, turn, reason, detail, client=None):

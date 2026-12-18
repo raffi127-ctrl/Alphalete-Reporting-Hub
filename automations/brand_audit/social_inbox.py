@@ -316,7 +316,7 @@ def screen_photo(image_bytes: bytes, company_name: str) -> list[str]:
     reads ghetto/thuggish/unprofessional."""
     try:
         import anthropic
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
         system = (
             f"You screen photos before they post on {company_name}'s social "
             "accounts. The brand must look POLISHED and PROFESSIONAL — it "
@@ -410,7 +410,7 @@ def needs_more_context(image_bytes: bytes, context: str,
     not (empty list = good to go). Lucy asks rather than guesses."""
     try:
         import anthropic
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
         system = (
             f"You are Lucy, writing a social caption for {company_name} (a "
             "door-to-door sales company) from a submitted photo + context. "
@@ -462,7 +462,7 @@ def _interpret_photo_feedback(text: str) -> dict:
     human-facing note. Falls back to a gentle brighten on any API hiccup."""
     try:
         import anthropic
-        client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+        client = credentials.anthropic_client()
         system = (
             "An approver rejected an auto-edited social photo and gave a reason. "
             "If they simply don't want THIS photo posted (privacy, wrong moment, "
@@ -513,7 +513,7 @@ def caption_for(image_bytes: bytes, context: str, company_name: str,
                 avoid: list[str] | None = None, feedback: str = "",
                 style_path: Path | None = None) -> str:
     import anthropic
-    client = anthropic.Anthropic(api_key=credentials.anthropic_api_key())
+    client = credentials.anthropic_client()
     system = (
         f"You write Instagram captions for {company_name}, a door-to-door sales "
         "company. Aim for a SIMILAR VIBE to accounts like @newbern.excel and the "

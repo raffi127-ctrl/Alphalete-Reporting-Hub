@@ -64,6 +64,29 @@ def anthropic_api_key() -> str:
     return _resolve("anthropic_api_key", "ANTHROPIC_API_KEY")
 
 
+def anthropic_credit_keys() -> list:
+    """Keys of the API accounts that get a Claude plan's free monthly credit
+    (keys.json `anthropic_credit_keys`, a list; or ANTHROPIC_CREDIT_KEYS,
+    comma-separated). Empty when none are set up."""
+    val = _file().get("anthropic_credit_keys") or os.environ.get("ANTHROPIC_CREDIT_KEYS", "")
+    if isinstance(val, str):
+        val = val.split(",")
+    return [str(k).strip() for k in val if str(k).strip()]
+
+
+def anthropic_client(**kwargs):
+    """The Claude client every automation uses: the main key, plus the plan
+    credit keys tried first when there are any (anthropic_credit.py says how).
+    Extra arguments (max_retries, timeout, ...) go straight to anthropic.Anthropic."""
+    import anthropic
+
+    credit = anthropic_credit_keys()
+    if credit and "http_client" not in kwargs:
+        from automations.brand_audit.anthropic_credit import CreditFirstTransport
+        kwargs["http_client"] = anthropic.DefaultHttpxClient(transport=CreditFirstTransport(credit))
+    return anthropic.Anthropic(api_key=anthropic_api_key(), **kwargs)
+
+
 def optional(key: str, env: str | None = None):
     """Return a key if present (file or env), else None — for credentials that
     only some companies have wired up (e.g. Meta token). Never raises."""
