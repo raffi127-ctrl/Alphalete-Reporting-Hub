@@ -35,6 +35,22 @@ class T(unittest.TestCase):
         self.assertEqual(d["Rafael Hidalgo"]["75024"]["pct"], 0.0016)
         self.assertEqual(d["Rafael Hidalgo"]["75001"]["days"], 23)
 
+    def test_decode_every_encoding_and_length(self):
+        # 12/18: a UTF-8 export of even length was read as utf-16 garbage.
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "x.csv"
+            for text in (CSV, CSV + "\n"):          # one is even, one is odd
+                for enc in ("utf-8", "utf-8-sig", "utf-16"):
+                    p.write_bytes(text.encode(enc))
+                    self.assertEqual(set(C.parse_zips(C.decode(p))),
+                                     {"Rafael Hidalgo", "Joseph Logan"})
+
+    def test_missing_column_names_what_came(self):
+        with self.assertRaisesRegex(KeyError, "Owner New Name"):
+            C.parse_zips(CSV.replace("Account_Owner_Name__c", "Owner New Name"))
+
     def test_layout_picks_zip_left_of_pct(self):
         lay = C.layout([[""], HDR])
         self.assertEqual(lay["zip"], 23)

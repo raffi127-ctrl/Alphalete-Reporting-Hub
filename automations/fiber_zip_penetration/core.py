@@ -94,13 +94,11 @@ def _num(s: str) -> Optional[float]:
 
 
 def decode(path: Path) -> str:
-    raw = Path(path).read_bytes()
-    for enc in ("utf-16", "utf-8-sig", "utf-8"):
-        try:
-            return raw.decode(enc)
-        except Exception:  # noqa: BLE001
-            continue
-    return raw.decode("latin-1", "replace")
+    """The shared reader decides on the BYTES. Trying utf-16 first turned a
+    UTF-8 export of EVEN length into garbage without an error (12/18: the owner
+    column "was not in the file")."""
+    from automations.shared.tableau_freshness import _decode
+    return _decode(path)
 
 
 def parse_zips(text: str) -> Dict[str, Dict[str, dict]]:
@@ -114,6 +112,9 @@ def parse_zips(text: str) -> Dict[str, Dict[str, dict]]:
     head = [norm(h) for h in rows[0]]
 
     def col(label: str) -> int:
+        if norm(label) not in head:
+            raise KeyError("crosstab has no %r column; it came with: %s"
+                           % (label, [h[:60] for h in rows[0][:30]]))
         return head.index(norm(label))
 
     ix = {k: col(v) for k, v in (("owner", T_OWNER), ("zip", T_ZIP), ("leads", T_LEADS),
