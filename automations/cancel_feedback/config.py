@@ -161,14 +161,24 @@ def sahil_owners() -> set:
     return set(cr.SAHIL_OWNER)
 
 
+# Omar Mohamad's office (Kalkan Marketing, OwnerVille 24153) — promoted into
+# Raf's captainship 2026-10-27 but not in the RAF_OWNERS rosters, which also
+# drive Raf's daily cancels/disconnects posts. Kept here so adding him to the
+# texts doesn't change those posts (Dylan 2026-12-18). Both spellings in use.
+OMAR_OWNERS = {"Omar Mohamad", "Omar Mohammad"}
+
+
 def owners_for_scope(scope: str) -> set:
     """'test' => Rafael's office only; 'sahil' => Sahil Multani's office only;
+    'omar' => Omar Mohamad's office only;
     'full' => the whole captainship; 'all' => captainship + Sahil (the daily
     live send since Dylan's go-live, 2026-12-17)."""
     if scope == "test":
         return set(TEST_OWNERS)
     if scope == "sahil":
         return sahil_owners()
+    if scope == "omar":
+        return set(OMAR_OWNERS)
     if scope == "all":
         return captainship_owners() | sahil_owners()
     return captainship_owners()

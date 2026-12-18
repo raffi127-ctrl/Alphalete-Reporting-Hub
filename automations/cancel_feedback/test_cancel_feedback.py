@@ -90,6 +90,9 @@ class TestScope(unittest.TestCase):
             self.skipTest("source roster dep not installed locally: %s" % e)
         self.assertEqual(sahil, {"Sahil Multani"})
 
+    def test_omar_scope_is_omar_only(self):
+        self.assertEqual(C.owners_for_scope("omar"), {"Omar Mohamad", "Omar Mohammad"})
+
     def test_all_scope_is_captainship_plus_sahil(self):
         try:
             full, allo = C.owners_for_scope("full"), C.owners_for_scope("all")
