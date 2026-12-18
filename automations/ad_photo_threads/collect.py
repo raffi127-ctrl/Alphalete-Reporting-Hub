@@ -161,13 +161,42 @@ def find_thread(cl, thread_re, day: dt.date) -> Optional[dict]:
     """The day's parent post, matched on its wording and posted that day (CT),
     in whichever of the office's channels has it. Carries `_channel`."""
     lo, hi = _day_bounds(day)
-    hits = []
+    prev_lo, _ = _day_bounds(day - dt.timedelta(days=1))
+    today, prev = [], []
     for ch in source_channels():
-        resp = cl.conversations_history(channel=ch, oldest=str(lo),
+        resp = cl.conversations_history(channel=ch, oldest=str(prev_lo),
                                         latest=str(hi), limit=200)
-        hits += [dict(m, _channel=ch) for m in resp.get("messages", [])
-                 if thread_re.search(m.get("text", "") or "")]
+        for m in resp.get("messages", []):
+            if not thread_re.search(m.get("text", "") or ""):
+                continue
+            (today if float(m["ts"]) >= lo else prev).append(dict(m, _channel=ch))
+    # Jennifer 12/16: Carmen opens TOMORROW's thread the night before
+    # ("... 1ST ROUNDS - 12/17" posted 12/16 6 PM). So a thread titled with
+    # this day counts even if it went up the evening before, and one titled
+    # with tomorrow's date is not today's. Any other date (a typo like
+    # "11/16" on 12/16) still counts by the day it was posted.
+    dated = [m for m in today + prev if _title_day(m, day) == day]
+    if dated:
+        return min(dated, key=lambda m: float(m["ts"]))
+    nxt = day + dt.timedelta(days=1)
+    hits = [m for m in today if _title_day(m, day) != nxt]
     return min(hits, key=lambda m: float(m["ts"])) if hits else None
+
+
+def _title_day(msg: dict, day: dt.date) -> Optional[dt.date]:
+    """The mm/dd date in a thread title, in `day`'s year (Dec→Jan rolls over)."""
+    m = re.search(r"\b(\d{1,2})/(\d{1,2})\b", msg.get("text", "") or "")
+    if not m:
+        return None
+    try:
+        got = dt.date(day.year, int(m.group(1)), int(m.group(2)))
+    except ValueError:
+        return None
+    if (got - day).days > 180:
+        got = got.replace(year=day.year - 1)
+    elif (day - got).days > 180:
+        got = got.replace(year=day.year + 1)
+    return got
 
 
 def _print_day_posts(cl, day: dt.date) -> None:
