@@ -286,11 +286,16 @@ def main(argv=None) -> int:
     ap.add_argument("--preview-under06", metavar="USER_ID",
                     help="Sample of the daily 'zips under 0.6%%' message to this one "
                          "person ('print' = only here, no Slack).")
+    ap.add_argument("--resend-under06", action="store_true",
+                    help="Today's 'zips under' message again to Raf and Tiffani, "
+                         "after the limit changed. Once per limit and day.")
     args = ap.parse_args(argv)
 
     from automations.fiber_zip_penetration import feed, under06
     if args.preview_under06:
         return under06.preview(args.preview_under06)
+    if args.resend_under06:
+        return under06.resend(dt.datetime.now(CENTRAL), dry_run=args.dry_run)
     if args.preview_dm:
         return feed.preview(args.preview_dm)
     today = dt.date.fromisoformat(args.date) if args.date else dt.datetime.now(CENTRAL).date()

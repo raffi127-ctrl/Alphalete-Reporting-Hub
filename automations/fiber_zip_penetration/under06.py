@@ -7,7 +7,7 @@ wants one Slack message a day, to him and Tiffani:
   - the running count (34, 33, 32 ...), day by day.
 Eve 2026-12-13, after two samples: ONE picture with both. A row per zip that was
 under 0.6% on any of the last 7 days, a column per day (newest on the left), red
-= under that day, yellow = 0.60-0.69% (close), green = 0.70% or more, and the
+= under that day, yellow = 0.66-0.69% (close), green = 0.70% or more, and the
 count of each day (reds only) on top. Zips that are yellow today are listed too,
 so Raf sees them before they fall. A zip that got out stays until 7 days out.
 
@@ -15,7 +15,8 @@ Source: his own 'Zip Code Tracker' tab (tracker.py), which the 4am fill writes
 from Tableau (ATT Tracker 2.1 D2D > Fiber Lead Performance > by zip, SCI Level).
 Every day since 11/30 is on that tab, so the running record is just read back
 -- nothing extra is stored and nothing is written to the Sheet. "Under" is
-judged on the 2 decimals the tab shows: 0.59% counts, 0.60% doesn't.
+judged on the 2 decimals the tab shows: 0.65% counts, 0.66% doesn't.
+The limit was 0.6% until Raf moved it to 0.66% on 2026-12-18 (LIMIT below).
 
 When: the watcher that already ticks every 30 min from 6am on Lucy 1
 (deploy/fiber_zip_catchup.sh -> run.py --catch-up) sends it on its first tick
@@ -36,8 +37,12 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from automations.fiber_zip_penetration import core, feed, tracker
 
-LIMIT = 0.006
-# 0.60-0.69% = out, but not safe (Eve 2026-12-13). Over the first 14 days on the
+# Raf 2026-12-18: "the number we gotta be at is 0.66%" (it was 0.6%). Every day
+# on the picture and the box is counted against this, the old days too.
+LIMIT = 0.0066
+LIMIT_TEXT = "%.2f%%" % (LIMIT * 100)
+# 0.66-0.69% = out, but not safe (Eve 2026-12-13; from 0.60 back then). Over
+# the first 14 days on the
 # tracker every zip that fell under from one day to the next came from 0.60-0.62,
 # and 75034 went 0.68 -> under in less than a week; from 0.70 up only 75002 did.
 SAFE = 0.007
@@ -56,7 +61,7 @@ Day = Tuple[dt.date, List[str]]
 
 
 def days_under(values: List[List[str]]) -> List[Day]:
-    """[(day, [zips under 0.6%, lowest first])], oldest day first. A day with
+    """[(day, [zips under LIMIT, lowest first])], oldest day first. A day with
     no percentages at all (a fill that died half way) is left out, not a 0."""
     lay = tracker.layout(values)
     if not lay or lay["header_row"] < 1:
@@ -80,7 +85,7 @@ def days_under(values: List[List[str]]) -> List[Day]:
 def message(zips: List[str], through: Optional[dt.date] = None) -> str:
     late = ("\n_Tableau is behind today: sales through %s._" % feed._day(through)
             if through else "")
-    return "*Zip codes under 0.6%%: %d*%s" % (len(zips), late)
+    return "*Zip codes under %s: %d*%s" % (LIMIT_TEXT, len(zips), late)
 
 
 def week(values: List[List[str]], n: int = PICTURE_DAYS, record: bool = False
@@ -159,7 +164,7 @@ def render(wk: dict, path: Path) -> Path:
     d = ImageDraw.Draw(img)
     _cell(d, pad, pad, cw, hh, HEAD, "City, State", 24)
     _cell(d, pad + cw, pad, zw, hh, HEAD, "Zip Code", 22)
-    _cell(d, pad, pad + hh, cw + zw, nh, COUNT, "Zip Codes under 0.6%", 26)
+    _cell(d, pad, pad + hh, cw + zw, nh, COUNT, "Zip Codes under " + LIMIT_TEXT, 26)
     for i, (day, n) in enumerate(days):
         _cell(d, x0 + i * dw, pad, dw, hh, HEAD, feed._day(day), 22)
         _cell(d, x0 + i * dw, pad + hh, dw, nh, COUNT, str(n), 34)
@@ -189,7 +194,7 @@ def _send(users: List[str], text: str, png: Path) -> bool:
     client = smp._client()
     ch = client.conversations_open(users=",".join(users))["channel"]["id"]
     client.files_upload_v2(channel=ch, file=str(png), filename=png.name,
-                           title="Zip codes under 0.6%", initial_comment=text)
+                           title="Zip codes under " + LIMIT_TEXT, initial_comment=text)
     return True
 
 
@@ -220,15 +225,43 @@ def tick(now: dt.datetime, *, dry_run: bool = False,
         if dry_run:
             log("  [under06] DRY RUN -- would send: %s\n%s" % (text, ", ".join(days[-1][1])))
             return "would send"
-        png = render(week(values), OUT_DIR / "zips-under-0.6.png")
+        png = render(week(values), OUT_DIR / "zips-under-0.66.png")
         if not (send or _send)(NOTIFY_USERS, text, png):
             return "failed"
-        feed.save({"sent": True, "count": len(days[-1][1])}, today, path)
-        log("  [under06] sent: %d zips under 0.6%%" % len(days[-1][1]))
+        feed.save({"sent": True, "count": len(days[-1][1]), "limit": LIMIT_TEXT}, today, path)
+        log("  [under06] sent: %d zips under %s" % (len(days[-1][1]), LIMIT_TEXT))
         return "sent"
     except (Exception, SystemExit) as e:  # noqa: BLE001 -- wrong-token guard exits
         log("  [under06] not sent: %s: %s" % (type(e).__name__, e))
         return "failed"
+
+
+def resend(now: dt.datetime, *, dry_run: bool = False,
+           read: Optional[Callable[[], List[List[str]]]] = None,
+           send: Optional[Callable[[List[str], str, Path], bool]] = None,
+           path: Path = STATE_PATH) -> int:
+    """Today's message once more, to the same people, because the limit changed
+    after it went out (Eve 2026-12-18). Run twice, it still goes out once: the
+    day's state keeps which limit was sent."""
+    today = now.date()
+    if feed.load(today, path).get("limit") == LIMIT_TEXT:
+        print("  [under06] today's message already went out at %s" % LIMIT_TEXT)
+        return 0
+    values = (read or read_sheet)()
+    days = days_under(values)
+    if not days or days[-1][0] != today:
+        print("  [under06] today isn't on the Zip Code Tracker -- nothing sent")
+        return 1
+    text = message(days[-1][1])
+    if dry_run:
+        print("  [under06] DRY RUN -- would resend: %s" % text)
+        return 0
+    png = render(week(values), OUT_DIR / "zips-under-0.66.png")
+    if not (send or _send)(NOTIFY_USERS, text, png):
+        return 1
+    feed.save({"sent": True, "count": len(days[-1][1]), "limit": LIMIT_TEXT}, today, path)
+    print("  [under06] resent: %d zips under %s" % (len(days[-1][1]), LIMIT_TEXT))
+    return 0
 
 
 def preview(user: str) -> int:
@@ -239,7 +272,7 @@ def preview(user: str) -> int:
     if not days:
         print("  [under06] nothing readable on the Zip Code Tracker")
         return 1
-    png = render(week(values), OUT_DIR / "zips-under-0.6_sample.png")
+    png = render(week(values), OUT_DIR / "zips-under-0.66_sample.png")
     text = message(days[-1][1])
     print("%s\n  %s" % (text, png))
     if user != "print":

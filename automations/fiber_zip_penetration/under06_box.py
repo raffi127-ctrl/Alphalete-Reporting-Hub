@@ -10,7 +10,7 @@ same breakdown as the daily picture, so it isn't only seen on Slack:
     Dallas, TX  | 75243    | 0.61%     | 0.61%     | ...     red / yellow / green
 
 Colors and order are the picture's (under06.py). A zip is listed if it was under
-0.6% or close (0.60-0.69%) on ANY of the days, so none drops off the record.
+0.66% or close (0.66-0.69%) on ANY of the days, so none drops off the record.
 
 Every value is rebuilt from the Zip Code Tracker tab each run. The new week's
 Line Up is made by hand, usually on Sunday and without this box: the next 4am
@@ -29,7 +29,10 @@ from automations.fiber_zip_penetration.core import a1, norm
 # The box on the live Line Up. Eve saw it on a copy first, 2026-12-13.
 ENABLED = True
 
-LABEL = "Amount of Zip Codes under 0.6%"
+LABEL = "Amount of Zip Codes under " + under06.LIMIT_TEXT
+# The box is found by its label whatever the % on it: the limit moved once
+# (0.6 -> 0.66, Raf 2026-12-18) and the box already there has to be updated.
+LABEL_RE = re.compile(r"^amount of zip codes under [\d.]+ ?%$", re.I)
 MAX_DAYS = 60             # the tracker tab keeps everything
 TOP = 3                   # header (2 merged rows) + the count row
 DAY = re.compile(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}/\d{1,2}$")   # feed._day
@@ -52,7 +55,7 @@ def place(values: List[List[str]]) -> Tuple[Optional[dict], str]:
         return None, "no Total row under the zips"
     col = zc - 1
     for r in range(total + 1, len(values)):
-        if norm(cell(r, col)) == norm(LABEL):
+        if LABEL_RE.match(" ".join(cell(r, col).split())):
             top = r - 2
             if top <= total:
                 return None, "the zip table grew into the box"

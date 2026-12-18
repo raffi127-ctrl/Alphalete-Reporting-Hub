@@ -51,12 +51,12 @@ class Box(unittest.TestCase):
             ["", "", "", ""],
             [B.LABEL, "", "2", "3"],
             ["C, TX", "75003", "0.00%", "0.00%"],
-            ["A, TX", "75001", "0.59%", "0.58%"],
-            ["B, TX", "75002", "0.60%", "0.59%"]])
+            ["A, TX", "75001", "0.65%", "0.64%"],
+            ["B, TX", "75002", "0.66%", "0.65%"]])
 
     def test_a_zip_close_on_an_old_day_stays_on_the_record(self):
         v = [list(r) for r in SHEET]
-        v[9][5] = "0.65%"          # 75005: close on Sunday, 1.20% today
+        v[9][5] = "0.68%"          # 75005: close on Sunday, 1.20% today
         self.assertIn("75005", [z for _, z, _ in week(v)["rows"]])
         self.assertNotIn("75005", [z for _, z, _ in under06.week(v)["rows"]])
 
@@ -64,6 +64,12 @@ class Box(unittest.TestCase):
         self.assertEqual(B.place(TABLE)[0],
                          {"row": 7, "col": 0, "new": True, "rows": 0, "width": 0})
         self.assertEqual(B.place(with_box())[0],
+                         {"row": 7, "col": 0, "new": False, "rows": 6, "width": 4})
+
+    def test_the_box_with_the_old_limit_on_its_label_is_updated_not_doubled(self):
+        v = with_box()
+        v[9][0] = "Amount of Zip Codes under 0.6%"      # until 2026-12-18
+        self.assertEqual(B.place(v)[0],
                          {"row": 7, "col": 0, "new": False, "rows": 6, "width": 4})
 
     def test_never_over_somebody_elses_cells(self):

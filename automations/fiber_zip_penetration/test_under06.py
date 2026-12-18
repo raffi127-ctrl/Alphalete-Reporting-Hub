@@ -20,8 +20,8 @@ SHEET = [
     ["SCI level", "", "0.10%", "1", "1", "0.10%", "1", "1"],
     ["Office Level", "", "0.10%", "1", "1", "0.10%", "1", "1"],
     [" Zip Code", "", "CPN", "SN", "CS", "CPN", "SN", "CS"],
-    ["A, TX", "75001", "0.59%", "1", "1", "0.58%", "1", "1"],
-    ["B, TX", "75002", "0.60%", "1", "1", "0.59%", "1", "1"],
+    ["A, TX", "75001", "0.65%", "1", "1", "0.64%", "1", "1"],
+    ["B, TX", "75002", "0.66%", "1", "1", "0.65%", "1", "1"],
     ["C, TX", "75003", "0.00%", "1", "0", "0.00%", "1", "0"],
     ["D, TX", "75004", "", "1", "", "", "1", ""],
     ["E, TX", "75005", "1.20%", "1", "9", "1.20%", "1", "9"],
@@ -44,8 +44,8 @@ class Days(unittest.TestCase):
 
     def test_message_is_only_the_count(self):
         self.assertEqual(under06.message(["75003", "75001"]),
-                         "*Zip codes under 0.6%: 2*")
-        self.assertEqual(under06.message([]), "*Zip codes under 0.6%: 0*")
+                         "*Zip codes under 0.66%: 2*")
+        self.assertEqual(under06.message([]), "*Zip codes under 0.66%: 0*")
 
     def test_a_zip_that_got_out_stays_in_the_week_at_the_bottom(self):
         wk = under06.week(SHEET)
@@ -56,14 +56,14 @@ class Days(unittest.TestCase):
 
     def test_close_today_is_listed_even_if_never_under_but_not_counted(self):
         v = [list(r) for r in SHEET]
-        v[9][2] = "0.65%"          # 75005, never under
+        v[9][2] = "0.68%"          # 75005, never under
         wk = under06.week(v)
         self.assertEqual([z for _, z, _ in wk["rows"]], ["75003", "75001", "75002", "75005"])
         self.assertEqual(wk["days"][0], (MON, 2))
 
     def test_colors(self):
         self.assertEqual([under06.color(p, p is not None and p < under06.LIMIT)
-                          for p in (.0059, .006, .0069, .007, None)],
+                          for p in (.0065, .0066, .0069, .007, None)],
                          [under06.RED, under06.YELLOW, under06.YELLOW, under06.GREEN, "#FFFFFF"])
 
     def test_picture_renders(self):
@@ -95,7 +95,7 @@ class Tick(unittest.TestCase):
     def test_once_a_day_to_raf_and_tiffani_only(self):
         self.assertEqual([self.tick(), self.tick(7)], ["sent", "already"])
         self.assertEqual(self.sent, [([feed.RAF, under06.TIFFANI],
-                                      "*Zip codes under 0.6%: 2*")])
+                                      "*Zip codes under 0.66%: 2*")])
 
     def test_todays_numbers_not_on_the_tab_waits(self):
         self.assertEqual(self.tick(day=dt.date(2026, 12, 15)), "not filled")
@@ -112,6 +112,19 @@ class Tick(unittest.TestCase):
             raise RuntimeError("slack down")
         self.assertEqual(self.tick(send=boom), "failed")
         self.assertEqual(self.tick(7), "sent")
+
+    def test_resend_after_the_limit_changed_goes_once(self):
+        feed.save({"sent": True, "count": 1}, MON, self.state)     # sent at 0.6%
+
+        def ok(users, text, png):
+            self.sent.append((users, text))
+            return True
+        for _ in range(2):
+            self.assertEqual(under06.resend(dt.datetime(2026, 12, 14, 13), read=lambda: SHEET,
+                                            send=ok, path=self.state), 0)
+        self.assertEqual(self.sent, [([feed.RAF, under06.TIFFANI],
+                                      "*Zip codes under 0.66%: 2*")])
+        self.assertEqual(self.tick(14), "already")
 
     def test_off_sends_nothing(self):
         with mock.patch.object(under06, "ENABLED", False):
