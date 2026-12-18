@@ -10,7 +10,9 @@
   "RAFAEL 2026 W4 FORM": {
     "chk-3d9b": "filing_single",
     "chk-6eec": "filing_hoh",
-    "chk-b2fd": "filing_mfj"
+    "chk-b2fd": "filing_mfj",
+    "inp-8205": "w4_city_state_zip",
+    "inp-8c78": "w4_last"
   },
   "RAFAEL I9 FORM": {
     "inp-16e3": "last",

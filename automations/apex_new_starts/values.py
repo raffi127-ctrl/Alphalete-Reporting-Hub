@@ -12,11 +12,85 @@ caller and every test is unchanged.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import TYPE_CHECKING, Dict
 
 if TYPE_CHECKING:          # annotations only -- never imported at run time, so
     from automations.apex_new_starts import board as BRD        # noqa: F401
     from automations.apex_new_starts import blueink_data as BID  # noqa: F401
+
+
+# 'TEXAS' -> 'Texas'. Built from the same table as the codes so the two can
+# never drift apart, and used only for a state written out in full.
+_STATE_BY_NAME: Dict[str, str] = {}
+
+
+def _state_code_table() -> Dict[str, str]:
+    global _STATE_BY_NAME
+    if not _STATE_BY_NAME:
+        from automations.apex_new_starts import apex as AX
+        _STATE_BY_NAME = {n.upper(): n for n in AX.STATE_NAMES.values()}
+    return _STATE_BY_NAME
+
+
+def _state_from_w4(hire, v: dict) -> str:
+    """The state out of the W-4's city/state/ZIP box, or '' -- never a guess.
+
+    Returns a bare code or full name for the caller to convert, so the single
+    conversion above stays the only place a state becomes an Apex value.
+
+    THE TWO GUARDS ARE THE POINT. This form holds the employer's address as
+    well as the employee's; without them a run could file somebody under the
+    company's state instead of their own, on the one tab where nobody would
+    ever look again.
+    """
+    _state_code_table()
+    raw = str((getattr(hire, "values", None) or {}).get(
+        "w4_city_state_zip") or "").strip()
+    if not raw:
+        return ""
+
+    # GUARD 1: the ZIP. Five digits in this box must be the five the I-9 gave.
+    want_zip = re.sub(r"\D", "", str(v.get("zip") or ""))[:5]
+    zips = re.findall(r"\b(\d{5})(?:-\d{4})?\b", raw)
+    if not want_zip or want_zip not in zips:
+        return ""
+
+    # GUARD 2: the surname. The W-4 page's own last name must be the I-9's.
+    want_last = re.sub(r"[^a-z]", "",
+                       str(v.get("last") or "").lower())
+    got_last = re.sub(r"[^a-z]", "",
+                      str((getattr(hire, "values", None) or {}).get(
+                          "w4_last") or "").lower())
+    if not want_last or want_last != got_last:
+        return ""
+
+    # Now read it. Everything that is not the city or the ZIP is the state,
+    # however it was written -- 'Tx', 'TX.', 'tx', 'texas'.
+    bare = raw
+    for z in zips:
+        bare = bare.replace(z, " ")
+    city = str(v.get("city") or "").strip()
+
+    # THE CITY COMES OFF FIRST so a city that IS a state name ('Kansas City',
+    # 'Washington') cannot be read as one. But some I-9s have the state glued
+    # onto the city box -- 'Allen tx' -- and taking that away takes the state
+    # with it, which is how Abigail Whirley was still held back after this
+    # rescue was written. So: with the city removed, then, only if that found
+    # nothing, with it left in.
+    tries = [re.sub(re.escape(city), " ", bare, flags=re.I)] if city else []
+    tries.append(bare)
+    table = _state_code_table()
+    from automations.apex_new_starts import apex as AX
+    for rest in tries:
+        words = [w for w in re.split(r"[^A-Za-z]+", rest) if w]
+        # Longest first, so 'new' + 'york' is read before a stray 'new'.
+        for n in range(min(3, len(words)), 0, -1):
+            for i in range(len(words) - n + 1):
+                tok = " ".join(words[i:i + n]).upper()
+                if tok in AX.STATE_NAMES or tok in table:
+                    return tok
+    return ""
 
 
 def apex_values(c: BRD.Candidate, hire: BID.NewHire,
@@ -163,10 +237,39 @@ def apex_values(c: BRD.Candidate, hire: BID.NewHire,
     # SILENTLY if they aren't -- a dropdown handed something it doesn't have
     # simply stays on 'Select', with no error anywhere.
     st = (v.get("state") or "").strip().upper()
+    if not st:
+        # THE I-9's STATE SELECT IS OFTEN LEFT ON BLANK, and the state is
+        # written freehand in the W-4's "City or town, state, and ZIP code"
+        # box instead: "Aubrey, Tx, 76227", "Allen tx 75002", "Rowlett texas
+        # 75088". Seven of Raf's 12/14 week were refused by Apex for "no
+        # value for: state" on packets that all plainly said Texas.
+        #
+        # TAKEN ONLY WHEN THAT BOX IS PROVABLY THIS PERSON'S. The same form
+        # carries the EMPLOYER's address, so a state read off the wrong box
+        # would land on a tax record where nobody would see it was wrong.
+        # Both of these must agree with what the I-9 already gave:
+        #   the ZIP in the box      == the ZIP on the I-9
+        #   the surname on the page == the surname on the I-9
+        # Either one missing or different and the person is still held back
+        # and named, exactly as before. This opens no door to a guessed state.
+        st = _state_from_w4(hire, v)
+    if st:
+        # 'Allen tx' IS NOT A CITY. Where the I-9's city box has the state
+        # glued on, Apex gets it verbatim -- a wrong city on a payroll record,
+        # and one nobody would query. Trimmed only when the trailing word is
+        # the very state just resolved, so this can never shorten a real city.
+        city = str(v.get("city") or "").strip()
+        tail = city.rsplit(" ", 1)[-1].strip(" .,").upper() if " " in city else ""
+        if tail and tail == st.upper():
+            v["city"] = city.rsplit(" ", 1)[0].strip(" .,")
     if st in AX.STATE_NAMES:
         v["state"] = AX.STATE_NAMES[st]     # 'TX' -> 'Texas'
+    elif st in _STATE_BY_NAME:
+        v["state"] = _STATE_BY_NAME[st]     # 'TEXAS' -> 'Texas'
     elif st:
         v.pop("state")                      # unrecognised: report, don't guess
+    elif "state" in v:
+        v.pop("state")                      # blank select: report, don't guess
     dob = _us_date(v.get("dob"))
     if dob:
         v["dob"] = dob

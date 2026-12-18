@@ -44,7 +44,18 @@ PERSONAL = ("first", "middle", "last", "address1", "address2", "city", "state",
 # only -- never by trusting that form's layout, which is why it is otherwise
 # excluded: its address boxes hold the employer's beside the employee's.
 W4 = ("child_credit", "other_dep_credit", "dep_total",
-      "filing_single", "filing_mfj", "filing_hoh")
+      "filing_single", "filing_mfj", "filing_hoh",
+      # STEP 1 OF THE W-4, read ONLY to rescue a blank I-9 state. Seven of
+      # the 12/14 week signed an I-9 whose state SELECT they left on blank
+      # while writing the state freehand here -- "Aubrey, Tx, 76227",
+      # "Rowlett texas 75088" -- so Apex refused every one of them for "no
+      # value for: state" on a packet that plainly says Texas.
+      # These are NOT typed anywhere. apex_values reads them, checks the ZIP
+      # and the SURNAME on this page against what the I-9 already gave, and
+      # only then takes the state. That guard is the whole point: this form's
+      # other address boxes hold the EMPLOYER's, and a state read off the
+      # wrong box lands on a tax record where nobody would see it was wrong.
+      "w4_city_state_zip", "w4_last")
 # Held to a different standard everywhere downstream: never auto-typed, shown
 # to the operator to enter by hand. Bank routing/account numbers are not on
 # this list because they are not mapped AT ALL -- direct deposit is out of

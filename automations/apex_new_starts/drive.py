@@ -2708,16 +2708,29 @@ def _tab_reads_back_saved(page, log=print) -> bool:
                        || /ng-invalid-required/.test(e.className || '')
                        || /^(MaritalStatus|ClaimDependants|StateToBeTaxedIn)$/.test(e.name || ''));
                  let empty = 0, bad = 0;
+                 /* NAME THEM. A bare count of "5 empty, 5 invalid" is what
+                    made the tax tab take three days: it says the save did not
+                    land but not which box Apex is still waiting on, and the
+                    answer decides whether this is a Kendo pair that never
+                    committed, a value we never typed, or a box that is empty
+                    BY DESIGN on a saved record. */
+                 const who = [];
                  for (const e of req) {
-                   if (!String(e.value || '').trim()) empty++;
-                   if (/ng-invalid/.test(e.className || '')) bad++;
+                   const n = e.name || e.id || '(unnamed)';
+                   const v = String(e.value || '').trim();
+                   if (!v) { empty++; who.push(n + '=empty'); }
+                   if (/ng-invalid/.test(e.className || '')) {
+                     bad++;
+                     if (v) who.push(n + '=invalid(' + v.slice(0, 18) + ')');
+                   }
                  }
                  const errs = [...document.querySelectorAll(
                      '.field-validation-error, .validation-summary-errors,'
                      + ' .alert-danger')]
                    .map(e => (e.innerText || '').trim()).filter(Boolean);
                  return {empty: empty, bad: bad, errs: errs.length,
-                         seen: req.length}; }""")
+                         seen: req.length, who: who.slice(0, 12),
+                         msgs: errs.slice(0, 3)}; }""")
     except Exception as e:     # noqa: BLE001
         log("    (could not read the tab back: %s)" % type(e).__name__)
         return False
@@ -2733,6 +2746,11 @@ def _tab_reads_back_saved(page, log=print) -> bool:
           and state["errs"] == 0)
     log("    (read back: %d field(s), %d empty, %d invalid, %d error(s))"
         % (state["seen"], state["empty"], state["bad"], state["errs"]))
+    if not ok:
+        for line in (state.get("who") or []):
+            log("      still wanting: %s" % line)
+        for line in (state.get("msgs") or []):
+            log("      Apex says: %s" % str(line)[:110])
     return ok
 
 

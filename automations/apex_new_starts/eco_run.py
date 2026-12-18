@@ -1791,7 +1791,13 @@ def _answer_job(args) -> int:
         done = [ln for ln in said
                 if ("saved (" in ln or "created" in ln or "ACTIVE" in ln
                     or "triage:" in ln or "added" in ln.lower())]
+        # THE START OF THE LOG, NOT JUST THE END. `log_tail` keeps the last
+        # 400 lines, and one person's walk is ~25 of them -- so a run that
+        # gets through 14 people has already pushed the roster read and the
+        # triage off the top, which are the two lines that say whether the
+        # run spent its time on lookups or on work (2026-12-18).
         answer({"status": "error",
+                "head": said[:60],
                 "error": "new starts -> Apex was still going after %d minutes, "
                          "so it was stopped. Some people may already be in "
                          "Apex -- check Apex before pressing again."
