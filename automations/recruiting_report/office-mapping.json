@@ -1,7 +1,7 @@
 {
-  "confirmed_count": 58,
+  "confirmed_count": 56,
   "needs_review_count": 0,
-  "skip_count": 40,
+  "skip_count": 42,
   "confirmed": [
     {
       "sheet_tab": "Raf Hidalgo",
@@ -244,14 +244,6 @@
       "sheet_tab": "Francisco Castillo",
       "office_id": "22532",
       "as_owner": "Francisco Castillo",
-      "as_company": "(hardcoded \u2014 may not be visible in all AS accounts)",
-      "confidence": 1.0,
-      "hardcoded": true
-    },
-    {
-      "sheet_tab": "JC Pascual",
-      "office_id": "22976",
-      "as_owner": "JC Pascual",
       "as_company": "(hardcoded \u2014 may not be visible in all AS accounts)",
       "confidence": 1.0,
       "hardcoded": true
@@ -625,6 +617,13 @@
       "as_owner": "Andre Burton Jr",
       "reason": "oficina cerrada (Eve, 2026-12-09: 'andre burton cerro, apagalo for good'); ownerville ya no la encuentra desde 12/02. Tab borrada (backup output/focus_report_deleted_tabs_2026-12-09)",
       "retired": "2026-12-09"
+    },
+    {
+      "sheet_tab": "JC Pascual",
+      "office_id": "22976",
+      "as_owner": "JC Pascual",
+      "reason": "oficina cerrada (Camila a Eve, 2026-12-18); última venta 12/12, 0 ventas 12/14-12/17. Tab oculta, no borrada (Eve, 2026-12-18)",
+      "retired": "2026-12-18"
     }
   ],
   "sales_only": [
