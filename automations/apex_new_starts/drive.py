@@ -1864,9 +1864,26 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     set_, miss = [], []
     for name, key in TAX_PICKS:
         v = values.get(key)
-        if v and set_dropdown_by_name(page, name, v, log=log):
+        if not v:
+            continue
+        # TYPED FIRST ON THIS TAB, and not as a fallback. Every tax save of
+        # 12/17 and 12/18 read back with ALL FIVE boxes empty -- the visible
+        # ones, and a plain text field that had typed cleanly a moment
+        # earlier. A form that blanks a box nobody touched is Angular
+        # re-rendering from its own scope, which the fill never reached: the
+        # DOM values and the hidden inputs were written, the digest ran on
+        # the Save click, and it painted its empty model back over all of it.
+        #
+        # So the hidden input holding a value proves nothing here, and a
+        # check on it passes while the save still posts nothing. Real
+        # keystrokes are what reach the scope -- the same rule that made the
+        # dropdowns need real clicks and Rate of Pay real typing.
+        base = name[:-6] if name.lower().endswith("_input") else name
+        if _type_and_enter(page, base, v, log=log):
             set_.append(name)
-        elif v:
+        elif set_dropdown_by_name(page, name, v, log=log):
+            set_.append(name)
+        else:
             miss.append(name)
     for label, key in TAX_BY_LABEL:
         v = values.get(key)
@@ -1900,7 +1917,43 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     gaps = absent(values, TAX_REQUIRED)
     if gaps:
         log("    NO VALUE FOR (Apex requires these): %s" % ", ".join(gaps))
+    # LOOK AT THE FORM BEFORE ANYONE PRESSES SAVE. If the boxes have gone
+    # blank between filling them and now, the page has re-rendered and a Save
+    # would post an empty record -- or post nothing at all and leave the
+    # person Pending, which is what happened thirteen times on 12/18. Saying
+    # so here names the state while it is still readable, instead of leaving
+    # the Save to fail silently.
+    blank = _boxes_that_went_blank(page, [n for n, _k in TAX_PICKS
+                                          if values.get(_k)])
+    if blank:
+        log("    THE FORM WENT BLANK before Save: %s. Nothing was posted."
+            % ", ".join(blank))
+        for b in blank:
+            if b in set_:
+                set_.remove(b)
+            if b not in miss:
+                miss.append(b)
     return {"set": set_, "missed": miss, "absent": gaps}
+
+
+def _boxes_that_went_blank(page, names) -> list:
+    """Of these boxes, which read empty right now?
+
+    Called after a tab is filled and before it is saved. A box that was set a
+    moment ago and reads empty now was not cleared by anybody: the page
+    re-rendered over it.
+    """
+    try:
+        return list(page.evaluate(
+            """(ns) => {
+                 const all = [...document.querySelectorAll('input')];
+                 return ns.filter(n => {
+                   const e = all.find(x => (x.name || x.id || '')
+                                   .toLowerCase() === String(n).toLowerCase());
+                   return e && String(e.value || '').trim() === ''; }); }""",
+            list(names or [])) or [])
+    except Exception:      # noqa: BLE001 -- mid-navigation; let Save speak
+        return []
 
 
 def wait_for_field_named(page, name: str, *, seconds: int = 25, people=None,

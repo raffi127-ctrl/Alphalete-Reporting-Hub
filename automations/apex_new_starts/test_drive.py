@@ -2409,3 +2409,28 @@ def test_fill_tax_uses_the_setter_that_checks_both_halves():
     from automations.apex_new_starts import drive
     body = inspect.getsource(drive.fill_tax)
     assert "set_dropdown_by_name" in body
+
+
+def test_the_tax_tab_types_its_picks_rather_than_clicking_them():
+    """Real keystrokes are what reach Angular's scope on this tab.
+
+    Thirteen saves on 2026-12-18 read back with every box empty, a plain
+    typed text field included -- the page re-rendering from a model the fill
+    never reached. Writing DOM values and hidden inputs does not reach it.
+    """
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive.fill_tax)
+    assert "_type_and_enter" in body
+    assert body.index("_type_and_enter") < body.index("set_dropdown_by_name"), (
+        "typing is the first way, not the fallback")
+
+
+def test_a_form_that_went_blank_is_named_before_save_is_pressed():
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive.fill_tax)
+    assert "_boxes_that_went_blank" in body
+    assert "THE FORM WENT BLANK" in body
+    # and a box that blanked must not still be counted as set
+    assert "set_.remove(b)" in body
