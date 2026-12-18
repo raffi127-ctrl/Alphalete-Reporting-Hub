@@ -151,6 +151,18 @@ def starters(rows: List[Dict], day: Optional[dt.date] = None) -> List[Starter]:
     return out
 
 
+def _folded(name) -> str:
+    """A name compared on its letters only, for matching an admin's say-so.
+
+    Deliberately plain: case and punctuation fold away, nothing else. An
+    override is somebody naming ONE person, and a fuzzy match here could
+    apply their decision to a different person's Social.
+    """
+    import re as _re
+    return " ".join(sorted(
+        _re.sub(r"[^a-z ]", "", str(name or "").lower()).split()))
+
+
 def _packet_contradicts_itself(hire) -> str:
     """"" unless the packet's own two pages disagree about the surname.
 
@@ -223,7 +235,7 @@ def _name_disagreement(person, hire) -> str:
 
 def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
          log=print, office_key: str = "", watched: bool = False,
-         settings: Dict = None) -> Dict:
+         settings: Dict = None, ssn_i9_ok=None) -> Dict:
     """Who can go in, and why anybody cannot -- without touching Apex.
 
     Returns {ready: [(Starter, values)], blocked: [{name, why}]}. Nothing is
@@ -259,12 +271,27 @@ def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
         # read first decides what lands on payroll, and a wrong Social is the
         # one error nobody sees until payday and nobody can undo.
         if hire is not None and getattr(hire, "ssn_conflict", False):
-            blocked.append({"name": p.name,
-                            "why": "the packet carries two DIFFERENT social "
-                                   "security numbers — the I-9's and the "
-                                   "W-4's are not the same number, so neither "
-                                   "can be typed until the packet is fixed"})
-            continue
+            # UNLESS AN ADMIN HAS LOOKED AND SAID WHICH PAGE IS RIGHT.
+            # Megan, 2026-12-18, about one of them: "Alex's I9 has his
+            # correct socail on it". A person named here is let through on
+            # the I-9's number -- which is the one `extract` keeps anyway --
+            # and the decision is said out loud on every run, because it is
+            # somebody's word standing in for a packet that disagrees with
+            # itself. Per name only: there is no blanket "I-9 always wins",
+            # because the other conflicting packet this week has an I-9 that
+            # is wrong in four other places.
+            if _folded(p.name) in {_folded(n) for n in (ssn_i9_ok or ())}:
+                log("  %s: the packet's two pages give different socials — "
+                    "an admin said the I-9's is the right one, so that is "
+                    "what gets typed" % p.name)
+            else:
+                blocked.append({"name": p.name,
+                                "why": "the packet carries two DIFFERENT "
+                                       "social security numbers — the I-9's "
+                                       "and the W-4's are not the same "
+                                       "number, so neither can be typed "
+                                       "until somebody says which is right"})
+                continue
         torn = _packet_contradicts_itself(hire)
         if torn:
             blocked.append({"name": p.name, "why": torn})
@@ -395,7 +422,7 @@ def _fold(text) -> str:
 def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = "",
              live: bool = False, log=print, genders: Dict = None,
              preview: bool = False, office_settings: Dict = None,
-             create_new=(), only=()) -> Dict:
+             create_new=(), only=(), ssn_i9_ok=()) -> Dict:
     """The whole job. Returns a result dict; raises nothing the caller must
     catch for correctness (office_jobs also guards, belt and braces).
 
@@ -489,9 +516,16 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
 
     # NAMED ONLY WHEN HANDED IN, for the same reason `plan` does it below:
     # the stand-ins for this call in the tests predate the argument.
-    got = (plan(people, hires, log=log, office_key=office_key,
-                settings=office_settings) if office_settings
-           else plan(people, hires, log=log, office_key=office_key))
+    # NAMED ONLY WHEN THERE IS SOMETHING TO NAME, for both of these. The
+    # stand-ins for this call in the tests predate the arguments, and passing
+    # one unasked turns a stub into a TypeError rather than a test failure
+    # that says what changed.
+    extra = {}
+    if office_settings:
+        extra["settings"] = office_settings
+    if ssn_i9_ok:
+        extra["ssn_i9_ok"] = ssn_i9_ok
+    got = plan(people, hires, log=log, office_key=office_key, **extra)
     if not live:
         # AND ASK APEX WHO ACTUALLY NEEDS ANYTHING (2026-11-23). "26 ready"
         # only ever meant "26 have complete data" -- it says nothing about
@@ -1508,6 +1542,12 @@ def main(argv=None) -> int:
                          'matched to whatever record a name search finds. '
                          'Per-name on purpose: this skips the search that '
                          'stops a second payroll record.')
+    ap.add_argument("--ssn-i9-ok", default="", dest="ssn_i9_ok",
+                    help='names whose packet gives two DIFFERENT socials and '
+                         'whom an admin has checked, as a JSON list. Each is '
+                         'let through on the I-9\'s number. Per-name on '
+                         'purpose: there is no blanket "the I-9 always wins", '
+                         'because an I-9 can be the wrong page.')
     ap.add_argument("--office-settings", default="", dest="office_settings",
                     help="this office's enrolment answers as JSON, for a "
                          "machine with no Google access (see apex_values)")
@@ -1592,11 +1632,19 @@ def _from_args(args, log=print) -> Dict:
             return {"status": "error", "refused": True,
                     "error": "refused: --create-new is not a JSON list. "
                              "Nothing was opened."}
+    ssn_ok = []
+    if args.ssn_i9_ok:
+        try:
+            ssn_ok = [str(n) for n in (json.loads(args.ssn_i9_ok) or [])]
+        except (ValueError, AttributeError):
+            return {"status": "error", "refused": True,
+                    "error": "refused: --ssn-i9-ok is not a JSON list. "
+                             "Nothing was opened."}
     return run_week(start, office_appstream=args.office,
                     office_key=args.office_key, live=args.live,
                     genders=genders, preview=args.preview, log=log,
                     office_settings=settings, create_new=fresh,
-                    only=picked)
+                    only=picked, ssn_i9_ok=ssn_ok)
 
 
 def probe_create(office_key: str = "raf", log=print) -> Dict:

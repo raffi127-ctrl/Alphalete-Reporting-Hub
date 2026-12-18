@@ -114,6 +114,10 @@ class NewHire:
     # only the fact that they disagree, which is all anybody downstream needs
     # and all that is safe to pass around. See `extract`.
     ssn_conflict: bool = False
+    # Which page the kept Social came from, and whether that page is the I-9.
+    # The NAME of the document only -- never any part of the number.
+    ssn_doc: str = ""
+    ssn_from_i9: bool = False
 
     @property
     def have(self) -> List[str]:
@@ -356,9 +360,19 @@ def extract(bundle: dict, mapping: Dict[str, Dict[str, str]],
                     if _ssn_seen.get(id(hire)) not in (None, seen):
                         hire.ssn_conflict = True
                     _ssn_seen.setdefault(id(hire), seen)
-            if keep_ssn and sem == "ssn" and hire.ssn is None:
+            if keep_ssn and sem == "ssn":
+                # WHICH PAGE'S, DECIDED ON PURPOSE. This used to keep
+                # whichever Social the API happened to return first, which is
+                # fine while the pages agree and a coin toss when they do not.
+                # The I-9 is the page whose Social is checked against the
+                # card, so that is the one kept, and `ssn_doc` says out loud
+                # where the kept one came from.
                 from automations.apex_new_starts.ssn_prompt import Secret
-                hire.ssn = Secret(val)
+                from_i9 = "I9" in doc.upper().replace("-", "")
+                if hire.ssn is None or (from_i9 and not hire.ssn_from_i9):
+                    hire.ssn = Secret(val)
+                    hire.ssn_from_i9 = from_i9
+                    hire.ssn_doc = doc
             continue
         rule = SHAPE.get(sem)
         if rule and not rule.match(val):

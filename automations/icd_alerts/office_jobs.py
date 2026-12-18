@@ -939,6 +939,11 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # years of people and a name is not a person -- see drive.triage.
             # ONE PERSON, WHEN ONE PERSON IS WHAT IS MISSING -- see
             # eco_run.run_week. Filters the week; never adds to it.
+            if payload.get("ssn_i9_ok"):
+                # An admin has looked at a packet whose two pages give
+                # different Socials and said the I-9's is the right one.
+                cmd += ["--ssn-i9-ok",
+                        json.dumps(list(payload.get("ssn_i9_ok") or []))]
             if payload.get("only"):
                 args += ["--only",
                          json.dumps(list(payload.get("only") or []))]

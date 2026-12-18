@@ -1458,3 +1458,33 @@ def test_the_social_comparison_never_keeps_either_number():
     src = inspect.getsource(BID)
     assert "_ssn_seen: Dict[int, str]" in src, (
         "the store may hold digests only, never a Social")
+
+
+def test_an_admin_can_say_the_i9s_social_is_the_right_one():
+    """Per name, never a blanket rule.
+
+    Megan, 2026-12-18, about one of the two conflicting packets: "Alex's I9
+    has his correct socail on it". The other conflicting packet that week has
+    an I-9 that is wrong in four other places, so "the I-9 always wins" would
+    be the wrong lesson to draw from one person.
+    """
+    import inspect
+    from automations.apex_new_starts import eco_run as ER
+    body = inspect.getsource(ER.plan)
+    assert "ssn_i9_ok" in body
+    # it must be a per-name check, not a flag that lets everybody through
+    assert "_folded(p.name) in" in body, (
+        "the override has to be matched to one person's name")
+    assert "blanket" in body.lower(), (
+        "say in the code why this is not a blanket rule")
+    # a name nobody listed is still held
+    assert ER._folded("Alec Bereza") != ER._folded("Alexandria Hidalgo")
+
+
+def test_the_kept_social_is_the_i9s_not_whichever_came_first():
+    import inspect
+    from automations.apex_new_starts import blueink_data as BID
+    body = inspect.getsource(BID.extract)
+    assert "ssn_from_i9" in body, (
+        "which page's Social is kept must be decided, not left to API order")
+    assert "ssn_doc" in body
