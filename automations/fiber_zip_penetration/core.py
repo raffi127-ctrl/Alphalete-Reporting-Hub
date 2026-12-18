@@ -38,13 +38,14 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 # --- Tableau crosstab -----------------------------------------------------
-T_OWNER = "Account_Owner_Name__c"
+# 12/18: Tableau renamed some columns. Newest name first, old one still read.
+T_OWNER = ("Owner Name", "Account_Owner_Name__c")
 T_ZIP = "Customer Zip"
 T_LEADS = "Lead Count"
 T_PCT = "Assigned Fiber Lead Penetration"
 T_SALES = "Total Sales"
 T_NEEDED = "Sales Needed"
-T_EXPECTED = "Expected Fiber Sales (copy)"
+T_EXPECTED = ("Expected Fiber Sales", "Expected Fiber Sales (copy)")
 T_DAYS = "Days Since Last Sale"
 T_STATE = "Zip State"          # optional: only the block's City, State uses it
 
@@ -111,11 +112,12 @@ def parse_zips(text: str) -> Dict[str, Dict[str, dict]]:
     rows = list(csv.reader(io.StringIO(text), delimiter=delim))
     head = [norm(h) for h in rows[0]]
 
-    def col(label: str) -> int:
-        if norm(label) not in head:
-            raise KeyError("crosstab has no %r column; it came with: %s"
-                           % (label, [h[:60] for h in rows[0][:30]]))
-        return head.index(norm(label))
+    def col(label) -> int:
+        for name in ((label,) if isinstance(label, str) else label):
+            if norm(name) in head:
+                return head.index(norm(name))
+        raise KeyError("crosstab has no %r column; it came with: %s"
+                       % (label, [h[:60] for h in rows[0][:30]]))
 
     ix = {k: col(v) for k, v in (("owner", T_OWNER), ("zip", T_ZIP), ("leads", T_LEADS),
                                  ("pct", T_PCT), ("sales", T_SALES), ("needed", T_NEEDED),

@@ -1653,7 +1653,11 @@ def _download_fiber_bulk(icd_names: List[str], out_path: Path,
         raise RuntimeError(f"crosstab missing column matching {needle!r}; "
                            f"have {header}")
     pen_i   = _col("office lead penetration")
-    owner_i = _col("account_owner_name")
+    # 12/18: Tableau renamed 'Account_Owner_Name__c' to 'Owner Name'.
+    owner_i = next((i for i, h in enumerate(header)
+                    if h.strip().lower() == "owner name"), None)
+    if owner_i is None:
+        owner_i = _col("account_owner_name")
     leads_i = _col("icd workable fiber lead count")
     exp_i   = _col("fiber sales (fixed)")
 

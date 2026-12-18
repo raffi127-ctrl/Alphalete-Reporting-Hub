@@ -31,8 +31,9 @@ VIEW_URL = ("https://us-east-1.online.tableau.com/#/site/sci/views/"
 WORKSHEET = "Office New Fiber Lead Penetration By Zip"
 
 # Column header labels (matched by name, never by index — Tableau reorders).
-COL_OWNER = "Account_Owner_Name__c"
-COL_OWNER_PCT = "Office Lead Penetration (Fixed)"
+# 12/18: Tableau renamed these two. Newest name first, old one still read.
+COL_OWNER = ("Owner Name", "Account_Owner_Name__c")
+COL_OWNER_PCT = ("Office Lead Penetration", "Office Lead Penetration (Fixed)")
 COL_ASSIGNED = "Assigned Fiber Lead Penetration"
 
 # A penetration above this is almost certainly a Tableau glitch (the real
@@ -62,11 +63,12 @@ def _decode(path: Path) -> str:
     return raw.decode("latin-1", "replace")
 
 
-def _col_index(header: list[str], label: str) -> int:
-    want = label.strip().lower()
-    for i, h in enumerate(header):
-        if (h or "").strip().lower() == want:
-            return i
+def _col_index(header: list[str], label) -> int:
+    for name in ((label,) if isinstance(label, str) else label):
+        want = name.strip().lower()
+        for i, h in enumerate(header):
+            if (h or "").strip().lower() == want:
+                return i
     raise KeyError(f"Column {label!r} not found in CSV header: {header}")
 
 

@@ -51,6 +51,13 @@ class T(unittest.TestCase):
         with self.assertRaisesRegex(KeyError, "Owner New Name"):
             C.parse_zips(CSV.replace("Account_Owner_Name__c", "Owner New Name"))
 
+    def test_columns_renamed_by_tableau_1218(self):
+        new = (CSV.replace("Account_Owner_Name__c", "Owner Name")
+               .replace("Expected Fiber Sales (copy)", "Expected Fiber Sales")
+               .replace("Office Lead Penetration (Fixed)", "Office Lead Penetration"))
+        self.assertNotIn("(copy)", new)
+        self.assertEqual(C.parse_zips(new), C.parse_zips(CSV))
+
     def test_layout_picks_zip_left_of_pct(self):
         lay = C.layout([[""], HDR])
         self.assertEqual(lay["zip"], 23)

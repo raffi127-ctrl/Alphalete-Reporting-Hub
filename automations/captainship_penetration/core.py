@@ -28,13 +28,14 @@ import io
 import re
 from typing import Dict, List, Optional
 
-T_OWNER = "Account_Owner_Name__c"
+# 12/18: Tableau renamed these two. Newest name first, old one still read.
+T_OWNER = ("Owner Name", "Account_Owner_Name__c")
 T_CAPTAIN = "Account Captain Email"
 # 12/11: the view dropped the email column for "Captain Team" ("Raf's Team",
 # "Pat's Team", "Unassigned"). Either one groups the owners; captain_email()
 # finds the captain's group by name or by where his own office sits.
 T_CAPTAIN_TEAM = "Captain Team"
-T_PCT = "Office Lead Penetration (Fixed)"
+T_PCT = ("Office Lead Penetration", "Office Lead Penetration (Fixed)")
 T_ZIP_SALES = "Total Sales"           # per zip row
 T_ZIP_LEADS = "Lead Count"            # per zip row
 
@@ -85,10 +86,10 @@ def parse_owners(text: str) -> Dict[str, dict]:
     head = [(h or "").strip().lower() for h in rows[0]]
 
     def col(name):
-        try:
-            return head.index(name.lower())
-        except ValueError:
-            raise KeyError(f"crosstab has no {name!r} column: {rows[0]}") from None
+        for n in ((name,) if isinstance(name, str) else name):
+            if n.lower() in head:
+                return head.index(n.lower())
+        raise KeyError(f"crosstab has no {name!r} column: {rows[0]}")
 
     i_c = (col(T_CAPTAIN) if T_CAPTAIN.lower() in head
            or T_CAPTAIN_TEAM.lower() not in head else col(T_CAPTAIN_TEAM))

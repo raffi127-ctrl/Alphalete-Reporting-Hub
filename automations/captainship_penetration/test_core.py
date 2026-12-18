@@ -29,6 +29,15 @@ TEAM_TEXT = TEXT.replace("Account Captain Email", "Captain Team").replace(
     "\t\t9\t", "\tUnassigned\t9\t")
 
 
+class ColumnsRenamed1218(unittest.TestCase):
+    """12/18: Tableau renamed the owner and penetration columns."""
+
+    def test_new_names_read_the_same(self):
+        new = TEAM_TEXT.replace("Account_Owner_Name__c", "Owner Name").replace(
+            "Office Lead Penetration (Fixed)", "Office Lead Penetration")
+        self.assertEqual(core.parse_owners(new), core.parse_owners(TEAM_TEXT))
+
+
 class CaptainTeamColumn(unittest.TestCase):
     """12/11: the view swapped 'Account Captain Email' for 'Captain Team'."""
 
