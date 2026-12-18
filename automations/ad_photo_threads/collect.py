@@ -563,6 +563,21 @@ def colon_slack_rows(text: str, day: dt.date) -> List[Dict[str, str]]:
 #   Haytham: "• Eli Jones - Owns Moving company, ASAP, Job Title: Event Marketing &amp; Sales Assistant:white_check_mark: (5:star:)"
 # "job ad none" / "JOBAAD NO AD" = no ad (blank title).
 _AD_LABEL = re.compile(r"\bjob\s*a+d\b|\bjob\s*title\b", re.I)
+# Haytham 12/14: "Name - notes. Handshake / Business Management Trainee:white_check_mark:"
+# -- the ad behind the job board's name, no label. Read as "Job Title:" it was
+# cut at the "/" ("Handshake"); unlabeled it was a blank title, so the person
+# went to "1st rounds with no ad" and the ad never got its thread.
+_BOARD_AD = re.compile(r"\b(handshake|indeed|ziprecruiter|linkedin)\s*/\s*(.+?)\s*"
+                       r"(?=:[a-z_]+:|[✅❌]|\(\d|$)", re.I)
+
+
+def _board_ad(text: str) -> str:
+    """ "Handshake / <title>" named in the line, or ""."""
+    m = _BOARD_AD.search(text or "")
+    if not m:
+        return ""
+    t = m.group(2).strip(" ,.:-")
+    return f"{m.group(1).title()} / {t}" if t else ""
 _LABELED_NAME = re.compile(r"^([A-Za-z][A-Za-z.' ]*?(?:-[A-Z][A-Za-z.']*)?)\s*(?=:[a-z_]+:|[-–:,/(]|$)")
 
 
@@ -584,8 +599,8 @@ def labeled_slack_rows(text: str, day: dt.date) -> List[Dict[str, str]]:
         name = m.group(1).strip() if m else ""
         if len(name.split()) < 2:
             continue
-        title = ""
-        if lab:
+        title = _board_ad(ln[lab.end():] if lab else ln)
+        if lab and not title:
             title = ln[lab.end():]
             title = re.split(r":[a-z_]+:|\(\d|\s/|/", title, 1)[0]
             title = re.sub(r"^[\s:.\-]*(new application for\s*)?", "", title, flags=re.I)

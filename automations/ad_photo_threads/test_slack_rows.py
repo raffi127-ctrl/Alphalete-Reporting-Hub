@@ -157,6 +157,23 @@ class LabeledRowsTest(unittest.TestCase):
         rows = collect.labeled_slack_rows("1:20 pm\n\n• Fay Brown- :x: was busy doing something else", DAY)
         self.assertEqual([(r[config.COL_NAME], r[config.COL_TITLE]) for r in rows], [("Fay Brown", "")])
 
+    def test_haytham_job_board_ad_without_label(self):
+        # 12/14: the ad behind "Handshake /", no "Job Title:" -- was blank.
+        rows = collect.labeled_slack_rows(
+            "2:40 pm\n\n"
+            "• Pat Example - Health technician. MBA. 2 WEEKS. Handshake / Business Management "
+            "Trainee:white_check_mark: (5:star:)\n"
+            "• Sam Sample- :x:Out of state! Handshake / Business Manager - Entry Level", DAY)
+        self.assertEqual([(r[config.COL_NAME], r[config.COL_TITLE]) for r in rows],
+                         [("Pat Example", "Handshake / Business Management Trainee"),
+                          ("Sam Sample", "Handshake / Business Manager - Entry Level")])
+
+    def test_haytham_job_title_with_job_board_keeps_the_ad(self):
+        # Read as a plain "Job Title:" it was cut at the "/" -> "Handshake".
+        rows = collect.labeled_slack_rows(
+            "• Lee Doe - ASAP, Job Title: Handshake / Sales Trainee:white_check_mark: (4:star:)", DAY)
+        self.assertEqual(rows[0][config.COL_TITLE], "Handshake / Sales Trainee")
+
     def test_chat_is_not_a_row(self):
         self.assertEqual(collect.labeled_slack_rows("<@U0BG6LK4JJH> for tmr", DAY), [])
 
