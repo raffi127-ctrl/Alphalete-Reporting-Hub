@@ -2713,9 +2713,26 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         if blockers:
             log("    NOT SAVED -- Angular holds the submit: %s"
                 % ", ".join(blockers))
-        else:
-            log("    NOT SAVED -- pressed %r, nothing posted and the record "
-                "still reads empty" % which)
+            return False
+        # SAY WHAT THE FORM IS, before giving up again. No write on the wire,
+        # nothing marked invalid, no blocker, and the record reads empty --
+        # four runs ended on exactly that and it names nothing anybody can
+        # act on. The form's own method is the open question: this file
+        # already records that the tax Save is a plain submit on a form whose
+        # method is GET, and a GET submit cannot save anything, which would
+        # mean the real control is another one.
+        log("    the tax form, as the page has it: %s" % _describe_form(page))
+        # AND TRY THE WAY ANGULAR LISTENS. An ng-submit fires on the form's
+        # own submit event, which a click on a styled anchor never raises but
+        # Return in a field does. Tried once, and only here, where the save
+        # has already failed and the alternative is a person doing it by hand.
+        if _submit_by_return(page, log=log):
+            page.wait_for_timeout(1500)
+            if _tab_reads_back_saved(page, log=log):
+                log("    saved (Return in the form, after Save did nothing)")
+                return True
+        log("    NOT SAVED -- pressed %r, nothing posted and the record "
+            "still reads empty" % which)
         return False
     page.wait_for_timeout(1500)
     # AND APEX MUST NOT BE OBJECTING. A validation failure posts too, and a
@@ -2769,6 +2786,73 @@ def _angular_blockers(page) -> list:
                  return out.slice(0, 8); }""") or []
     except Exception:          # noqa: BLE001
         return []
+
+
+def _describe_form(page) -> str:
+    """What the form on this tab actually is: method, action, its controls.
+
+    Read, never acted on. Four tax runs ended with no write on the wire,
+    nothing invalid and no blocker -- a state that names nothing. This says
+    whether the form is a GET (which cannot save), and what else on it could
+    be the real Save.
+    """
+    try:
+        return str(page.evaluate(
+            r"""() => {
+                 const f = document.querySelector('form');
+                 if (!f) return 'no form on the page';
+                 const ctl = [...f.querySelectorAll(
+                     'button, input[type=submit], a[ng-click], [ng-click]')]
+                   .filter(e => e.offsetParent)
+                   .slice(0, 6)
+                   .map(e => (e.tagName || '?').toLowerCase()
+                        + (e.type ? '[' + e.type + ']' : '')
+                        + ' ' + JSON.stringify(
+                            String(e.innerText || e.value || '').trim()
+                              .slice(0, 18))
+                        + (e.getAttribute('ng-click')
+                             ? ' ng-click=' + e.getAttribute('ng-click')
+                                 .slice(0, 30) : ''));
+                 return 'method=' + (f.getAttribute('method') || '(none)')
+                      + ' action=' + String(f.getAttribute('action') || '(none)')
+                          .slice(0, 40)
+                      + ' ng-submit=' + (f.getAttribute('ng-submit') || '(none)')
+                      + ' | ' + (ctl.join(' ; ') || 'no visible controls'); }"""))
+    except Exception:      # noqa: BLE001 -- mid-navigation
+        return "(could not be read)"
+
+
+def _submit_by_return(page, log=print) -> bool:
+    """Press Return in a field on the form, to raise its own submit event.
+
+    An `ng-submit` listens for the form's submit event. A click on a styled
+    anchor never raises one; Return in a text field does. This is the same
+    rule as everywhere else here -- the Beta rewrite answers real input and
+    ignores what JavaScript makes.
+    """
+    try:
+        found = page.evaluate(
+            """() => {
+                 document.querySelectorAll('[data-ans-ret]')
+                   .forEach(e => e.removeAttribute('data-ans-ret'));
+                 const f = document.querySelector('form');
+                 if (!f) return false;
+                 const e = [...f.querySelectorAll(
+                     'input[type=text], input:not([type])')]
+                   .find(x => x.offsetParent
+                           && !/ssn|social/i.test(x.name || x.id || ''));
+                 if (!e) return false;
+                 e.setAttribute('data-ans-ret', '1');
+                 return true; }""")
+        if not found:
+            return False
+        page.click("[data-ans-ret]", timeout=2500)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(800)
+        log("    pressed Return in the form, to raise its own submit event")
+        return True
+    except Exception:      # noqa: BLE001 -- not typable, or mid-navigation
+        return False
 
 
 def _tab_reads_back_saved(page, log=print) -> bool:

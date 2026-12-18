@@ -2454,3 +2454,38 @@ def test_typing_can_find_a_visible_box_that_is_not_called_input():
     typed = inspect.getsource(drive._type_and_enter)
     assert "k-widget, .k-dropdown, .k-combobox" in typed
     assert "data-ans-typed" in typed
+
+
+def test_a_save_that_posts_nothing_describes_the_form_and_tries_return():
+    """Four runs ended on a state that named nothing anybody could act on.
+
+    No write on the wire, nothing marked invalid, no Angular blocker, record
+    reads empty. The form's own method is the open question -- a GET submit
+    cannot save -- so the form says what it is, and Return is tried once to
+    raise the submit event an ng-submit listens for.
+    """
+    import inspect
+    from automations.apex_new_starts import drive
+
+    body = inspect.getsource(drive.save_tab) if hasattr(drive, "save_tab") \
+        else inspect.getsource(drive)
+    where = body.index("nothing posted and the record")
+    before = body[:where]
+    assert "_describe_form" in before, "the form must describe itself first"
+    assert "_submit_by_return" in before, "Return is tried before giving up"
+
+
+def test_return_is_never_pressed_in_a_social_box():
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive._submit_by_return)
+    assert "ssn|social" in body
+
+
+def test_the_form_description_only_reads():
+    """It must not click anything: it runs when a save has already failed."""
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive._describe_form)
+    for danger in (".click(", "page.click", "keyboard"):
+        assert danger not in body, "%s has no place in a read" % danger
