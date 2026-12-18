@@ -734,6 +734,9 @@ def main(argv=None) -> int:
                     help="with --appearance --test-dm: delete Lucy's posts of --date "
                          "in the office's #interviewers-compliance thread and post "
                          "the day again in the current format")
+    ap.add_argument("--all-shots", action="store_true",
+                    help="with --appearance: check every screenshot of --date, not "
+                         "one per interviewer (a check that failed, run again)")
     ap.add_argument("--test-dm", action="store_true",
                     help="Post into the test group DM (config.TEST_DM_USERS + Lucy).")
     ap.add_argument("--dm", metavar="USER_IDS",
@@ -956,7 +959,8 @@ def main(argv=None) -> int:
         if a.redo_day:
             print(f"deleted {appearance.redo_day(o, day)} message(s) of {day}")
         print(appearance.run(o, day, to="preview" if a.dm else ("test" if a.test_dm else None),
-                             preview_to=a.dm.split(",") if a.dm else None))
+                             preview_to=a.dm.split(",") if a.dm else None,
+                             all_shots=a.all_shots))
         return 0
     if a.scorecard:
         from automations.ad_photo_threads import scorecard

@@ -173,8 +173,10 @@ def _ask(img: bytes, size: Tuple[int, int], interviewer: str, client=None,
          "data": base64.standard_b64encode(img).decode("ascii")}},
         {"type": "text", "text": f"Image size: {w} x {h} pixels.\n"
          f"Interviewer: {interviewer}"}]
+    # 16000, not 4000 (12/18): George's afternoon check died with "model
+    # stopped: max_tokens", same as crop._ask on 9/30.
     resp = client.messages.create(
-        model=model or crop.MODEL, max_tokens=4000, system=_system(),
+        model=model or crop.MODEL, max_tokens=16000, system=_system(),
         output_config={"format": {"type": "json_schema", "schema": _SCHEMA}},
         messages=[{"role": "user", "content": content}])
     if resp.stop_reason != "end_turn":
@@ -356,6 +358,13 @@ def new_shots(rep: collect.DayReport, seen_ids, owner: str = "") -> Dict[str, di
         if f:
             out[k] = f
     return out
+
+
+def every_shot(rep: collect.DayReport, owner: str = "") -> List[Tuple[str, dict]]:
+    """[(interviewer, Slack file)] for ALL the day's screenshots: a day
+    checked again by hand after a failure (12/18, George)."""
+    return [(c.interviewer.strip(), f) for c in rep.candidates
+            if not _skip(c.interviewer, owner) for f in c.images]
 
 
 def block(day: dt.date, flagged: List[Tuple[str, dict]], ok: List[str]) -> str:
@@ -760,12 +769,16 @@ def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
 
 def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         rep: Optional[collect.DayReport] = None, check=None,
-        download=None, preview_to: Optional[List[str]] = None) -> Dict[str, object]:
+        download=None, preview_to: Optional[List[str]] = None,
+        all_shots: bool = False) -> Dict[str, object]:
     """Check `day` for office `o`. to=None: print only (dry run).
     to="live": into the office's thread in #interviewers-compliance
     (config.APPEARANCE_CHANNEL), and the once-a-week lock is set.
     to="test": same place, no lock (a test run by hand).
-    to="preview": a DM to `preview_to` only, no lock."""
+    to="preview": a DM to `preview_to` only, no lock.
+    all_shots: every screenshot of the day, not one per interviewer.
+    A screenshot that can't be checked goes to counts["failed"] and the rest
+    of the office carries on."""
     check = check or check_shot
     if download is None:
         from automations.sara_down.run import _download_image as download
@@ -774,7 +787,7 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     rep = rep or collect.build(day, cl=cl)
     state = post._load_state()
     counts = {"interviewers": 0, "checked": 0, "not_found": 0, "warned": 0,
-              "quiet": 0, "ok": 0,
+              "quiet": 0, "ok": 0, "failed": [],
               # For the tick's "something's off" DM to Eve (12/8): screenshots
               # in Slack but no sheet rows for the day = the reader is blind.
               "rows": len(rep.candidates),
@@ -787,7 +800,8 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     seen = set(state.get("_appearance_seen", {}).get(seen_key, []))
     shots = (new_shots(rep, seen, o.get("owner", "")) if to == "live"
              else first_shots(rep, o.get("owner", "")))
-    for who, f in shots.items():
+    todo = every_shot(rep, o.get("owner", "")) if all_shots else list(shots.items())
+    for who, f in todo:
         counts["interviewers"] += 1
         # Eve 12/8: the same interviewer the same day is checked again on a
         # later shot, but only a NEW problem gets posted (below, by rule).
@@ -795,8 +809,17 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         if "*" in said:
             counts["quiet"] += 1
             continue
-        data, _ = download(f)
-        got = check(data, who, f.get("id", ""))
+        # One bad screenshot used to kill the whole office, and the warnings
+        # already found in that pass were lost with it (George 12/18). It is
+        # not marked as seen, so the day's next slot tries it again.
+        try:
+            data, _ = download(f)
+            got = check(data, who, f.get("id", ""))
+        except Exception as e:                # noqa: BLE001
+            counts["failed"].append((who, f"{type(e).__name__}: {str(e)[:150]}"))
+            print(f"  appearance: {who}: check FAILED on {f.get('id', '')}: "
+                  f"{type(e).__name__}: {str(e)[:300]}")
+            continue
         counts["checked"] += 1
         if to == "live":
             state = post._load_state()
@@ -814,6 +837,9 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
             got = dict(got, problems=[])
         said = _said(post._load_state(), o, who, day) if to in ("live", "test") else set()
         said = said | _exempt(who)
+        mine = next((g for w, g in flagged if _norm(w) == _norm(who)), None)
+        if mine:                              # flagged on an earlier shot of this run
+            said = said | {_rule(k) for k, _ in mine["problems"]}
         new = [(k, r) for k, r in got["problems"] if _rule(k) not in said]
         if got["problems"] and not new:
             counts["quiet"] += 1
@@ -827,7 +853,10 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
             continue
         # Not the message itself: its bullet killed a Windows console once.
         print(f"  appearance: {who}: WARN - " + "; ".join(i for i, _ in got['problems']))
-        flagged.append((who, got))
+        if mine:
+            mine["problems"] = mine["problems"] + new
+        else:
+            flagged.append((who, got))
     counts["warned"] = len(flagged)
     if not to or not flagged:
         return counts
@@ -898,6 +927,9 @@ def tick_alert(ran: Dict[str, Dict[str, object]], errors: List[Tuple[str, str]])
     if ran and shots and not rows:
         lines.append(f"• Read 0 interviewers in all {len(ran)} offices, but Slack has "
                      f"{shots} 1st-round screenshots today. The sheet rows aren't being read.")
+    for key, c in ran.items():
+        for who, err in c.get("failed") or []:
+            lines.append(f"• {key}, {who}: {err} (the rest of the office was checked)")
     for key, err in errors:
         lines.append(f"• {key}: {err}")
     if not lines:

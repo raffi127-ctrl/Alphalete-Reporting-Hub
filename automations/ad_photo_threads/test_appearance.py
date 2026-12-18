@@ -249,6 +249,37 @@ class RunTests(Base):
         got, cl, calls = self.go(r, {"Candela": BAD})
         self.assertEqual((calls, got["warned"]), (["Candela"], 1))
 
+    def test_one_failed_shot_does_not_lose_the_others(self):
+        r = rep(cand("A", "Candela", "F1"), cand("B", "Sofia", "F2"), cand("C", "Mavi", "F3"))
+        cl, tried = FakeSlack(), []
+
+        def check(data, who, fid):
+            tried.append(who)
+            if who == "Sofia":
+                raise RuntimeError("model stopped: max_tokens")
+            return BAD
+        go = lambda chk: appearance.run(OFFICE, D, to="live", cl=cl, rep=r, check=chk,
+                                        download=lambda f: (b"img", "png"))
+        got = go(check)
+        self.assertEqual(tried, ["Candela", "Sofia", "Mavi"])
+        self.assertEqual((got["warned"], len(cl.uploads)), (2, 2))
+        self.assertEqual([w for w, _ in got["failed"]], ["Sofia"])
+        again = []
+        go(lambda data, who, fid: again.append(who) or OK)    # next slot: only hers
+        self.assertEqual(again, ["Sofia"])
+
+    def test_all_shots_checks_every_one_and_posts_each_person_once(self):
+        r = rep(cand("A", "Candela", "F1"), cand("B", "candela ", "F2"), cand("C", "Candela", "F3"))
+        by_id = {"F1": OK, "F2": BAD,
+                 "F3": dict(BAD, problems=BAD["problems"] + [("Lighting", "too dark")])}
+        cl = FakeSlack()
+        got = appearance.run(OFFICE, D, to="test", cl=cl, rep=r, all_shots=True,
+                             check=lambda data, who, fid: by_id[fid],
+                             download=lambda f: (b"img", "png"))
+        self.assertEqual((got["checked"], got["warned"], len(cl.uploads)), (3, 1, 1))
+        text = cl.uploads[0]["initial_comment"]
+        self.assertEqual((text.count("Background"), text.count("Lighting")), (1, 1))
+
     def test_same_interviewer_never_twice_the_same_day_test_runs_included(self):
         r = rep(cand("A", "Valentina", "F1"))
         self.go(r, {"Valentina": BAD}, to="test")
@@ -526,6 +557,11 @@ class TickAlert(unittest.TestCase):
         msg = appearance.tick_alert({"rafael": {"rows": 5, "shots": 5}},
                                     [("george", "SlackApiError: channel_not_found")])
         self.assertIn("george: SlackApiError", msg)
+
+    def test_one_failed_screenshot_alerts(self):
+        msg = appearance.tick_alert({"george": {"rows": 5, "shots": 5,
+                                                "failed": [("Sofia", "RuntimeError: x")]}}, [])
+        self.assertIn("george, Sofia: RuntimeError: x", msg)
 
 
 class Exempt(unittest.TestCase):
