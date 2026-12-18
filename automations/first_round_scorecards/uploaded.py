@@ -15,7 +15,7 @@ The same file uploaded twice is graded once: its id here is Drive's md5.
 Transcripts and grades are kept in output/first_round_scorecards/uploaded/, so
 a second run pays for nothing again.
 
-Live since 2026-12-18 (Eve), in two halves, because hearing a day takes hours
+How it runs when LIVE, in two halves, because hearing a day takes hours
 and Lucy 1 is the busy one:
     Lucy 3  night()       deploy/first_round_uploaded.sh, 7 PM CT: hears and grades,
                           leaves the grades in Drive
@@ -45,7 +45,7 @@ from typing import Dict, List, Optional, Tuple
 
 from automations.first_round_scorecards import fathom, uploads, zoom_local
 
-LIVE = True                      # Eve, 2026-12-18: "prendamoslo directamente"
+LIVE = False                     # paused by Eve 2026-12-18, before its first night: Megan is deciding on the AI cost
 START = dt.date(2026, 12, 18)    # the first day graded: no backlog
 NIGHT_FROM, NIGHT_UNTIL = dt.time(19, 0), dt.time(2, 30)   # CT; Lucy 3's 4 AM run comes after
 HANDOFF = "Lucy - uploaded 1st round grades"

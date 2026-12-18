@@ -148,6 +148,19 @@ class CountTest(unittest.TestCase):
 
 
 class SafeTest(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        on = mock.patch.object(up, "LIVE", True)
+        on.start()
+        self.addCleanup(on.stop)
+
+    def test_off_means_nothing_runs(self):
+        from unittest import mock
+        now = dt.datetime(2026, 12, 18, 19, 5, tzinfo=fathom.CT)
+        with mock.patch.object(up, "LIVE", False), mock.patch.object(up, "build") as build:
+            self.assertEqual((up.night(now), up.post_ready(now.date())), (0, 0))
+        build.assert_not_called()
+
     def test_night_hours(self):
         at = lambda d, h, m=0: up.night_of(dt.datetime(2026, 12, d, h, m, tzinfo=fathom.CT))
         self.assertIsNone(at(18, 18, 59))
