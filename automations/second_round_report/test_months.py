@@ -16,14 +16,14 @@ def _month(S, m, y=2026):
     return next(x for x in S["months"] if x["ym"] == (y, m))
 
 
-def test_box_b2b_and_nds_are_att_and_other_campaigns_are_left_out():
+def test_every_campaign_but_verizon_is_att_and_an_unknown_one_is_left_out():
     d, s = dt.date(2026, 10, 5), dt.date(2026, 10, 12)
-    rows = [_r(camp=c, day=d, start=s, showed=True) for c in ("NDS", "B2B ATT", "Box", "VERIZON", "Just Energy", "BASE")]
+    rows = [_r(camp=c, day=d, start=s, showed=True) for c in ("NDS", "B2B ATT", "Box", "VERIZON", "Just Energy", "BASE", "Solar")]
     S = M.summarize(rows, THR)
     o = _month(S, 10)
-    assert o["AT&T"] == {"offered": 3, "accepted": 3, "scheduled": 3, "showed": 3, "accept_pct": 1.0, "show_pct": 1.0}
+    assert o["AT&T"] == {"offered": 5, "accepted": 5, "scheduled": 5, "showed": 5, "accept_pct": 1.0, "show_pct": 1.0}
     assert (o["Verizon"]["offered"], o["Verizon"]["showed"]) == (1, 1)
-    assert S["left_out"] == {("Just Energy", "offers"): 1, ("Just Energy", "starts"): 1, ("BASE", "offers"): 1, ("BASE", "starts"): 1}
+    assert S["left_out"] == {("Solar", "offers"): 1, ("Solar", "starts"): 1}
 
 
 def test_offers_go_by_the_second_round_and_starts_by_the_start_day():
@@ -61,7 +61,7 @@ def test_verizon_before_verizon_hiring_is_att_and_so_are_its_leaders():
 
 def test_no_campaign_typed_goes_by_what_the_interviewer_was_hiring_for_then():
     feb, sep = dt.date(2026, 2, 5), dt.date(2026, 9, 20)
-    known = [_r(camp="Just Energy", who="Max Rivera", day=feb)] * 3 + [_r(camp="B2B ATT", who="Max Rivera", day=sep)] * 5
+    known = [_r(camp="Solar", who="Max Rivera", day=feb)] * 3 + [_r(camp="B2B ATT", who="Max Rivera", day=sep)] * 5
     blank = [_r(camp="", who="Max Rivera", day=feb), _r(camp="", who="Max J Rivera", day=sep), _r(camp="", who="", day=feb)]
     rows = known + blank
     M.assign(rows)

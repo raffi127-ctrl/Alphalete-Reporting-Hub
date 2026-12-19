@@ -20,8 +20,10 @@ Where each number comes from (Daily Update rows, run.read_du):
   showed     = Showed To CR; a blank on a past day = did not show (as there too).
   team       = the row's CAMPAIGN, not the interviewer's board: the leaders who
                run Verizon now were hiring for AT&T most of the year.
-               NDS / B2B ATT / Box = AT&T, VERIZON = Verizon. Just Energy and
-               BASE are neither and are left out (counted in the log).
+               VERIZON = Verizon; NDS, B2B ATT, Box, and the year's energy
+               campaigns Just Energy and BASE = AT&T (Carlos 12/19, asked
+               whether those two count there: "Yes"). Any other campaign is in
+               neither column and is counted in the log.
                VERIZON on a row from before Verizon hiring began is someone who
                moved over later: AT&T hired them, so AT&T.
                No campaign typed = the campaign that interviewer was hiring for
@@ -37,7 +39,7 @@ from collections import Counter, defaultdict
 from typing import Dict, List, Optional, Tuple
 
 TEAMS = ("AT&T", "Verizon")
-CAMPAIGNS = {"nds": "AT&T", "b2b att": "AT&T", "box": "AT&T", "verizon": "Verizon"}
+CAMPAIGNS = {"nds": "AT&T", "b2b att": "AT&T", "box": "AT&T", "just energy": "AT&T", "base": "AT&T", "verizon": "Verizon"}
 VERIZON_FROM = dt.date(2026, 9, 1)      # the first month of Verizon second rounds
 MONTHS = 12
 #: accept % reads high here: offers that were turned down were not all typed in (until about 1/12
@@ -210,7 +212,7 @@ def render(M: Dict, goals: Dict[str, float]) -> str:
     vz = "VERIZON" + (" (since %s)" % VERIZON_FROM.strftime("%B") if any(dt.date(*m["ym"], 1) < VERIZON_FROM for m in M["months"]) else "")
     return ("<div class='sect'>%s <span>&nbsp;accept %% = accepted &divide; offered, show %% = showed &divide; scheduled</span></div>"
             "<div class='stack' style='padding-top:8px'><table class='mon'>"
-            "<tr><th class='m' rowspan='2'>Month</th><th class='a' colspan='6'>AT&amp;T (NDS, B2B and Box)</th>"
+            "<tr><th class='m' rowspan='2'>Month</th><th class='a' colspan='6'>AT&amp;T (NDS, B2B, Box, Just Energy and Base)</th>"
             "<th class='v v0' colspan='6'>%s</th></tr><tr>%s%s</tr>%s</table></div>"
             "<div class='key'>%s &nbsp;Goals: accept %d%%, show %d%%%s</div>"
             % ("%d BY MONTH" % year if M["one_year"] else "LAST 12 MONTHS", vz, sub("a"), sub("v"), body, key,
