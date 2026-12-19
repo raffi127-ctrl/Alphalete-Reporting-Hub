@@ -257,6 +257,12 @@ TEXT_ROUTES = {
     # the PDF), so the leaders-chain copy stops; the agent now runs 7:15.
     ("2ND ROUNDS", "second_rounds_leaders_ap"): ["BUNDLE:morning:second_rounds"],
     ("2ND ROUNDS", "second_rounds_leaders_att"): [],
+    # The same page sent by hand to ONE chat, outside the morning PDF
+    # (second_round_report --text-now). Carlos 2026-12-19: "send out this
+    # updated one on the A player's text chain" -- a late bundle page would
+    # have gone to both chats.
+    ("2ND ROUNDS", "second_rounds_now_ap"): [TEXT_GROUP_ALL],
+    ("2ND ROUNDS", "second_rounds_now_att"): [TEXT_GROUP_ATT],
     # The bundles themselves (automations.text_bundles, Carlos 2026-11-27):
     # one PDF per chain. A part that lands after its bundle went out is
     # texted alone to the same chains (bundle_late_*).

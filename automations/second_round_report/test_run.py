@@ -238,3 +238,27 @@ def test_whoever_backed_out_stays_in_the_scheduled_count_before_and_after_the_da
     L = R.leaders_summary(rows, first, fri, [], AHEAD_ROSTERS)
     assert L["teams"]["AT&T"]["ahead_total"] == [2, 0, 0]                    # A, and B who declined
     assert L["teams"]["AT&T"]["ns"] == {"scheduled": 1, "showed": 0, "show_pct": 0.0}   # C, after the day
+
+
+def test_text_now_goes_to_the_one_chat_asked_for_and_once_a_day():
+    import json, tempfile
+    from pathlib import Path
+    from unittest import mock
+    from automations.b2b_dispositions import config as C, text_post as tp
+    from automations.day_orchestrator import text_outbox as tob
+    assert C.TEXT_ROUTES[(R.TEXT_CAMPAIGN, R.NOW_KINDS["aplayers"])] == [C.TEXT_GROUP_ALL]     # never both, never the bundle
+    assert C.TEXT_ROUTES[(R.TEXT_CAMPAIGN, R.NOW_KINDS["leaders"])] == [C.TEXT_GROUP_ATT]
+    assert set(R.NOW_KINDS) == set(R.CHAINS)
+    d = Path(tempfile.mkdtemp()); png = d / "page.png"; png.write_bytes(b"x"); now = dt.datetime(2026, 12, 19, 9, 5)
+    got = []
+
+    def manifest(spec, out_dir, slot):
+        got.append(spec); p = d / "m.json"; p.write_text(json.dumps({"kind": spec["kind"]})); return p
+    with mock.patch.object(R, "TEXT_STATE", d / "state.json"), mock.patch.object(tp, "write_manifest", manifest), \
+            mock.patch.object(tob, "drop") as drop:
+        assert R.queue_text(png, "title", "now|2026-12-19|aplayers", R.NOW_KINDS["aplayers"], now) is True
+        assert R.queue_text(png, "title", "now|2026-12-19|aplayers", R.NOW_KINDS["aplayers"], now) is False     # the queue retrying it
+        assert R.queue_text(png, "title", "now|2026-12-19|aplayers", R.NOW_KINDS["aplayers"], now, force=True) is True
+    assert drop.call_count == 2 and {g["kind"] for g in got} == {"second_rounds_now_ap"}
+    assert got[0]["by_campaign"] == {"2ND ROUNDS": [str(png)]}
+

@@ -777,6 +777,8 @@ CHAINS = ("aplayers", "leaders")        # NEW A Players, ATT B2B Leaders
 TEXT_KINDS = {("cards", "aplayers"): "second_rounds_cards",
               ("leaders", "aplayers"): "second_rounds_leaders_ap",
               ("leaders", "leaders"): "second_rounds_leaders_att"}
+#: --text-now: the by-leader page to ONE chat by hand, past the morning PDF (whose late pages go to both)
+NOW_KINDS = {"aplayers": "second_rounds_now_ap", "leaders": "second_rounds_now_att"}
 TEXT_STATE = Path.home() / ".config" / "recruiting-report" / "second_round_text_state.json"
 
 
@@ -905,7 +907,10 @@ def main(argv=None) -> int:
                          "--view leaders -> NEW A Players + ATT B2B Leaders")
     ap.add_argument("--to", default=",".join(CHAINS),
                     help="--text: which chains, comma list of aplayers / leaders (default both)")
-    ap.add_argument("--force", action="store_true", help="--text: send again")
+    ap.add_argument("--text-now", choices=CHAINS,
+                    help="--view leaders: text the page right now to this ONE chat, outside the morning PDF "
+                         "(once a day per chat; --force sends again)")
+    ap.add_argument("--force", action="store_true", help="--text / --text-now: send again")
     ap.add_argument("--only-on", help="YYYY-MM-DD: do nothing unless today is that day (one-shot timers)")
     ap.add_argument("--appstream-pull", action="store_true",
                     help="read AppStream's per-person lists into the '2R AppStream Pull' tab, then stop")
@@ -963,6 +968,8 @@ def main(argv=None) -> int:
     if bad:
         ap.error("--to: unknown chain(s) %s (use %s)" % (bad, ", ".join(CHAINS)))
     chains = [c for c in chains if (picture, c) in TEXT_KINDS]
+    if a.text_now and a.view != "leaders":
+        ap.error("--text-now sends the by-leader page: add --view leaders")
     if a.text and not chains:
         _log("--text: this picture has no text chain (cards: aplayers; leaders: aplayers, leaders)")
     sent = _text_state()
@@ -1095,6 +1102,9 @@ def main(argv=None) -> int:
         for c in chains:
             queue_text(out, caption, "%s|%s" % (text_key, c), TEXT_KINDS[(picture, c)], dt.datetime.now(),
                        force=a.force)
+    if a.text_now:
+        queue_text(out, caption, "now|%s|%s" % (dt.date.today().isoformat(), a.text_now), NOW_KINDS[a.text_now],
+                   dt.datetime.now(), force=a.force)
     if a.dm:
         dm_picture(out, a.dm, caption)
         _log("DM'd to %s" % a.dm)
