@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from automations.rc_contact_sync import send_text as S
 
@@ -23,6 +24,34 @@ class Pick(unittest.TestCase):
         self.assertTrue(S.own_number(BOOK, ["John", "Coward"], "972-222-5000").endswith("9722225000"))
         self.assertIsNone(S.own_number(BOOK, ["John", "Coward"], "214-555-0000"))   # John Smith's
         self.assertIsNone(S.own_number(BOOK, ["John", "Coward"], ""))
+
+
+class WithRep(unittest.TestCase):
+    """12/19: a rep who is only on the Daily Update was "no number", while the
+    wrap-up and delivered texts reach the same rep every day."""
+
+    def _run(self, daily):
+        from automations.rc_contact_sync import wrapup
+        sent = []
+        with mock.patch.object(S.C, "rc_creds", lambda: {"contacts_extension_id": 1}), \
+                mock.patch.object(S.RC, "token_info", lambda c: {"access_token": "t"}), \
+                mock.patch.object(S.RC, "identity", lambda i: "x"), \
+                mock.patch.object(S.RC, "assert_identity", lambda *a: None), \
+                mock.patch.object(S.RC, "address_book", lambda *a: BOOK), \
+                mock.patch.object(S.RC, "sender_number", lambda t: "+19450000000"), \
+                mock.patch.object(S.RC, "send_group_mms", lambda t, f, to, x: sent.append(to) or {}), \
+                mock.patch.object(wrapup, "resolve_reps_google", lambda n, log=print: {}), \
+                mock.patch.object(wrapup, "resolve_reps_daily_update", lambda n, log=print: daily):
+            rc = S.run("John Coward", "hi", live=True, rep="Pat Seller", log=lambda *a: None)
+        return rc, sent
+
+    def test_rep_found_on_the_daily_update_is_on_the_thread(self):
+        rc, sent = self._run({"Pat Seller": "+12145557777"})
+        self.assertEqual(rc, 0)
+        self.assertEqual(sent[0][1], "+12145557777")
+
+    def test_rep_found_nowhere_sends_nothing(self):
+        self.assertEqual(self._run({}), (1, []))
 
 
 if __name__ == "__main__":

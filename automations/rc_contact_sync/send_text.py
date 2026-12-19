@@ -87,8 +87,8 @@ def run(customer: str, text: str, *, live: bool = False, rep: str = "", to_numbe
         return 1
     to = [number]
     if rep:
-        from automations.rc_contact_sync import wrapup
-        reps = wrapup.resolve_reps(book, [rep], log=log)
+        from automations.rc_contact_sync.delivered import rep_numbers
+        reps = rep_numbers(book, [{"rep": rep}], log=log)
         if rep not in reps:
             log("NOT SENT: no number for rep %r" % rep)
             print("=== done ===", flush=True)
