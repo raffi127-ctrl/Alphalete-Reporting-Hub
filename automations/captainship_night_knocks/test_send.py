@@ -14,6 +14,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from automations.captainship_night_knocks import ingest, mail, schedule as S
@@ -290,6 +291,16 @@ class ClosedOffices(unittest.TestCase):
         from automations.captainship_night_knocks import run as R
         self.assertEqual(R._drop_closed({"pat": ["Francisco Castillo", "Eric Zech"]}),
                          {"pat": ["Eric Zech"]})
+
+    def test_an_office_off_the_morning_knocks_is_off_this_mail_too(self):
+        from automations.captainship_drafts import config as CC
+        from automations.captainship_night_knocks import run as R
+        board = {"colten": ["Karrington  Moody", "Jose Velasquez"]}
+        with mock.patch.object(CC, "DROP_KNOCK_OWNERS", ("Karrington Moody",)):
+            self.assertEqual(R._drop_closed(board),
+                             {"colten": ["Jose Velasquez"]})
+        with mock.patch.object(CC, "DROP_KNOCK_OWNERS", ()):
+            self.assertEqual(R._drop_closed(board), board)
 
 
 class ImmediateAlert(unittest.TestCase):

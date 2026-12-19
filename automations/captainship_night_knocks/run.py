@@ -191,7 +191,14 @@ PAUSED_OFFICES = frozenset({"francisco castillo"})
 
 
 def _drop_closed(rosters: Dict[str, List[str]]) -> Dict[str, List[str]]:
-    off = CLOSED_OFFICES | PAUSED_OFFICES
+    # An office the morning knocks leave out until Eve says so is out of this
+    # mail too (Karrington Moody, 2026-12-19: ownerville opens Maxamad Aden's
+    # 23066 instead of office 21757, so the zone going live on 12/16 only bought
+    # a nightly failure). ONE list: taking a name off config.DROP_KNOCK_OWNERS
+    # brings the office back in both places.
+    from automations.captainship_drafts import config as CC
+    dropped = {_owner_key(n) for n in CC.DROP_KNOCK_OWNERS}
+    off = CLOSED_OFFICES | PAUSED_OFFICES | dropped
     return {k: [i for i in v if " ".join(i.lower().split()) not in off]
             for k, v in rosters.items()}
 
