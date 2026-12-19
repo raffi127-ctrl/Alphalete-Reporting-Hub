@@ -75,5 +75,28 @@ class Wording(unittest.TestCase):
         self.assertEqual(S.already_told([A, B], [{"subject": "here it is " + A}]), [A])
 
 
+class AlreadyTexting(unittest.TestCase):
+    def _in(self, days_ago, number="+12145550101", direction="Inbound"):
+        at = dt.datetime.combine(TODAY - dt.timedelta(days=days_ago), dt.time(12)).astimezone(dt.timezone.utc)
+        return {"direction": direction, "from": {"phoneNumber": number},
+                "creationTime": at.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+
+    def test_two_days_back_and_no_further(self):
+        for days, want in ((0, "12/17"), (2, "12/15"), (3, "")):
+            self.assertEqual(S.texted_us(["2145550101"], [self._in(days)], TODAY), want, days)
+
+    def test_the_newest_text_decides(self):
+        self.assertEqual(S.texted_us(["2145550101"], [self._in(1), self._in(9)], TODAY), "12/16")
+
+    def test_only_their_own_texts_count(self):
+        msgs = [self._in(0, direction="Outbound"), self._in(0, number="+12145550199")]
+        self.assertEqual(S.texted_us(["2145550101"], msgs, TODAY), "")
+
+    def test_any_of_their_numbers(self):
+        names = {"2145550101": "Pat Example", "2145550102": "Pat  Example - Line 2", "2145550103": "Pat Examples"}
+        self.assertEqual(S.own_numbers("PAT EXAMPLE", "(214) 555-0104", names),
+                         ["2145550104", "2145550101", "2145550102"])
+
+
 if __name__ == "__main__":
     unittest.main()

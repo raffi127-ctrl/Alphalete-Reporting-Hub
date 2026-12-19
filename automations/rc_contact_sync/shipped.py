@@ -22,8 +22,13 @@ saved right after each send. A second package on the order gets its own text;
 two packages moving the same morning share one. A number somebody already
 texted the customer by hand counts as sent. Customers marked DO NOT TEXT /
 HOLD TEXTS / Not saveable are never texted. No phone or no rep number: skipped
-and logged, never a guess. An open conversation does NOT hold this one (the
-delivered text's rule): the tracking number is news.
+and logged, never a guess.
+
+ALREADY TEXTING WITH TAYLOR: a customer who texted the line in the last two
+days, from any of their numbers, is skipped (Carlos 2026-12-19: "Yes, skip
+them"). On 12/17 one who had just told Taylor they sent the phones back got
+"your phones shipped already!". A skip is not recorded as sent: if they go
+quiet and the package is still on its way, a later morning texts it.
 
 DRY RUN by default; the scheduled wrapper passes --live.
 
@@ -50,6 +55,7 @@ REPORT_ID = "rc_shipped_text"
 SENT_PATH = C.CONFIG_DIR / "rc-shipped-sent.json"
 PREVIEW_TAB = "Shipped Preview"
 MAX_ORDER_AGE_DAYS = 14          # older than this, "shipped already!" is not the news
+TALKING_DAYS = 2                 # texted us this recently: Taylor is already on it
 
 MOVING = ("shipped", "in transit", "out for delivery", "on the way", "currently in",
           "preparing for delivery", "loaded on delivery vehicle", "delayed")
@@ -154,6 +160,36 @@ def already_told(numbers: Sequence[str], msgs: Sequence[dict]) -> List[str]:
     return [n for n in numbers if any(n in b for b in bodies)]
 
 
+def own_numbers(customer: str, phone: str, names: Dict[str, str]) -> List[str]:
+    """The order's contact phone plus every number Taylor's book has under the
+    customer's name ("Pat Example", "Pat Example - Line 2")."""
+    def key(name: str) -> str:
+        return " ".join(re.sub(r"\s*-\s*line\s*\d+\s*$", "", name, flags=re.I).lower().split())
+    me = key(customer)
+    nums = [RC.norm_phone(phone)] + [n for n, name in names.items() if me and key(name) == me]
+    return [n for n in dict.fromkeys(nums) if n]
+
+
+def texted_us(numbers: Sequence[str], msgs: Sequence[dict], today: dt.date) -> str:
+    """The newest day one of these numbers texted Taylor's line if that is
+    within TALKING_DAYS (local days), else ''."""
+    days = []
+    for m in msgs:
+        if m.get("direction") != "Inbound":
+            continue
+        if RC.norm_phone((m.get("from") or {}).get("phoneNumber", "")) not in numbers:
+            continue
+        try:
+            at = dt.datetime.fromisoformat(str(m.get("creationTime") or "").replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        days.append(at.astimezone().date())
+    last = max(days, default=None)
+    if last is None or (today - last).days > TALKING_DAYS:
+        return ""
+    return last.strftime("%m/%d")
+
+
 def language_for(customer: str, notes: Sequence[str]) -> str:
     from automations.rc_contact_sync import spanish
     from automations.rc_contact_sync.checkin import lang_from_notes
@@ -231,6 +267,7 @@ def run(*, live: bool = False, limit: Optional[int] = None,
     watch_token = RC.token(creds, jwt=creds["watch_jwt"]) if creds.get("watch_jwt") else token
     msgs = inbox._messages_since(watch_token, str(creds["watch_extension_id"]),
                                  today - dt.timedelta(days=MAX_ORDER_AGE_DAYS))
+    names = inbox.name_map(book)
     done = skipped = failed = 0
     preview: List[str] = []
     for t in targets[:limit] if limit else targets:
@@ -247,6 +284,13 @@ def run(*, live: bool = False, limit: Optional[int] = None,
             why = "no contact phone in the feed" if not phone else "no number for rep %s" % titlecase_name(t["rep"])
             log("  - %s: %s -- SKIPPED" % (who, why))
             preview.append("SKIPPED %s: %s" % (who, why))
+            skipped += 1
+            continue
+        talked = texted_us(own_numbers(t["customer"], phone, names), msgs, today)
+        if talked:
+            why = "texted us %s, Taylor is already talking to them" % talked
+            log("  - %s: %s -- SKIPPED" % (who, why))
+            preview.append("SKIPPED %s (%s): %s" % (who, t["status"], why))
             skipped += 1
             continue
         lang = language_for(t["customer"], notes_of.get(t["key"], []))
