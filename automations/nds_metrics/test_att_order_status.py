@@ -165,6 +165,20 @@ class PartShipped(unittest.TestCase):
         self.assertEqual(A.waiting_lines(UPS_PAGE), set())
         self.assertEqual(A.waiting_lines("Ordered on:\nWed, Nov 4, 2026\nLine 1: xxx.xxx.1111\n"), set())
 
+    def test_a_number_without_a_shipped_head_is_still_a_package(self):
+        page = PART_SHIPPED.replace("Cream\n", "Cream\nUPS tracking:1Z1WE1020000000002\nLine 5: xxx.xxx.5555\n")
+        self.assertEqual(A.waiting_lines(page), {"4444", "5555"})
+        self.assertEqual(A.numbers_for_line(page, "214-555-2222"), ["1Z1WE1020000000002"])
+        self.assertEqual(A.numbers_for_line(page, "214-555-1111"), ["386000000001"])
+        fx = self.FX + ["UPS 1Z1WE1020000000002: Returning to Sender"]
+        pk, body = A.package_lines(page, TODAY, fx), A.short_text(page, TODAY, fx)
+        self.assertEqual(A.status_for_line(body, pk, "214-555-2222"), "Returning to shipper")
+        self.assertEqual(A.status_for_line(body, pk, "214-555-1111"), "Delivered Nov 9")
+        # the same below another box's number
+        page = PART_SHIPPED + "UPS tracking:1Z1WE1020000000002\n"
+        self.assertEqual(A.numbers_for_line(page, "214-555-4444"), ["1Z1WE1020000000002"])
+        self.assertEqual(A.numbers_for_line(page, "214-555-1111"), ["386000000001"])
+
     def test_the_note_keeps_the_status_the_next_morning(self):
         pk = A.package_lines(PART_SHIPPED, TODAY, self.FX)
         body = A.short_text(PART_SHIPPED, TODAY, self.FX)

@@ -404,11 +404,14 @@ def shipments(text: str) -> List[Dict[str, str]]:
             lm = re.match(r"^Line \d+:\s*(?:x{3}\.x{3}\.|\D*)(\d{4})\s*$", ln, re.I)
             if lm:
                 # a package reads: its lines, then its number. A line named
-                # below the number is the next block's -- one that has not
-                # shipped and carries no "Shipped on:" head (12/19: a pending
-                # phone read as delivered with the box above it)
-                if not cur["tracking"]:
-                    cur["lines"].append(lm.group(1))
+                # below the number opens a block of its own with no "Shipped
+                # on:" head (12/19: a pending phone read as delivered with the
+                # box above it) -- a package only if a number follows
+                if cur["tracking"]:
+                    cur = {"kind": "ordered", "date": next((b["date"] for b in out if b["kind"] == "ordered"), cur["date"]),
+                           "status": "", "tracking": [], "lines": []}
+                    out.append(cur)
+                cur["lines"].append(lm.group(1))
                 i += 1
                 continue
             c = CARRIER_RE.match(ln)
@@ -419,9 +422,11 @@ def shipments(text: str) -> List[Dict[str, str]]:
                 cur["status"] = ln
         i += 1
     # 'Ordered on:' heads every page; it only counts as a block of its own
-    # when nothing has shipped yet (its tracking numbers then belong to it)
+    # when nothing has shipped yet (its tracking numbers then belong to it),
+    # or when it names a line and that line's number (12/19: a phone UPS was
+    # already sending back still sat under "Ordered on:")
     if any(b["kind"] != "ordered" for b in out):
-        out = [b for b in out if b["kind"] != "ordered"]
+        out = [b for b in out if b["kind"] != "ordered" or (b["tracking"] and b["lines"])]
     return out
 
 
@@ -429,7 +434,7 @@ def waiting_lines(text: str) -> Set[str]:
     """The lines (last four digits) AT&T's page names outside every package
     while something else on the order has shipped: still backordered or
     pending. Empty when nothing shipped yet, or the page names no lines."""
-    boxes = [b for b in shipments(text) if b["kind"] != "ordered"]
+    boxes = [b for b in shipments(text) if b["kind"] != "ordered" or b["tracking"]]
     inside = {n for b in boxes for n in b["lines"]}
     if not inside:
         return set()
