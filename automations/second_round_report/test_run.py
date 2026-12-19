@@ -103,8 +103,9 @@ def test_caught_up_through_stops_at_the_last_day_on_the_daily_update():
 
 def test_text_routes_one_chain_each():
     from automations.b2b_dispositions import config as C
-    want = {("cards", "aplayers"): [C.TEXT_GROUP_ALL], ("leaders", "aplayers"): [C.TEXT_GROUP_ALL],
-            ("leaders", "leaders"): [C.TEXT_GROUP_ATT]}
+    # since 11/28 the by-leader picture is a page of the Morning Reports PDF, which goes to both chains
+    want = {("cards", "aplayers"): [C.TEXT_GROUP_ALL], ("leaders", "aplayers"): ["BUNDLE:morning:second_rounds"],
+            ("leaders", "leaders"): []}
     assert set(R.TEXT_KINDS) == set(want)
     for pc, groups in want.items():
         assert C.TEXT_ROUTES[(R.TEXT_CAMPAIGN, R.TEXT_KINDS[pc])] == groups, pc
@@ -129,3 +130,106 @@ def test_text_retry_stops_early_once_every_chain_is_sent():
         except AssertionError:
             pass
     assert boom.call_count == 1
+
+
+# ---- the WE columns (Carlos 12/19): who is still booked to start. Made-up people. ----
+
+AHEAD_ROSTERS = {"AT&T": ["Lee Stone", "Max Rivera"], "Verizon": ["Nat Brook"]}
+
+
+def _start(cand, day, who="Lee Stone", camp="NDS", **k):
+    """A hired person with a start day (2nd round long ago, so only the starts count)."""
+    return _row(cand=cand, who=who, camp=camp, orient=day, date2=dt.date(2026, 10, 1), accepted=True,
+                **dict({"ns_marked": False, "backed_out": False}, **k))
+
+
+def _ahead(rows, first, through):
+    R.assign_teams(rows, AHEAD_ROSTERS)
+    L = R.leaders_summary(rows, first, through, [], AHEAD_ROSTERS)
+    return L, [("%d/%d" % (w["hi"].month, w["hi"].day), w["this_week"], [r["cand"] for r in w["rows"]]) for w in L["ahead"]]
+
+
+def test_starts_still_ahead_are_not_in_scheduled_and_get_a_column_per_week():
+    sat = dt.date(2026, 12, 18)                                             # Saturday's page, through Friday
+    rows = [_start("A", dt.date(2026, 12, 14), ns_marked=True, ns_showed=True), _start("B", dt.date(2026, 12, 14), ns_marked=True),
+            _start("C", dt.date(2026, 12, 21)), _start("D", dt.date(2026, 12, 25), who="Nat Brook", camp="VERIZON"),
+            _start("E", dt.date(2026, 12, 21), backed_out=True),              # said no already
+            _start("F", dt.date(2027, 1, 4)), _start("G", dt.date(2027, 1, 11))]   # over New Year; the 4th week out
+    L, ahead = _ahead(rows, dt.date(2026, 11, 23), sat)
+    assert L["teams"]["AT&T"]["ns"] == {"scheduled": 2, "showed": 1, "show_pct": 0.5}
+    assert ahead == [("12/27", False, ["C", "D"]), ("1/3", False, []), ("1/10", False, ["F"])]
+    assert L["teams"]["AT&T"]["ahead"]["Lee Stone"] == [1, 0, 1] and L["teams"]["AT&T"]["ahead_total"] == [1, 0, 1]
+    assert L["teams"]["Verizon"]["ahead_total"] == [1, 0, 0]
+    # Nat Brook has nothing in the last 4 weeks, only a person still to start: still a line
+    assert [n for n, *_ in L["teams"]["Verizon"]["leaders"]] == ["Nat Brook"]
+    page = R.render_leaders(L, sat, 4)
+    assert "WE 12/27" in page and "WE 1/3" in page and "WE 1/10" in page and "NEXT 3 WEEKS" in page
+    assert "still to come" not in page and "WE 12/20" not in page
+
+
+def test_monday_morning_puts_todays_class_in_the_first_week():
+    L, ahead = _ahead([_start("A", dt.date(2026, 12, 21))], dt.date(2026, 11, 23), dt.date(2026, 12, 20))
+    assert ahead == [("12/27", False, ["A"]), ("1/3", False, []), ("1/10", False, [])]
+    assert L["teams"]["AT&T"]["ns"]["scheduled"] == 0
+
+
+def test_a_class_later_this_week_gets_its_own_column_and_three_weeks_still_follow():
+    tue = dt.date(2026, 12, 21)                                             # Tuesday's page, through Monday
+    rows = [_start("A", dt.date(2026, 12, 21), ns_marked=True, ns_showed=True), _start("B", dt.date(2026, 12, 25))]
+    L, ahead = _ahead(rows, dt.date(2026, 11, 30), tue)
+    assert ahead == [("12/27", True, ["B"]), ("1/3", False, []), ("1/10", False, []), ("1/17", False, [])]
+    assert L["teams"]["AT&T"]["ns"]["scheduled"] == 1                      # B has not had a chance to show up
+    page = R.render_leaders(L, tue, 4)
+    assert "WE 12/27<br>still to come" in page and "THIS WEEK + NEXT 3 WEEKS" in page
+
+
+def test_a_start_day_nobody_has_marked_waits_instead_of_reading_as_no_shows():
+    mon, tue = dt.date(2026, 12, 21), dt.date(2026, 12, 21)
+    rows = [_start("A", mon), _start("B", mon), _start("C", mon, backed_out=True)]
+    L, ahead = _ahead(rows, dt.date(2026, 11, 30), tue)
+    assert L["teams"]["AT&T"]["ns"]["scheduled"] == 0 and ahead[0] == ("12/27", True, ["A", "B"])
+    rows[0].update(ns_marked=True, ns_showed=True)                          # the day is being typed in: it counts, all of it
+    L, ahead = _ahead(rows, dt.date(2026, 11, 30), tue)
+    assert L["teams"]["AT&T"]["ns"] == {"scheduled": 3, "showed": 1, "show_pct": 1 / 3}
+    assert [w[0] for w in ahead] == ["1/3", "1/10", "1/17"]
+    # the week after, a day never marked counts as before: scheduled, nobody showed
+    L, _ = _ahead([_start("A", mon)], dt.date(2026, 12, 7), dt.date(2026, 12, 28))
+    assert L["teams"]["AT&T"]["ns"] == {"scheduled": 1, "showed": 0, "show_pct": 0.0}
+
+
+def test_every_booked_start_is_counted_exactly_once_whatever_the_day():
+    days = [dt.date(2026, 12, 7) + dt.timedelta(days=i) for i in range(35)]
+    for back in range(21):
+        through = dt.date(2026, 12, 14) + dt.timedelta(days=back)
+        rows = [_start("p%d" % i, d, ns_marked=d <= through and i % 3 > 0) for i, d in enumerate(days)]
+        monday, first = R.week_window(through, 4)
+        past = R.had_their_day(rows, first, through)
+        ahead = [r for w in R.starts_ahead(rows, first, through) for r in w["rows"]]
+        last = monday + dt.timedelta(days=6 + 7 * R.WEEKS_AHEAD)
+        assert sorted(r["cand"] for r in past + ahead) == sorted(r["cand"] for r in rows if r["orient"] <= last), through
+        assert all(r["orient"] <= through for r in past)
+
+
+def test_one_leader_one_line_when_the_first_name_is_typed_in_full():
+    ros = {"AT&T": ["Nat Brook"], "Verizon": ["Nat Brook", "Al Fox"]}
+    assert R.board_spelling("Nathaniel Brook", "Verizon", ros) == "Nat Brook"
+    assert R.board_spelling("Nathaniel Stone", "Verizon", ros) is None      # another last name
+    assert R.board_spelling("Albert Fox", "Verizon", ros) is None           # two letters is not enough to go on
+    assert R.board_spelling("Nathaniel", "Verizon", ros) is None and R.board_spelling("Nathaniel Brook", None, ros) is None
+    rows = [_row(cand="A", who="Nat Brook", camp="VERIZON"), _row(cand="B", who="Nathaniel Brook", camp="VERIZON")]
+    R.assign_teams(rows, {"AT&T": [], "Verizon": ["Nat Brook"]})
+    assert [(r["team"], r["shown"], r["how"]) for r in rows] == [("Verizon", "Nat Brook", "interviewer"), ("Verizon", "Nat Brook", "campaign")]
+
+
+def test_read_du_marks_who_backed_out_and_who_is_marked():
+    hdr = ["Status", "Secondary Status", "Campaign", "Name", "Email", "Phone #", "2nd round\nInterview Date", "2nd round ",
+           "2nd show/no show", "Offered", "BOB Status", "Orientation Date", "Classroom Retention"]
+    body = [["Orientation Scheduled", "Confirmed Classroom", "NDS", "A"] + [""] * 7 + ["12/21/2026", ""],
+            ["Not Active", "Declined Position", "NDS", "B"] + [""] * 7 + ["12/21/2026", ""],
+            ["Not Active", "", "NDS", "C"] + [""] * 7 + ["12/14/2026", "CR No Show"]]
+
+    class Tab:
+        def worksheet(self, _): return self
+        def get(self, _): return [hdr] + body
+    rows = R.read_du(Tab(), 2026)
+    assert [(r["backed_out"], r["ns_marked"], r["ns_showed"]) for r in rows] == [(False, False, False), (True, False, False), (True, True, False)]

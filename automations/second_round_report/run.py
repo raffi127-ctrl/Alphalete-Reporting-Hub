@@ -25,6 +25,12 @@ start day), Classroom Retention ("Showed To CR" = the new start showed).
   conducted   = a 2nd round marked Showed, by 2nd-round date
   closing %   = accepted (BOB) / conducted
   NS scheduled= orientation date in the period; NS showed = Showed To CR
+  NS ahead    = --view leaders only: who is still booked to start in each of the
+                next 3 Mon-Sun weeks (WE = that Sunday). Not in NS scheduled: a
+                start counts there once its day has come (Carlos 2026-12-19:
+                "the new starts scheduled is only the ones that have had a chance
+                to show up right? ... add columns for new starts scheduled we x.
+                And always check the next three weeks").
   team        = the 2nd-round INTERVIEWER's team: their name on the NDS
                 (AT&T) or Verizon Sales Board roster; no interviewer listed ->
                 the candidate's Campaign (NDS / B2B ATT = AT&T, VERIZON).
@@ -56,11 +62,12 @@ OUT_DIR = Path(__file__).resolve().parents[2] / "output" / "second_round_report"
 DU_COLS = {"name": "name", "camp": "campaign", "date2": "2nd round interview date",
            "who2": "2nd round", "show2": "2nd show/no show", "offered": "offered",
            "bob": "bob status", "orient": "orientation date", "cr": "classroom retention",
-           "email": "email", "phone": "phone #"}
+           "email": "email", "phone": "phone #", "status": "status", "status2": "secondary status"}
 AS_COLS = {"s2": "2nd Showed", "off": "Job Offered", "bob": "BOB",
            "nss": "NS Scheduled", "nsh": "NS Showed", "b2": "2nd Booked"}
 SUFFIX = {"ii", "iii", "iv", "jr", "jr.", "sr", "sr."}
 NICK = {"nicholas": "nick", "william": "will"}
+WEEKS_AHEAD = 3             # --view leaders: how many weeks of booked starts (Carlos 12/19: "always check the next three weeks")
 
 
 def _log(msg: str) -> None:
@@ -108,6 +115,20 @@ def team_of(name, rosters: Dict[str, List[str]]) -> Tuple[Optional[str], Optiona
                 return team, b
     hits = [(team, b) for team in TEAMS for b in rosters.get(team, []) if toks(b)[:1] == t[:1]]
     return hits[0] if len(hits) == 1 else (None, None)
+
+
+def board_spelling(name, team: Optional[str], rosters) -> Optional[str]:
+    """The name `team`'s board uses for an interviewer typed under a longer or
+    shorter first name (same last name, one first name starts with the other),
+    so one leader is one line. Display only: which TEAM a row counts for stays
+    with team_of / campaign_team, which the evening pass also goes by."""
+    t = toks(name)
+    for b in rosters.get(team or "", []) if len(t) > 1 else []:
+        bt = toks(b)
+        if len(bt) > 1 and bt[-1] == t[-1] and min(len(bt[0]), len(t[0])) >= 3 \
+                and (bt[0].startswith(t[0]) or t[0].startswith(bt[0])):
+            return b
+    return None
 
 
 def campaign_team(camp: str) -> Optional[str]:
@@ -160,7 +181,9 @@ def read_du(sh, year: int) -> List[Dict]:
                      "offered": g("offered").upper() == "Y", "not_offered": g("offered").upper() == "N",
                      "accepted": g("bob").upper() == "BOB", "declined": g("bob").lower() == "declined",
                      "waiting": g("bob").lower() in ("lm", "letting us know"),
-                     "ns_showed": g("cr") == "Showed To CR",
+                     "ns_showed": g("cr") == "Showed To CR", "ns_marked": bool(g("cr")),
+                     # backed out before the start day: "Not Active" / "Declined Position"
+                     "backed_out": g("status").lower() == "not active" or g("status2").lower() == "declined position",
                      "email": g("email").lower(), "phone": re.sub(r"\D", "", g("phone"))[-10:]})
     return rows
 
@@ -198,7 +221,8 @@ def assign_teams(rows: List[Dict], rosters) -> None:
         r["how"] = "interviewer"
         if team is None:
             team = campaign_team(r["camp"])
-            shown = "(no interviewer listed)" if r["who"] in ("", "?") else r["who"]
+            shown = ("(no interviewer listed)" if r["who"] in ("", "?")
+                     else board_spelling(r["who"], team, rosters) or r["who"])
             r["how"] = "campaign"
         r["team"], r["shown"] = team, shown
 
@@ -223,6 +247,34 @@ def ns_block(rs: List[Dict]) -> Dict:
 
 def in_range(d, lo, hi) -> bool:
     return d is not None and lo <= d <= hi
+
+
+def had_their_day(rows: List[Dict], lo: dt.date, through: dt.date) -> List[Dict]:
+    """The new starts of lo..through: everyone whose start day has come. A start
+    day of `through`'s own week with nobody marked yet (Showed To CR / CR No
+    Show) has not been typed in, so it waits in that week's column instead of
+    reading as a day of no-shows."""
+    week = through - dt.timedelta(days=through.weekday())
+    marked = {r["orient"] for r in rows if r.get("ns_marked") and r["orient"]}
+    return [r for r in rows if in_range(r["orient"], lo, through) and (r["orient"] < week or r["orient"] in marked)]
+
+
+def starts_ahead(rows: List[Dict], lo: dt.date, through: dt.date, n: int = WEEKS_AHEAD) -> List[Dict]:
+    """Who is still booked to start, by week: the next `n` Mon-Sun weeks after
+    `through`'s, always, and before them the rest of `through`'s own week when
+    anyone is left in it (a Friday class, seen on a Tuesday). Anyone who already
+    backed out is left out, and nobody here is also in had_their_day."""
+    week = through - dt.timedelta(days=through.weekday())
+    done = {id(r) for r in had_their_day(rows, lo, through)}
+    left = [r for r in rows if r["orient"] and r["orient"] >= week and id(r) not in done and not r.get("backed_out")]
+    out = []
+    for k in range(n + 1):
+        mon = week + dt.timedelta(days=7 * k)
+        sun = mon + dt.timedelta(days=6)
+        rs = [r for r in left if in_range(r["orient"], mon, sun)]
+        if k or rs:
+            out.append({"lo": mon, "hi": sun, "this_week": k == 0, "rows": rs})
+    return out
 
 
 def summarize(rows: List[Dict], lo: dt.date, hi: dt.date, appstream: Dict) -> Dict:
@@ -338,6 +390,13 @@ th, td { border: 1px solid #bbb; padding: 6px 8px; text-align: center; }
 table.att .th th { background: #0B3A6E; color: #fff; } table.vz .th th { background: #B00000; color: #fff; }
 table.chk .th th { background: #3d4a57; color: #fff; }
 th.grp { font-size: 13px; letter-spacing: .5px; }
+table.lead th, table.lead td { padding: 6px 6px; } table.lead .th th { border-color: rgba(255,255,255,.45); }
+table.lead .nm, table.lead th.nx { white-space: nowrap; }
+table.lead td.nx { background: #f1f6fb; font-weight: 700; width: 92px; } table.lead.four td.nx { width: 74px; } table.lead td.z { color: #a9b3bd; font-weight: 400; }
+table.vz.lead td.nx { background: #fcf2f2; }
+table.lead tr.tot td.nx { background: #dfe6ee; color: #111; font-weight: 700; } table.vz.lead tr.tot td.nx { background: #f0dede; }
+table.lead tr > .nx:not(.nx + .nx) { border-left: 3px solid #555; }
+table.att .th th.nx { background: #1C6FB8; } table.vz .th th.nx { background: #7E0000; }
 tr.tot td { font-weight: 700; background: #eee; }
 td.pc { font-weight: 700; }
 td.ok { color: #1b7f3b; font-weight: 700; } td.diff { color: #b25b00; font-weight: 700; }
@@ -553,7 +612,8 @@ def _match(r: Dict, people: List[Dict], same_day: bool = True) -> Optional[Dict]
 
 def leaders_summary(rows: List[Dict], lo: dt.date, hi: dt.date, as_rows: List[Dict], rosters) -> Dict:
     seconds = [r for r in rows if r["showed"] and in_range(r["date2"], lo, hi)]
-    starts = [r for r in rows if in_range(r["orient"], lo, hi)]
+    starts = had_their_day(rows, lo, hi)
+    ahead = starts_ahead(rows, lo, hi)
     shown = _as_people(as_rows, "Second Interviews Showed Up", lo, hi)
     total = _as_people(as_rows, "Total Second Interviews", lo, hi)
     have_as = bool(shown or total)
@@ -579,7 +639,10 @@ def leaders_summary(rows: List[Dict], lo: dt.date, hi: dt.date, as_rows: List[Di
         leaders.setdefault((r["team"] or "", r["shown"]), {"sec": [], "ns": []})["sec"].append(r)
     for r in starts:
         leaders.setdefault((r["team"] or "", r["shown"]), {"sec": [], "ns": []})["ns"].append(r)
-    out = {"lo": lo, "hi": hi, "have_as": have_as, "teams": {}}
+    for w in ahead:         # a leader whose only people are still to start gets a line too
+        for r in w["rows"]:
+            leaders.setdefault((r["team"] or "", r["shown"]), {"sec": [], "ns": []})
+    out = {"lo": lo, "hi": hi, "have_as": have_as, "teams": {}, "ahead": ahead}
     for team in TEAMS + ("",):
         ls = []
         for (tm, name), v in leaders.items():
@@ -592,7 +655,11 @@ def leaders_summary(rows: List[Dict], lo: dt.date, hi: dt.date, as_rows: List[Di
         ls.sort(key=lambda t: (-t[1]["conducted"], -t[1]["accepted"], t[0]))
         tr = [r for r in seconds if (r["team"] or "") == team]
         ts = [r for r in starts if (r["team"] or "") == team]
-        out["teams"][team or "none"] = {"leaders": ls, "total": second_block(tr), "ns": ns_block(ts)}
+        coming = [[r for r in w["rows"] if (r["team"] or "") == team] for w in ahead]
+        out["teams"][team or "none"] = {
+            "leaders": ls, "total": second_block(tr), "ns": ns_block(ts),
+            "ahead": {name: [sum(r["shown"] == name for r in rs) for rs in coming] for name, *_ in ls},
+            "ahead_total": [len(rs) for rs in coming]}
     out["others"] = [r for r in checks if r.get("as_kind") == "other"]
     out["kinds"] = {}
     for r in checks:
@@ -618,31 +685,49 @@ def render_leaders(L: Dict, through: dt.date, weeks: int) -> str:
     """The by-leader picture: the AT&T and Verizon tables, Daily Update numbers
     only. Carlos 11/20: "Remove this bottom section" (the AppStream notes box),
     then "Remove the app stream done by column on the far right". The AppStream
-    done-by comparison (`--pull`) goes to the run log only."""
+    done-by comparison (`--pull`) goes to the run log only. The WE columns on
+    the right are the starts still ahead (Carlos 12/19)."""
+    ahead = L.get("ahead") or []
+    n_next = sum(not w["this_week"] for w in ahead)
+
+    def coming(ns: List[int]) -> str:
+        return "".join("<td class='nx%s'>%d</td>" % ("" if n else " z", n) for n in ns)
+
     def table(team, cls):
         T = L["teams"].get(team) or {"leaders": [], "total": second_block([]), "ns": ns_block([])}
+        none = [0] * len(ahead)
         rows = ""
         for name, b, n, _kinds in T["leaders"]:
             rows += ("<tr><td class='nm'>%s</td><td>%d</td><td>%d</td><td>%d</td><td class='pc'>%s</td>"
-                     "<td>%d</td><td>%d</td><td class='pc'>%s</td></tr>"
+                     "<td>%d</td><td>%d</td><td class='pc'>%s</td>%s</tr>"
                      % (html.escape(name), b["conducted"], b["offered"], b["accepted"],
                         pct(b["close_pct"]) if b["conducted"] else "—", n["scheduled"], n["showed"],
-                        pct(n["show_pct"]) if n["scheduled"] else "—"))
+                        pct(n["show_pct"]) if n["scheduled"] else "—",
+                        coming((T.get("ahead") or {}).get(name) or none)))
         b, n = T["total"], T["ns"]
         rows += ("<tr class='tot'><td class='nm'>%s total</td><td>%d</td><td>%d</td><td>%d</td><td class='pc'>%s</td>"
-                 "<td>%d</td><td>%d</td><td class='pc'>%s</td></tr>"
+                 "<td>%d</td><td>%d</td><td class='pc'>%s</td>%s</tr>"
                  % (team, b["conducted"], b["offered"], b["accepted"], pct(b["close_pct"]),
-                    n["scheduled"], n["showed"], pct(n["show_pct"])))
-        return ("<table class='%s'><tr class='th'><th class='nm'>%s leader</th><th>2nd rounds<br>conducted</th>"
-                "<th>Offered</th><th>Accepted</th><th>Closing %%</th><th>New starts<br>scheduled</th>"
-                "<th>New starts<br>showed</th><th>NS show %%</th></tr>%s</table>"
-                % (cls, team, rows))
+                    n["scheduled"], n["showed"], pct(n["show_pct"]), coming(T.get("ahead_total") or none)))
+        head = ("<tr class='th'><th class='nm' rowspan='2'>%s leader</th><th class='grp' colspan='7'>LAST %d WEEKS</th>"
+                % (team, weeks))
+        if ahead:
+            head += ("<th class='grp nx' colspan='%d'>NEW STARTS SCHEDULED<br>%sNEXT %d WEEKS</th>"
+                     % (len(ahead), "THIS WEEK + " if len(ahead) > n_next else "", n_next))
+        head += ("</tr><tr class='th'><th>2nd rounds<br>conducted</th><th>Offered</th><th>Accepted</th><th>Closing %%</th>"
+                 "<th>New starts<br>scheduled</th><th>New starts<br>showed</th><th>NS show %%</th>%s</tr>"
+                 % "".join("<th class='nx'>WE %d/%d%s</th>" % (w["hi"].month, w["hi"].day,
+                                                              "<br>still to come" if w["this_week"] else "")
+                           for w in ahead))
+        return "<table class='%s lead%s'>%s%s</table>" % (cls, " four" if len(ahead) > 3 else "", head, rows)
     body = ("<div class='band'><h1>BY LEADER <span>&middot; 2ND ROUNDS &amp; NEW STARTS</span></h1>"
             "<div class='wk'>%s – %s</div></div>"
             "<div class='sub1'>Last %d weeks through %s, by the leader who did the 2nd round on the Daily Update. "
-            "New starts count for the leader who did their 2nd round. Accepted = BOB.</div>"
+            "New starts count for the leader who did their 2nd round. Accepted = BOB.%s</div>"
             "<div class='stack'>%s%s</div>"
             % (L["lo"].strftime("%b %-d"), through.strftime("%b %-d, %Y"), weeks, _md(through),
+               "<br>New starts scheduled = start days that have already come. WE columns = still booked to start "
+               "that week (anyone who backed out is not counted)." if ahead else "",
                table("AT&T", "att"), table("Verizon", "vz")))
     return _doc(body)
 
@@ -937,6 +1022,11 @@ def main(argv=None) -> int:
                 _log("%-8s %-28s 2nd %2d off %2d acc %2d  NS %2d/%2d%s"
                      % (team, name, b["conducted"], b["offered"], b["accepted"], n["scheduled"], n["showed"],
                         "  AS %s" % kinds if L["have_as"] else ""))
+        for w in L["ahead"]:
+            _log("booked to start WE %s%s: AT&T %d, Verizon %d%s"
+                 % (w["hi"], " (rest of this week)" if w["this_week"] else "",
+                    sum(r["team"] == "AT&T" for r in w["rows"]), sum(r["team"] == "Verizon" for r in w["rows"]),
+                    "".join(", on neither team: row %d" % r["row"] for r in w["rows"] if not r["team"])))
         if L["have_as"]:
             _log("AppStream done-by: %s | others: %s" % (L["kinds"], [(r["cand"], str(r["date2"]), r["who"], r["as_who"])
                                                                  for r in L["others"]]))
