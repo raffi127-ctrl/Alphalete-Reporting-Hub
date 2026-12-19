@@ -106,7 +106,12 @@ class CreditFirstTransport(httpx.BaseTransport):
         # account: it's sent with POST but read back with GET, and an account
         # can't see another account's batch (Eve's 12/18 graders use batches).
         if request.method != "POST" or request.url.path.rstrip("/") not in _SINGLE_CALLS:
-            return self._inner.handle_request(request)
+            resp = self._inner.handle_request(request)
+            if (request.method == "GET" and resp.status_code == 200
+                    and request.url.path.startswith("/v1/messages/batches/")
+                    and request.url.path.rstrip("/").endswith("/results")):
+                return _metered(resp, _job(), "batch")     # counted at half price
+            return resp
         job = None if request.url.path.endswith("/count_tokens") else _job()
         body = request.read()
         for key in live_keys(self._keys):

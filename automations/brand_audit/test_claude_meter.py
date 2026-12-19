@@ -66,6 +66,20 @@ class MeterTest(unittest.TestCase):
         [row] = self.rows()
         self.assertEqual((row["in"], row["out"], row["cache_write"], row["acct"]), (500, 900, 2600, "credit"))
 
+    def test_batch_results_are_logged_at_half_price(self):
+        lines = [{"custom_id": "a", "result": {"type": "succeeded", "message": MSG}},
+                 {"custom_id": "b", "result": {"type": "errored", "error": {}}}]
+        body = "\n".join(json.dumps(l) for l in lines).encode()
+        t = ac.CreditFirstTransport(["sk-credit"], inner=httpx.MockTransport(
+            lambda req: httpx.Response(200, content=body,
+                                       headers={"content-type": "application/binary"})))
+        with httpx.Client(transport=t) as c:
+            self.assertEqual(c.get(URL + "/batches/msgbatch_1/results").content, body)
+            c.get(URL + "/batches/msgbatch_1")                       # status check: not counted
+        [row] = self.rows()
+        self.assertEqual(row["acct"], "batch")
+        self.assertAlmostEqual(row["usd"], (1000 * 4 + 3000 * 0.4 + 200 * 20) / 1e6 / 2)
+
     def test_free_and_failed_calls_are_not_logged(self):
         self.call(lambda req: httpx.Response(200, json={"input_tokens": 5}), url=URL + "/count_tokens")
         self.call(lambda req: httpx.Response(400, json={"type": "error", "error": {"message": "bad"}}))

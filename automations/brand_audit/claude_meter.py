@@ -9,8 +9,10 @@ each answered Messages call, writes one line to
         {"ts", "job", "model", "in", "out", "cache_read", "cache_write", "acct", "usd"}
 
   job   the automation file that made the call, e.g. first_round_scorecards/grade
-  acct  "credit" (a plan's free monthly credit paid) or "main" (the paid account)
-  usd   list price of the call; on "credit" calls we didn't actually pay it
+  acct  "credit" (a plan's free monthly credit paid), "main" (the paid account)
+        or "batch" (one request of a half-price batch, counted when its
+        results are read; batches always run on the paid account)
+  usd   price of the call (half for "batch"); on "credit" calls we didn't pay it
 
 and rewrites output/logs/claude-usage-summary.log — this month so far, most
 expensive first — which `lucy logtail claude-usage-summary "" 60` reads from
@@ -103,6 +105,20 @@ def _decode(raw: bytes, encoding: str) -> bytes:
     return httpx.Response(200, headers={"content-encoding": encoding}, content=raw).read()
 
 
+def _batch_results(body: bytes) -> list:
+    """[(model, usage)] for each answered request in a batch's results (JSONL)."""
+    out = []
+    for line in body.decode("utf-8", "replace").splitlines():
+        try:
+            r = json.loads(line).get("result") or {}
+        except ValueError:
+            continue
+        msg = r.get("message") or {}
+        if r.get("type") == "succeeded" and msg.get("usage"):
+            out.append((msg.get("model", ""), msg["usage"]))
+    return out
+
+
 def record(job: str, acct: str, model: str, usage: dict, now: float | None = None) -> None:
     now = now or time.time()
     row = {
@@ -112,7 +128,8 @@ def record(job: str, acct: str, model: str, usage: dict, now: float | None = Non
         "cache_read": int(usage.get("cache_read_input_tokens") or 0),
         "cache_write": int(usage.get("cache_creation_input_tokens") or 0),
     }
-    row["usd"] = round(cost(model, row["in"], row["out"], row["cache_read"], row["cache_write"]), 6)
+    usd = cost(model, row["in"], row["out"], row["cache_read"], row["cache_write"])
+    row["usd"] = round(usd / 2 if acct == "batch" else usd, 6)    # batches bill at half price
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     path = LOG_DIR / f"claude-usage-{time.strftime('%Y-%m', time.localtime(now))}.jsonl"
     with open(path, "a", encoding="utf-8") as fh:
@@ -178,9 +195,14 @@ class _MeteredStream(httpx.SyncByteStream):
                 self._done = True
                 try:
                     if self._size < _MAX_BODY:
-                        model, usage = _usage(_decode(b"".join(self._buf), self._enc), self._ctype)
-                        if usage:
-                            record(self._job, self._acct, model, usage)
+                        body = _decode(b"".join(self._buf), self._enc)
+                        if self._acct == "batch":
+                            for model, usage in _batch_results(body):
+                                record(self._job, "batch", model, usage)
+                        else:
+                            model, usage = _usage(body, self._ctype)
+                            if usage:
+                                record(self._job, self._acct, model, usage)
                 except Exception:  # noqa: BLE001 — the meter never breaks a call
                     pass
 
