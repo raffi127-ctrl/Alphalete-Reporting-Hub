@@ -107,6 +107,49 @@ class Judge(unittest.TestCase):
         self.assertEqual(ca.judge(day(tabs=["Tre Mitchell"]), None, EVENING)[0], ca.RED)
 
 
+class TalkIsNotAThread(unittest.TestCase):
+    """Luke and Mercy 12/18: a question about 1st rounds isn't the day's thread."""
+
+    def look(self, title, shots=0):
+        class Cl:
+            def conversations_history(self, **kw):
+                return {"messages": [{"ts": "1.0", "user": "U1", "reply_count": 20, "text": title}]}
+
+            def conversations_replies(self, **kw):
+                return {"messages": [{"ts": f"2.{i}", "files": [{"mimetype": "image/png"}]}
+                                     for i in range(shots)]}
+        from automations.ad_photo_threads import config
+        config.use(config.office("mercy"))
+        try:
+            return ca.unrecognised_thread(Cl(), dt.date(2026, 12, 18))
+        finally:
+            config.use(config.office("rafael"))
+
+    def test_talk(self):
+        for t in ("We are not booking enough first rounds",
+                  "Hi when were booking applicants for 1st round, lets make sure that we",
+                  "Hey were we able to confirm the 9am 1st rounds?"):
+            self.assertEqual(self.look(t), "", t)
+
+    def test_renamed_threads_still_flag(self):
+        for t in ("1ST ROUND THREAD 11/30", "FIRST ROUND THREAD", "THURSDAY 12/10 FIRST RNDS",
+                  ":sparkles: *Elevate- 1st rounds - December 17th*", "FRIDAY 12/11 INTERVIEWS"):
+            self.assertTrue(self.look(t), t)
+
+    def test_undated_title_with_screenshots_flags(self):
+        self.assertTrue(self.look("1st rounds", shots=5))
+
+
+class RateLimit(unittest.TestCase):
+    def test_waits_once(self):
+        class Cl:
+            retry_handlers = []
+        ca._wait_when_limited(Cl)
+        ca._wait_when_limited(Cl)
+        self.assertEqual(len(Cl.retry_handlers), 1)
+        ca._wait_when_limited(object())      # a stand-in without handlers is fine
+
+
 class RedoNight(unittest.TestCase):
     def test_window(self):
         from automations.ad_photo_threads import run

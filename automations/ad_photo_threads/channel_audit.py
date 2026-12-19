@@ -88,6 +88,20 @@ _ANY_FIRST_ROUNDS = re.compile(
     r"|^\W*(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W*\d{1,2}/\d{1,2}\b(?!.*\b(?:2nd|second)\b)", re.I)
 _NOT_THE_THREAD = re.compile(r"scorecard|recording|not being recorded|calendar|booked", re.I)
 
+# Luke and Mercy 12/18: people TALKING about 1st rounds ("We are not booking
+# enough first rounds", 20 replies) went RED as a thread. The day's thread has
+# a date or the word "thread" in its title, or screenshots in its replies.
+_TITLE_MARK = re.compile(
+    r"\b\d{1,2}/\d{1,2}\b|\b(?:rounds?|rnds?|rds?)\W+thread\b"
+    r"|\b(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?\s+\d{1,2}", re.I)
+
+
+def _is_day_thread(cl, ch: str, msg: dict, first: str) -> bool:
+    if _TITLE_MARK.search(first):
+        return True
+    shots = sum(len(collect._images(m)) for m in collect._replies(cl, msg["ts"], ch))
+    return shots >= MIN_THREAD_REPLIES
+
 
 def _known_patterns() -> list:
     """The titles of the offices that post in THIS office's room(s) (Raf's
@@ -117,7 +131,8 @@ def unrecognised_thread(cl, day: dt.date) -> str:
                 continue          # another office's thread (Raf's funnels share a room)
             if (_ANY_FIRST_ROUNDS.search(first) and not _NOT_THE_THREAD.search(first)
                     and (m.get("reply_count") or 0) >= MIN_THREAD_REPLIES
-                    and (best is None or m["reply_count"] > best["reply_count"])):
+                    and (best is None or m["reply_count"] > best["reply_count"])
+                    and _is_day_thread(cl, ch, m, first)):
                 best = m
     if not best:
         return ""
@@ -290,9 +305,20 @@ def message(day: dt.date, rows: List[Dict[str, object]], again: bool = False) ->
     return "\n".join(lines)
 
 
+def _wait_when_limited(cl) -> None:
+    """Haytham 12/18: Slack said "ratelimited" once and he went RED. Wait the
+    seconds Slack asks for and read again instead."""
+    from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
+    handlers = getattr(cl, "retry_handlers", None)
+    if isinstance(handlers, list) and not any(
+            isinstance(h, RateLimitErrorRetryHandler) for h in handlers):
+        handlers.append(RateLimitErrorRetryHandler(max_retry_count=6))
+
+
 def run(day: dt.date, *, only: Optional[str] = None, cl=None,
         again: bool = False) -> Dict[str, object]:
     cl = cl or collect._client()
+    _wait_when_limited(cl)
     offices = [config.office(only)] if only else [o for o in config.OFFICES if o.get("live")]
     rows = []
     for o in offices:
