@@ -5,7 +5,7 @@
 ## The by-leader page (`--view leaders`, a page of the Morning Reports PDF, Mon-Sat)
 
 - **Last 4 weeks:** "New starts scheduled" counts only start days that have already come, through yesterday. A start day nobody has marked yet (Showed To CR / CR No Show) is held out of it for the rest of that week, so a late Daily Update never reads as a day of no-shows.
-- **Next 3 weeks (Carlos, 2026-12-19: "add columns for new starts scheduled we x. And always check the next three weeks"):** one column per Mon-Sun week, WE = its Sunday, counting who is still booked to start. Status "Not Active" or Secondary Status "Declined Position" = backed out, not counted (ApplicantStream keeps those people on its calendar, so its number can be higher).
+- **Next 3 weeks (Carlos, 2026-12-19: "add columns for new starts scheduled we x. And always check the next three weeks"):** one column per Mon-Sun week, WE = its Sunday, counting everyone with a start day in it. Whoever backed out (Secondary Status "Declined Position") STAYS in the count, before the day and after it (Carlos, same day: "The people that backed out should still be in scheduled count"). ApplicantStream counts them the same way, so the two numbers should match.
 - **A class later this week** (a Friday class seen on a Tuesday) gets its own column in front, "still to come", only when there is one. Nobody is ever in two columns or in none.
 - An interviewer typed under a longer or shorter first name than the board's is folded into the board's line (`board_spelling`, display only: it never decides a team, because the evening pass for office 23536 goes by `team_of`).
 

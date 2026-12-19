@@ -132,7 +132,7 @@ def test_text_retry_stops_early_once_every_chain_is_sent():
     assert boom.call_count == 1
 
 
-# ---- the WE columns (Carlos 12/19): who is still booked to start. Made-up people. ----
+# ---- the WE columns (Carlos 12/19): who is scheduled to start. Made-up people. ----
 
 AHEAD_ROSTERS = {"AT&T": ["Lee Stone", "Max Rivera"], "Verizon": ["Nat Brook"]}
 
@@ -140,7 +140,7 @@ AHEAD_ROSTERS = {"AT&T": ["Lee Stone", "Max Rivera"], "Verizon": ["Nat Brook"]}
 def _start(cand, day, who="Lee Stone", camp="NDS", **k):
     """A hired person with a start day (2nd round long ago, so only the starts count)."""
     return _row(cand=cand, who=who, camp=camp, orient=day, date2=dt.date(2026, 10, 1), accepted=True,
-                **dict({"ns_marked": False, "backed_out": False}, **k))
+                **dict({"ns_marked": False}, **k))
 
 
 def _ahead(rows, first, through):
@@ -153,7 +153,6 @@ def test_starts_still_ahead_are_not_in_scheduled_and_get_a_column_per_week():
     sat = dt.date(2026, 12, 18)                                             # Saturday's page, through Friday
     rows = [_start("A", dt.date(2026, 12, 14), ns_marked=True, ns_showed=True), _start("B", dt.date(2026, 12, 14), ns_marked=True),
             _start("C", dt.date(2026, 12, 21)), _start("D", dt.date(2026, 12, 25), who="Nat Brook", camp="VERIZON"),
-            _start("E", dt.date(2026, 12, 21), backed_out=True),              # said no already
             _start("F", dt.date(2027, 1, 4)), _start("G", dt.date(2027, 1, 11))]   # over New Year; the 4th week out
     L, ahead = _ahead(rows, dt.date(2026, 11, 23), sat)
     assert L["teams"]["AT&T"]["ns"] == {"scheduled": 2, "showed": 1, "show_pct": 0.5}
@@ -185,9 +184,9 @@ def test_a_class_later_this_week_gets_its_own_column_and_three_weeks_still_follo
 
 def test_a_start_day_nobody_has_marked_waits_instead_of_reading_as_no_shows():
     mon, tue = dt.date(2026, 12, 21), dt.date(2026, 12, 21)
-    rows = [_start("A", mon), _start("B", mon), _start("C", mon, backed_out=True)]
+    rows = [_start("A", mon), _start("B", mon), _start("C", mon)]
     L, ahead = _ahead(rows, dt.date(2026, 11, 30), tue)
-    assert L["teams"]["AT&T"]["ns"]["scheduled"] == 0 and ahead[0] == ("12/27", True, ["A", "B"])
+    assert L["teams"]["AT&T"]["ns"]["scheduled"] == 0 and ahead[0] == ("12/27", True, ["A", "B", "C"])
     rows[0].update(ns_marked=True, ns_showed=True)                          # the day is being typed in: it counts, all of it
     L, ahead = _ahead(rows, dt.date(2026, 11, 30), tue)
     assert L["teams"]["AT&T"]["ns"] == {"scheduled": 3, "showed": 1, "show_pct": 1 / 3}
@@ -221,7 +220,8 @@ def test_one_leader_one_line_when_the_first_name_is_typed_in_full():
     assert [(r["team"], r["shown"], r["how"]) for r in rows] == [("Verizon", "Nat Brook", "interviewer"), ("Verizon", "Nat Brook", "campaign")]
 
 
-def test_read_du_marks_who_backed_out_and_who_is_marked():
+def test_whoever_backed_out_stays_in_the_scheduled_count_before_and_after_the_day():
+    """Carlos 12/19: "The people that backed out should still be in scheduled count"."""
     hdr = ["Status", "Secondary Status", "Campaign", "Name", "Email", "Phone #", "2nd round\nInterview Date", "2nd round ",
            "2nd show/no show", "Offered", "BOB Status", "Orientation Date", "Classroom Retention"]
     body = [["Orientation Scheduled", "Confirmed Classroom", "NDS", "A"] + [""] * 7 + ["12/21/2026", ""],
@@ -232,4 +232,9 @@ def test_read_du_marks_who_backed_out_and_who_is_marked():
         def worksheet(self, _): return self
         def get(self, _): return [hdr] + body
     rows = R.read_du(Tab(), 2026)
-    assert [(r["backed_out"], r["ns_marked"], r["ns_showed"]) for r in rows] == [(False, False, False), (True, False, False), (True, True, False)]
+    assert [(r["ns_marked"], r["ns_showed"]) for r in rows] == [(False, False), (False, False), (True, False)]
+    first, fri = dt.date(2026, 11, 23), dt.date(2026, 12, 18)
+    R.assign_teams(rows, AHEAD_ROSTERS)
+    L = R.leaders_summary(rows, first, fri, [], AHEAD_ROSTERS)
+    assert L["teams"]["AT&T"]["ahead_total"] == [2, 0, 0]                    # A, and B who declined
+    assert L["teams"]["AT&T"]["ns"] == {"scheduled": 1, "showed": 0, "show_pct": 0.0}   # C, after the day

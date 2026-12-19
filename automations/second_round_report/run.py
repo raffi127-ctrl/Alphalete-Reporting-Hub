@@ -25,12 +25,15 @@ start day), Classroom Retention ("Showed To CR" = the new start showed).
   conducted   = a 2nd round marked Showed, by 2nd-round date
   closing %   = accepted (BOB) / conducted
   NS scheduled= orientation date in the period; NS showed = Showed To CR
-  NS ahead    = --view leaders only: who is still booked to start in each of the
+  NS ahead    = --view leaders only: everyone with a start day in each of the
                 next 3 Mon-Sun weeks (WE = that Sunday). Not in NS scheduled: a
                 start counts there once its day has come (Carlos 2026-12-19:
                 "the new starts scheduled is only the ones that have had a chance
                 to show up right? ... add columns for new starts scheduled we x.
-                And always check the next three weeks").
+                And always check the next three weeks"). Whoever backs out before
+                the day stays in both counts, the way ApplicantStream counts them
+                (Carlos, same day: "The people that backed out should still be
+                in scheduled count").
   team        = the 2nd-round INTERVIEWER's team: their name on the NDS
                 (AT&T) or Verizon Sales Board roster; no interviewer listed ->
                 the candidate's Campaign (NDS / B2B ATT = AT&T, VERIZON).
@@ -62,7 +65,7 @@ OUT_DIR = Path(__file__).resolve().parents[2] / "output" / "second_round_report"
 DU_COLS = {"name": "name", "camp": "campaign", "date2": "2nd round interview date",
            "who2": "2nd round", "show2": "2nd show/no show", "offered": "offered",
            "bob": "bob status", "orient": "orientation date", "cr": "classroom retention",
-           "email": "email", "phone": "phone #", "status": "status", "status2": "secondary status"}
+           "email": "email", "phone": "phone #"}
 AS_COLS = {"s2": "2nd Showed", "off": "Job Offered", "bob": "BOB",
            "nss": "NS Scheduled", "nsh": "NS Showed", "b2": "2nd Booked"}
 SUFFIX = {"ii", "iii", "iv", "jr", "jr.", "sr", "sr."}
@@ -182,8 +185,6 @@ def read_du(sh, year: int) -> List[Dict]:
                      "accepted": g("bob").upper() == "BOB", "declined": g("bob").lower() == "declined",
                      "waiting": g("bob").lower() in ("lm", "letting us know"),
                      "ns_showed": g("cr") == "Showed To CR", "ns_marked": bool(g("cr")),
-                     # backed out before the start day: "Not Active" / "Declined Position"
-                     "backed_out": g("status").lower() == "not active" or g("status2").lower() == "declined position",
                      "email": g("email").lower(), "phone": re.sub(r"\D", "", g("phone"))[-10:]})
     return rows
 
@@ -260,13 +261,13 @@ def had_their_day(rows: List[Dict], lo: dt.date, through: dt.date) -> List[Dict]
 
 
 def starts_ahead(rows: List[Dict], lo: dt.date, through: dt.date, n: int = WEEKS_AHEAD) -> List[Dict]:
-    """Who is still booked to start, by week: the next `n` Mon-Sun weeks after
+    """Who is scheduled to start, by week: the next `n` Mon-Sun weeks after
     `through`'s, always, and before them the rest of `through`'s own week when
-    anyone is left in it (a Friday class, seen on a Tuesday). Anyone who already
-    backed out is left out, and nobody here is also in had_their_day."""
+    anyone is left in it (a Friday class, seen on a Tuesday). People who backed
+    out stay in (Carlos 12/19), and nobody here is also in had_their_day."""
     week = through - dt.timedelta(days=through.weekday())
     done = {id(r) for r in had_their_day(rows, lo, through)}
-    left = [r for r in rows if r["orient"] and r["orient"] >= week and id(r) not in done and not r.get("backed_out")]
+    left = [r for r in rows if r["orient"] and r["orient"] >= week and id(r) not in done]
     out = []
     for k in range(n + 1):
         mon = week + dt.timedelta(days=7 * k)
@@ -726,8 +727,8 @@ def render_leaders(L: Dict, through: dt.date, weeks: int) -> str:
             "New starts count for the leader who did their 2nd round. Accepted = BOB.%s</div>"
             "<div class='stack'>%s%s</div>"
             % (L["lo"].strftime("%b %-d"), through.strftime("%b %-d, %Y"), weeks, _md(through),
-               "<br>New starts scheduled = start days that have already come. WE columns = still booked to start "
-               "that week (anyone who backed out is not counted)." if ahead else "",
+               "<br>New starts scheduled = start days that have already come. WE columns = everyone scheduled to "
+               "start that week, including anyone who backed out." if ahead else "",
                table("AT&T", "att"), table("Verizon", "vz")))
     return _doc(body)
 
@@ -1023,7 +1024,7 @@ def main(argv=None) -> int:
                      % (team, name, b["conducted"], b["offered"], b["accepted"], n["scheduled"], n["showed"],
                         "  AS %s" % kinds if L["have_as"] else ""))
         for w in L["ahead"]:
-            _log("booked to start WE %s%s: AT&T %d, Verizon %d%s"
+            _log("scheduled to start WE %s%s: AT&T %d, Verizon %d%s"
                  % (w["hi"], " (rest of this week)" if w["this_week"] else "",
                     sum(r["team"] == "AT&T" for r in w["rows"]), sum(r["team"] == "Verizon" for r in w["rows"]),
                     "".join(", on neither team: row %d" % r["row"] for r in w["rows"] if not r["team"])))
