@@ -85,6 +85,12 @@ class Ledger(unittest.TestCase):
             self.assertEqual((day(w[0][1]), day(w[-1][2])), (today - dt.timedelta(days=age), today + dt.timedelta(days=28)))
 
 
+class Sources(unittest.TestCase):
+    def test_the_call_list_is_read_off_the_org_tracker(self):
+        from automations.ad_sales_board import names
+        self.assertEqual((RUN.HUB_BOOK, RUN.CALL_LIST_TAB), (names.TRACKER_ID, "Call List"))
+
+
 class Matching(unittest.TestCase):
     def test_subjects(self):
         hawk = by(ads(), "Hawk")

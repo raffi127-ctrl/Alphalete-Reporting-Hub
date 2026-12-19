@@ -29,13 +29,14 @@ from typing import List, Optional
 
 from automations.ad_ranking import build as B
 from automations.ad_ranking import render as RN
+# The Call List lives in the Alphalete Org Applicant Tracker (NOT the Recruiting
+# Dashboard, whose id was here until 12/19: "WorksheetNotFound: Call List").
+from automations.ad_sales_board.names import CALL_LIST_TAB, TRACKER_ID as HUB_BOOK
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "output" / "ad_ranking"
 LEDGER_BOOK = "1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY"     # Vantura Master Sales Board
 LEDGER_TAB = "Ad Ledger"
-HUB_BOOK = "111Bmxx1JvT1UFXaLin7gPH53149WBZhMe0r7CHirHbA"        # Alphalete Org Applicant Tracker
-CALL_LIST_TAB = "Call List"
 CALL_LIST_CHUNK = 40000          # rows read from the bottom at a time
 OFFICE = "11580"
 BUNDLE, PART = "morning", "ad_ranking"
