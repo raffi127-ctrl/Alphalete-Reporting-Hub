@@ -176,6 +176,44 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class NotInTheBox(unittest.TestCase):
+    """12/19: the order's tracking number is on every line, also a phone that
+    has not left yet."""
+    H = HDR + ["Shipping Status", "Tracking Number"]
+    A, B = "386000000001", "386000000002"
+
+    def _r(self, line, status, number=A, sent="", order="99-1"):
+        return row(Line=line, **{"Line Status": status, "Delivered": "", "Delivered Message Sent": sent,
+                                 "Wireless Order #": order}) + ["Delivered Oct 28", number]
+
+    def _lines(self, *rows, state=None):
+        return [l["line"] for t in D.pick_targets(self.H, list(rows), state or {}, today=TODAY) for l in t["lines"]]
+
+    def test_the_phone_that_has_not_left_is_not_texted_or_marked(self):
+        for st in ("Backordered", "Pending Shipment", "Pending Valid Payment"):
+            for did in ("Shipped", "Active", "Delivered"):
+                want = [] if did == "Active" else ["1"]
+                self.assertEqual(self._lines(self._r("1", did), self._r("2", st)), want, (st, did))
+
+    def test_texted_once_it_ships_and_arrives(self):
+        state = {D.line_key("99-1", "1"): {}}
+        self.assertEqual(self._lines(self._r("1", "Active", sent="Yes"),
+                                     self._r("2", "Shipped", number=self.B), state=state), ["2"])
+
+    def test_counts_when_no_line_with_that_number_shipped(self):
+        self.assertEqual(self._lines(self._r("1", "Pending Shipment")), ["1"])
+        self.assertEqual(self._lines(self._r("1", "Shipped", number=self.B), self._r("2", "Backordered")), ["1", "2"])
+
+    def test_wrong_marks(self):
+        def late(line, sent="", status="Backordered"):
+            return self._r(line, status, number="", sent=sent)[:-2] + ["Not shipped yet", ""]
+        rows = [self._r("1", "Shipped", sent="Yes"), late("2", sent="Yes"), late("3"), late("4"),
+                late("5", sent="Yes", status="Active"), self._r("6", "Backordered", sent="Yes")]
+        state = {D.line_key("99-1", n): {"at": "x"} for n in ("1", "2", "3", "5", "6")}
+        got = D.wrong_marks(self.H, rows, state, today=TODAY)
+        self.assertEqual([(w["sheet_row"], w["line"], w["mark"]) for w in got], [(3, "2", "Yes"), (4, "3", "")])
+
+
 class Nov29Holds(unittest.TestCase):
     def test_do_not_text_hold_and_not_saveable_are_held(self):
         header = ["Customer", "Line", "Line Status", "Taylor's Notes", "Notes", "Being worked on"]

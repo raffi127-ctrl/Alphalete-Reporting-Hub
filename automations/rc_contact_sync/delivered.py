@@ -31,6 +31,13 @@ on/after-Order-Date check. Lines are grouped by order, so a customer with
 three delivered phones gets ONE text ("your device(s)"), and column S is
 marked Yes on exactly those lines.
 
+NOT IN THE BOX: the log writes the order's tracking number on every line, also
+the ones still Backordered or Pending, so a delivered package does not count
+for those when another line with the same number did ship (att_order_status.not_in_box; Carlos
+2026-12-19: "Yes, fix it too" -- four customers had written that a phone was
+missing while the log said Delivered and the line was marked texted, so the
+real delivery would never have been texted).
+
 LANGUAGE: Carlos 2026-11-09, "if a customer has a spanish name we need to
 start sending the texts in spanish" -- spanish.language(customer) picks
 TEXT or TEXT_ES.
@@ -180,6 +187,7 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
     left alone. Returns, per target: customer, rep, wireless_order, dsi,
     order_date, and the lines (sheet row number, line no, device) that will
     be marked."""
+    from automations.nds_metrics.att_order_status import boxes_that_left, not_in_box
     cols = _hdr(header)
     for need in ("Line Status", "Line", "Customer", "Rep"):
         if need.lower() not in cols:
@@ -189,10 +197,11 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
         raise RuntimeError("NDS Order Log tab has no %r column -- nothing to mark, refusing"
                            % COL_SENT)
     oldest = today - dt.timedelta(days=MAX_ORDER_AGE_DAYS)
+    boxes = boxes_that_left(rows, cols)
     targets: "Dict[str, Dict]" = {}
     for i, row in enumerate(rows):
         status = _cell(row, cols, "Line Status").lower()
-        by_tracking = delivered_by_tracking(row, cols)
+        by_tracking = delivered_by_tracking(row, cols) and not not_in_box(row, cols, boxes)
         if status != DELIVERED and not delivered_by_date(row, cols, today=today) and not by_tracking:
             continue
         if _cell(row, cols, COL_SENT).lower() == "yes":
@@ -312,6 +321,59 @@ def _load_sent() -> Dict[str, dict]:
 def _save_sent(state: Dict[str, dict]) -> None:
     SENT_PATH.parent.mkdir(parents=True, exist_ok=True)
     SENT_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def wrong_marks(header: Sequence[str], rows: Sequence[Sequence[str]],
+                sent_state: Dict[str, dict], *, today: dt.date) -> List[Dict]:
+    """Lines marked texted (the column or the state file) that AT&T's page says
+    have not shipped (Shipping Status "Not shipped yet"), so the real delivery
+    would never be texted. Only orders young enough to still get the text."""
+    from automations.nds_metrics.att_order_status import NOT_SHIPPED_YET
+    cols = _hdr(header)
+    oldest = today - dt.timedelta(days=MAX_ORDER_AGE_DAYS)
+    out = []
+    for i, row in enumerate(rows):
+        od = _parse_date(_cell(row, cols, "Order Date"))
+        if od is None or od < oldest or _cell(row, cols, COL_TRACKING) != NOT_SHIPPED_YET \
+                or _cell(row, cols, "Line Status").lower() in DONE_STATES + (DELIVERED,) or _parse_date(_cell(row, cols, "Delivered")):
+            continue
+        key = line_key(_order_key(row, cols), _cell(row, cols, "Line"))
+        mark = _cell(row, cols, COL_SENT)
+        if mark.lower() != "yes" and key not in sent_state:
+            continue
+        out.append({"sheet_row": i + 2, "key": key, "mark": mark, "line": _cell(row, cols, "Line"),
+                    "customer": _cell(row, cols, "Customer"), "status": _cell(row, cols, "Line Status"),
+                    "state": sent_state.get(key)})
+    return out
+
+
+def clear_wrong_marks(*, live: bool, today: Optional[dt.date] = None, log=print) -> int:
+    """--clear-wrong-marks: blank the column and forget the state entry on
+    wrong_marks() lines. Both are copied to a backup file first."""
+    from automations.nds_metrics.order_log_tab import TAB, VANTURA_SHEET_ID
+    from automations.recruiting_report.fill import _retry, open_by_key
+    ws = open_by_key(VANTURA_SHEET_ID).worksheet(TAB)
+    values = _retry(lambda: ws.get_all_values())
+    state = json.loads(SENT_PATH.read_text(encoding="utf-8"))     # unreadable = stop, not {}
+    wrong = wrong_marks(values[0], values[1:], state, today=today or dt.date.today())
+    for w in wrong:
+        log("  row %d  %s line %s (%s): mark %r, %s" % (
+            w["sheet_row"], w["customer"], w["line"], w["status"], w["mark"],
+            "in the state file" if w["state"] else "not in the state file"))
+    log("wrong marks: %d line(s), %d customer(s)%s" % (
+        len(wrong), len({w["customer"] for w in wrong}), "" if live else " -- DRY RUN, nothing changed"))
+    if not live or not wrong:
+        return 0
+    backup = SENT_PATH.with_name("rc-delivered-sent.before-clear-%s.json" % dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    backup.write_text(json.dumps({"state": state, "cleared": wrong}, indent=2), encoding="utf-8")
+    log("backup: %s" % backup)
+    for w in wrong:
+        state.pop(w["key"], None)
+    _save_sent(state)
+    marked = [w for w in wrong if w["mark"]]
+    if marked:
+        mark_sent(ws, values[0], marked, log=log, value="")
+    return 0
 
 
 def mark_sent(ws, header: Sequence[str], lines: Sequence[Dict], log=print,
@@ -566,6 +628,9 @@ def main(argv=None) -> int:
     ap.add_argument("--mark-only", action="store_true",
                     help="only fill column S with No on done lines; send nothing "
                          "(`lucy rerun rc_delivered_text -- --mark-only` is safe any time)")
+    ap.add_argument("--clear-wrong-marks", action="store_true",
+                    help="only undo the texted mark on lines whose phone was not in the delivered "
+                         "box (backs up first; sends nothing; --dry-run lists them)")
     ap.add_argument("--limit", type=int, default=None,
                     help="only the first N customers (for a careful first --live)")
     ap.add_argument("--date", default=None, metavar="YYYY-MM-DD",
@@ -573,6 +638,10 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     today = dt.date.fromisoformat(args.date) if args.date else None
     live = bool(args.live and not args.dry_run)   # --dry-run always wins
+    if args.clear_wrong_marks:
+        rc = clear_wrong_marks(live=live, today=today)
+        print("=== done ===", flush=True)
+        return rc
     return run(live=live, limit=args.limit, today=today, mark_only=args.mark_only)
 
 

@@ -134,6 +134,74 @@ Cancel my order
 """
 
 
+# 12/19: line 2 is backordered under "Ordered on:", line 4 is waiting below the
+# last number with no head of its own
+PART_SHIPPED = """Ordered on:
+Wed, Nov 4, 2026
+Order:
+99-3
+Line 2: xxx.xxx.2222
+Samsung Galaxy Z Fold8 - 256GB - Cream
+Shipped on: Thu, Nov 5, 2026
+Your order is on the way! Check the tracking info to confirm delivery details.
+Line 1: xxx.xxx.1111
+Apple iPhone 18 Pro - 256GB - Black
+Line 3: xxx.xxx.3333
+FedEx tracking:386000000001
+Line 4: xxx.xxx.4444
+Apple iPhone 18 Pro - 256GB - Burgundy
+"""
+
+
+class PartShipped(unittest.TestCase):
+    FX = ["FedEx 386000000001: Delivered 11/9/2026"]
+
+    def test_a_waiting_line_is_in_no_box(self):
+        self.assertEqual(A.waiting_lines(PART_SHIPPED), {"2222", "4444"})
+        self.assertEqual(A.shipments(PART_SHIPPED)[0]["lines"], ["1111", "3333"])
+        self.assertEqual(A.numbers_for_line(PART_SHIPPED, "214-555-1111"), ["386000000001"])
+        self.assertEqual(A.numbers_for_line(PART_SHIPPED, "214-555-2222"), [])
+        self.assertEqual(A.numbers_for_line(PART_SHIPPED, "214-555-9999"), ["386000000001"])   # not named: as before
+        self.assertEqual(A.waiting_lines(UPS_PAGE), set())
+        self.assertEqual(A.waiting_lines("Ordered on:\nWed, Nov 4, 2026\nLine 1: xxx.xxx.1111\n"), set())
+
+    def test_the_note_keeps_the_status_the_next_morning(self):
+        pk = A.package_lines(PART_SHIPPED, TODAY, self.FX)
+        body = A.short_text(PART_SHIPPED, TODAY, self.FX)
+        late = A.note_for_line(body, pk, "214-555-2222", A.waiting_lines(PART_SHIPPED))
+        self.assertEqual(late, "11/11: Not shipped yet")
+        rows = [row(**{"Shipping Notes": late, "Shipping Status": s}) for s in ("Not shipped yet", "Delivered Nov 10", "")]
+        self.assertEqual(A.status_sync(HDR, rows), [{"row": 4, "status": "Not shipped yet"}])
+
+    def test_the_note_puts_the_lines_own_box_first(self):
+        fx = ["UPS 1Z1WE1020321622114: Delivered 11/10/2026"]
+        pk, body = A.package_lines(UPS_PAGE, TODAY, fx), A.short_text(UPS_PAGE, TODAY, fx)
+        self.assertTrue(body.startswith("11/11: Delivered Nov 10"))
+        self.assertTrue(A.note_for_line(body, pk, "214-555-1111", set()).startswith("11/11: Shipped Nov 9"))
+        self.assertEqual(A.note_for_line(body, pk, "214-555-2222", set()), body)
+
+
+class LookedUpAgain(unittest.TestCase):
+    H = HDR + ["Tracking Number"]
+
+    def _r(self, line, status, word="Delivered Nov 9", number="386000000001"):
+        return row(**{"Line": line, "Line Status": status, "Shipping Status": word, "Delivered": ""}) + [number]
+
+    def test_a_phone_that_has_not_left_is_still_looked_up(self):
+        rows = [self._r("1", "Shipped"), self._r("2", "Backordered")]
+        got = A.stale_orders(self.H, rows, today=TODAY, until_delivered=True)
+        self.assertEqual([[l["line"] for l in o["lines"]] for o in got], [["2"]])
+        self.assertEqual(A.stale_orders(self.H, rows[:1], today=TODAY, until_delivered=True), [])
+
+    def test_the_box_that_came_is_not_asked_about_again(self):
+        rows = [self._r("1", "Shipped"), self._r("2", "Backordered", word="Not shipped yet")]
+        self.assertEqual(A.known_delivered(self.H, rows, TODAY),
+                         {"386000000001": "FedEx 386000000001: Delivered 11/9/2026"})
+        for other in ("In transit", "Delivered Nov 8"):              # lines disagree: ask the carrier
+            self.assertEqual(A.known_delivered(self.H, rows + [self._r("3", "Shipped", word=other)], TODAY), {})
+        self.assertEqual(A.known_delivered(self.H, [self._r("1", "Shipped", word="Delivered May 14")], TODAY), {})
+
+
 class ShortCell(unittest.TestCase):
     def test_one_line_per_package_newest_first(self):
         sh = A.shipments(UPS_PAGE)

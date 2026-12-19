@@ -50,7 +50,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from automations.nds_metrics.run import OUT_DIR, REPO_ROOT
 
@@ -210,6 +210,55 @@ def _checked_on(notes: str, today: dt.date) -> dt.date:
     return d if d <= today else d.replace(year=d.year - 1)
 
 
+NOT_LEFT = ("backordered", "pending")             # Line Status: this phone has not left yet
+DID_SHIP = ("shipped", "delivered", "active")     # ...and this line's box has
+
+
+def _order_id(row: Sequence[str], cols: Dict[str, int]) -> str:
+    return _cell(row, cols, "Wireless Order #") or _cell(row, cols, "DSI #")
+
+
+def boxes_that_left(rows: Sequence[Sequence[str]], cols: Dict[str, int]) -> Set[Tuple[str, str]]:
+    """(order, tracking number) of every package a shipped line is in."""
+    return {(_order_id(r, cols), n) for r in rows
+            if _cell(r, cols, "Line Status").lower() in DID_SHIP
+            for n in split_numbers(_cell(r, cols, COL_TRACK))}
+
+
+def not_in_box(row: Sequence[str], cols: Dict[str, int], boxes: Set[Tuple[str, str]]) -> List[str]:
+    """The tracking numbers on this line that belong to the order's other
+    phones: the line is still Backordered / Pending and a line that did ship
+    has the same number. [] when none does -- then the feed is just behind."""
+    if not _cell(row, cols, "Line Status").lower().startswith(NOT_LEFT):
+        return []
+    return [n for n in split_numbers(_cell(row, cols, COL_TRACK)) if (_order_id(row, cols), n) in boxes]
+
+
+def known_delivered(header: Sequence[str], rows: Sequence[Sequence[str]], today: dt.date) -> Dict[str, str]:
+    """{number: "FedEx 386…: Delivered 12/17/2026"} for packages the tab
+    already shows delivered, so an order looked up again for a phone that has
+    not shipped asks no carrier about the box that came. Only a single number
+    with one clean, recent date that every line carrying it agrees on."""
+    cols = _hdr(header)
+    if COL_TRACK.lower() not in cols:
+        return {}
+    said: Dict[str, Set[str]] = {}
+    boxes = boxes_that_left(rows, cols)
+    for r in rows:
+        nums = split_numbers(_cell(r, cols, COL_TRACK))
+        if len(nums) == 1 and not not_in_box(r, cols, boxes):
+            said.setdefault(nums[0], set()).add(_cell(r, cols, COL_STATUS))
+    out = {}
+    for n, words in said.items():
+        m = re.match(r"Delivered ([A-Z][a-z]{2} \d{1,2})$", next(iter(words)))
+        if len(words) != 1 or not m:
+            continue
+        d = _date_key(m.group(1), today)
+        if 0 <= (today - d).days <= 60:
+            out[n] = "%s %s: Delivered %d/%d/%d" % (carrier_of(n), n, d.month, d.day, d.year)
+    return out
+
+
 def stale_orders(header: Sequence[str], rows: Sequence[Sequence[str]], *, today: dt.date,
                  days: int = STALE_DAYS, any_status: bool = False,
                  until_delivered: bool = False) -> List[Dict]:
@@ -225,13 +274,16 @@ def stale_orders(header: Sequence[str], rows: Sequence[Sequence[str]], *, today:
                                % (need, list(header)))
     cutoff = today - dt.timedelta(days=days)
     by_order: Dict[str, Dict] = {}
+    boxes = boxes_that_left(rows, cols)
     for n, r in enumerate(rows, start=2):           # sheet row numbers, header is 1
         sd = _parse_date(_cell(r, cols, "Ship Date"))
         if until_delivered and not any_status:
             if _cell(r, cols, "Line Status").strip().lower() in DONE_LINE_STATUS:
                 continue
+            if _parse_date(_cell(r, cols, "Delivered")):
+                continue
             if _cell(r, cols, COL_STATUS).lower().startswith("delivered") \
-                    or _parse_date(_cell(r, cols, "Delivered")):
+                    and not not_in_box(r, cols, boxes):
                 continue
         elif not any_status:
             if _cell(r, cols, "Line Status").lower() != "shipped":
@@ -253,7 +305,7 @@ def stale_orders(header: Sequence[str], rows: Sequence[Sequence[str]], *, today:
         o["checked"] = min(o["checked"], _checked_on(_cell(r, cols, COL_OUT), today))
         o["lines"].append({"row": n, "line": _cell(r, cols, "Line"), "ship_date": _fmt(sd),
                            "notes": _cell(r, cols, COL_OUT), "status": _cell(r, cols, COL_STATUS),
-                           "phone": _cell(r, cols, "Phone #")})
+                           "phone": _cell(r, cols, "Phone #"), "track": _cell(r, cols, COL_TRACK)})
     out = []
     for o in by_order.values():
         missing = [k for k in ("zip", "email") if not o[k]]
@@ -351,7 +403,12 @@ def shipments(text: str) -> List[Dict[str, str]]:
         elif cur is not None:
             lm = re.match(r"^Line \d+:\s*(?:x{3}\.x{3}\.|\D*)(\d{4})\s*$", ln, re.I)
             if lm:
-                cur["lines"].append(lm.group(1))
+                # a package reads: its lines, then its number. A line named
+                # below the number is the next block's -- one that has not
+                # shipped and carries no "Shipped on:" head (12/19: a pending
+                # phone read as delivered with the box above it)
+                if not cur["tracking"]:
+                    cur["lines"].append(lm.group(1))
                 i += 1
                 continue
             c = CARRIER_RE.match(ln)
@@ -366,6 +423,23 @@ def shipments(text: str) -> List[Dict[str, str]]:
     if any(b["kind"] != "ordered" for b in out):
         out = [b for b in out if b["kind"] != "ordered"]
     return out
+
+
+def waiting_lines(text: str) -> Set[str]:
+    """The lines (last four digits) AT&T's page names outside every package
+    while something else on the order has shipped: still backordered or
+    pending. Empty when nothing shipped yet, or the page names no lines."""
+    boxes = [b for b in shipments(text) if b["kind"] != "ordered"]
+    inside = {n for b in boxes for n in b["lines"]}
+    if not inside:
+        return set()
+    named = {m.group(1) for l in (text or "").splitlines()
+             for m in [re.match(r"^Line \d+:\s*(?:x{3}\.x{3}\.|\D*)(\d{4})\s*$", _norm(l), re.I)] if m}
+    return named - inside
+
+
+def _last4(phone) -> str:
+    return "".join(ch for ch in str(phone or "") if ch.isdigit())[-4:]
 
 
 OUTLINE_RE = re.compile(r"^(shipped|delivered|ordered) on:|^line \d+:|tracking:|back ?order|pending|"
@@ -538,8 +612,8 @@ def status_from_clause(clause: str) -> str:
         return "No record yet"
     if "not checked" in low:
         return "Not checked"
-    if low.startswith("ordered"):
-        return "Not shipped yet"
+    if low.startswith(("ordered", "not shipped")):
+        return NOT_SHIPPED_YET
     # 11/29: an order sitting at "Out for delivery, shipped Nov 27" kept a
     # blank status -- these two had no word of their own
     # (after the no-record / not-checked words, which outrank them)
@@ -635,9 +709,11 @@ def tracking_cell(numbers: Sequence[str]) -> dict:
 
 def numbers_for_line(text: str, phone: str) -> List[str]:
     """The tracking number(s) for one line: the package(s) AT&T's page names
-    the line in (last four digits of its phone number), else every package
-    on the order."""
-    last4 = "".join(ch for ch in str(phone or "") if ch.isdigit())[-4:]
+    the line in (last four digits of its phone number), none for a line it
+    names as not shipped, else every package on the order."""
+    last4 = _last4(phone)
+    if last4 in waiting_lines(text):
+        return []
     ships = shipments(text)
     mine = [sh for sh in ships if last4 and last4 in (sh.get("lines") or [])]
     out: List[str] = []
@@ -981,6 +1057,24 @@ def lookup(page, order: str, zip_code: str, email: str, log=print) -> Dict[str, 
 
 
 WEAK_STATUS = ("", "Not checked", "No record yet")
+NOT_SHIPPED_YET = "Not shipped yet"
+
+
+def note_for_line(body: str, packages: Sequence[Dict[str, object]], phone: str, waiting: Set[str]) -> str:
+    """The remembered note of one line: its own package first (status_sync
+    reads the first one the next morning), or that it has not shipped."""
+    m = re.match(r"(\d\d/\d\d): (.*)$", body or "")
+    last4 = _last4(phone)
+    if not m or not last4:
+        return body
+    if last4 in waiting:
+        return "%s: %s" % (m.group(1), NOT_SHIPPED_YET)
+    label = next((str(pk.get("label") or "") for pk in packages if last4 in (pk.get("lines") or [])), "")
+    key = label.split(",")[0].strip()
+    clauses = m.group(2).split(" | ")
+    if key:
+        clauses.sort(key=lambda c: key not in c)
+    return "%s: %s" % (m.group(1), " | ".join(clauses))
 
 
 def status_sync(header: Sequence[str], rows: Sequence[Sequence[str]]) -> List[Dict[str, object]]:
@@ -1005,6 +1099,8 @@ def status_sync(header: Sequence[str], rows: Sequence[Sequence[str]]) -> List[Di
         want = status_from_clause(m.group(1).split(" | ")[0])
         if not want or want == cur:
             continue
+        if want == NOT_SHIPPED_YET and cur not in WEAK_STATUS:
+            continue                      # an old "not shipped" never undoes what came after it
         if cur not in WEAK_STATUS and want.split(" (")[0] in WEAK_STATUS:
             continue                      # a real word is never downgraded
         out.append({"row": n, "status": want})
@@ -1228,8 +1324,9 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
     i_track = cols.get(COL_TRACK.lower())       # None until the tab's next rewrite adds it
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    fedex_seen: Dict[str, str] = {}
-    ups_seen: Dict[str, str] = {}
+    known = known_delivered(header, rows[1:], today)
+    fedex_seen: Dict[str, str] = {n: w for n, w in known.items() if w.startswith("FedEx ")}
+    ups_seen: Dict[str, str] = {n: w for n, w in known.items() if w.startswith("UPS ")}
     fedex_blank = 0
     written = write_failed = 0
     read = failed = unchanged = 0
@@ -1370,13 +1467,16 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                         log("    tab> %s" % ", ".join("line %s …%s" % (
                             x["line"], "".join(c for c in str(x["phone"]) if c.isdigit())[-4:]) for x in o["lines"]))
                     body = short_text(s.get("text", ""), today, carrier) or note_text(s, today, carrier)
-                    body = keep_fedex_from(body, o["lines"][0]["notes"] if o["lines"] else "")
+                    waiting = waiting_lines(s.get("text", ""))
+                    body = keep_fedex_from(body, next((x["notes"] for x in o["lines"] if "…" in x["notes"]), ""))
                     log("    %s" % body)
                     reqs = []
                     for ln in o["lines"]:
                         # the Shipping Status cell, per line; a weak word today
                         # ("Not checked", "No record yet") never replaces a real one
-                        st = status_for_line(body, packages, ln["phone"]) or line_status(packages, ln["phone"])
+                        left = _last4(ln["phone"]) not in waiting
+                        st = (status_for_line(body, packages, ln["phone"]) or line_status(packages, ln["phone"])) \
+                            if left else NOT_SHIPPED_YET
                         if st in ("Not checked", "No record yet") and ln["status"].strip() \
                                 and ln["status"].strip() not in ("Not checked", "No record yet"):
                             st = ln["status"].strip()
@@ -1386,17 +1486,18 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                                 "rows": [{"values": [{"userEnteredValue": {"stringValue": st}}]}],
                                 "fields": "userEnteredValue"}})
                         nums = numbers_for_line(s.get("text", ""), ln["phone"])
-                        if nums and i_track is not None:
+                        if (nums or (not left and ln["track"])) and i_track is not None:
                             reqs.append({"updateCells": {
                                 "start": {"sheetId": ws.id, "rowIndex": ln["row"] - 1, "columnIndex": i_track},
                                 "rows": [{"values": [tracking_cell(nums)]}],
                                 "fields": "userEnteredValue,textFormatRuns"}})
-                        if ln["notes"].strip() == body:
+                        if ln["notes"].strip() == note_for_line(body, packages, ln["phone"], waiting):
                             unchanged += 1
                     # written as it goes: ~40 orders x (AT&T + FedEx pages) runs
                     # long, and a run cut off by its timeout must keep what it read
                     if live:
-                        save_notes({note_key(o["order"], ln["line"]): body for ln in o["lines"]})
+                        save_notes({note_key(o["order"], ln["line"]): note_for_line(body, packages, ln["phone"], waiting)
+                                    for ln in o["lines"]})
                         if reqs:
                             try:
                                 _retry(lambda: sh.batch_update({"requests": reqs}))

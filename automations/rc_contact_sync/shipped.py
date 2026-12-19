@@ -67,8 +67,6 @@ MOVING = ("shipped", "in transit", "out for delivery", "on the way", "currently 
           "preparing for delivery", "loaded on delivery vehicle", "delayed")
 UNREAD = ("", "not checked", "no record yet")     # the carrier said nothing today
 GONE = ("active", "delivered", "disconnected", "cancelled", "canceled", "returned")
-NOT_SHIPPED = ("backordered", "pending")          # Line Status: this phone has not left yet
-DID_SHIP = ("shipped", "delivered", "active")     # ...and this line's box has
 AS_OF_RE = re.compile(r"\(as of (\d\d)/(\d\d)\)")
 
 TEXT = ("Hey {first}, this is Taylor with AT&T. Your {phones} shipped already! Please check "
@@ -130,16 +128,14 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
                  sent: Dict[str, dict], *, today: dt.date) -> List[Dict]:
     """One target per order with a phone on its way whose tracking number has
     not been texted: customer, rep, numbers, phones (how many), lines."""
-    from automations.nds_metrics.att_order_status import split_numbers
+    from automations.nds_metrics.att_order_status import boxes_that_left, not_in_box, split_numbers
     cols = _hdr(header)
     for need in ("Line Status", "Line", "Customer", "Rep", "Device", "Order Date",
                  "Shipping Status", "Tracking Number"):
         if need.lower() not in cols:
             raise RuntimeError("NDS Order Log tab has no %r column -- header: %r" % (need, list(header)))
     oldest = today - dt.timedelta(days=MAX_ORDER_AGE_DAYS)
-    boxes = {sent_key(_order_key(r, cols), n) for r in rows
-             if _cell(r, cols, "Line Status").lower() in DID_SHIP
-             for n in split_numbers(_cell(r, cols, "Tracking Number"))}
+    boxes = boxes_that_left(rows, cols)
     out: Dict[str, Dict] = {}
     for row in rows:
         od = _parse_date(_cell(row, cols, "Order Date"))
@@ -147,8 +143,7 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
             continue
         ok = _order_key(row, cols)
         new = [n for n in split_numbers(_cell(row, cols, "Tracking Number")) if sent_key(ok, n) not in sent]
-        if _cell(row, cols, "Line Status").lower().startswith(NOT_SHIPPED):
-            new = [n for n in new if sent_key(ok, n) not in boxes]
+        new = [n for n in new if n not in not_in_box(row, cols, boxes)]
         if not new:
             continue
         t = out.setdefault(ok, {
