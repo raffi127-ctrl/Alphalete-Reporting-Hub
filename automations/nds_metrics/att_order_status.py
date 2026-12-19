@@ -1099,6 +1099,9 @@ def status_sync(header: Sequence[str], rows: Sequence[Sequence[str]]) -> List[Di
         want = status_from_clause(m.group(1).split(" | ")[0])
         if not want or want == cur:
             continue
+        if cur.lower().startswith("delivered") and _parse_date(_cell(r, cols, "Delivered")):
+            continue                      # the Delivered column said so (delivered_from_column); an older
+                                          # note would flip it back and forth, one run to the next
         if want == NOT_SHIPPED_YET and cur not in WEAK_STATUS:
             continue                      # an old "not shipped" never undoes what came after it
         if cur not in WEAK_STATUS and want.split(" (")[0] in WEAK_STATUS:

@@ -291,6 +291,12 @@ class ShortCell(unittest.TestCase):
         fixes = A.status_sync(HDR, rows)
         self.assertEqual(fixes, [{"row": 2, "status": "Delivered Nov 10"}, {"row": 3, "status": "Delivered Nov 10"}])
 
+    def test_status_sync_leaves_a_dated_delivery_alone(self):
+        note = "11/09: Out for delivery, shipped Nov 8 \u00b7 FedEx \u20264300"
+        rows = [row(**{"Shipping Notes": note, "Shipping Status": "Delivered Nov 10", "Delivered": "11/10/2026"}),
+                row(**{"Shipping Notes": note, "Shipping Status": "Delivered Nov 10", "Delivered": ""})]
+        self.assertEqual([f["row"] for f in A.status_sync(HDR, rows)], [3])
+
     def test_fedex_date_forms(self):
         self.assertEqual(A._fedex_date("Delivered / Tuesday 11/3/2026 at 2:14 pm"), "Nov 3")
         self.assertEqual(A._fedex_date("Delivered / November 3, 2026"), "Nov 3")
