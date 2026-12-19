@@ -141,8 +141,46 @@ class TestPlan(unittest.TestCase):
         p = FW.plan(g, [_cand("Priscilla Hernandez Ibarra", "Bas", team="Hashiras")])
         self.assertEqual(p["add"][0][1]["Trainer"], "Bas El Hassan")
 
+    def test_bare_and_respaced_trainer_spellings_are_one_person(self):
+        # Eve 2026-12-19: 'Bas' typed on other rows hid 'Bas El Hassan'
+        g = _grid(ROSTER + [("Rep One", "Bas"), ("Rep Two", "Bas El Hassan"),
+                            ("Rep Three", "Bas El Hassan"), ("Rep Four", "Bas Elhassan")])
+        p = FW.plan(g, [_cand("Jovani Martinez", "Bas", team="Hashiras")])
+        self.assertEqual(p["add"][0][1]["Trainer"], "Bas El Hassan")
+        self.assertEqual(p["doubt"], [])
+
+    def test_two_different_trainers_still_ask(self):
+        g = _grid(ROSTER + [("Rep One", "Bas El Hassan"), ("Rep Two", "Bas Smith")])
+        p = FW.plan(g, [_cand("Jovani Martinez", "Bas")])
+        self.assertEqual(p["add"][0][1]["Trainer"], "Bas")
+        self.assertTrue(p["doubt"])
+
+    def test_came_in_before_rescheduling_still_goes_up(self):
+        p = FW.plan(_grid(ROSTER), [_cand("Jovani Martinez", "Pranish",
+                                          roll={0: "CR", 1: "Here", 2: "Reschedule"})])
+        self.assertEqual(len(p["add"]), 1)
+
 
 class TestApply(unittest.TestCase):
+    def test_rescheduled_stays_in_the_box_and_gets_ticked(self):
+        # Eve 2026-12-19: CR Monday, RESCHEDULE every day after -> went up
+        box = [["", "", "New Starts/Raf"] + [""] * 9,
+               ["", "", "Classroom"] + [""] * 8 + ["Week 1 again?"],
+               ["", "", "Jovani Martinez"] + [""] * 9,
+               ["", "", "Cal Later"] + [""] * 9]
+        ws = FakeWS(_grid(ROSTER) + box)
+        g = ws.get_all_values()
+        p = FW.plan(g, [_cand("Jovani Martinez", "Pranish"),
+                        _cand("Cal Later", "Willie", roll={0: "CR", 1: "RESCHEDULE",
+                                                          2: "Rescheduled"})])
+        self.assertEqual([c.name for c, _ in p["add"]], ["Jovani Martinez"])
+        self.assertEqual(p["resched"], ["Cal Later"])
+        self.assertEqual(FW.apply(ws, g, p), [])
+        rows = [r for r in ws.grid if r[2] == "Cal Later"]
+        self.assertEqual(len(rows), 1)
+        self.assertIs(rows[0][11], True)
+        self.assertTrue(any("Cal Later" in l for l in FW.summary("t", p)))
+
     def test_writes_name_and_details_into_a_blank_row(self):
         ws = FakeWS(_grid(ROSTER))
         g = ws.get_all_values()

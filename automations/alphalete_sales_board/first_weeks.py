@@ -15,6 +15,10 @@ strike-through is NOT the rule: Kimberly Arreaga was struck on 11/22 with
 'Week 1 again?' ticked in the box = NOT moved up either (Eve 2026-12-02): they
 came in but never went to the field, and stay in the box for next week.
 
+RESCHEDULED right after classroom (nothing but Reschedule since the CR) = NOT
+moved up: they haven't started. Their 'Week 1 again?' gets ticked, so the Monday
+roll keeps them in the box (Eve 2026-12-19: one went up as a 1st week).
+
 ALREADY ON THE BOARD. The team adds people mid-week once they sell, and the
 5-minute sweep adds any rep who sells with no row. A box name is "already
 there" when it matches a roster row once nicknames and (Wk n) tags are
@@ -133,13 +137,17 @@ def trainer_details(grid, box_trainer: str, cols: Dict[str, int]
         # them out on other rows. A UNIQUE full spelling that starts with what
         # the box wrote is that person.
         k = B._norm_name(raw)
-        seen = {" ".join(B.cell(grid, r, cols["Trainer"]).split())
-                for r in range(B.SUB_ROW + 1, B.last_rep_row(grid) + 1)}
-        seen = {s for s in seen if s and "/" not in s}
-        hits = sorted(s for s in seen if B._norm_name(s) == k
-                      or B._norm_name(s).startswith(k + " "))
-        if len(hits) == 1:
-            return hits[0], "", "", ""
+        seen = [" ".join(B.cell(grid, r, cols["Trainer"]).split())
+                for r in range(B.SUB_ROW + 1, B.last_rep_row(grid) + 1)]
+        seen = [s for s in seen if s and "/" not in s]
+        # A bare 'Bas' typed on another row is no second person, and neither is
+        # 'Bas Elhassan' beside 'Bas El Hassan' (Eve 2026-12-19): the fuller
+        # spelling wins, the most used one when it is spaced two ways.
+        longer = sorted(s for s in seen if B._norm_name(s).startswith(k + " "))
+        if len({B._norm_name(s).replace(" ", "") for s in longer}) == 1:
+            return max(longer, key=seen.count), "", "", ""
+        if not longer and any(B._norm_name(s) == k for s in seen):
+            return raw, "", "", ""
     if not full:
         return raw, "", "", "trainer %r kept as the box wrote it (%s)" % (raw, why)
     team = B.cell(grid, trow, cols["Team"]).strip() if "Team" in cols else ""
@@ -186,8 +194,41 @@ def came_back(cand) -> str:
         AB.DAY_NAMES[term], v.strip(), AB.DAY_NAMES[d])
 
 
+def rescheduled(cand) -> bool:
+    """Only Reschedule(d) since the classroom day: they never started."""
+    from automations.alphalete_sales_board import week_roll as W
+    calls = {W._norm(v) for v in cand.roll.values()} - {""} - {
+        W._norm(m) for m in AB.CLASSROOM_MARKS}
+    return bool(calls) and calls <= W.RESCHEDULED
+
+
+def tick_week1_again(ws, grid, names) -> List[str]:
+    """Tick 'Week 1 again?' on these people's box rows. Returns notes."""
+    from automations.alphalete_sales_board import week_roll as W
+    notes, ups = [], []
+    for name in names:
+        col, cell = 0, ""
+        for r in range(B.last_rep_row(grid) + 1, len(grid) + 1):
+            hit = next((i + 1 for i, x in enumerate(grid[r - 1])
+                        if W.WEEK1_AGAIN in W._norm(x)), 0)
+            if hit:
+                col = hit
+            elif col and W._norm(B.cell(grid, r, B.NAME_COL)) == W._norm(name):
+                cell = F._a1(r, col)
+                break
+        if cell:
+            ups.append({"range": cell, "values": [[True]]})
+        else:
+            notes.append("%s: 'Week 1 again?' not found to tick -- tick it by hand "
+                         "or Monday's roll clears them from the box" % name)
+    if ups:
+        ws.batch_update(ups, value_input_option="USER_ENTERED")
+    return notes
+
+
 def plan(grid, people) -> Dict[str, list]:
     """{'add': [(cand, values)], 'complete': [(cand, row, {col: value})],
+        'resched': [name] -- left in the box, 'Week 1 again?' to tick,
         'doubt': [str], 'skipped': [str]}"""
     cols = _label_cols(grid)
     missing = [c for c in ("Trainer", "Field Status", "Team") if c not in cols]
@@ -199,7 +240,7 @@ def plan(grid, people) -> Dict[str, list]:
     again = W.week1_again(grid, 1, B.NAME_COL)
     add_list, skipped = AB.to_add(
         [p for p in people if W._norm(W.base_name(p.name)) not in again])
-    out = {"add": [], "complete": [], "doubt": [],
+    out = {"add": [], "complete": [], "doubt": [], "resched": [],
            "skipped": ["%s (Week 1 again -- stays in the box)" % p.name
                        for p in people if W._norm(W.base_name(p.name)) in again]}
     for p, why in skipped:
@@ -220,6 +261,9 @@ def plan(grid, people) -> Dict[str, list]:
                 if cols["Trainer"] in empty:
                     out["doubt"] += ["%s: %s" % (p.name, n) for n in notes]
             continue
+        if rescheduled(p):
+            out["resched"].append(p.name)
+            continue
         out["doubt"] += ["%s: %s" % (p.name, n) for n in notes]
         if near:
             out["doubt"].append("%s NOT added -- could be %s already on the board"
@@ -237,7 +281,8 @@ def _board_name(name: str) -> str:
 def apply(ws, grid, p: dict) -> List[str]:
     """Write the plan. Returns notes. Re-reads after each add: the board
     re-sorts through the day, so a row number from before is not trusted."""
-    notes: List[str] = []
+    # first: adding a rep can insert a row and push the box down
+    notes: List[str] = tick_week1_again(ws, grid, p["resched"])
     ups = [{"range": F._a1(row, c), "values": [[v]]}
            for _p, row, cells in p["complete"] for c, v in cells.items()]
     if ups:
@@ -266,6 +311,8 @@ def summary(tab: str, p: dict) -> List[str]:
     for cand, row, cells in p["complete"]:
         lines.append("FILL row %d %s -- %d empty cell(s): %s" % (
             row, cand.name, len(cells), ", ".join(cells.values())))
+    lines += ["STAYS in the box %s -- rescheduled, hasn't started: 'Week 1 again?' "
+              "ticked" % n for n in p["resched"]]
     lines += ["CHECK " + d for d in p["doubt"]]
     lines += ["skip " + s for s in p["skipped"]]
     return lines

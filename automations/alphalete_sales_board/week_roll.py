@@ -287,8 +287,8 @@ def new_starts_box(values, start: int, name_col: int = 3) -> Tuple[int, int, int
     return title, first, len(values)
 
 
-RESCHEDULED = "RESCHEDULED"
-NEVER_CAME = {"", RESCHEDULED, "NOSHOW", "NO SHOW"}
+RESCHEDULED = {"RESCHEDULED", "RESCHEDULE"}      # the team types both
+NEVER_CAME = {"", "NOSHOW", "NO SHOW"} | RESCHEDULED
 
 
 def _plain(name) -> str:
@@ -498,7 +498,7 @@ def plan(values, formulas, raw, monday: dt.date,
             for c in range(1, len(values[r - 1]) + 1):
                 # 'Rescheduled' gets dragged across the whole row, not only
                 # the Roll Call columns
-                if (c in rc_cols or _norm(_cell(values, r, c)) == RESCHEDULED) \
+                if (c in rc_cols or _norm(_cell(values, r, c)) in RESCHEDULED) \
                         and str(_cell(values, r, c)).strip() and _typed(formulas, r, c):
                     cells[K.col_letter(c) + str(r)] = ""
             continue
