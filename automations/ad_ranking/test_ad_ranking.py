@@ -60,6 +60,26 @@ class Ledger(unittest.TestCase):
         self.assertTrue(by(a, "Kinetic")["raf"])
         self.assertTrue(by(a, "Raw")["new"] and not by(a, "Peak")["new"])
 
+    def test_an_old_close_is_gone_even_when_its_last_activity_moves(self):
+        # 12/19: an ad closed 12/14 read "Last Activity 12/18" and came back on the page
+        rows = [HEAD] + [list(r) for r in LEDGER[1:]]
+        for i, r in enumerate(rows[1:]):
+            r[0] = "k%d" % i
+        daily = [["Key", "Date", "Spend"], ["k0", "2026-12-17", "20"], ["k2", "2026-12-14", "65"],
+                 ["k2", "2026-12-17", "0"]]
+        spent = B.last_spend(daily)
+        self.assertEqual(spent, {"k0": dt.date(2026, 12, 17), "k2": dt.date(2026, 12, 14)})
+        self.assertNotIn("Revolt", [a["account"] for a in B.ads_from_ledger(rows, TODAY, spent)])
+        daily.append(["k2", "2026-12-17", "4"])
+        self.assertIn("Revolt", [a["account"] for a in B.ads_from_ledger(rows, TODAY, B.last_spend(daily))])
+
+    def test_an_account_with_no_spend_for_days_is_named(self):
+        a = ads()
+        by(a, "Kinetic")["last"] = dt.date(2026, 12, 15)
+        by(a, "Hawk")["last"] = dt.date(2026, 12, 15)          # flagged: the other line already says so
+        self.assertEqual(RUN.quiet_accounts(a, TODAY), [("Kinetic", 1, dt.date(2026, 12, 15))])
+        self.assertIn("Kinetic: no spend since Tuesday, December 15", " ".join(RUN.warnings(a, TODAY)))
+
     def test_budgets_leave_out_closed_and_keep_kinetic_apart(self):
         b = B.budgets(ads())
         self.assertEqual(b["mine"], (3, 60 + 70 + 69))

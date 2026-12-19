@@ -105,9 +105,26 @@ class Ad(dict):
         return "%s|%s|%s" % (self["account"], self["zip"], self["posted"].isoformat())
 
 
-def ads_from_ledger(rows: Sequence[Sequence], today: dt.date) -> List[Ad]:
+def last_spend(daily: Sequence[Sequence]) -> Dict[str, dt.date]:
+    """{ledger key: last day with spend} from the 'Ad Daily' tab, header first.
+    The ledger's own 'Last Activity' moves on after an ad closes (12/19: an ad
+    closed 12/14 read 12/18), so it cannot say when an ad stopped."""
+    if not daily:
+        return {}
+    h = [str(c).strip() for c in daily[0]]
+    ki, di, si = h.index("Key"), h.index("Date"), h.index("Spend")
+    out: Dict[str, dt.date] = {}
+    for r in daily[1:]:
+        d = _date(r[di]) if len(r) > si else None
+        if d and _num(r[si]) > 0 and d > out.get(r[ki], dt.date.min):
+            out[r[ki]] = d
+    return out
+
+
+def ads_from_ledger(rows: Sequence[Sequence], today: dt.date,
+                    spent: Optional[Dict[str, dt.date]] = None) -> List[Ad]:
     """Live postings, plus closed ones that still spent yesterday (grayed).
-    rows = the 'Ad Ledger' tab, header first."""
+    rows = the 'Ad Ledger' tab, header first; spent = last_spend()."""
     if not rows:
         return []
     h = [str(c).strip() for c in rows[0]]
@@ -123,7 +140,7 @@ def ads_from_ledger(rows: Sequence[Sequence], today: dt.date) -> List[Ad]:
         status = str(g(r, "Status") or "").strip()
         if not posted or not g(r, "Ad Title"):
             continue
-        last = _date(g(r, "Last Activity"))
+        last = (spent or {}).get(str(g(r, "Key"))) if spent is not None else _date(g(r, "Last Activity"))
         live = status.lower() in LIVE
         closed_recent = (status.lower() == "closed" and last is not None
                          and last >= today - dt.timedelta(days=CLOSED_SHOW_DAYS))

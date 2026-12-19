@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "output" / "ad_ranking"
 LEDGER_BOOK = "1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY"     # Vantura Master Sales Board
 LEDGER_TAB = "Ad Ledger"
+DAILY_TAB = "Ad Daily"
 CALL_LIST_CHUNK = 40000          # rows read from the bottom at a time
 OFFICE = "11580"
 BUNDLE, PART = "morning", "ad_ranking"
@@ -65,10 +66,11 @@ def _lock():
         f.close()
 
 
-def read_ledger() -> List[List[str]]:
+def read_ledger():
+    """(Ad Ledger rows, Ad Daily rows), headers first."""
     from automations.recruiting_report.fill import open_by_key, _retry
-    ws = open_by_key(LEDGER_BOOK).worksheet(LEDGER_TAB)
-    return _retry(ws.get_all_values)
+    book = open_by_key(LEDGER_BOOK)
+    return tuple(_retry(book.worksheet(t).get_all_values) for t in (LEDGER_TAB, DAILY_TAB))
 
 
 def read_call_list(since: dt.date) -> List[List[str]]:
@@ -99,8 +101,8 @@ def gather(today: dt.date):
     """(ads with numbers, warnings, spend-through line)."""
     from automations.ad_sales_board import source_dump as SD
     from automations.second_round_report import appstream_people as AP
-    ledger = read_ledger()
-    ads = B.ads_from_ledger(ledger, today)
+    ledger, daily = read_ledger()
+    ads = B.ads_from_ledger(ledger, today, B.last_spend(daily))
     if not ads:
         raise RuntimeError("no live ads on the Ad Ledger")
     _log("%d ads (%d live) from the Ad Ledger" % (len(ads), sum(1 for a in ads if a["live"])))
@@ -112,11 +114,32 @@ def gather(today: dt.date):
     idx = B.call_list_index(read_call_list(first))
     people = B.people_counts(people_rows, idx, ads, today, log=_log)
     ads = B.metrics(ads, funnel, people)
-    return ads, warnings(ads), spend_line(ads)
+    return ads, warnings(ads, today), spend_line(ads)
 
 
-def warnings(ads) -> List[str]:
+def quiet_accounts(ads, today: dt.date):
+    """[(account, ads, last day with spend)] -- every live ad on the account has
+    gone two full days without spend and none is flagged: paused by Indeed, or
+    the sweep cannot read it (Kinetic since 12/17)."""
+    by = {}
+    for a in ads:
+        if a["live"]:
+            by.setdefault(a["account"], []).append(a)
     out = []
+    for acct, L in sorted(by.items()):
+        if any(a["status"].lower() != "open" for a in L) or min(a["posted"] for a in L) >= today - dt.timedelta(days=2):
+            continue
+        last = max([a["last"] for a in L if a["last"]] or [None], key=lambda d: d or dt.date.min)
+        if last is None or last < today - dt.timedelta(days=2):
+            out.append((acct, len(L), last))
+    return out
+
+
+def warnings(ads, today: dt.date) -> List[str]:
+    out = []
+    for acct, n, last in quiet_accounts(ads, today):
+        out.append("<b>%s: no spend%s</b> on its %d ad%s. The account is paused, or the Indeed sweep cannot read it."
+                   % (acct, " since %s %d" % (last.strftime("%A, %B"), last.day) if last else " yet", n, "" if n == 1 else "s"))
     flagged = [a for a in ads if a["live"] and a["status"].lower() in ("flagged", "paused")]
     if flagged:
         out.append("<b>Indeed shows %d ad%s as %s</b> (flagged is usually a payment hold): %s."

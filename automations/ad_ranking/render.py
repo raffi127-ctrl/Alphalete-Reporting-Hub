@@ -141,6 +141,7 @@ def page_html(ads: Sequence[Dict], now: dt.datetime, warnings: Sequence[str] = (
     raf_n, raf_b = bud["raf"]
     all_n, all_b = bud["all"]
     gone = sum(1 for a in S["mine"] if not a["live"])
+    held = sum(1 for a in ads if a["live"] and not a["raf"] and a["status"].lower() != "open")
     ranked_mine = [a for a in S["mine"]]
     tot_hs = sum(a["hs"] for a in ranked_mine)
     tot_due = sum(a["due_st"] for a in ranked_mine)
@@ -152,7 +153,7 @@ def page_html(ads: Sequence[Dict], now: dt.datetime, warnings: Sequence[str] = (
 <div class="page">
 <h1>Indeed ads, ranked by cost per 2nd round booked</h1>
 <div class=sub>Carlos Hidalgo, DFW &nbsp;|&nbsp; %s, %d &nbsp;|&nbsp; %s</div>
-<div class=b><div class=me><i>Your ads (%d running)</i><b>%s</b> a day<em>%s a week</em></div>
+<div class=b><div class=me><i>Your ads (%d%s)</i><b>%s</b> a day<em>%s a week</em></div>
 <div><i>Kinetic, Raf pays (%d)</i><b>%s</b> a day<em>%s a week</em></div>
 <div><i>Everything (%d)</i><b>%s</b> a day<em>%s a week</em></div></div>
 %s
@@ -164,7 +165,7 @@ def page_html(ads: Sequence[Dict], now: dt.datetime, warnings: Sequence[str] = (
 <h2>Kinetic <small>Raf pays for these</small></h2>%s
 <div class=f>Cost = everything the ad has spent since it was posted, divided by 2nd rounds (or hires) booked. Offered = marked offered after a 2nd round, through %s. Hires booked = first day of training booked, including first days still to come. Showed / scheduled = showed up for their first day, out of hires whose first day already came. Scheduled to start = first days still to come. Bookings as of %s. %s</div>
 </div>""" % (CSS, _day(now.date()), now.year, now.strftime("%-I:%M %p"),
-             mine_n, money(mine_b), money(mine_b * 7), raf_n, money(raf_b), money(raf_b * 7),
+             mine_n, ", %d flagged" % held if held else "", money(mine_b), money(mine_b * 7), raf_n, money(raf_b), money(raf_b * 7),
              all_n, money(all_b), money(all_b * 7), warn, yours,
              " &nbsp;(%d closed, grayed out)" % gone if gone else "", ranked(S["mine"]),
              B.NEW_DAYS, too_new(S["new"]), ranked(S["raf"]),
