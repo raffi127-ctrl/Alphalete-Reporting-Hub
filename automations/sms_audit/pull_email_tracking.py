@@ -181,6 +181,20 @@ def _next(page):
            }""")
 
 
+def day_asked(notes, clicked, iso):
+    """True when the page really took the question: every status, this day,
+    Get Report pressed. Only then is an empty table an answer."""
+    return ("status=All" in notes and "sent=" + iso in notes
+            and clicked == "clicked")
+
+
+def empty_is_real(records, unsure_days):
+    """No emails all week, and every day was properly asked. Office 23965 on
+    2026-12-19: no bookings, no call list, no emails - the Saturday ticket
+    said the email pull had failed when nothing was missing."""
+    return not records and not unsure_days
+
+
 def _write_tab(records, meta, office):
     tab = "{} {}".format(TAB_PREFIX, office)
     sh = _fill._client().open_by_key(CONTROL_SHEET_ID)
@@ -233,7 +247,7 @@ def main(argv=None):
             fo._switch_office(page, office, "")
             page.wait_for_timeout(1500)
             tok = _rqst(page) or tok
-            records = []
+            records, unsure = [], []
             for day in days:
                 iso = day.strftime("%Y-%m-%d")
                 try:
@@ -241,9 +255,10 @@ def main(argv=None):
                               "rqst={}&p=792".format(tok),
                               wait_until="domcontentloaded", timeout=40000)
                     page.wait_for_timeout(3500)
-                    print("   {} {}: {}".format(office, iso,
-                                                _setup(page, iso)), flush=True)
-                    _get_report(page)
+                    notes = _setup(page, iso)
+                    print("   {} {}: {}".format(office, iso, notes), flush=True)
+                    if not day_asked(notes, _get_report(page), iso):
+                        unsure.append(iso)
                     page.wait_for_timeout(3500)
                     for _n in range(a.max_pages):
                         got = _scrape(page, day.strftime("%m-%d-%Y"))
@@ -254,9 +269,18 @@ def main(argv=None):
                 except Exception as e:  # noqa: BLE001 — one day must not end it
                     print("   {} {}: FAILED {}".format(
                         office, iso, str(e).splitlines()[0][:120]), flush=True)
+                    unsure.append(iso)
                     rc = 1
             print("[email] {}: {} rows".format(office, len(records)), flush=True)
-            if not records:
+            if empty_is_real(records, unsure):
+                # Written empty on purpose: last week's emails must not stay
+                # behind and be read as this week's.
+                print("[email] {}: no emails {} -> {} - nothing missing".format(
+                    office, lo, hi), flush=True)
+            elif not records:
+                print("[email] {}: FAILED - 0 rows and {} day(s) not read "
+                      "properly: {}".format(office, len(unsure),
+                                            ", ".join(unsure)), flush=True)
                 rc = 1
                 continue
             (OUTPUT_DIR / "email_tracking_{}.json".format(office)).write_text(
