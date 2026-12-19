@@ -363,7 +363,10 @@ def _claude(img, text: str, schema: dict) -> dict:
     client = credentials.anthropic_client(timeout=90, max_retries=1)
     ask = dict(
         model=MODEL, max_tokens=MAX_TOKENS,
-        output_config={"format": {"type": "json_schema", "schema": schema}},
+        # effort low (Megan 2026-12-19): on the 12/18 boards it picked the same
+        # rows as today's setting (94/96 owners, 80/80 orgs, never someone
+        # else's row) for ~19% less.
+        output_config={"format": {"type": "json_schema", "schema": schema}, "effort": "low"},
         messages=[{"role": "user", "content": [
             {"type": "image", "source": {
                 "type": "base64", "media_type": "image/png",

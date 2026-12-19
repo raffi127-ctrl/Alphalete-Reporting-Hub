@@ -1276,7 +1276,10 @@ def ask(transcript: str, *, interviewer_speaker: str, owner: str = "", script: s
     return {"model": MODEL, "max_tokens": 16000,
             "system": [{"type": "text", "text": (build_new(office) if new else build(office))["system"],
                         "cache_control": {"type": "ephemeral"}}],
-            "output_config": {"effort": "high", "format": {
+            # medium, not high (Megan 2026-12-19): side by side on 20 interviews
+            # it gave the same red flags and must-dos as a fresh high run on
+            # every one, for ~10% less.
+            "output_config": {"effort": "medium", "format": {
                 "type": "json_schema", "schema": NEW_SCHEMA if new else SCHEMA}},
             "messages": [{"role": "user", "content":
                           f"Interviewer's speaker name: {interviewer_speaker}\n\nTRANSCRIPT\n{transcript}"}]}
