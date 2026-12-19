@@ -2502,3 +2502,28 @@ def test_every_filter_box_is_cleared_before_the_roster_is_read():
     body = inspect.getsource(drive._set_status_filter)
     assert "for i in range(5)" in body, "all five, not just the names"
     assert "data-ans-nm" in body
+
+
+def test_the_form_report_never_carries_a_social():
+    """It reads Angular's view model, which holds the record. Not the SSN.
+
+    Every key matching ssn or social is dropped before anything is returned
+    -- the value never leaves the page, not even as a length.
+    """
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive._describe_form)
+    assert "/ssn|social/i.test(k)" in body, "keys must be filtered by name"
+    assert ".filter(k => !/ssn|social/i.test(k))" in body
+
+
+def test_the_form_report_reads_angulars_model():
+    """A Save that posts nothing on a real ng-submit form means vm.onSubmit
+    turned back. Only the view model can say why."""
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive._describe_form)
+    assert "employeeBankInfo" in body
+    assert "window.angular" in body
+    # and it must survive a page with no Angular at all
+    assert "(no scope)" in body and "scope read raised" in body

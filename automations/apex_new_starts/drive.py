@@ -2813,7 +2813,37 @@ def _describe_form(page) -> str:
                         + (e.getAttribute('ng-click')
                              ? ' ng-click=' + e.getAttribute('ng-click')
                                  .slice(0, 30) : ''));
-                 return 'method=' + (f.getAttribute('method') || '(none)')
+                 /* AND THE MODEL ITSELF. The form is a real Angular form
+                    -- ng-submit=vm.onSubmit() on a button[type=submit] --
+                    so a Save that posts nothing means vm.onSubmit turned
+                    back, and the only thing that can tell us why is the view
+                    model. The boxes read right and the record saves nothing:
+                    this says whether Angular ever saw the values.
+
+                    NOTHING ABOUT A SOCIAL. Every key matching ssn or social
+                    is dropped before anything is returned -- the value never
+                    leaves the page, not even as a length. */
+                 let model = '(no scope)';
+                 try {
+                   const ng = window.angular;
+                   const sc = ng && ng.element(f).scope();
+                   const vm = sc && (sc.vm || sc.$parent && sc.$parent.vm);
+                   const bi = vm && (vm.employeeBankInfo || vm.employee);
+                   if (bi) {
+                     model = Object.keys(bi)
+                       .filter(k => !/ssn|social/i.test(k))
+                       .slice(0, 14)
+                       .map(k => k + '=' + JSON.stringify(
+                              String(bi[k] === null || bi[k] === undefined
+                                     ? '' : bi[k]).slice(0, 14)))
+                       .join(' ');
+                   } else if (vm) {
+                     model = 'vm has no employeeBankInfo; keys: '
+                           + Object.keys(vm).slice(0, 10).join(',');
+                   }
+                 } catch (err) { model = '(scope read raised)'; }
+                 return 'model[' + model + '] '
+                      + 'method=' + (f.getAttribute('method') || '(none)')
                       + ' action=' + String(f.getAttribute('action') || '(none)')
                           .slice(0, 40)
                       + ' ng-submit=' + (f.getAttribute('ng-submit') || '(none)')
