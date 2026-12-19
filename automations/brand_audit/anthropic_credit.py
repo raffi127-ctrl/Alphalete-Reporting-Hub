@@ -19,6 +19,14 @@ other answer (a real result, or an error the main key would give too) is
 returned as is, so a report sees exactly what it saw before. With no credit
 keys listed, nothing here runs at all.
 
+Batches (the 1st round graders send their interviews as one half-price
+batch) use the credit too, but a batch only exists in the account that made
+it. So the key each batch was sent on is remembered in
+~/.config/brand-audit/credit-batches.json, and every later call about that
+batch (status, results, cancel) goes on that same key, even after its credit
+is used up (reading costs nothing). A batch the credit keys can't take goes
+on the main key, exactly as before.
+
 The "skip for a day" list lives in ~/.config/brand-audit/credit-keys-spent.json
 on each machine. A day later the key is tried once more, which is how a new
 month's credit gets picked up whatever day the plan renews on.
@@ -40,6 +48,9 @@ SPENT_PATH = Path.home() / ".config" / "brand-audit" / "credit-keys-spent.json"
 RETRY_AFTER_S = 24 * 3600
 _NEXT_KEY_STATUSES = (401, 403, 429)
 _SINGLE_CALLS = ("/v1/messages", "/v1/messages/count_tokens")
+_BATCHES = "/v1/messages/batches"
+BATCHES_PATH = Path.home() / ".config" / "brand-audit" / "credit-batches.json"
+KEEP_BATCH_S = 30 * 24 * 3600     # a batch's results stay readable for 29 days
 
 
 def _fp(key: str) -> str:
@@ -71,6 +82,29 @@ def live_keys(keys) -> list:
     return [k for k in keys if float(spent.get(_fp(k), 0)) <= now]
 
 
+def _batch_keys() -> dict:
+    try:
+        return json.loads(BATCHES_PATH.read_text())
+    except Exception:
+        return {}
+
+
+def _remember_batch(batch_id: str, key: str) -> bool:
+    now = time.time()
+    data = {k: v for k, v in _batch_keys().items()
+            if now - float(v.get("ts", 0)) < KEEP_BATCH_S}
+    data[batch_id] = {"fp": _fp(key), "ts": now}
+    try:
+        BATCHES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = BATCHES_PATH.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data))
+        os.replace(tmp, BATCHES_PATH)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("couldn't save credit-batches.json: %s", e)
+        return False
+
+
 def _job():
     """Which automation is calling (claude_meter.py); never fails the call."""
     try:
@@ -95,31 +129,35 @@ def _credit_used_up(resp: httpx.Response) -> bool:
 
 
 class CreditFirstTransport(httpx.BaseTransport):
-    """Sends Messages calls on the credit keys first, then the main key."""
+    """Sends Messages calls and new batches on the credit keys first, then the
+    main key; everything about an existing batch goes on the key that made it."""
 
     def __init__(self, credit_keys, inner: httpx.BaseTransport | None = None):
         self._keys = [k for k in credit_keys if k]
         self._inner = inner or httpx.HTTPTransport()
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        # Only single calls. A batch (/v1/messages/batches...) must stay on ONE
-        # account: it's sent with POST but read back with GET, and an account
-        # can't see another account's batch (Eve's 12/18 graders use batches).
-        if request.method != "POST" or request.url.path.rstrip("/") not in _SINGLE_CALLS:
-            resp = self._inner.handle_request(request)
-            if (request.method == "GET" and resp.status_code == 200
-                    and request.url.path.startswith("/v1/messages/batches/")
-                    and request.url.path.rstrip("/").endswith("/results")):
-                return _metered(resp, _job(), "batch")     # counted at half price
-            return resp
-        job = None if request.url.path.endswith("/count_tokens") else _job()
+        path = request.url.path.rstrip("/")
+        if request.method == "POST" and path in _SINGLE_CALLS:
+            return self._single(request, path)
+        if request.method == "POST" and path == _BATCHES:
+            return self._new_batch(request)
+        if path.startswith(_BATCHES + "/"):
+            return self._existing_batch(request, path)
+        return self._inner.handle_request(request)
+
+    def _send(self, request: httpx.Request, key: str, body: bytes) -> httpx.Response:
+        headers = request.headers.copy()
+        headers["x-api-key"] = key
+        return self._inner.handle_request(httpx.Request(
+            request.method, request.url, headers=headers, content=body,
+            extensions=request.extensions))
+
+    def _single(self, request: httpx.Request, path: str) -> httpx.Response:
+        job = None if path.endswith("/count_tokens") else _job()
         body = request.read()
         for key in live_keys(self._keys):
-            headers = request.headers.copy()
-            headers["x-api-key"] = key
-            attempt = httpx.Request(request.method, request.url, headers=headers,
-                                    content=body, extensions=request.extensions)
-            resp = self._inner.handle_request(attempt)
+            resp = self._send(request, key, body)
             if resp.status_code < 400:
                 return _metered(resp, job, "credit")
             resp.read()
@@ -132,6 +170,50 @@ class CreditFirstTransport(httpx.BaseTransport):
             return resp
         resp = self._inner.handle_request(request)
         return _metered(resp, job, "main") if resp.status_code < 400 else resp
+
+    def _new_batch(self, request: httpx.Request) -> httpx.Response:
+        """Any refusal from a credit account moves on (the main key is known to
+        take batches), so a batch is never lost over a credit account."""
+        body = request.read()
+        for key in live_keys(self._keys):
+            resp = self._send(request, key, body)
+            resp.read()
+            if resp.status_code < 400:
+                try:
+                    batch_id = resp.json()["id"]
+                except Exception:  # noqa: BLE001
+                    batch_id = None
+                if batch_id and _remember_batch(batch_id, key):
+                    return resp
+                # Made on the credit account but not written down, so nothing
+                # could read it back: cancel it there and use the main key.
+                log.warning("credit batch %s not remembered; cancelled, using the main key", batch_id)
+                if batch_id:
+                    self._cancel(request, key, batch_id)
+                break
+            if _credit_used_up(resp):
+                log.info("credit key %s used up; skipping it for a day", _fp(key))
+                _mark_spent(key)
+        return self._inner.handle_request(request)
+
+    def _cancel(self, request: httpx.Request, key: str, batch_id: str) -> None:
+        headers = {k: v for k, v in request.headers.items()
+                   if k.lower() not in ("content-length", "content-type")}
+        try:
+            self._send(httpx.Request("POST", request.url.copy_with(
+                path=f"{_BATCHES}/{batch_id}/cancel"), headers=headers), key, b"")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _existing_batch(self, request: httpx.Request, path: str) -> httpx.Response:
+        batch_id = path[len(_BATCHES) + 1:].split("/", 1)[0]
+        fp = (_batch_keys().get(batch_id) or {}).get("fp")
+        key = next((k for k in self._keys if _fp(k) == fp), None) if fp else None
+        resp = (self._send(request, key, request.read()) if key
+                else self._inner.handle_request(request))
+        if request.method == "GET" and path.endswith("/results") and resp.status_code == 200:
+            return _metered(resp, _job(), "credit-batch" if key else "batch")
+        return resp
 
     def close(self) -> None:
         self._inner.close()

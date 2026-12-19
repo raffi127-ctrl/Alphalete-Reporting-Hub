@@ -80,6 +80,21 @@ class MeterTest(unittest.TestCase):
         self.assertEqual(row["acct"], "batch")
         self.assertAlmostEqual(row["usd"], (1000 * 4 + 3000 * 0.4 + 200 * 20) / 1e6 / 2)
 
+    def test_credit_batch_results_count_as_free_credit(self):
+        line = {"custom_id": "a", "result": {"type": "succeeded", "message": MSG}}
+        p = mock.patch.object(ac, "BATCHES_PATH", self.dir / "batches.json")
+        p.start()
+        self.addCleanup(p.stop)
+        ac._remember_batch("msgbatch_9", "sk-credit")
+        t = ac.CreditFirstTransport(["sk-credit"], inner=httpx.MockTransport(
+            lambda req: httpx.Response(200, content=json.dumps(line).encode())))
+        with httpx.Client(transport=t) as c:
+            c.get(URL + "/batches/msgbatch_9/results")
+        [row] = self.rows()
+        self.assertEqual(row["acct"], "credit-batch")
+        path = next(self.dir.glob("claude-usage-*.jsonl"))
+        self.assertIn(f"${row['usd']:.2f} of it on free credit", cm.summary_lines(path)[0])
+
     def test_free_and_failed_calls_are_not_logged(self):
         self.call(lambda req: httpx.Response(200, json={"input_tokens": 5}), url=URL + "/count_tokens")
         self.call(lambda req: httpx.Response(400, json={"type": "error", "error": {"message": "bad"}}))

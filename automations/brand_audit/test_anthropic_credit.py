@@ -36,9 +36,10 @@ class Fake:
 class CreditFirstTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        p = mock.patch.object(ac, "SPENT_PATH", Path(self.tmp.name) / "spent.json")
-        p.start()
-        self.addCleanup(p.stop)
+        for name, f in (("SPENT_PATH", "spent.json"), ("BATCHES_PATH", "batches.json")):
+            p = mock.patch.object(ac, name, Path(self.tmp.name) / f)
+            p.start()
+            self.addCleanup(p.stop)
         self.addCleanup(self.tmp.cleanup)
 
     def send(self, fake, keys, method="POST", url=URL):
@@ -82,14 +83,6 @@ class CreditFirstTest(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()), (400, bad))
         self.assertEqual(fake.seen, [CREDIT_A])
 
-    def test_batches_stay_on_the_main_key(self):
-        fake = Fake({})
-        for method, url in (("POST", URL + "/batches"), ("GET", URL + "/batches/msgbatch_1"),
-                            ("GET", URL + "/batches/msgbatch_1/results"),
-                            ("POST", URL + "/batches/msgbatch_1/cancel")):
-            self.send(fake, [CREDIT_A], method=method, url=url)
-        self.assertEqual(fake.seen, [MAIN] * 4)
-
     def test_other_endpoints_use_the_main_key(self):
         fake = Fake({})
         self.send(fake, [CREDIT_A], method="GET", url="https://api.anthropic.com/v1/models")
@@ -122,6 +115,102 @@ class ClientTest(unittest.TestCase):
         with mock.patch.object(credentials, "_file", return_value={}), \
                 mock.patch.dict("os.environ", {"ANTHROPIC_CREDIT_KEYS": " a , b ,"}):
             self.assertEqual(credentials.anthropic_credit_keys(), ["a", "b"])
+
+
+class Accounts:
+    """Like the real API: a batch exists only in the account (key) that made it."""
+
+    def __init__(self, refuse=None):
+        self.refuse = refuse or {}            # key -> (status, body) for batch creation
+        self.owner, self.seen, self.n = {}, [], 0
+
+    def __call__(self, request):
+        key, path = request.headers.get("x-api-key"), request.url.path
+        self.seen.append((request.method, path.rsplit("/", 1)[-1], key))
+        if request.method == "POST" and path == "/v1/messages/batches":
+            if key in self.refuse:
+                return httpx.Response(self.refuse[key][0], json=self.refuse[key][1])
+            self.n += 1
+            bid = f"msgbatch_{self.n}"
+            self.owner[bid] = key
+            return httpx.Response(200, json={"id": bid, "processing_status": "in_progress"})
+        if path.startswith("/v1/messages/batches/"):
+            bid = path.split("/")[4]
+            if self.owner.get(bid) != key:
+                return httpx.Response(404, json={"type": "error", "error": {"type": "not_found_error"}})
+            if path.endswith("/results"):
+                line = {"custom_id": "a", "result": {"type": "succeeded", "message": OK}}
+                return httpx.Response(200, content=json.dumps(line).encode())
+            return httpx.Response(200, json={"id": bid, "processing_status": "ended"})
+        return httpx.Response(200, json={"data": []})
+
+
+class BatchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        for name, f in (("SPENT_PATH", "spent.json"), ("BATCHES_PATH", "batches.json")):
+            p = mock.patch.object(ac, name, Path(self.tmp.name) / f)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def client(self, api, keys):
+        t = ac.CreditFirstTransport(keys, inner=httpx.MockTransport(api))
+        return httpx.Client(transport=t, headers={"x-api-key": MAIN})
+
+    def make_and_read(self, api, keys):
+        with self.client(api, keys) as c:
+            bid = c.post(URL + "/batches", json={"requests": []}).json()["id"]
+        with self.client(api, keys) as c:          # a later run reads it back
+            codes = [c.get(f"{URL}/batches/{bid}").status_code,
+                     c.get(f"{URL}/batches/{bid}/results").status_code,
+                     c.post(f"{URL}/batches/{bid}/cancel").status_code]
+        return bid, codes
+
+    def test_batch_goes_on_the_credit_key_and_is_read_back_on_it(self):
+        api = Accounts()
+        bid, codes = self.make_and_read(api, [CREDIT_A, CREDIT_B])
+        self.assertEqual(api.owner[bid], CREDIT_A)
+        self.assertEqual(codes, [200, 200, 200])
+        self.assertEqual({k for _, _, k in api.seen}, {CREDIT_A})
+
+    def test_used_up_credit_key_makes_the_batch_on_the_next_key(self):
+        api = Accounts(refuse={CREDIT_A: (400, USED_UP)})
+        bid, codes = self.make_and_read(api, [CREDIT_A, CREDIT_B])
+        self.assertEqual((api.owner[bid], codes), (CREDIT_B, [200, 200, 200]))
+        self.assertEqual(ac.live_keys([CREDIT_A, CREDIT_B]), [CREDIT_B])
+
+    def test_any_refusal_from_a_credit_account_falls_back_to_main(self):
+        api = Accounts(refuse={CREDIT_A: (400, {"type": "error", "error": {"message": "no batches here"}}),
+                               CREDIT_B: (429, {"type": "error", "error": {"message": "slow"}})})
+        bid, codes = self.make_and_read(api, [CREDIT_A, CREDIT_B])
+        self.assertEqual((api.owner[bid], codes), (MAIN, [200, 200, 200]))
+        self.assertEqual(ac.live_keys([CREDIT_A, CREDIT_B]), [CREDIT_A, CREDIT_B])   # not marked spent
+
+    def test_batch_stays_readable_after_its_key_is_used_up(self):
+        api = Accounts()
+        with self.client(api, [CREDIT_A]) as c:
+            bid = c.post(URL + "/batches", json={"requests": []}).json()["id"]
+        ac._mark_spent(CREDIT_A)
+        with self.client(api, [CREDIT_A]) as c:
+            self.assertEqual(c.get(f"{URL}/batches/{bid}/results").status_code, 200)
+
+    def test_main_key_batches_and_lists_stay_on_main(self):
+        api = Accounts()
+        bid, codes = self.make_and_read(api, [])
+        self.assertEqual((api.owner[bid], codes), (MAIN, [200, 200, 200]))
+        with self.client(api, [CREDIT_A]) as c:
+            c.get(URL + "/batches")
+            self.assertEqual(c.get(f"{URL}/batches/{bid}").status_code, 200)   # unpinned -> main
+        self.assertEqual(api.seen[-2:], [("GET", "batches", MAIN), ("GET", bid, MAIN)])
+
+    def test_unrememberable_batch_is_cancelled_and_made_on_main(self):
+        api = Accounts()
+        with mock.patch.object(ac, "_remember_batch", return_value=False), \
+                self.client(api, [CREDIT_A]) as c:
+            bid = c.post(URL + "/batches", json={"requests": []}).json()["id"]
+        self.assertEqual(api.owner[bid], MAIN)
+        self.assertIn(("POST", "cancel", CREDIT_A), api.seen)
 
 
 if __name__ == "__main__":

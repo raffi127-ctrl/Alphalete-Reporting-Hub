@@ -10,8 +10,8 @@ each answered Messages call, writes one line to
 
   job   the automation file that made the call, e.g. first_round_scorecards/grade
   acct  "credit" (a plan's free monthly credit paid), "main" (the paid account)
-        or "batch" (one request of a half-price batch, counted when its
-        results are read; batches always run on the paid account)
+        "batch" / "credit-batch" (one request of a half-price batch, on the
+        paid account / on free credit, counted when its results are read)
   usd   price of the call (half for "batch"); on "credit" calls we didn't pay it
 
 and rewrites output/logs/claude-usage-summary.log — this month so far, most
@@ -35,6 +35,8 @@ from automations.brand_audit.config import REPO_ROOT
 LOG_DIR = REPO_ROOT / "output" / "logs"
 SUMMARY = LOG_DIR / "claude-usage-summary.log"
 _MAX_BODY = 50 * 1024 * 1024
+_BATCH_ACCTS = ("batch", "credit-batch")
+_FREE_ACCTS = ("credit", "credit-batch")
 
 # $ per million tokens (input, output). Longest prefix wins.
 PRICES = {
@@ -129,7 +131,7 @@ def record(job: str, acct: str, model: str, usage: dict, now: float | None = Non
         "cache_write": int(usage.get("cache_creation_input_tokens") or 0),
     }
     usd = cost(model, row["in"], row["out"], row["cache_read"], row["cache_write"])
-    row["usd"] = round(usd / 2 if acct == "batch" else usd, 6)    # batches bill at half price
+    row["usd"] = round(usd / 2 if acct in _BATCH_ACCTS else usd, 6)    # batches bill at half price
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     path = LOG_DIR / f"claude-usage-{time.strftime('%Y-%m', time.localtime(now))}.jsonl"
     with open(path, "a", encoding="utf-8") as fh:
@@ -148,7 +150,7 @@ def summary_lines(path: Path) -> list:
         s = by_job[r["job"]]
         s[0] += 1
         s[1] += r["usd"]
-        s[2] += r["usd"] if r.get("acct") == "credit" else 0
+        s[2] += r["usd"] if r.get("acct") in _FREE_ACCTS else 0
         first = r["ts"] if first is None else min(first, r["ts"])
         last = r["ts"] if last is None else max(last, r["ts"])
     if not by_job:
@@ -196,9 +198,9 @@ class _MeteredStream(httpx.SyncByteStream):
                 try:
                     if self._size < _MAX_BODY:
                         body = _decode(b"".join(self._buf), self._enc)
-                        if self._acct == "batch":
+                        if self._acct in _BATCH_ACCTS:
                             for model, usage in _batch_results(body):
-                                record(self._job, "batch", model, usage)
+                                record(self._job, self._acct, model, usage)
                         else:
                             model, usage = _usage(body, self._ctype)
                             if usage:
