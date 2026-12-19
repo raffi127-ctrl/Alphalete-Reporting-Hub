@@ -6,6 +6,9 @@
 The tab "Nico's management fee" on Carlos's Business & Personal P&L is all live formulas
 (Indeed charges and Nico's payments come from the Ledger tab), so this only takes the
 picture and posts it to ONE group DM from Lucy. Runs on Lucy 2 after the Tiller sync.
+Carlos 12/19 also asked for two override totals on it: his off Nico (a live formula on the tab) and
+Nico's off Atef. The second lives in another workbook (the org override bulletin, filled Fridays), so
+refresh_atef() copies it over before each picture.
 Refuses to send if the tab shows an error or a $0 Indeed week, and sends once a day.
 Python 3.9-safe.
 """
@@ -14,6 +17,8 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
+import statistics
 import tempfile
 from pathlib import Path
 
@@ -24,6 +29,10 @@ NICO_SLACK = "U047D64M0RW"   # Nico Murrugarra, resources/owner-slack-ids.md
 GROUP = [CARLOS_SLACK, NICO_SLACK]
 TAB = "Nico's management fee"
 LOG_HEADER = "Week ending"
+BULLETIN = "1IpDs2BGLByiJCMZ7tAAMFanYVn5DEDVxCYqPGz8Wu6E"   # Alphalete Org/Captainship Reports
+BULLETIN_TAB = "Org Overrides Ongoing Report"
+NICO_ROW, ATEF_OWNER = "Nicolas Murrugarra", "Atef Choudhury"
+ATEF_LABEL = "Nico's overrides off Atef"
 STATE = Path.home() / ".config" / "recruiting-report" / "carlos_nico_fee.json"
 
 
@@ -46,6 +55,56 @@ def check(rows: list) -> tuple:
     return last, ""
 
 
+def _money(x) -> float:
+    try:
+        return float(re.sub(r"[$,\s]", "", str(x)) or 0)
+    except ValueError:
+        return 0.0
+
+
+def nico_weeks(rows: list) -> dict:
+    """{week Sunday: Nico's override} from the bulletin tab (header cells like ' 12.13.26 ')."""
+    row = next((r for r in rows if r and str(r[0]).strip() == NICO_ROW), [])
+    out = {}
+    for c, head in enumerate(rows[0] if rows else []):
+        m = re.match(r"^\s*(\d{1,2})\.(\d{1,2})\.(\d{2})\s*$", str(head))
+        if m and c < len(row) and _money(row[c]):
+            out[dt.date(2000 + int(m.group(3)), int(m.group(1)), int(m.group(2)))] = _money(row[c])
+    return out
+
+
+def all_from_atef(nico: dict, atef: dict) -> bool:
+    """The bulletin only has Nico's TOTAL. It is all Atef as long as it stays a fixed multiple of Carlos's
+    own override off Atef (3.261x in every week to 12/13/26). If Nico gets a second ICD, the multiple moves."""
+    ratios = [nico[w] / atef[w] for w in sorted(nico) if atef.get(w)]
+    if not ratios:
+        return False
+    mid = statistics.median(ratios)
+    return all(abs(r / mid - 1) < 0.02 for r in ratios)
+
+
+def refresh_atef(svc, tab_rows: list, dry: bool) -> str:
+    """Put Nico's total + newest week in the box. Any doubt = leave the old number and say so in the log."""
+    n = next((i for i, r in enumerate(tab_rows, 1) if r and str(r[0]).strip().startswith(ATEF_LABEL)), 0)
+    if not n:
+        return "no '%s' box on the tab" % ATEF_LABEL
+    nico = nico_weeks(svc.values().get(spreadsheetId=BULLETIN, range="'%s'!A1:ZZ60" % BULLETIN_TAB).execute().get("values", []))
+    if not nico:
+        return "WARNING no weeks found for %s, kept the old number" % NICO_ROW
+    atef = {}
+    for r in svc.values().get(spreadsheetId=PNL, range="'Override by ICD (Tableau)'!A2:F5000").execute().get("values", []):
+        if len(r) > 5 and r[3] == ATEF_OWNER:
+            atef[dt.datetime.strptime(r[0], "%b %d, %Y").date()] = _money(r[5])
+    if not all_from_atef(nico, atef):
+        return "WARNING %s's total no longer tracks Atef alone, kept the old number" % NICO_ROW
+    total, last = round(sum(nico.values()), 2), max(nico)
+    note = "$%s in the week of %s %d" % (format(int(nico[last] + 0.5), ","), last.strftime("%b"), last.day)
+    if not dry:
+        svc.values().update(spreadsheetId=PNL, range="'%s'!E%d:F%d" % (TAB.replace("'", "''"), n, n),
+                            valueInputOption="USER_ENTERED", body={"values": [[total, note]]}).execute()
+    return "%s, %s" % (total, note)
+
+
 def _sent_on() -> str:
     try:
         return json.loads(STATE.read_text()).get("sent", "")
@@ -64,6 +123,10 @@ def run(*, dry: bool, force: bool = False, out_dir: Path = None) -> int:
     if problem:
         log("nico fee: NOT sent, %s" % problem)
         return 1
+    try:
+        log("nico fee: Nico off Atef = %s" % refresh_atef(svc, rows, dry))
+    except Exception as e:  # noqa: BLE001  (the rest of the picture is still right; the box shows its own week)
+        log("WARNING nico fee: Nico off Atef not refreshed (%s: %s)" % (type(e).__name__, str(e)[:120]))
     out = (out_dir or Path(tempfile.mkdtemp())) / ("nicos-management-fee-%s.png" % today.isoformat())
     png = export_png(_gids(svc)[TAB], "A1:G%d" % last, out, landscape=False)
     from automations.shared.slack_metrics_post import dm_users_with_file
