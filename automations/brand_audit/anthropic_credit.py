@@ -14,7 +14,8 @@ and every Claude call tries those keys first:
                           -> this one call goes on with the next key (credit
                              accounts start on the lowest rate limits)
 
-Any other answer (a real result, or an error the main key would give too) is
+Every answered call is also counted per automation (claude_meter.py). Any
+other answer (a real result, or an error the main key would give too) is
 returned as is, so a report sees exactly what it saw before. With no credit
 keys listed, nothing here runs at all.
 
@@ -38,6 +39,7 @@ log = logging.getLogger(__name__)
 SPENT_PATH = Path.home() / ".config" / "brand-audit" / "credit-keys-spent.json"
 RETRY_AFTER_S = 24 * 3600
 _NEXT_KEY_STATUSES = (401, 403, 429)
+_SINGLE_CALLS = ("/v1/messages", "/v1/messages/count_tokens")
 
 
 def _fp(key: str) -> str:
@@ -69,6 +71,25 @@ def live_keys(keys) -> list:
     return [k for k in keys if float(spent.get(_fp(k), 0)) <= now]
 
 
+def _job():
+    """Which automation is calling (claude_meter.py); never fails the call."""
+    try:
+        from automations.brand_audit.claude_meter import job_name
+        return job_name()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _metered(resp, job, acct):
+    if job is None:
+        return resp
+    try:
+        from automations.brand_audit.claude_meter import metered
+        return metered(resp, job, acct)
+    except Exception:  # noqa: BLE001
+        return resp
+
+
 def _credit_used_up(resp: httpx.Response) -> bool:
     return resp.status_code == 400 and "credit balance" in resp.text.lower()
 
@@ -81,8 +102,12 @@ class CreditFirstTransport(httpx.BaseTransport):
         self._inner = inner or httpx.HTTPTransport()
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        if request.method != "POST" or not request.url.path.startswith("/v1/messages"):
+        # Only single calls. A batch (/v1/messages/batches...) must stay on ONE
+        # account: it's sent with POST but read back with GET, and an account
+        # can't see another account's batch (Eve's 12/18 graders use batches).
+        if request.method != "POST" or request.url.path.rstrip("/") not in _SINGLE_CALLS:
             return self._inner.handle_request(request)
+        job = None if request.url.path.endswith("/count_tokens") else _job()
         body = request.read()
         for key in live_keys(self._keys):
             headers = request.headers.copy()
@@ -91,7 +116,7 @@ class CreditFirstTransport(httpx.BaseTransport):
                                     content=body, extensions=request.extensions)
             resp = self._inner.handle_request(attempt)
             if resp.status_code < 400:
-                return resp
+                return _metered(resp, job, "credit")
             resp.read()
             if _credit_used_up(resp):
                 log.info("credit key %s used up; skipping it for a day", _fp(key))
@@ -100,7 +125,8 @@ class CreditFirstTransport(httpx.BaseTransport):
             if resp.status_code in _NEXT_KEY_STATUSES:
                 continue
             return resp
-        return self._inner.handle_request(request)
+        resp = self._inner.handle_request(request)
+        return _metered(resp, job, "main") if resp.status_code < 400 else resp
 
     def close(self) -> None:
         self._inner.close()

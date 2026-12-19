@@ -166,6 +166,12 @@ def _ask(img: bytes, size: Tuple[int, int], interviewer: str, client=None,
              + ("FINE" if kind == "good" else "NOT fine") + tile + ":"},
             {"type": "image", "source": {"type": "base64", "media_type": mt,
              "data": base64.standard_b64encode(data).decode("ascii")}}]
+    # Cache marker on the last example picture (Megan 2026-12-18, the AI cost):
+    # the rules and Camila's ~29 example pictures are the same on every call,
+    # so after the first check of a run they're billed at the cheap cached
+    # price. What the model reads is unchanged, so the answers are too.
+    if content:
+        content[-1]["cache_control"] = {"type": "ephemeral"}
     w, h = size
     content += [
         {"type": "text", "text": "The screenshot to check:"},

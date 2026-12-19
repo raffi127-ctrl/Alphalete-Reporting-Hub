@@ -76,14 +76,17 @@ def anthropic_credit_keys() -> list:
 
 def anthropic_client(**kwargs):
     """The Claude client every automation uses: the main key, plus the plan
-    credit keys tried first when there are any (anthropic_credit.py says how).
+    credit keys tried first when there are any (anthropic_credit.py says how),
+    with every call counted per automation (claude_meter.py).
     Extra arguments (max_retries, timeout, ...) go straight to anthropic.Anthropic."""
     import anthropic
 
-    credit = anthropic_credit_keys()
-    if credit and "http_client" not in kwargs:
+    # getattr: a stand-in SDK (tests) or a very old one has no DefaultHttpxClient;
+    # then it's the plain client, exactly as before the credit keys and meter.
+    if "http_client" not in kwargs and hasattr(anthropic, "DefaultHttpxClient"):
         from automations.brand_audit.anthropic_credit import CreditFirstTransport
-        kwargs["http_client"] = anthropic.DefaultHttpxClient(transport=CreditFirstTransport(credit))
+        kwargs["http_client"] = anthropic.DefaultHttpxClient(
+            transport=CreditFirstTransport(anthropic_credit_keys()))
     return anthropic.Anthropic(api_key=anthropic_api_key(), **kwargs)
 
 

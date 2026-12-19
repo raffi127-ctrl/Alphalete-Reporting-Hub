@@ -82,6 +82,14 @@ class CreditFirstTest(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()), (400, bad))
         self.assertEqual(fake.seen, [CREDIT_A])
 
+    def test_batches_stay_on_the_main_key(self):
+        fake = Fake({})
+        for method, url in (("POST", URL + "/batches"), ("GET", URL + "/batches/msgbatch_1"),
+                            ("GET", URL + "/batches/msgbatch_1/results"),
+                            ("POST", URL + "/batches/msgbatch_1/cancel")):
+            self.send(fake, [CREDIT_A], method=method, url=url)
+        self.assertEqual(fake.seen, [MAIN] * 4)
+
     def test_other_endpoints_use_the_main_key(self):
         fake = Fake({})
         self.send(fake, [CREDIT_A], method="GET", url="https://api.anthropic.com/v1/models")
@@ -89,12 +97,12 @@ class CreditFirstTest(unittest.TestCase):
 
 
 class ClientTest(unittest.TestCase):
-    def test_no_credit_keys_is_the_plain_client(self):
+    def test_no_credit_keys_sends_everything_on_the_main_key(self):
         with mock.patch.object(credentials, "_file", return_value={"anthropic_api_key": MAIN}), \
                 mock.patch.dict("os.environ", {"ANTHROPIC_CREDIT_KEYS": ""}):
             c = credentials.anthropic_client(max_retries=1)
         self.assertEqual((c.api_key, c.max_retries), (MAIN, 1))
-        self.assertNotIsInstance(c._client._transport, ac.CreditFirstTransport)
+        self.assertEqual(c._client._transport._keys, [])
 
     def test_sdk_call_is_answered_on_the_credit_key(self):
         fake = Fake({})
