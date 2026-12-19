@@ -32,7 +32,14 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 # Kinetic's ads are paid by Raf (Carlos 2026-12-16: "Separate the ads on
 # kinetic because raf is paying for those").
 RAF_PAYS = {"Kinetic"}
-# Ads younger than this sit in "Too new to rank".
+# Ads younger than this sit in "Too new to rank". Carlos 2026-12-19: "You tell me
+# when an ad should go from too new to rank to the table". Checked on his own ads
+# (Ad Daily spend x 'SL History' 2nds, 39 postings since 10/18 that spent $500+):
+# how well cost per 2nd at day N lined up with where the ad ended -- day 3 0.41,
+# day 5 0.77, day 7 0.88, and no better through day 14. At day 7 nobody in the
+# most expensive third ended in the cheapest third, and 10 of the 12 ads with
+# under five 2nds ended in the expensive half -- so a low count is not a reason
+# to hold an ad back, it is the answer.
 NEW_DAYS = 7
 # A closed ad stays on the page (grayed) while it still had spend this many
 # days ago or later -- the day after it closes.
@@ -150,7 +157,7 @@ def ads_from_ledger(rows: Sequence[Sequence], today: dt.date,
         out.append(Ad(account=acct, full_account=str(g(r, "Indeed Account")), title=str(g(r, "Ad Title")).strip(),
                       city=str(g(r, "City")).strip(), zip=str(g(r, "Zip")).strip(), posted=posted,
                       status=status, live=live, budget=_num(g(r, "Daily Budget")),
-                      spend=_num(g(r, "Spend")), last=last, raf=acct in RAF_PAYS,
+                      spend=_num(g(r, "Spend")), applies=int(_num(g(r, "Applies"))), last=last, raf=acct in RAF_PAYS,
                       new=(today - posted).days < NEW_DAYS, updated=str(g(r, "Updated"))))
     return out
 
@@ -307,13 +314,31 @@ def metrics(ads: Sequence[Ad], funnel: Dict[str, Dict], people: Dict[str, Dict])
     return out
 
 
+def cost_per(a: Dict, what: str) -> Optional[float]:
+    """Spent so far / a[what] ("s2", "hire", "applies"). None when there is
+    nothing to divide by, or no spend has been read yet (never a $0 cost)."""
+    n = a.get(what) or 0
+    return a["spend"] / n if n and a["spend"] > 0 else None
+
+
 def sections(ads: Sequence[Ad]) -> Dict[str, List[Ad]]:
-    """mine (ranked), new (too new to rank), raf (Kinetic, ranked)."""
-    cost = lambda a: (a["spend"] / a["s2"]) if a["s2"] else float("inf")  # noqa: E731
-    mine = sorted([a for a in ads if not a["raf"] and not a["new"]], key=lambda a: (cost(a), -a["spend"]))
-    new = sorted([a for a in ads if not a["raf"] and a["new"]], key=lambda a: (-a["s2"], -a["apps"]))
-    raf = sorted([a for a in ads if a["raf"]], key=lambda a: (cost(a), -a["apps"]))
-    return {"mine": mine, "new": new, "raf": raf}
+    """mine (ranked), new (too new to rank), raf (Kinetic) -- each by cost per
+    2nd round booked, the ones without a cost last (most spent first)."""
+    def order(a):
+        c = cost_per(a, "s2")
+        return (c is None, c or 0.0, -a["spend"], -a["apps"])
+    return {"mine": sorted([a for a in ads if not a["raf"] and not a["new"]], key=order),
+            "new": sorted([a for a in ads if not a["raf"] and a["new"]], key=order),
+            "raf": sorted([a for a in ads if a["raf"]], key=order)}
+
+
+def moving_up(ads: Sequence[Ad]) -> List[Tuple[dt.date, int]]:
+    """[(day, how many running ads reach NEW_DAYS that morning)], soonest first."""
+    n: Dict[dt.date, int] = defaultdict(int)
+    for a in ads:
+        if a["new"] and a["live"] and not a["raf"]:
+            n[a["posted"] + dt.timedelta(days=NEW_DAYS)] += 1
+    return sorted(n.items())
 
 
 def budgets(ads: Sequence[Ad]) -> Dict[str, Tuple[int, float]]:

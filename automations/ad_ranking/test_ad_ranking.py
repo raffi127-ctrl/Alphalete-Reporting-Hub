@@ -15,8 +15,8 @@ HEAD = ["Key", "Indeed Account", "Ad Title", "City", "Zip", "Posted", "Status", 
         "First Day", "Last Activity", "Days With Spend", "Job Key", "Updated"]
 
 
-def led(acct, title, city, zip_, posted, status="Open", budget="60", spend="900", last="2026-12-17"):
-    return ["k", acct, title, city, zip_, posted, status, "Standard", budget, "", "", "", "", "", spend, "",
+def led(acct, title, city, zip_, posted, status="Open", budget="60", spend="900", last="2026-12-17", applies=""):
+    return ["k", acct, title, city, zip_, posted, status, "Standard", budget, "", "", "", "", applies, spend, "",
             posted, last, "", "", "2026-12-18 4:28"]
 
 
@@ -32,7 +32,7 @@ LEDGER = [HEAD,
           led("Kinetic Marketing Partners", "Verizon Enrollment Representative - Entry Level", "Irving", "75061",
               "2026-12-09", budget="85", spend="640"),
           led("Raw Sales Group Marketing", "Verizon Sales Representative", "Grand Prairie", "75051", "2026-12-14",
-              budget="69", spend="400")]
+              budget="69", spend="400", applies="64")]
 
 
 def ads():
@@ -196,8 +196,36 @@ class Numbers(unittest.TestCase):
         self.assertEqual([x["account"] for x in S["new"]], ["Raw"])
         self.assertEqual([x["account"] for x in S["raf"]], ["Kinetic"])
 
+    def test_new_ads_are_in_cost_order_too_and_no_spend_is_not_free(self):
+        rows = LEDGER + [led("Magma Inc Marketing", "Sales Associate", "Irving", "75062", "2026-12-15", spend="200"),
+                         led("Ascendra", "Sales Associate", "Euless", "76040", "2026-12-17", spend="0")]
+        a = B.ads_from_ledger(rows, TODAY)
+        f = {by(a, "Raw").key: {"s2": 4}, by(a, "Magma").key: {"s2": 4}, by(a, "Ascendra").key: {"s2": 1}}
+        m = B.metrics(a, f, {})
+        self.assertEqual([x["account"] for x in B.sections(m)["new"]], ["Magma", "Raw", "Ascendra"])   # $50, $100, unread
+        self.assertIsNone(B.cost_per(by(m, "Ascendra"), "s2"))
+        self.assertEqual(B.cost_per(by(m, "Raw"), "applies"), 6.25)
+
+    def test_an_ad_is_ranked_the_morning_it_turns_seven_days_old(self):
+        self.assertEqual(B.moving_up(ads()), [(dt.date(2026, 12, 21), 1)])        # Raw, posted Monday 12/14
+        for day, new in ((20, True), (21, False)):
+            self.assertEqual(by(B.ads_from_ledger(LEDGER, dt.date(2026, 12, day)), "Raw")["new"], new)
+
 
 class Page(unittest.TestCase):
+    def test_every_table_has_the_same_columns_with_cpa_last(self):
+        a = ads()
+        html = RN.page_html(B.metrics(a, {by(a, "Raw").key: {"apps": 70, "f1": 30, "s2": 8}}, {}),
+                            dt.datetime(2026, 12, 18, 5, 20))
+        self.assertEqual(html.count("<th>Daily<br>budget</th><th>CPA</th></tr>"), 3)
+        self.assertEqual(html.count("Cost per<br>2nd booked"), 3)
+        self.assertNotIn("Applicants</th>", html)
+        self.assertNotIn("1sts<br>booked", html)
+        new = html.split("Too new to rank")[1].split("<h2>")[0]
+        self.assertIn("1 moves up Monday, December 21", new)
+        self.assertIn('<td class="k">$50</td><td>8</td>', new)
+        self.assertIn('<td class="cd">$69</td><td>$6.25</td></tr>', new)
+
     def test_columns_colors_and_closed(self):
         a = ads()
         k = by(a, "Peak").key
