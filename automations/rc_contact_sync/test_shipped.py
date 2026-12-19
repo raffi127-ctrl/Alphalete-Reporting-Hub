@@ -1,5 +1,6 @@
 import datetime as dt
 import unittest
+from unittest import mock
 
 from automations.rc_contact_sync import inbox
 from automations.rc_contact_sync import shipped as S
@@ -96,6 +97,33 @@ class AlreadyTexting(unittest.TestCase):
         names = {"2145550101": "Pat Example", "2145550102": "Pat  Example - Line 2", "2145550103": "Pat Examples"}
         self.assertEqual(S.own_numbers("PAT EXAMPLE", "(214) 555-0104", names),
                          ["2145550104", "2145550101", "2145550102"])
+
+    def test_the_run_skips_them_and_texts_the_rest(self):
+        rows = [row(), row(Customer="Alex Sample", **{"Wireless Order #": "99-2", "Tracking Number": B})]
+        sheet = mock.Mock()
+        sheet.worksheet.return_value.get_all_values.return_value = [HDR] + rows
+        book = [{"firstName": "Pat", "lastName": "Example - Line 2", "mobilePhone": "2145550102"}]
+        phones = {"Pat Example": "2145550101", "Alex Sample": "2145550105"}
+        sent, saved = [], []
+        with mock.patch("automations.recruiting_report.fill.open_by_key", return_value=sheet), \
+                mock.patch.object(S, "_load", return_value={}), \
+                mock.patch.object(S, "_save", side_effect=lambda st: saved.append(sorted(st))), \
+                mock.patch.object(S, "_finish", side_effect=lambda failed, note, live: note), \
+                mock.patch.object(S, "feed_orders", return_value=[{}]), \
+                mock.patch.object(S, "customer_phone", side_effect=lambda t, c: phones[t["customer"]]), \
+                mock.patch.object(S, "rep_numbers", return_value={"Sam Seller": "2145550120"}), \
+                mock.patch.object(S, "taylor_number", return_value="2145550130"), \
+                mock.patch.object(S.C, "rc_creds", return_value={"contacts_extension_id": 1, "watch_extension_id": 1}), \
+                mock.patch.object(S.RC, "token_info", return_value={"access_token": "x"}), \
+                mock.patch.object(S.RC, "identity"), mock.patch.object(S.RC, "assert_identity"), \
+                mock.patch.object(S.RC, "address_book", return_value=book), \
+                mock.patch.object(inbox, "_messages_since", return_value=[self._in(1, number="+12145550102")]), \
+                mock.patch.object(S.RC, "send_group_mms", side_effect=lambda tok, frm, to, text: sent.append(to) or {"id": 1}), \
+                mock.patch.object(S.time, "sleep"):
+            note = S.run(live=True, today=TODAY, log=lambda *a: None)
+        self.assertEqual(sent, [["2145550105", "2145550120"]])
+        self.assertEqual(saved, [[S.sent_key("99-2", B)]])
+        self.assertEqual(note, "1 texted, 1 skipped, 0 failed")
 
 
 if __name__ == "__main__":
