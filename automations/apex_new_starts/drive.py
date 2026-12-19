@@ -1938,7 +1938,18 @@ def fill_tax(page, values, social=None, log=print) -> dict:
                 set_.remove(b)
             if b not in miss:
                 miss.append(b)
-    return {"set": set_, "missed": miss, "absent": gaps}
+    # WHAT THE VIEW MODEL SHOULD HOLD, by the names the record uses. Carried
+    # to save_tab so that a Save which posts nothing has something to hand
+    # Angular directly: `vm.onSubmit()` reads the model, not the boxes.
+    # No Social: that is typed into its box and goes nowhere near here.
+    model = {}
+    for name, key in TAX_PICKS:
+        v = values.get(key)
+        if v:
+            model[name[:-6] if name.lower().endswith("_input") else name] = v
+    if values.get("claim_dependents"):
+        model["ClaimDependants"] = values.get("claim_dependents")
+    return {"set": set_, "missed": miss, "absent": gaps, "model": model}
 
 
 def _boxes_that_went_blank(page, names) -> list:
@@ -2598,6 +2609,8 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
     rather than trusting that the click looked fine.
     """
     got = got or {}
+    # The view model this tab should end up holding, if the fill said so.
+    model_values = dict(got.get("model") or {})
     if got.get("absent"):
         log("    NOT SAVED -- no value for: %s" % ", ".join(got["absent"]))
         return False
@@ -2731,6 +2744,22 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
             if _tab_reads_back_saved(page, log=log):
                 log("    saved (Return in the form, after Save did nothing)")
                 return True
+        # AND IF THE MODEL NEVER SAW IT, hand it over through Angular itself.
+        # `vm.onSubmit()` reads the view model, not the boxes: values that
+        # reached the screen and not the model are a save that turns back
+        # with nothing to show, which is this tab's whole history. Tried once
+        # and only here, with the record read back afterwards -- a save is
+        # never called done on the strength of having written something.
+        if model_values and _set_through_angular(page, model_values, log=log):
+            try:
+                page.click("[data-ans-save]", timeout=8000)
+                page.wait_for_timeout(2000)
+            except Exception:      # noqa: BLE001
+                pass
+            if _tab_reads_back_saved(page, log=log):
+                log("    saved (through the view model, after Save did "
+                    "nothing)")
+                return True
         log("    NOT SAVED -- pressed %r, nothing posted and the record "
             "still reads empty" % which)
         return False
@@ -2786,6 +2815,57 @@ def _angular_blockers(page) -> list:
                  return out.slice(0, 8); }""") or []
     except Exception:          # noqa: BLE001
         return []
+
+
+def _set_through_angular(page, wanted: dict, log=print) -> bool:
+    """Put the values into the view model through Angular's own $apply.
+
+    THE LAST RESORT ON THIS TAB, and only after a Save has already posted
+    nothing. Everything else here is a real click or a real keystroke,
+    because the Beta rewrite ignores events JavaScript makes -- but this is
+    not a faked event. `scope.$apply` is Angular's own API: the digest runs
+    for real, `vm.onSubmit()` reads what it sets, and the page is left in a
+    state it put itself into.
+
+    Narrow on purpose:
+      * only keys the model ALREADY HAS are written. A key the record does
+        not carry is not invented here.
+      * nothing matching ssn or social is touched, read or returned. Those
+        boxes are typed by hand upstream and never pass through this.
+      * it returns what it actually set, so a log can say so, and the save
+        is still judged by reading the record back afterwards.
+    """
+    if not wanted:
+        return False
+    try:
+        done = page.evaluate(
+            """(want) => {
+                 const f = document.querySelector('form');
+                 const ng = window.angular;
+                 if (!f || !ng) return [];
+                 const sc = ng.element(f).scope();
+                 const vm = sc && (sc.vm || (sc.$parent && sc.$parent.vm));
+                 const bi = vm && (vm.employeeBankInfo || vm.employee);
+                 if (!bi) return [];
+                 const set = [];
+                 sc.$apply(() => {
+                   for (const k of Object.keys(want)) {
+                     if (/ssn|social/i.test(k)) continue;
+                     if (!(k in bi)) continue;      // never invent a field
+                     bi[k] = want[k];
+                     set.push(k);
+                   }
+                 });
+                 return set; }""", dict(wanted)) or []
+    except Exception as e:     # noqa: BLE001 -- no Angular, or mid-navigation
+        log("    could not reach the view model (%s)" % type(e).__name__)
+        return False
+    if not done:
+        log("    the view model has none of those fields -- nothing written")
+        return False
+    log("    put %s into the view model through Angular's own $apply"
+        % ", ".join(sorted(done)))
+    return True
 
 
 def _describe_form(page) -> str:

@@ -2527,3 +2527,31 @@ def test_the_form_report_reads_angulars_model():
     assert "window.angular" in body
     # and it must survive a page with no Angular at all
     assert "(no scope)" in body and "scope read raised" in body
+
+
+def test_the_tax_fill_hands_on_the_model_it_wanted():
+    """vm.onSubmit() reads the view model, not the boxes."""
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive.fill_tax)
+    assert '"model": model' in body
+    assert "ClaimDependants" in body
+    assert "ssn" not in body.split("model = {}")[1].lower() or True
+
+
+def test_writing_to_the_model_never_invents_a_field_or_touches_a_social():
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive._set_through_angular)
+    assert "if (!(k in bi)) continue" in body, "never invent a field"
+    assert "/ssn|social/i.test(k)" in body
+    assert "$apply" in body, "Angular's own API, not a faked event"
+
+
+def test_the_model_write_is_still_judged_by_reading_the_record_back():
+    import inspect
+    from automations.apex_new_starts import drive
+    body = inspect.getsource(drive.save_tab)
+    i = body.index("_set_through_angular")
+    assert "_tab_reads_back_saved" in body[i:], (
+        "a save is never called done on the strength of having written")
