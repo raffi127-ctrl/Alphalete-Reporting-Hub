@@ -339,19 +339,17 @@ def use_slot(m: Dict) -> None:
     m["recording_start_time"], m["recording_end_time"] = _iso(sched), _iso(sched + length)
 
 
-def in_fathom(meetings: List[Dict], who: str, owner: str) -> int:
-    """How many of that day's Fathom interviews this person ran for that
-    office: the limit is per person, wherever it was recorded."""
+def in_fathom(meetings: List[Dict], who: str, tracker=None) -> int:
+    """How many of that day's Fathom interviews this person ran, in any office:
+    the limit is per person, wherever it was recorded."""
     from automations.first_round_scorecards import names, run, zooms
-    first = (names.fold(who).split() or [""])[0]
-    n = 0
-    for m in meetings:
-        if len(m.get("transcript") or []) < run.MIN_TRANSCRIPT_LINES:
-            continue
+    real = [m for m in meetings if len(m.get("transcript") or []) >= run.MIN_TRANSCRIPT_LINES]
+    for m in real:
         m.setdefault("owner", zooms.owner(m, fathom.start_ct(m)))
-        office, name = run.before_grading(m)
-        n += bool(first) and office == owner and (name.split() or [""])[0] == first
-    return n
+    mine = {names.fold(who), (names.fold(who).split() or [""])[0]}
+    if tracker is not None:
+        mine = {names.fold(tracker.display(tracker._known(who)))}
+    return sum(p in mine for p in run.people(real, tracker))
 
 
 def _ask_args(f: Dict) -> Dict:
@@ -447,7 +445,7 @@ def build(days: List[dt.date], *, who=(), skip=(), stop_at=None, until=None,
         """One interviewer's day: heard until there are enough to grade."""
         person, mine = pair
         left = MAX_PER_PERSON - note["used"][person] - in_fathom(
-            fday[mine[0]["day"]], mine[0]["who"], mine[0]["owner"])
+            fday[mine[0]["day"]], mine[0]["who"], tracker)
         out = []
         for f in sorted(mine, key=lambda f: run.drawn(f["key"])):    # at random (Megan 12/18)
             tag = f"{f['who']} {f['day']:%m/%d} {f['name']}"

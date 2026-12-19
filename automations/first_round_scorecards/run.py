@@ -405,13 +405,32 @@ def _known(m: Dict) -> str:
     return INTERVIEWERS.get(email) or OFFICE_INTERVIEWER.get(m.get("owner") or "", "")
 
 
-def before_grading(m: Dict) -> tuple:
-    """(office, who) as well as it can be told before the AI reads it: the
-    account, the name in the intro, or the Zoom room."""
-    rb = m.get("recorded_by") or {}
-    return (m.get("owner") or (rb.get("email") or "").lower(),
-            names.fold(_known(m) or grade.named_in(fathom.transcript_text(m))
-                       or interviewer(m)))
+def people(meetings: List[Dict], tracker=None) -> List[str]:
+    """Who ran each recording, as well as it can be told before the AI reads it
+    (one name per meeting, folded). The same person is ONE name in every room
+    and office: on 12/18 a name per room + intro gave some of them 10 and 11.
+    The intro's "my name is" is sometimes the APPLICANT's, or not recorded at
+    all: a name the ARS Interview Tracker doesn't know counts as whoever else
+    ran that Zoom for that office that day."""
+    from collections import Counter
+    who, rooms = [], {}
+    for m in meetings:
+        rb = m.get("recorded_by") or {}
+        room = ((rb.get("email") or rb.get("name") or "").lower(), m.get("owner") or "")
+        name = _known(m)
+        if not name:
+            said = grade.named_in(fathom.transcript_text(m))
+            if tracker is not None and said:
+                got = tracker.heard(fathom.start_ct(m).date().isoformat(), m.get("owner") or "", said)
+                said = tracker.display(got) if got else ""
+            name = said
+        name = names.fold(name)
+        who.append((name, room))
+        if name:
+            rooms.setdefault(room, Counter())[name] += 1
+    return [name or (rooms[room].most_common(1)[0][0] if room in rooms
+                     else names.fold(interviewer(m)) or "|".join(room))
+            for m, (name, room) in zip(meetings, who)]
 
 
 def drawn(rec_id) -> str:
@@ -420,21 +439,42 @@ def drawn(rec_id) -> str:
     return hashlib.sha256(str(rec_id).encode("utf-8")).hexdigest()
 
 
-def draw(meetings: List[Dict], done=()) -> tuple:
-    """(graded now, spare per person): PER_PERSON random recordings for each
-    interviewer, counting the ones already posted (done)."""
-    people: Dict[tuple, List[Dict]] = {}
-    for m in meetings:
-        if len(m.get("transcript") or []) >= MIN_TRANSCRIPT_LINES:
-            people.setdefault(before_grading(m), []).append(m)
+def draw(meetings: List[Dict], done=(), tracker=None) -> tuple:
+    """(graded now, spare per person, {recording id: person}): PER_PERSON random
+    recordings for each interviewer, counting the ones already posted (done)."""
+    per: Dict[str, List[Dict]] = {}
+    real = [m for m in meetings if len(m.get("transcript") or []) >= MIN_TRANSCRIPT_LINES]
+    who = people(real, tracker)
+    for name, m in zip(who, real):
+        per.setdefault(name, []).append(m)
     now, spare = [], {}
-    for who, mine in people.items():
+    for name, mine in per.items():
         left = [m for m in mine if str(m.get("recording_id")) not in done]
         left.sort(key=lambda m: drawn(m.get("recording_id")))
         n = max(0, PER_PERSON - (len(mine) - len(left)))
         now += left[:n]
-        spare[who] = left[n:] if n else []
-    return now, spare
+        spare[name] = left[n:] if n else []
+    return now, spare, {str(m.get("recording_id")): name for name, m in zip(who, real)}
+
+
+def cap(graded: Dict[str, List], saved: Dict[str, Dict]) -> Dict[str, List]:
+    """The hard limit (Eve 2026-12-19: "si o si"): never more than PER_PERSON
+    scored interviews a day under one name, counting what was posted before
+    (saved = the day's saved grades, Fathom and uploads). The draw only GUESSES
+    who ran each one; here the grade has said it. Unscored rows don't count."""
+    out: Dict[str, List] = {}
+    for name, rows in graded.items():
+        ids = {i for i, v in saved.items()
+               if names.fold(v.get("name") or "") == names.fold(name) and v["row"][1]}
+        new = [r for r in rows if r[1] and str(r[0].get("recording_id")) not in ids]
+        new.sort(key=lambda r: drawn(r[0].get("recording_id")))
+        over = {str(r[0].get("recording_id")) for r in new[max(0, PER_PERSON - len(ids)):]}
+        if over:
+            print(f"  {name}: {len(over)} over {PER_PERSON} a day - left out")
+        keep = [r for r in rows if str(r[0].get("recording_id")) not in over]
+        if keep:
+            out[name] = keep
+    return out
 
 
 def _batch(meetings: List[Dict]) -> Dict[str, Dict]:
@@ -471,11 +511,12 @@ def _batch(meetings: List[Dict]) -> Dict[str, Dict]:
     return out
 
 
-def _grade_sample(meetings: List[Dict], done, tracker) -> List[tuple]:
+def _grade_sample(meetings: List[Dict], done, tracker, saved=None) -> List[tuple]:
     """build()'s rows for the day's random draw. One that turns out not to be
-    an interview gives its place to another of the same person (two rounds)."""
+    an interview gives its place to another of the same person (two rounds).
+    cap() then holds the limit on the names the grades gave."""
     from concurrent.futures import ThreadPoolExecutor
-    todo, spare = draw(meetings, done)
+    todo, spare, who = draw(meetings, done, tracker)
     print(f"random sample: {len(todo)} of {len(meetings)} recording(s), up to {PER_PERSON} per person")
     short = [m for m in meetings if str(m.get("recording_id")) not in done
              and len(m.get("transcript") or []) < MIN_TRANSCRIPT_LINES]
@@ -490,12 +531,16 @@ def _grade_sample(meetings: List[Dict], done, tracker) -> List[tuple]:
         rows += zip(todo, got)
         again = []
         for m, (_, row) in zip(todo, got):
-            mine = spare.get(before_grading(m))
+            mine = spare.get(who.get(str(m.get("recording_id"))))
             if row and row[1] is None and mine:
                 again.append(mine.pop(0))
         todo = again
     rows.sort(key=lambda r: fathom.start_ct(r[0]))
-    return [r for _, r in rows]
+    by_name: Dict[str, List] = {}
+    for _, (name, row) in rows:
+        if row:
+            by_name.setdefault(name, []).append(row)
+    return [(name, row) for name, mine in cap(by_name, saved or {}).items() for row in mine]
 
 
 def build(day: dt.date, *, do_grade: bool, skip=(), sample: bool = False, only=None,
@@ -518,7 +563,7 @@ def build(day: dt.date, *, do_grade: bool, skip=(), sample: bool = False, only=N
     # from the recordings only, as before)
     tracker = names.load_safe(day) if do_grade and meetings else None
     if sample and do_grade:
-        rows = _grade_sample(meetings, skip, tracker)
+        rows = _grade_sample(meetings, skip, tracker, _saved(day))
     else:
         with ThreadPoolExecutor(max_workers=GRADE_WORKERS) as pool:
             rows = list(pool.map(lambda m: _grade_one(m, do_grade, tracker), meetings))
@@ -790,6 +835,8 @@ def post(day: dt.date, graded: Dict[str, List], *, preview: bool,
     """one_thread None = ONE_THREAD. write_docs False = a preview rebuilt from
     the saved grades: the audit docs are already in Drive, leave them."""
     from automations.shared import slack_metrics_post as smp
+    if SAMPLE and not preview and not refresh:
+        graded = cap(graded, _saved(day))      # Fathom and the uploads both post here
     client = smp._client()
     channel = _dm_channel(client) if preview else CHANNEL_ID
     one = _one_thread_day(day, preview) if one_thread is None else one_thread
@@ -896,14 +943,22 @@ def _prev_rows(day: dt.date, name: str, back: int = 14):
     return None
 
 
+def _rows_path(day: dt.date) -> Path:
+    return OUT_DIR / "day_rows" / f"{day.isoformat()}.json"      # each posted grade
+
+
+def _saved(day: dt.date) -> Dict[str, Dict]:
+    """{recording id: {"name", "row"}} of the grades this machine saved that day."""
+    try:
+        return json.loads(_rows_path(day).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _day_rows(day: dt.date, name: str, rows, *, keep: bool) -> List:
     """This interviewer's whole day: the grades saved by earlier ticks, with
     these rows on top (a re-grade replaces the old one). keep = save these."""
-    path = OUT_DIR / "day_rows" / f"{day.isoformat()}.json"      # each posted grade
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
-        saved = {}
+    path, saved = _rows_path(day), _saved(day)
     for m, result, why in rows:
         m = {k: v for k, v in m.items() if k != "transcript"}      # the big part
         if isinstance(m.get("scheduled_ct"), dt.datetime):

@@ -19,7 +19,7 @@ def rec(i, who="Ana", owner="Rafael Hidalgo", lines=40):
 class DrawTest(unittest.TestCase):
     def test_five_each_not_the_first_five_and_the_same_on_a_retry(self):
         ms = [rec(i) for i in range(20)] + [rec(i, "Bea") for i in range(20, 23)]
-        now, _ = run.draw(ms)
+        now = run.draw(ms)[0]
         ana = [m["recording_id"] for m in now if m["recording_id"] < 20]
         self.assertEqual((len(ana), len(now)), (5, 8))
         self.assertNotEqual(sorted(ana), [0, 1, 2, 3, 4])
@@ -32,9 +32,48 @@ class DrawTest(unittest.TestCase):
         self.assertEqual(run.draw(ms, first)[0], [])
         self.assertEqual(len(run.draw(ms, set(list(first)[:3]))[0]), 2)
 
-    def test_same_first_name_in_two_offices_is_two_people(self):
+    def test_two_offices_or_rooms_are_still_one_person(self):
         ms = [rec(i) for i in range(8)] + [rec(i, owner="Jairo Ruiz") for i in range(8, 16)]
-        self.assertEqual(len(run.draw(ms)[0]), 10)
+        self.assertEqual(len(run.draw(ms)[0]), 5)
+
+    def test_an_applicants_name_is_not_another_interviewer(self):
+        t = names.Tracker([], ["Ana Lopez", "Bea Diaz"])
+        ms = [rec(i) for i in range(8)] + [rec(i, f"Zed{'x' * i}") for i in range(8, 14)]
+        self.assertEqual(len(run.draw(ms, tracker=t)[0]), 5)
+
+    def test_two_people_who_share_a_first_name_get_five_each(self):
+        day = DAY.isoformat()
+        t = names.Tracker([["1", "a", day, "Ana Lopez", "X"], ["2", "b", day, "Ana Diaz", "Y"]],
+                          ["Ana Lopez", "Ana Diaz"], (), [["a", "Rafael Hidalgo"], ["b", "Jairo Ruiz"]])
+        ms = [rec(i) for i in range(8)] + [rec(i, owner="Jairo Ruiz") for i in range(8, 16)]
+        self.assertEqual(len(run.draw(ms, tracker=t)[0]), 10)
+
+
+class CapTest(unittest.TestCase):
+    def rows(self, a, b):
+        return [({"recording_id": i}, {"s": 1}, "") for i in range(a, b)]
+
+    def test_never_over_five_counting_what_is_posted(self):
+        none = ({"recording_id": 99}, None, "short")
+        got = run.cap({"Ana": self.rows(0, 11) + [none], "Bea": self.rows(20, 23)}, {})
+        self.assertEqual((len(got["Ana"]), len(got["Bea"])), (6, 3))      # 5 scored + the short one
+        saved = {str(i): {"name": "Ana", "row": [{}, {"s": 1}, ""]} for i in range(50, 53)}
+        self.assertEqual(len(run.cap({"Ana": self.rows(0, 5)}, saved)["Ana"]), 2)
+        saved.update({str(i): {"name": "Ana", "row": [{}, {"s": 1}, ""]} for i in range(53, 55)})
+        self.assertEqual(run.cap({"Ana": self.rows(0, 5)}, saved), {})
+
+    def test_post_holds_the_limit_for_the_uploads(self):
+        seen = []
+        saved = {str(i): {"name": "Ana", "row": [{}, {"s": 1}, ""]} for i in range(50, 54)}
+        from automations.shared import slack_metrics_post as smp
+        with mock.patch.object(smp, "_client"), mock.patch.object(run, "_saved", return_value=saved), \
+                mock.patch.object(run, "_ledger", return_value={}), \
+                mock.patch.object(run, "_open_day_thread", return_value="1.1"), \
+                mock.patch.object(run, "_fill_index"), mock.patch.object(run, "_remember"), \
+                mock.patch.object(run, "_post_day_pdf",
+                                  side_effect=lambda *a, **k: seen.append(len(a[5])) or "1.2"):
+            run.post(DAY, {"Ana": self.rows(0, 5)}, preview=False, one_thread=True, write_docs=False)
+        self.assertEqual(seen, [1])
 
 
 class BuildTest(unittest.TestCase):
@@ -50,7 +89,7 @@ class BuildTest(unittest.TestCase):
                 mock.patch.object(zooms, "owner", side_effect=lambda m, _: m["owner"]), \
                 mock.patch.object(zooms, "zoom_of", return_value={}), \
                 mock.patch.object(names, "load_safe", return_value=None), \
-                mock.patch.object(run, "_add_scheduled"), \
+                mock.patch.object(run, "_add_scheduled"), mock.patch.object(run, "_saved", return_value={}), \
                 mock.patch.object(grade, "batch_send", side_effect=send), \
                 mock.patch.object(grade, "batch_stop") as self.stop, \
                 mock.patch.object(grade, "batch_read", side_effect=batch or (
@@ -64,6 +103,10 @@ class BuildTest(unittest.TestCase):
         out = self.go([rec(i) for i in range(12)], None)
         self.assertEqual((len(out["Ana"]), len(self.sent), len(self.sent[0])), (5, 1, 5))
         self.direct.assert_not_called()
+
+    def test_different_guesses_that_turn_out_to_be_one_person_stay_at_five(self):
+        out = self.go([rec(i) for i in range(6)] + [rec(i, "Zed") for i in range(6, 12)], None)
+        self.assertEqual(sum(1 for _, r, _ in out["Ana"] if r), 5)
 
     def test_not_an_interview_is_replaced(self):
         ms = [rec(i) for i in range(12)]
@@ -80,10 +123,10 @@ class BuildTest(unittest.TestCase):
         out = self.go([rec(i) for i in range(3)], mock.Mock(side_effect=OSError("x")))
         self.assertEqual((len(out["Ana"]), self.direct.call_count), (3, 3))
 
-    def test_uploads_count_the_fathom_ones_of_the_same_office(self):
+    def test_uploads_count_the_fathom_ones_of_every_office(self):
         ms = [rec(i) for i in range(4)] + [rec(9, owner="Jairo Ruiz")]
-        self.assertEqual(uploaded.in_fathom(ms, "Ana Lopez", "Rafael Hidalgo"), 4)
-        self.assertEqual(uploaded.in_fathom(ms, "Bea", "Rafael Hidalgo"), 0)
+        self.assertEqual(uploaded.in_fathom(ms, "Ana Lopez"), 5)
+        self.assertEqual(uploaded.in_fathom(ms, "Bea"), 0)
 
 
 if __name__ == "__main__":

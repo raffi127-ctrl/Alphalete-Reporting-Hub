@@ -805,6 +805,47 @@ def write_wow(grid: List[List], sheet_id: str = BOARD_SHEET_ID, svc=None) -> str
     return f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit#gid={gid}"
 
 
+def read_weeks(svc=None, sheet_id: str = BOARD_SHEET_ID,
+               near: Optional[dt.date] = None) -> Dict[dt.date, Dict[str, Dict]]:
+    """{week Monday: {interviewer: {office, avg, n}}} from every 'WE m.d' tab;
+    the TEAM line is kept under "TEAM". Read by retention.py."""
+    svc = svc or _sheets()
+    near = near or dt.date.today()
+    meta = svc.spreadsheets().get(spreadsheetId=sheet_id, fields="sheets.properties").execute()
+    weeks = {t: tab_week(t, near) for t in (s["properties"]["title"] for s in meta["sheets"])}
+    weeks = {t: w for t, w in weeks.items() if w}
+    if not weeks:
+        return {}
+    got = svc.spreadsheets().values().batchGet(
+        spreadsheetId=sheet_id, ranges=[f"'{t}'!A3:Z" for t in weeks]).execute()
+    out: Dict[dt.date, Dict[str, Dict]] = {}
+    for (title, week), vr in zip(weeks.items(), got.get("valueRanges", [])):
+        grid = vr.get("values", [])
+        if not grid:
+            continue
+        head = [h.strip() for h in grid[0]]
+        try:
+            c_name, c_avg, c_n = (head.index("Interviewer"), head.index("Week Avg"),
+                                  head.index("Interviews"))
+        except ValueError:
+            print(f"  {title}: no Interviewer / Week Avg / Interviews header - left out")
+            continue
+        c_off = head.index("Office") if "Office" in head else None
+        people: Dict[str, Dict] = {}
+        for row in grid[1:]:
+            row = row + [""] * (len(head) - len(row))
+            name = str(row[c_name]).strip()
+            try:
+                avg, n = int(float(row[c_avg])), int(float(row[c_n] or 0))
+            except (TypeError, ValueError):
+                continue
+            if name:
+                people[name] = {"office": str(row[c_off]).strip() if c_off is not None else "",
+                                "avg": avg, "n": n}
+        out[week] = people
+    return out
+
+
 def wow_weeks(day: dt.date, n: int = WOW_WEEKS) -> List[dt.date]:
     """The n week Mondays ending with `day`'s week, oldest first."""
     last = monday(day)

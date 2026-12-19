@@ -42,6 +42,19 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(grid[3][5], 0.58)
 
 
+    def test_team_score_read_from_the_boards_own_week_tabs(self):
+        from unittest import mock
+        from automations.first_round_scorecards import board
+        mon = dt.date(2026, 12, 14)
+        grid = board.values(mon, board.table(mon, []))
+        grid[-1][grid[2].index("Week Avg")] = "81"
+        svc = mock.MagicMock()
+        svc.spreadsheets().get().execute.return_value = {"sheets": [
+            {"properties": {"title": t}} for t in ("Week over Week", board.tab_name(mon))]}
+        svc.spreadsheets().values().batchGet().execute.return_value = {
+            "valueRanges": [{"values": grid[2:]}]}
+        self.assertEqual(board.read_weeks(svc, "x", dt.date(2026, 12, 19))[mon]["TEAM"]["avg"], 81)
+
     def test_ars_report_weeks_only_complete_weeks_after_the_tab(self):
         from unittest import mock
         from automations.call_list_to_2nd import run as cl
