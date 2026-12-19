@@ -3564,7 +3564,15 @@ def _type_and_enter(page, id_suffix: str, want_text: str, log=print) -> bool:
         page.keyboard.press("Meta+a")
         page.keyboard.type(str(want_text), delay=40)
         page.wait_for_timeout(400)
-        page.keyboard.press("Enter")
+        # TAB, NEVER ENTER. The tax tab is one Angular form whose Save is a
+        # button[type=submit], so Enter in ANY text box submits it -- half
+        # filled. That is what the 12/19 log caught: MaritalStatus typed and
+        # committed, and the very next line "StateToBeTaxedIn_input: no box",
+        # then "Claim Dependants: no box", "SSN: no box". The boxes had not
+        # moved; the form had submitted on the Return and re-rendered, so
+        # every field after the first was gone. Kendo commits the highlighted
+        # match on blur too, which is what Tab does, and Tab submits nothing.
+        page.keyboard.press("Tab")
         page.wait_for_timeout(450)
     except Exception:      # noqa: BLE001 -- not typable here; the caller
         return False       # falls back to opening the list and clicking
@@ -3584,7 +3592,29 @@ def _type_and_enter(page, id_suffix: str, want_text: str, log=print) -> bool:
     model = str((state or {}).get("model") or "").strip()
     if seen != str(want_text).strip().lower():
         return False
-    if model == "" :
+    if model == "":
+        # ONE MORE TRY, STILL WITHOUT ENTER. A Kendo box that was typed into
+        # but never opened its list has nothing highlighted to commit on
+        # blur. ArrowDown highlights the first match; Tab then takes it.
+        try:
+            page.click("[data-ans-typed]", timeout=2500)
+            page.keyboard.press("ArrowDown")
+            page.wait_for_timeout(250)
+            page.keyboard.press("Tab")
+            page.wait_for_timeout(450)
+            again = page.evaluate(
+                """(s) => {
+                     const all = [...document.querySelectorAll('input')];
+                     const hid = all.find(e => (e.name || e.id || '')
+                                     .toLowerCase() === s.toLowerCase());
+                     return hid ? String(hid.value || '') : ''; }""",
+                id_suffix)
+        except Exception:      # noqa: BLE001 -- reported just below
+            again = ""
+        if str(again or "").strip():
+            log("    %s: typed %r (both halves set, after highlighting it)"
+                % (id_suffix, want_text))
+            return True
         # THE HALF THAT MATTERS. Saying so out loud is the point: this is
         # exactly the state that used to be reported as a successful pick.
         log("    %s: the box reads %r but the hidden half is still empty"

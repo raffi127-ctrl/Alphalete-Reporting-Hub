@@ -2350,7 +2350,8 @@ def test_a_dropdown_is_typed_and_entered_before_the_list_is_opened():
     Clicking a row in the list fills the box a person sees and, on the tax
     tab, leaves the hidden half empty -- Apex then posts nothing, with no
     error anywhere. Eleven people on 2026-12-18 read back with all five
-    boxes blank that way. Typed and committed with Return, both halves fill.
+    boxes blank that way. Typed and committed, both halves fill -- with Tab,
+    never Return: Return submits the half-filled tax form (12/19).
     """
     import inspect
     from automations.apex_new_starts import drive
@@ -2359,7 +2360,9 @@ def test_a_dropdown_is_typed_and_entered_before_the_list_is_opened():
     assert "_type_and_enter" in body, (
         "typing has to be tried before the list is opened")
     typed = inspect.getsource(drive._type_and_enter)
-    assert 'press("Enter")' in typed, "Return is what commits a Kendo pair"
+    assert 'press("Tab")' in typed, "Tab is what commits a Kendo pair here"
+    assert 'press("Enter")' not in typed, (
+        "Return submits the tax form half filled")
     assert "Escape" not in typed, "Escape reverts a combobox"
     # it must look at the HIDDEN half, not only the visible one
     assert "hidden half is still empty" in typed
@@ -2555,3 +2558,16 @@ def test_the_model_write_is_still_judged_by_reading_the_record_back():
     i = body.index("_set_through_angular")
     assert "_tab_reads_back_saved" in body[i:], (
         "a save is never called done on the strength of having written")
+
+
+def test_a_typed_pick_never_presses_enter():
+    """Enter in any text box of the tax form submits it -- the form is one
+    Angular form with a button[type=submit]. A half-filled submit re-renders
+    the page and every box after the first reads 'no box', which is exactly
+    what 12/19's run logged. The commit is Tab, which submits nothing."""
+    src = inspect.getsource(drive._type_and_enter)
+    assert 'press("Enter")' not in src, (
+        "_type_and_enter presses Enter, which submits the tax form half "
+        "filled and makes every later field vanish")
+    assert 'press("Tab")' in src, (
+        "_type_and_enter has to commit the Kendo box with Tab")
