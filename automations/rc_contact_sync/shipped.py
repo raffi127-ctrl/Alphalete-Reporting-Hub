@@ -17,6 +17,12 @@ delivered, returning, failed attempt, held, cancelled, active, or an old
 reading ("Out for delivery (as of 12/14)") -- "shipped already!" would be
 wrong. SIM-only packages (every line in it BYOD) are left out: no phone in it.
 
+NOT IN THE BOX: the log writes the order's tracking number on every line, also
+the ones still Backordered or Pending. Those are left out when another line
+with the same number did ship (Carlos 2026-12-19: "Yes, leave them out"; four
+customers had written that a phone was missing). When no line with that number
+reads Shipped the feed is just behind the carrier, and they count.
+
 ONCE PER PACKAGE, EVER: rc-shipped-sent.json, keyed order + tracking number,
 saved right after each send. A second package on the order gets its own text;
 two packages moving the same morning share one. A number somebody already
@@ -61,6 +67,8 @@ MOVING = ("shipped", "in transit", "out for delivery", "on the way", "currently 
           "preparing for delivery", "loaded on delivery vehicle", "delayed")
 UNREAD = ("", "not checked", "no record yet")     # the carrier said nothing today
 GONE = ("active", "delivered", "disconnected", "cancelled", "canceled", "returned")
+NOT_SHIPPED = ("backordered", "pending")          # Line Status: this phone has not left yet
+DID_SHIP = ("shipped", "delivered", "active")     # ...and this line's box has
 AS_OF_RE = re.compile(r"\(as of (\d\d)/(\d\d)\)")
 
 TEXT = ("Hey {first}, this is Taylor with AT&T. Your {phones} shipped already! Please check "
@@ -129,6 +137,9 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
         if need.lower() not in cols:
             raise RuntimeError("NDS Order Log tab has no %r column -- header: %r" % (need, list(header)))
     oldest = today - dt.timedelta(days=MAX_ORDER_AGE_DAYS)
+    boxes = {sent_key(_order_key(r, cols), n) for r in rows
+             if _cell(r, cols, "Line Status").lower() in DID_SHIP
+             for n in split_numbers(_cell(r, cols, "Tracking Number"))}
     out: Dict[str, Dict] = {}
     for row in rows:
         od = _parse_date(_cell(row, cols, "Order Date"))
@@ -136,6 +147,8 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
             continue
         ok = _order_key(row, cols)
         new = [n for n in split_numbers(_cell(row, cols, "Tracking Number")) if sent_key(ok, n) not in sent]
+        if _cell(row, cols, "Line Status").lower().startswith(NOT_SHIPPED):
+            new = [n for n in new if sent_key(ok, n) not in boxes]
         if not new:
             continue
         t = out.setdefault(ok, {

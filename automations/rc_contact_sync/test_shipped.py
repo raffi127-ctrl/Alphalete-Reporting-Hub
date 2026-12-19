@@ -49,6 +49,21 @@ class Picking(unittest.TestCase):
         self.assertEqual(len(pick(row(**{"Line Status": "Shipped", "Shipping Status": "Not checked"}))), 1)
         self.assertEqual(pick(row(Delivered="12/16/2026")), [])
 
+    def test_a_phone_still_backordered_or_pending_is_not_in_the_box(self):
+        for st in ("Backordered", "Pending Shipment", "Pending Valid Payment"):
+            late = row(Line="2", **{"Line Status": st})
+            t = pick(row(**{"Line Status": "Shipped"}), late)
+            self.assertEqual([(x["phones"], x["lines"]) for x in t], [(1, ["1"])], st)
+            # the only thing in the box is a SIM: no phone, no text
+            self.assertEqual(pick(row(Device="BYOD - Motorola", **{"Line Status": "Shipped"}), late), [], st)
+            # nothing on that number reads Shipped: the feed is behind, the phone counts
+            self.assertEqual(pick(late)[0]["phones"], 1, st)
+            # it has its own box, or the shipped line is another order's
+            own = row(Line="2", **{"Line Status": st, "Tracking Number": A + ", " + B})
+            self.assertEqual(pick(row(**{"Line Status": "Shipped"}), own)[0]["numbers"], [A, B], st)
+            other = row(**{"Line Status": "Shipped", "Wireless Order #": "99-2"})
+            self.assertEqual(len(pick(other, late)), 2, st)
+
     def test_no_number_sim_only_or_old(self):
         self.assertEqual(pick(row(**{"Tracking Number": ""})), [])
         self.assertEqual(pick(row(Device="BYOD - Motorola")), [])
