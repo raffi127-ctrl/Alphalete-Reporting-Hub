@@ -368,6 +368,17 @@ def shipments(text: str) -> List[Dict[str, str]]:
     return out
 
 
+OUTLINE_RE = re.compile(r"^(shipped|delivered|ordered) on:|^line \d+:|tracking:|back ?order|pending|"
+                        r"on the way|arrived|iphone|galaxy|pixel", re.I)
+
+
+def page_outline(text: str) -> List[str]:
+    """The details page as package heads, the lines named under them, devices
+    and numbers, for --probe: which phone AT&T says is in which box."""
+    return [l[:90] for l in (_norm(x) for x in (text or "").splitlines())
+            if l and "@" not in l and OUTLINE_RE.search(l)][:60]
+
+
 def _status_word(s: str) -> str:
     low = (s or "").lower()
     if "attempt" in low or "unable to deliver" in low:
@@ -1353,6 +1364,11 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                         o["_no_record"] = no_record
                         queue.append((o, True))
                     packages = package_lines(s.get("text", ""), today, carrier)
+                    if probe:
+                        for ln in page_outline(s.get("text", "")):
+                            log("    page> %s" % ln)
+                        log("    tab> %s" % ", ".join("line %s …%s" % (
+                            x["line"], "".join(c for c in str(x["phone"]) if c.isdigit())[-4:]) for x in o["lines"]))
                     body = short_text(s.get("text", ""), today, carrier) or note_text(s, today, carrier)
                     body = keep_fedex_from(body, o["lines"][0]["notes"] if o["lines"] else "")
                     log("    %s" % body)
