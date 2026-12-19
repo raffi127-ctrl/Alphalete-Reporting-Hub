@@ -34,6 +34,7 @@ start day), Classroom Retention ("Showed To CR" = the new start showed).
                 the day stays in both counts, the way ApplicantStream counts them
                 (Carlos, same day: "The people that backed out should still be
                 in scheduled count").
+  by month    = the table on top of --view leaders: months.py has its rules
   team        = the 2nd-round INTERVIEWER's team: their name on the NDS
                 (AT&T) or Verizon Sales Board roster; no interviewer listed ->
                 the candidate's Campaign (NDS / B2B ATT = AT&T, VERIZON).
@@ -70,6 +71,10 @@ AS_COLS = {"s2": "2nd Showed", "off": "Job Offered", "bob": "BOB",
            "nss": "NS Scheduled", "nsh": "NS Showed", "b2": "2nd Booked"}
 SUFFIX = {"ii", "iii", "iv", "jr", "jr.", "sr", "sr."}
 NICK = {"nicholas": "nick", "william": "will"}
+# 164 second rounds of January-August 2026 were typed as text with no year ("1/12"); every row
+# since carries one. Read with the year of the day, from 1/1/2027 they would come back as new
+# interviews: on this page, and to the evening pass as people to enter in office 23536.
+NO_YEAR = 2026
 WEEKS_AHEAD = 3             # --view leaders: how many weeks of booked starts (Carlos 12/19: "always check the next three weeks")
 
 
@@ -166,7 +171,9 @@ def read_rosters(sh) -> Dict[str, List[str]]:
 
 
 def read_du(sh, year: int) -> List[Dict]:
+    """The Daily Update's rows. `year`: for a date typed without one, never later than NO_YEAR."""
     from automations.recruiting_report.fill import _retry
+    year = min(year, NO_YEAR)
     vals = _retry(lambda: sh.worksheet("Daily Update").get("A1:AB6000"))
     hdr = [_norm(h) for h in vals[0]]
     idx = {}
@@ -408,8 +415,9 @@ ATT_LOGO = "<i class='globe'></i>"
 VZ_LOGO = "<i class='check'>&#10003;</i>"
 
 
-def _doc(body: str) -> str:
-    return "<!doctype html><html><head><meta charset='utf-8'><style>%s</style></head><body><div class='wrap'>%s</div></body></html>" % (CSS, body)
+def _doc(body: str, css: str = "") -> str:
+    return ("<!doctype html><html><head><meta charset='utf-8'><style>%s</style></head><body><div class='wrap'>%s</div></body></html>"
+            % (CSS + css, body))
 
 
 def _card(title, b, ns, cls, logo) -> str:
@@ -682,8 +690,29 @@ def leaders_summary(rows: List[Dict], lo: dt.date, hi: dt.date, as_rows: List[Di
     return out
 
 
-def render_leaders(L: Dict, through: dt.date, weeks: int) -> str:
-    """The by-leader picture: the AT&T and Verizon tables, Daily Update numbers
+def months_section(rows: List[Dict], through: dt.date) -> str:
+    """The months table's HTML, "" when it cannot be built: the leaders below it go out either way."""
+    from automations.second_round_report import months as MO
+    try:
+        goals = MO.read_goals(OFFICE)
+    except Exception as e:  # noqa: BLE001 -- the colours' goals only
+        goals = dict(MO.GOALS)
+        _log("goals not read off the Recruiting Dashboard (%s: %s) -- using %s" % (type(e).__name__, str(e)[:120], goals))
+    try:
+        M = MO.summarize(rows, through)
+        for m in M["months"]:
+            _log("%-7s %s" % (m["label"], " | ".join("%s offered %d accepted %d, starts %d showed %d" % (
+                t, m[t]["offered"], m[t]["accepted"], m[t]["scheduled"], m[t]["showed"]) for t in TEAMS)))
+        _log("months: goals %s | not AT&T or Verizon, left out: %s" % (goals, {" ".join(k): n for k, n in M["left_out"].items()}))
+        return MO.render(M, goals)
+    except Exception as e:  # noqa: BLE001
+        _log("months table left off -- %s: %s" % (type(e).__name__, str(e)[:200]))
+        return ""
+
+
+def render_leaders(L: Dict, through: dt.date, weeks: int, top: str = "") -> str:
+    """The by-leader picture: the months table (`top`, months.render; Carlos
+    12/19 "at the top"), then the AT&T and Verizon tables, Daily Update numbers
     only. Carlos 11/20: "Remove this bottom section" (the AppStream notes box),
     then "Remove the app stream done by column on the far right". The AppStream
     done-by comparison (`--pull`) goes to the run log only. The WE columns on
@@ -721,16 +750,20 @@ def render_leaders(L: Dict, through: dt.date, weeks: int) -> str:
                                                               "<br>still to come" if w["this_week"] else "")
                            for w in ahead))
         return "<table class='%s lead%s'>%s%s</table>" % (cls, " four" if len(ahead) > 3 else "", head, rows)
-    body = ("<div class='band'><h1>BY LEADER <span>&middot; 2ND ROUNDS &amp; NEW STARTS</span></h1>"
-            "<div class='wk'>%s – %s</div></div>"
+    span = "%s – %s" % (L["lo"].strftime("%b %-d"), through.strftime("%b %-d, %Y"))
+    band = (("2ND ROUNDS &amp; NEW STARTS <span>&middot; BY MONTH AND BY LEADER</span>", "Through %s" % through.strftime("%a %b %-d, %Y"))
+            if top else ("BY LEADER <span>&middot; 2ND ROUNDS &amp; NEW STARTS</span>", span))
+    body = ("<div class='band'><h1>%s</h1><div class='wk'>%s</div></div>%s"
             "<div class='sub1'>Last %d weeks through %s, by the leader who did the 2nd round on the Daily Update. "
             "New starts count for the leader who did their 2nd round. Accepted = BOB.%s</div>"
             "<div class='stack'>%s%s</div>"
-            % (L["lo"].strftime("%b %-d"), through.strftime("%b %-d, %Y"), weeks, _md(through),
+            % (band[0], band[1],
+               top + "<div class='sect'>BY LEADER <span>&nbsp;%s</span></div>" % span if top else "", weeks, _md(through),
                "<br>New starts scheduled = start days that have already come. WE columns = everyone scheduled to "
                "start that week, including anyone who backed out." if ahead else "",
                table("AT&T", "att"), table("Verizon", "vz")))
-    return _doc(body)
+    from automations.second_round_report.months import CSS as MONTHS_CSS
+    return _doc(body, MONTHS_CSS if top else "")
 
 
 # ------------------------------------------------------ the text -----
@@ -1033,9 +1066,9 @@ def main(argv=None) -> int:
                                                                  for r in L["others"]]))
             for d in L["diffs"]:
                 _log("diff %s: AS %d DU %d only AS %s only DU %s" % d)
-        page = render_leaders(L, through, a.weeks)
+        page = render_leaders(L, through, a.weeks, top=months_section(rows, through))
         out = Path(a.out) if a.out else OUT_DIR / ("second_rounds_leaders_%dweeks_%s.png" % (a.weeks, stamp))
-        caption = ("2nd rounds & new starts by leader — last %d weeks (%s – %s)"
+        caption = ("2nd rounds & new starts by month and by leader — last %d weeks (%s – %s)"
                    % (a.weeks, first.strftime("%b %-d"), through.strftime("%b %-d")))
     else:
         weeks = []
