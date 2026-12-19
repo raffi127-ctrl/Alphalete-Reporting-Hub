@@ -142,11 +142,26 @@ def window_label(d: dt.date) -> str:
     return "p%s" % d.strftime("%m%d%y")
 
 
+# The Source Report answers a period longer than 62 days with NO TABLE (the page
+# falls back to the login's home office; ad_sales_board.since_live found it on
+# 12/8). 12/19: the first build on Lucy 2 died on an ad posted 10/27, 81 days.
+MAX_WINDOW_DAYS = 60
+
+
 def windows(ads: Iterable[Ad], today: dt.date, ahead_days: int = 28) -> List[Tuple[str, str, str]]:
-    """One Source Report window per posting date: posted .. today + 28 (funnel
-    events carry appointment dates, so first days weeks out still count)."""
-    end = (today + dt.timedelta(days=ahead_days)).strftime("%m-%d-%Y")
-    return [(window_label(d), d.strftime("%m-%d-%Y"), end) for d in sorted({a["posted"] for a in ads})]
+    """The Source Report periods for each posting date: posted .. today + 28
+    (funnel events carry appointment dates, so first days weeks out still
+    count), in back-to-back pieces of at most MAX_WINDOW_DAYS. Every piece
+    carries the posting date's label, and from_dump adds them up."""
+    end = today + dt.timedelta(days=ahead_days)
+    out = []
+    for d in sorted({a["posted"] for a in ads}):
+        lo = d
+        while lo <= end:
+            hi = min(lo + dt.timedelta(days=MAX_WINDOW_DAYS - 1), end)
+            out.append((window_label(d), lo.strftime("%m-%d-%Y"), hi.strftime("%m-%d-%Y")))
+            lo = hi + dt.timedelta(days=1)
+    return out
 
 
 def subject_matches(text: str, ad: Ad) -> bool:

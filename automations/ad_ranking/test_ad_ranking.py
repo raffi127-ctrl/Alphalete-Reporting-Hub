@@ -71,6 +71,19 @@ class Ledger(unittest.TestCase):
         self.assertEqual(w[0], ("p112726", "11-27-2026", "01-15-2027"))
         self.assertEqual(len(w), 5)
 
+    def test_an_older_ad_is_asked_for_in_pieces_the_site_will_answer(self):
+        # 12/19: posted 10/27 .. 1/16 is 81 days, and past 62 the report has no table
+        w = B.windows([{"posted": dt.date(2026, 10, 27)}, {"posted": dt.date(2026, 12, 1)}], dt.date(2026, 12, 19))
+        self.assertEqual(w, [("p102726", "10-27-2026", "12-25-2026"), ("p102726", "12-26-2026", "01-16-2027"),
+                             ("p120126", "12-01-2026", "01-16-2027")])
+        day = lambda s: dt.datetime.strptime(s, "%m-%d-%Y").date()
+        for age in range(0, 200, 7):
+            today = dt.date(2026, 12, 19)
+            w = B.windows([{"posted": today - dt.timedelta(days=age)}], today)
+            self.assertTrue(all((day(b) - day(a)).days < B.MAX_WINDOW_DAYS for _l, a, b in w))
+            self.assertEqual([(day(x[2]) + dt.timedelta(days=1)) for x in w[:-1]], [day(x[1]) for x in w[1:]])   # no gap, no day twice
+            self.assertEqual((day(w[0][1]), day(w[-1][2])), (today - dt.timedelta(days=age), today + dt.timedelta(days=28)))
+
 
 class Matching(unittest.TestCase):
     def test_subjects(self):
@@ -95,6 +108,11 @@ class Matching(unittest.TestCase):
                  "AT&T Sales Representative, Dallas, TX", "500", "50", "50", "50"]]
         f = B.from_dump(a, h, rows, log=lambda m: None)[by(a, "Hawk").key]
         self.assertEqual((f["apps"], f["s2"], f["s2s"], f["hire"]), (120, 14, 9, 4))
+        # the second piece of the same posting's period adds on
+        more = rows + [["p113026", "01-29-2027", "", "jobs@hawkspecializedmarketing.com",
+                        "AT&T Sales Representative, Dallas, TX", "0", "3", "0", "2"]]
+        f = B.from_dump(a, h, more, log=lambda m: None)[by(a, "Hawk").key]
+        self.assertEqual((f["apps"], f["s2"], f["s2s"], f["hire"]), (120, 17, 9, 6))
 
     def test_a_person_goes_to_the_ad_they_applied_to_after_it_was_posted(self):
         a = ads()
