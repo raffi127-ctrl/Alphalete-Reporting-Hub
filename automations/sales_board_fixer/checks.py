@@ -81,6 +81,7 @@ KIND_LABEL = {
     "day_formula_differs": "un día con otra fórmula que los demás días en la misma fila",
     "status_word": "la fórmula busca un estado que no existe en Field Status (nunca se cumple)",
     "last_week_stale": "LAST/PRIOR WEEK o historial con números viejos (entraron ventas después de copiarlos)",
+    "team_totals_range": "total de equipos que no suma a todos los equipos",
     "day_stats_wrong": "fila de resumen del día no cuenta a los reps que vendieron o golpearon",
     "filter_short": "el filtro/orden no cubre las columnas del rep",
     "lineup_short": "Line Up: la lista de nombres no termina en la fila arriba de TOTALS del Sales Board",
@@ -532,6 +533,59 @@ def check_day_rows(tab: str, values, formulas) -> List[Finding]:
                 out.append(Finding(
                     kind, tab, a1(r, c), "%s, fila %s" % (KIND_LABEL[kind], label),
                     row=r, name=label, before=raw[:120], after=fix[:120], value=fix))
+    return out
+
+
+SAME_COL_RANGE = re.compile(
+    r"(\$?)([A-Z]{1,3})(\$?)(\d+):(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])")
+
+
+def team_rows(values) -> Tuple[int, int, int]:
+    """(first team, last team, totals row) of the Teams block, by label: under
+    the 'Teams' header, down to the first '... TOTALS'. (0, 0, 0) without one."""
+    name = layout(values).name_col
+    _, last = block_rows(values)
+    head = first = end = 0
+    for r in range(last + 1, len(values) + 1):
+        label = " ".join(str(_g(values, r, name)).split()).lower()
+        if not head:
+            head = r if label == "teams" else 0
+        elif label.endswith(("totals", "total")):
+            return (first, end, r) if first else (0, 0, 0)
+        elif label:
+            first, end = first or r, r
+    return 0, 0, 0
+
+
+def check_team_totals(tab: str, values, formulas) -> List[Finding]:
+    """'Alphaletes TOTALS' adds up EVERY team above it (Eve 2026-12-19). When
+    the teams are moved around its ranges drift and the top teams fall out
+    without any error: WE 12.20 said 183 with 294 sold (Alphaletes left out),
+    WE 12.6 was missing three teams. Only a range over the cell's own column
+    and inside the Teams block is widened; the rest of the formula stays."""
+    first, end, total = team_rows(values)
+    if not total or total > len(formulas):
+        return []
+    label = " ".join(str(_g(values, total, layout(values).name_col)).split())
+    out: List[Finding] = []
+    for c in range(1, len(formulas[total - 1]) + 1):
+        f = str(_g(formulas, total, c))
+        if not f.startswith("="):
+            continue
+
+        def widen(m):
+            d1, col, d2, lo, e1, col2, e2, hi = m.groups()
+            lo, hi = int(lo), int(hi)
+            if not (col_index(col) == col_index(col2) == c and first <= lo <= hi < total):
+                return m.group(0)
+            return "%s%s%s%d:%s%s%s%d" % (d1, col, d2, first, e1, col2, e2, max(hi, end))
+        fixed = "".join(t if lit else SAME_COL_RANGE.sub(widen, t)
+                        for lit, t in _split_quotes(f))
+        if fixed != f:
+            out.append(Finding("team_totals_range", tab, a1(total, c),
+                               "%s, fila %s" % (KIND_LABEL["team_totals_range"], label),
+                               row=total, name=label, before=f[:120], after=fixed[:120],
+                               value=fixed))
     return out
 
 
@@ -1530,6 +1584,7 @@ NOTE_LABEL = {
     "style": "bold/centering didn't match the column",
     "day_formula_differs": "this day's formula didn't match the other days",
     "day_stats_formula": "this day's count didn't use the same formula as the other days",
+    "team_totals_range": "this total was leaving out a team",
     "roll_call_blank": "Int had the status but the Roll Call was blank",
     "start_date_moved": "this was another rep's start date (left behind by a sort)",
     "days_formula": "# Days Worked was missing or pointed at another row",

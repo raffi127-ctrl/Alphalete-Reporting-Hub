@@ -338,7 +338,8 @@ def audit(t: dict, tenure=None, owner: bool = False) -> list:
         prev = None if owner else t.get("prev_dropdowns")
         listed = {} if owner else K.dropdown_list_cols(v, t.get("dropdowns") or [], prev)
         found = (K.check_formulas(title, v, f) + _one_per_cell(
-                     K.check_day_rows(title, v, f) + K.check_outside_block(title, v, f)
+                     ([] if owner else K.check_team_totals(title, v, f))
+                     + K.check_day_rows(title, v, f) + K.check_outside_block(title, v, f)
                      + K.check_day_stats(title, v, f) + K.check_status_words(title, v, f))
                  + K.check_roll_call(title, v, learn=owner)
                  + K.check_fonts(title, t["sheet_id"], v, t["fonts"], fill_blank=not owner,
