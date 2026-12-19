@@ -134,7 +134,7 @@ def mask(s, phones: bool = True) -> str:
     # a phone posted as a parameter is masked everywhere, even where ids are left alone
     s = re.sub(r"\b(_?phone|_?cellPhone|toPhone)=(?:%2B|\+)?\d{7,}", r"\1=<phone>", s)
     if phones:
-        s = re.sub(r"\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b", "<phone>", s)
+        s = re.sub(r"(?:\+?\b1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b|\b1\d{10}\b", "<phone>", s)
     return s
 
 
@@ -271,7 +271,7 @@ def run(find: List[str], office: Optional[str], gotos: List[str], follow: str, f
                 continue
             app.page.goto("%s?rqst=%s&%s" % (base, app.token, g), wait_until="domcontentloaded")
             d = _dump(app, funcs, func_len)
-            sink.page("goto " + g, d)
+            sink.page("goto " + g, d, text_chunks=14)      # a full first-day list: about 1,300 characters a person
             first = first or d
         # menu pages worth a look, by their link text -- pure page links only
         want = re.compile(follow, re.I) if follow else None

@@ -19,6 +19,9 @@ def test_token_email_and_phone_never_reach_the_sheet():
     assert "0A1B2C3D" not in s and "rqst=T" in s
     assert "example.com" not in s and "<email>" in s
     assert "555" not in s and s.count("<phone>") == 2
+    # the calendar writes them as 1 + ten digits (2026-12-19: those reached the tab)
+    s = C.mask("Ann\tLee\t12145550101\t1 (214) 555-0101\t+1 214-555-0101")
+    assert "555" not in s and s.count("<phone>") == 3
 
 
 def test_the_bare_token_in_a_hidden_field_is_masked_too():
