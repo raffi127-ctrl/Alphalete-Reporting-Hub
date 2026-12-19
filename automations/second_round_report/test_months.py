@@ -109,7 +109,9 @@ def test_a_broken_months_table_leaves_the_leaders_page_standing():
         assert "BY MONTH" in R.months_section([], THR)                       # no goals read: the last known ones
     L = {"lo": dt.date(2026, 11, 23), "teams": {}, "ahead": []}
     assert "BY LEADER <span>&middot; 2ND ROUNDS" in R.render_leaders(L, THR, 4)
-    assert "BY MONTH AND BY LEADER" in R.render_leaders(L, THR, 4, top="<p>months</p>")
+    page = R.render_leaders(L, THR, 4, months="<p>months</p>")
+    assert "BY LEADER AND BY MONTH" in page
+    assert page.index("AT&T leader") < page.index("Verizon leader") < page.index("<p>months</p>")     # Carlos 12/19: below them
 
 
 def test_a_date_typed_without_a_year_stays_in_2026():

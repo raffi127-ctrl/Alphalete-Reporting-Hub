@@ -1,15 +1,16 @@
-"""The months table on top of the by-leader page: offers -> accepted and new
+"""The months table under the by-leader tables: offers -> accepted and new
 starts scheduled -> showed, month by month, AT&T beside Verizon.
 
 Carlos 2026-12-19: "at the top what I want added is a table for all the months
 of the year that show offered/accepted % and new starts scheduled/showed % and
 you decide the color coding. Separate by att and Verizon. Box and b2b can both
-count under att."
+count under att." Then, having seen it there: "add the months table below the
+last 4 weeks tables."
 
 Where each number comes from (Daily Update rows, run.read_du):
   month      = the 2nd round's month for offers, the start day's month for new
                starts. This month runs through the page's last day, so a start
-               counts once its day has come (same rule as the page below).
+               counts once its day has come (same rule as the leaders' tables).
   offered    = Offered Y, or a start day booked.
   accepted   = a start day booked. The BOB column alone will not do: it was
                blank until about 1/12/2026, and 47 rows (June / July mostly)

@@ -34,7 +34,7 @@ start day), Classroom Retention ("Showed To CR" = the new start showed).
                 the day stays in both counts, the way ApplicantStream counts them
                 (Carlos, same day: "The people that backed out should still be
                 in scheduled count").
-  by month    = the table on top of --view leaders: months.py has its rules
+  by month    = the table under --view leaders' tables: months.py has its rules
   team        = the 2nd-round INTERVIEWER's team: their name on the NDS
                 (AT&T) or Verizon Sales Board roster; no interviewer listed ->
                 the candidate's Campaign (NDS / B2B ATT = AT&T, VERIZON).
@@ -691,7 +691,7 @@ def leaders_summary(rows: List[Dict], lo: dt.date, hi: dt.date, as_rows: List[Di
 
 
 def months_section(rows: List[Dict], through: dt.date) -> str:
-    """The months table's HTML, "" when it cannot be built: the leaders below it go out either way."""
+    """The months table's HTML, "" when it cannot be built: the leaders above it go out either way."""
     from automations.second_round_report import months as MO
     try:
         goals = MO.read_goals(OFFICE)
@@ -710,10 +710,10 @@ def months_section(rows: List[Dict], through: dt.date) -> str:
         return ""
 
 
-def render_leaders(L: Dict, through: dt.date, weeks: int, top: str = "") -> str:
-    """The by-leader picture: the months table (`top`, months.render; Carlos
-    12/19 "at the top"), then the AT&T and Verizon tables, Daily Update numbers
-    only. Carlos 11/20: "Remove this bottom section" (the AppStream notes box),
+def render_leaders(L: Dict, through: dt.date, weeks: int, months: str = "") -> str:
+    """The by-leader picture: the AT&T and Verizon tables, then the months table
+    (months.render; Carlos 12/19, after seeing it on top: "add the months table
+    below the last 4 weeks tables"), Daily Update numbers only. Carlos 11/20: "Remove this bottom section" (the AppStream notes box),
     then "Remove the app stream done by column on the far right". The AppStream
     done-by comparison (`--pull`) goes to the run log only. The WE columns on
     the right are the starts still ahead (Carlos 12/19)."""
@@ -751,19 +751,19 @@ def render_leaders(L: Dict, through: dt.date, weeks: int, top: str = "") -> str:
                            for w in ahead))
         return "<table class='%s lead%s'>%s%s</table>" % (cls, " four" if len(ahead) > 3 else "", head, rows)
     span = "%s – %s" % (L["lo"].strftime("%b %-d"), through.strftime("%b %-d, %Y"))
-    band = (("2ND ROUNDS &amp; NEW STARTS <span>&middot; BY MONTH AND BY LEADER</span>", "Through %s" % through.strftime("%a %b %-d, %Y"))
-            if top else ("BY LEADER <span>&middot; 2ND ROUNDS &amp; NEW STARTS</span>", span))
+    band = (("2ND ROUNDS &amp; NEW STARTS <span>&middot; BY LEADER AND BY MONTH</span>", "Through %s" % through.strftime("%a %b %-d, %Y"))
+            if months else ("BY LEADER <span>&middot; 2ND ROUNDS &amp; NEW STARTS</span>", span))
     body = ("<div class='band'><h1>%s</h1><div class='wk'>%s</div></div>%s"
             "<div class='sub1'>Last %d weeks through %s, by the leader who did the 2nd round on the Daily Update. "
             "New starts count for the leader who did their 2nd round. Accepted = BOB.%s</div>"
-            "<div class='stack'>%s%s</div>"
+            "<div class='stack'>%s%s</div>%s"
             % (band[0], band[1],
-               top + "<div class='sect'>BY LEADER <span>&nbsp;%s</span></div>" % span if top else "", weeks, _md(through),
+               "<div class='sect'>BY LEADER <span>&nbsp;%s</span></div>" % span if months else "", weeks, _md(through),
                "<br>New starts scheduled = start days that have already come. WE columns = everyone scheduled to "
                "start that week, including anyone who backed out." if ahead else "",
-               table("AT&T", "att"), table("Verizon", "vz")))
+               table("AT&T", "att"), table("Verizon", "vz"), months))
     from automations.second_round_report.months import CSS as MONTHS_CSS
-    return _doc(body, MONTHS_CSS if top else "")
+    return _doc(body, MONTHS_CSS if months else "")
 
 
 # ------------------------------------------------------ the text -----
@@ -1066,9 +1066,9 @@ def main(argv=None) -> int:
                                                                  for r in L["others"]]))
             for d in L["diffs"]:
                 _log("diff %s: AS %d DU %d only AS %s only DU %s" % d)
-        page = render_leaders(L, through, a.weeks, top=months_section(rows, through))
+        page = render_leaders(L, through, a.weeks, months=months_section(rows, through))
         out = Path(a.out) if a.out else OUT_DIR / ("second_rounds_leaders_%dweeks_%s.png" % (a.weeks, stamp))
-        caption = ("2nd rounds & new starts by month and by leader — last %d weeks (%s – %s)"
+        caption = ("2nd rounds & new starts by leader and by month — last %d weeks (%s – %s)"
                    % (a.weeks, first.strftime("%b %-d"), through.strftime("%b %-d")))
     else:
         weeks = []
