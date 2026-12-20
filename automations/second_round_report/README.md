@@ -2,7 +2,7 @@
 
 `run.py` is the 2nd rounds + new starts report, AT&T vs Verizon, off the Vantura Daily Update (its docstring has the rules). The rest of this folder drives ApplicantStream through Lucy 2's session. Each tool is a flag on the report, queued with `lucy rerun second_round_report ...`, and writes what it found to a tab of the control sheet because a queue result cell holds about 470 characters.
 
-## The by-leader page (`--view leaders`, a page of the Morning Reports PDF, Mon-Sat)
+## The by-leader page (`--view leaders`, a page of the Morning Reports PDF, every day; Sundays since 2026-12-20)
 
 - **By month, under the leaders' tables (Carlos, 2026-12-19: "a table for all the months of the year that show offered/accepted % and new starts scheduled/showed % ... Separate by att and Verizon. Box and b2b can both count under att"):** `months.py`, whose docstring has the rules. The last twelve months, so December shows the year and January does not start empty. Team = the row's campaign, not the interviewer's board: NDS, B2B ATT, Box, Just Energy and BASE = AT&T (the last two on Carlos's yes the same day). A campaign not on that list is in neither column and is counted in the log. Colours compare with the office's goals on the Recruiting Dashboard's Goals tab. It started on top and moved the same day: "add the months table below the last 4 weeks tables". If the table cannot be built the leaders above it still go out.
 - **Last 4 weeks:** "New starts scheduled" counts only start days that have already come, through yesterday. A start day nobody has marked yet (Showed To CR / CR No Show) is held out of it for the rest of that week, so a late Daily Update never reads as a day of no-shows.

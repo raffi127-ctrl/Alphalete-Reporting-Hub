@@ -39,9 +39,13 @@
          7:30 "Morning Reports" PDF (automations.text_bundles).
          Carlos 2026-11-29 ("get the morning reports earlier"): 6:00/6:10 — the
          PDF now goes from 6:30. It reads only the Daily Update through
-         yesterday, which is complete the night before. -->
+         yesterday, which is complete the night before.
+         Carlos 2026-12-19 ("Let's do it this way every morning"): Sundays too,
+         from 12/20 (Weekday 0). -->
     <key>StartCalendarInterval</key>
     <array>
+        <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>10</integer></dict>
         <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>10</integer></dict>
         <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>

@@ -112,7 +112,10 @@ BUNDLES = {
             # activation rate by team (nds_metrics.team_activation.build).
             ("activation_by_team", "NDS Activation Rate by Week Ending — by Team", ALL_DAYS),
             ("team_rep_activation", "NDS Activation Report + Revenue — Each Team", ALL_DAYS),
-            ("second_rounds", "2nd rounds & new starts by leader", MON_SAT),
+            # Sundays too since 2026-12-20 (Carlos 12/19: "Let's do it this way
+            # every morning"; 12/20: "There's reporting a missing in the
+            # morning file today"): it had stayed Mon-Sat.
+            ("second_rounds", "2nd rounds & new starts by leader", ALL_DAYS),
             # Carlos 2026-12-18, his Indeed ads ranked by cost per 2nd round
             # (the PDF built for him 12/17): "Remake this every morning and add
             # to the morning files in the Aplayers text chain". Built on Lucy 2

@@ -304,6 +304,18 @@ class Send(_Tmp):
         drop.assert_not_called()
         self.assertFalse(ST.is_none("morning", "schedule", self.day + dt.timedelta(days=7)))
 
+    def test_a_sunday_waits_for_the_2nd_rounds_page_but_not_the_schedule(self):
+        # Carlos 2026-12-19, the by-leader page: "Let's do it this way every morning".
+        sunday = dt.date(2026, 12, 20)
+        self.assertEqual(sunday.weekday(), 6)
+        gap = R.missing("morning", {}, sunday)
+        self.assertIn("2nd rounds & new starts by leader", gap)
+        self.assertNotIn("Today's 1st/2nd-round schedule", gap)
+        import plistlib
+        plist = Path(R.__file__).resolve().parents[2] / "deploy" / "com.alphalete.second-round-leaders-daily.plist"
+        at = {(t["Weekday"], t["Hour"], t["Minute"]) for t in plistlib.loads(plist.read_bytes())["StartCalendarInterval"]}
+        self.assertEqual(at, {(d, 6, m) for d in range(7) for m in (0, 10)})
+
     def test_a_part_that_comes_anyway_is_still_a_page(self):
         ST.mark_none("morning", "schedule", self.day)
         self._fill_morning(with_ads=True)
