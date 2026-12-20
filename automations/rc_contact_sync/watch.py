@@ -68,12 +68,21 @@ def is_closer(body: str) -> bool:
     return needs_no_reply(body)
 
 
+# A rep's own order summary pasted into the thread (first run 12/20: "D2D Wrap
+# Up Old Account # ... Number Transfer Pin", "Welcome to Verizon ... Office
+# Location Code"): never a request, never an answer.
+WRAPUP_NEEDLES = ("old account #", "number transfer pin", "office location code",
+                  "welcome to verizon", "order wrap-up", "order wrap up", "d2d wrap up")
+
+
 def is_auto(body: str) -> bool:
-    """One of Lucy's own texts, or a rep's pasted wrap-up: never an answer."""
+    """One of Lucy's own texts, or a rep's pasted wrap-up: never an answer
+    and never a request."""
     from automations.rc_contact_sync import inbox
     low = (body or "").lower()
     return (inbox.template_of(body) != "typed by a person (not a template)"
-            or ("order #" in low and "ban" in low))
+            or ("order #" in low and "ban" in low)
+            or any(n in low for n in WRAPUP_NEEDLES))
 
 
 def find_reps(msgs: Sequence[dict], ours: set) -> set:
@@ -92,7 +101,7 @@ def find_reps(msgs: Sequence[dict], ours: set) -> set:
 
 def waiting(msgs: Sequence[dict], calls: Optional[Sequence[dict]], names: Dict[str, str],
             ours: set, reps: set) -> List[Dict]:
-    """Everyone with unanswered contact that needs a reply, oldest first:
+    """Everyone with unanswered contact that needs a reply, newest first:
     {who, numbers, since, newest, texts: [(when, body)], calls: [(when, result)]}."""
     from automations.rc_contact_sync.inbox import _base, _recipients, _sender, _when
 
@@ -121,10 +130,11 @@ def waiting(msgs: Sequence[dict], calls: Optional[Sequence[dict]], names: Dict[s
                 for n in others:
                     add(n, when, "answer")
             # ... and is only asking Taylor when it is one-to-one or names Taylor
-            if not others or "taylor" in body.lower():
+            if (not others or "taylor" in body.lower()) and not is_auto(body):
                 add(s, when, "text", body)
             continue
-        add(s, when, "text", body)
+        if not is_auto(body):
+            add(s, when, "text", body)
     for c in calls or []:
         when = c["when"].strftime("%Y-%m-%d %H:%M")
         if c["inbound"]:
@@ -139,16 +149,17 @@ def waiting(msgs: Sequence[dict], calls: Optional[Sequence[dict]], names: Dict[s
         last_answer = max((e[0] for e in evs if e[1] == "answer"), default="")
         open_ = [e for e in evs if e[1] != "answer" and e[0] > last_answer]
         need = [e for e in open_ if e[1] == "call" or not is_closer(e[2])]
-        if not need:
+        # they had the last word and it was "ok, I see it" / "yes thanks": closed
+        if not need or (open_[-1][1] == "text" and is_closer(open_[-1][2])):
             continue
         out.append({
             "who": person,
             "numbers": sorted({e[3] for e in open_}),
-            "since": open_[0][0], "newest": open_[-1][0],
-            "texts": [(e[0], e[2]) for e in open_ if e[1] == "text"][-MAX_TEXTS:],
-            "calls": [(e[0], e[2]) for e in open_ if e[1] == "call"],
+            "since": need[0][0], "newest": open_[-1][0],
+            "texts": [(e[0], e[2]) for e in need if e[1] == "text"][-MAX_TEXTS:],
+            "calls": [(e[0], e[2]) for e in need if e[1] == "call"],
             "answered_before": last_answer})
-    return sorted(out, key=lambda w: w["since"])
+    return sorted(out, key=lambda w: w["newest"], reverse=True)
 
 
 def new_since_post(items: Sequence[Dict], state: Dict[str, str]) -> List[Dict]:

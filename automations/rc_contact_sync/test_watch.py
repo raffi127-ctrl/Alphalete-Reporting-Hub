@@ -80,6 +80,23 @@ class Waiting(unittest.TestCase):
         got = run([msg("15:00", "4695550000", [US], "Who do I talk to about my order?")])
         self.assertEqual(got[0]["who"], "+14695550000")
 
+    def test_reps_pasted_wrapups_are_not_requests(self):
+        for body in ("D2D Wrap Up Old Account # 1 Number Transfer Pin: 2 AT&T 4 Digit PIN # 123456",
+                     "Hello, It's Robert ! Welcome to Verizon. Office Location Code: Q1",
+                     "Hola Jesus, es Annett. Gracias por escoger AT&T! Here's your order wrap-up. Order # 99-1 BAN # 1"):
+            self.assertEqual(run([msg("15:00", PAT, [US], body)]), [], body)
+
+    def test_a_closer_after_a_question_closes_it(self):
+        self.assertEqual(run([msg("15:00", PAT, [US], "where do I track the phone"),
+                              msg("15:10", PAT, [US], "Ok I see the tracking number")]), [])
+
+    def test_only_the_texts_that_need_a_reply_are_shown_newest_person_first(self):
+        got = run([msg("12:00", SAM, [US], "Ok"), msg("13:00", SAM, [US], "When does it ship?"),
+                   msg("15:00", PAT, [US], "My bill is wrong")])
+        self.assertEqual([w["who"] for w in got], ["Pat Example", "Sam Sample"])
+        self.assertEqual([b for _, b in got[1]["texts"]], ["When does it ship?"])
+        self.assertTrue(got[1]["since"].endswith(got[1]["texts"][0][0][11:]))
+
 
 class Posting(unittest.TestCase):
     def test_only_new_since_last_post(self):
