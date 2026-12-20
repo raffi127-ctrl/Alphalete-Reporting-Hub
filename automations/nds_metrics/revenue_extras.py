@@ -98,6 +98,13 @@ def row_extras(n_orders: int, port_lines: int, act: Optional[Tuple[int, float]],
             tier_name(n_orders, bands))
 
 
+def one_away(n_orders: int, bands=None) -> bool:
+    """One more order puts the rep on the next tier: the board highlights the
+    whole row (Carlos 2026-12-20). With the $30 / $50 / $75 / $110 bands that is
+    3, 4, 6 and 8 orders; nobody at the top tier."""
+    return any(thr - n_orders == 1 for thr, _rate in (bands or tier_bands()))
+
+
 def _norm(name: str) -> str:
     return " ".join(str(name or "").lower().split())
 

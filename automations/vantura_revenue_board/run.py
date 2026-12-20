@@ -501,8 +501,10 @@ def _render_html(rows, office, monday: dt.date, upto: dt.date, dest: Path,
                         + tags + "</td>")
         else:
             rep_cell = f'<td class="rep">{row["rep"].upper()}{badge}</td>'
+        # row["near"] (NDS, Carlos 2026-12-20: "the whole row being highlighted
+        # if they're one away from the next tier").
         trs.append(
-            f'<tr><td class="rk">{i}</td>'
+            f'<tr{" class=near" if row.get("near") else ""}><td class="rk">{i}</td>'
             + rep_cell
             + (bd_cell if bd and bd.get("pos") == "before_total" else "")
             + f'<td class="tot">{money(row["total"])}</td>'
@@ -648,6 +650,10 @@ def _render_html(rows, office, monday: dt.date, upto: dt.date, dest: Path,
  .xt .ok{{color:#1e7d32;font-weight:700}}
  .xt .one{{background:#fff3c4;color:#7a5d00;font-weight:700}}
  .xt .far{{color:#5b6770}}
+ tr.near td{{background:#ffeb99;border-top-color:#f3d25a}} tr.near + tr td{{border-top-color:#f3d25a}}
+ tr.near .rk{{box-shadow:inset 6px 0 0 #f0a800;color:#12181d}} tr.near .xt{{border-left-color:#f3d25a}}
+ tr.near .day,tr.near .bd,tr.near .xt .far{{color:#12181d}} tr.near .day.zero{{color:#b39a45}}
+ tr.near .rb{{background:#fff}} tr.near .xt .one{{background:#f0a800;color:#12181d;font-weight:800}}
  .xt .ct{{color:#12181d;font-weight:700}}
  .totrow .xt{{border-left:none}}
  .totrow .rb{{background:#2a333b;color:#fff}} .totrow .rtag{{color:#cfd6dc}} .totrow .bd{{color:#cfd6dc}}

@@ -45,6 +45,27 @@ class TierChip(unittest.TestCase):
         # the totals row keeps its columns aligned: a blank cell under TIER
         self.assertIn('<td class="rep">OFFICE TOTAL</td><td class="tot">$1,000</td><td></td>', html)
 
+    def test_a_rep_one_order_from_the_next_tier_is_a_highlighted_row(self):
+        # Carlos 2026-12-20: "the whole row being highlighted if they're one away from the next tier"
+        captured = {}
+
+        def fake_write(self_path, text, encoding="utf-8"):
+            captured["html"] = text
+        rows = [dict(ROWS[0], rep="Far Rep", rep_lines=None), dict(ROWS[0], rep="Near Rep", rep_lines=None, near=True)]
+        with mock.patch("pathlib.Path.write_text", fake_write), \
+             mock.patch("pathlib.Path.mkdir", lambda *a, **k: None), \
+             mock.patch.dict("sys.modules", {"patchright": None, "patchright.sync_api": None}):
+            try:
+                V._render_html(rows, {"days": {"Mon": 1000.0}}, dt.date(2026, 11, 9), dt.date(2026, 11, 15),
+                               V.Path("/tmp/x.png"), "NDS Revenue Board", tiered=False, extra={"tier_chip": True})
+            except Exception:  # noqa: BLE001
+                pass
+        html = captured.get("html", "")
+        self.assertIn('<tr class=near><td class="rk">2</td><td class="rep">NEAR REP', html)
+        self.assertIn('<tr><td class="rk">1</td><td class="rep">FAR REP', html)
+        self.assertEqual(html.count("<tr class=near>"), 1)
+        self.assertNotIn("<tr class=near>", _html({"tier_chip": True}))          # boards that never set it are untouched
+
     def test_office_total_badge_and_tags(self):
         captured = {}
 

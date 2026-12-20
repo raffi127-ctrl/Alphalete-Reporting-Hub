@@ -13,6 +13,14 @@ from automations.nds_metrics import run as R
 BANDS = [(4, 30.0), (5, 50.0), (7, 75.0), (9, 110.0)]
 
 
+class OneAway(unittest.TestCase):
+    def test_the_row_lights_up_one_order_short_of_a_tier(self):
+        bands = [(4, 30.0), (5, 50.0), (7, 75.0), (9, 110.0)]
+        self.assertEqual([n for n in range(0, 14) if RX.one_away(n, bands)], [3, 4, 6, 8])
+        for n in range(0, 14):          # the same reps whose tier cell says "+1"
+            self.assertEqual(RX.one_away(n, bands), any(c["cls"] == "one" for c in RX.row_extras(n, n, None, bands)[0]))
+
+
 class Chip(unittest.TestCase):
     def test_tier_names(self):
         self.assertEqual([RX.tier_name(n, BANDS) for n in (0, 3, 4, 5, 6, 7, 8, 9, 12)],

@@ -1864,6 +1864,7 @@ def build_revenue_board(cols, crew, today, log=print) -> Path:
             n_orders += n
             row["extra"], _badge, row["tier"] = RX.row_extras(
                 n, plines, RX.activated_for(row["rep"], ex["activated"]))
+            row["near"] = RX.one_away(n)             # the whole row, one order from the next tier
             c = bd.get(row["rep"]) or _coll.Counter()
             row["rep_badge"] = RX.badge(n, c)
             row["breakdown"] = RX.tags_html(c)       # the WHAT SOLD column, far right
