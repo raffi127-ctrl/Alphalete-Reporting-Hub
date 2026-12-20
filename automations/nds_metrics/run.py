@@ -2779,34 +2779,116 @@ def _redo_from_tableau(client, ts, sp: Path, state: dict, artifacts, today, log=
     log(f"[nds] redo from Tableau: {', '.join(again)}")
 
 
-def post_thread(artifacts, today, log=print, force: bool = False,
-                slot=(), named=(), say: str = "", texts: bool = True) -> None:
-    """Open (once a day) or extend today's thread. `slot` = the AT_POST_TIME
-    sections this run fetches at their slot: all of them on the morning run,
-    only the named ones on an --only run. `say` = one line before the boards
-    in a thread that is already open (why they are there again)."""
-    from automations.shared.slack_metrics_post import _client
+UPLOAD_WAITS = (10, 30)         # seconds before the 2nd and the 3rd try of a board Slack did not take
+
+
+def _slack_blip(e: Exception) -> bool:
+    """A call that hung or was cut off (worth another try), not one Slack refused."""
+    import http.client
+    if isinstance(e, FileNotFoundError):
+        return False
+    if isinstance(e, (OSError, http.client.HTTPException)):     # timeouts, resets, DNS, half an answer
+        return True
+    code = getattr(getattr(e, "response", None), "status_code", None)
+    return isinstance(code, int) and (code == 429 or code >= 500)
+
+
+def _landed(client, ts, paths, since: float) -> Optional[bool]:
+    """Is this upload in the thread after all? One cut off at its last step can
+    still have posted. None = the thread could not be read."""
+    names = {Path(p).name for p in paths}
+    try:
+        msgs = client.conversations_replies(channel=CHANNEL[1], ts=ts, limit=200).get("messages") or []
+    except Exception:  # noqa: BLE001
+        return None
+    return any(float(m.get("ts") or 0) >= since and names & {f.get("name") for f in m.get("files") or []}
+               for m in msgs)
+
+
+def _upload_board(client, ts, sid, comment: str, paths, log=print) -> bool:
+    """One board into the thread, tried again when Slack hangs. The thread is
+    read before every retry, so a board that made it is never posted twice."""
+    since = time.time() - 15                                    # Slack's clock against this one
+    for wait in (0,) + UPLOAD_WAITS:
+        if wait:
+            time.sleep(wait)
+            there = _landed(client, ts, paths, since)
+            if there:
+                log(f"[nds] {sid}: it was in the thread after all")
+                return True
+            if there is None:
+                log(f"[nds] {sid}: the thread could not be read -- not sent again blind")
+                continue
+        try:
+            client.files_upload_v2(
+                channel=CHANNEL[1], thread_ts=ts, initial_comment=comment,
+                file_uploads=[{"file": str(pp), "filename": Path(pp).name} for pp in paths])
+            return True
+        except Exception as e:  # noqa: BLE001 -- one board never sinks the rest
+            log(f"[nds] {sid}: Slack did not take it ({type(e).__name__}: {str(e)[:160]})")
+            if not _slack_blip(e):
+                return False
+    return bool(_landed(client, ts, paths, since))
+
+
+def _open_thread(client, artifacts, today, sp: Path, state: dict, say: str, log=print) -> dict:
+    """Today's thread: opened once a day, then extended. -> its state."""
     from automations.nds_metrics import sara_orderlog
-    client = _client()
-    sp = _state_path(today)
-    state = json.loads(sp.read_text()) if sp.exists() else {}
     ts = state.get("ts")
     if ts and state.get("from_sara") and not sara_orderlog.on():
         _redo_from_tableau(client, ts, sp, state, artifacts, today, log=log)
     if not ts:
         header = thread_header(today)
         ts = client.chat_postMessage(channel=CHANNEL[1], text=header)["ts"]
-        client.chat_postMessage(channel=CHANNEL[1], thread_ts=ts,
-                                text=thread_contents(artifacts))
-        state = {"ts": ts, "posted": []}
         # Saved now, not after the first upload: a `text_tracker nds` row
-        # (tracker_copy, another process) finds the thread through this file.
+        # (tracker_copy, another process) finds the thread through this file,
+        # and a re-run never opens a second one. "texted" outlives a morning
+        # whose thread would not open.
+        state.update(ts=ts, posted=[])
         sp.write_text(json.dumps(state))
         log(f"[nds] opened thread {ts} in {CHANNEL[0]}")
+        client.chat_postMessage(channel=CHANNEL[1], thread_ts=ts,
+                                text=thread_contents(artifacts))
         from automations.shared.slack_metrics_post import pin_message
         pin_message(client, CHANNEL[1], ts, log=log)
     elif say.strip() and any(artifacts.values()):
         client.chat_postMessage(channel=CHANNEL[1], thread_ts=ts, text="*%s*" % say.strip())
+    return state
+
+
+def post_thread(artifacts, today, log=print, force: bool = False,
+                slot=(), named=(), say: str = "", texts: bool = True) -> List[str]:
+    """Open (once a day) or extend today's thread. `slot` = the AT_POST_TIME
+    sections this run fetches at their slot: all of them on the morning run,
+    only the named ones on an --only run. `say` = one line before the boards
+    in a thread that is already open (why they are there again).
+    -> the sections Slack did not take ([] on a good day); a re-run posts
+    just those.
+
+    THE MORNING FILE FIRST (2026-12-20, Carlos: "There's reporting a missing in
+    the morning file today"): the pages used to be handed over after the last
+    board, so one Slack upload that hung at 6:23 ended the run and the 7:30 PDF
+    went without its six NDS pages, all of them already built."""
+    from automations.shared.slack_metrics_post import _client
+    from automations.nds_metrics import sara_orderlog
+    client = _client()
+    sp = _state_path(today)
+    state = json.loads(sp.read_text()) if sp.exists() else {}
+    failed: List[str] = []
+    try:
+        state = _open_thread(client, artifacts, today, sp, state, say, log=log)
+    except Exception as e:  # noqa: BLE001 -- Slack trouble never costs the morning file
+        log(f"[nds] thread: {type(e).__name__}: {str(e)[:160]}")
+    if texts:
+        text_sections(artifacts, today, state, log=log, force=force, named=named)
+        sp.write_text(json.dumps(state))
+    else:
+        log("[nds] text: --no-text, the thread only")
+    ts = state.get("ts")
+    if not ts:
+        log("[nds] the thread did not open -- nothing posted in Slack")
+        return ["the thread"]
+    in_a_row = 0
     for (sid, emoji, title, _fn) in postable_sections():
         if sid in AT_POST_TIME:
             if sid in slot:
@@ -2817,11 +2899,13 @@ def post_thread(artifacts, today, log=print, force: bool = False,
         if not path or (sid in state["posted"] and not force):
             continue
         paths = list(path) if isinstance(path, (list, tuple)) else [path]
-        client.files_upload_v2(
-            channel=CHANNEL[1], thread_ts=ts,
-            initial_comment=caption(sid, emoji, title),
-            file_uploads=[{"file": str(pp), "filename": Path(pp).name}
-                          for pp in paths])
+        # Two boards in a row that would not go = Slack is out, not one slow
+        # upload: the rest wait for the re-run instead of a minute each.
+        if in_a_row >= 2 or not _upload_board(client, ts, sid, caption(sid, emoji, title), paths, log=log):
+            failed.append(sid)
+            in_a_row += 1
+            continue
+        in_a_row = 0
         # Slack shares an upload asynchronously: two sent a second apart can
         # land swapped (the Team Tree kept showing up between the activation
         # reports, Carlos 2026-11-14). A short pause keeps SECTIONS order.
@@ -2832,12 +2916,8 @@ def post_thread(artifacts, today, log=print, force: bool = False,
             state["from_sara"].append(sid)         # Tableau's copy posts again when it is back
         sp.write_text(json.dumps(state))
         log(f"[nds] posted {sid}")
-    # The texts ride on the same pass: right after the thread, same picture.
-    if texts:
-        text_sections(artifacts, today, state, log=log, force=force, named=named)
-    else:
-        log("[nds] text: --no-text, the thread only")
     sp.write_text(json.dumps(state))
+    return failed
 
 
 def delete_today(today, log=print) -> None:
@@ -3276,9 +3356,10 @@ def main(argv=None) -> int:
         a.post = False
     if a.dm:
         dm_previews(artifacts, a.dm)
+    short = []
     if a.post:
-        post_thread(artifacts, today, force=a.force, slot=slot, named=only or (), say=a.say,
-                    texts=not a.no_text)
+        short = post_thread(artifacts, today, force=a.force, slot=slot, named=only or (), say=a.say,
+                            texts=not a.no_text)
     if a.post or a.tab:
         # Every morning after the thread (Carlos 2026-10-29): the same lines the
         # order-log workbook carries, merged into the "NDS Order Log" tab on the
@@ -3292,6 +3373,11 @@ def main(argv=None) -> int:
                   f"{type(e).__name__}: {e}")
     if not a.dm and not a.post:
         print("[nds] dry-run — --dm for previews, --post for the thread")
+    if short:
+        # Exit 1 so the batch says so; the morning file already has its pages.
+        print(f"[nds] NOT in the Slack thread: {', '.join(short)} -- `rerun nds_metrics` posts just those")
+        print("=== done ===", flush=True)
+        return 1
     print("=== done ===", flush=True)
     return 0
 
