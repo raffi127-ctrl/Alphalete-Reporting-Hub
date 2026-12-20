@@ -1949,6 +1949,12 @@ def fill_tax(page, values, social=None, log=print) -> dict:
             model[name[:-6] if name.lower().endswith("_input") else name] = v
     if values.get("claim_dependents"):
         model["ClaimDependants"] = values.get("claim_dependents")
+    # AND SET THEM THROUGH KENDO BEFORE ANYBODY PRESSES SAVE. Typing fills
+    # the boxes but not the widget objects behind them, and `vm.onSubmit()`
+    # reads the model. Doing it here means the FIRST Save has a filled model
+    # instead of discovering an empty one and costing a second trip.
+    if model:
+        _set_through_kendo(page, model, log=log)
     return {"set": set_, "missed": miss, "absent": gaps, "model": model}
 
 
@@ -2750,6 +2756,8 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         # with nothing to show, which is this tab's whole history. Tried once
         # and only here, with the record read back afterwards -- a save is
         # never called done on the strength of having written something.
+        if model_values and _set_through_kendo(page, model_values, log=log):
+            pass
         if model_values and _set_through_angular(page, model_values, log=log):
             try:
                 page.click("[data-ans-save]", timeout=8000)
@@ -2815,6 +2823,74 @@ def _angular_blockers(page) -> list:
                  return out.slice(0, 8); }""") or []
     except Exception:          # noqa: BLE001
         return []
+
+
+def _set_through_kendo(page, wanted: dict, log=print) -> bool:
+    """Set each tax field through its own Kendo widget, Kendo's own API.
+
+    WHY THE TYPED VALUE WAS NEVER SAVED. Every box on this tab filled and
+    read back with both halves set, Save was pressed, and nothing posted --
+    then the reload showed all five fields empty AND invalid. A form whose
+    submit fires no request is a form Angular thinks is invalid, so the
+    values had reached the DOM and never reached the model.
+
+    They are Kendo widgets. The `<input name=MaritalStatus>` a fill writes is
+    Kendo's own hidden input: Kendo keeps the value in its widget object and
+    syncs the input FROM it, never the other way round. Writing the input
+    tells neither Kendo nor the ng-model bound to it.
+
+    `widget.value(x)` then `widget.trigger('change')` is Kendo's documented
+    way to set one, and the change is what the ng-model binding listens for.
+    That is the library's own API, not a faked event.
+
+    Logs which widget each field turned out to be, so a run that still fails
+    says what is actually on the page instead of leaving it to be guessed.
+    """
+    try:
+        got = page.evaluate(
+            r"""(want) => {
+                 const jq = window.jQuery || window.$;
+                 if (!jq) return {jquery: false, kendo: !!window.kendo};
+                 const KINDS = ['kendoDropDownList', 'kendoComboBox',
+                                'kendoAutoComplete', 'kendoNumericTextBox',
+                                'kendoMaskedTextBox', 'kendoDatePicker'];
+                 const found = [], set = [], missed = [];
+                 for (const key of Object.keys(want)) {
+                   if (/ssn|social/i.test(key)) continue;
+                   const el = [...document.querySelectorAll('input, select')]
+                     .find(e => (e.name || e.id || '').toLowerCase()
+                                  === key.toLowerCase());
+                   if (!el) { missed.push(key + ':no-input'); continue; }
+                   const data = jq(el).data() || {};
+                   const kind = KINDS.find(k => data[k]);
+                   if (!kind) { missed.push(key + ':no-widget'); continue; }
+                   found.push(key + '=' + kind.replace('kendo', ''));
+                   try {
+                     const w = data[kind];
+                     w.value(want[key]);
+                     w.trigger('change');
+                     set.push(key);
+                   } catch (err) { missed.push(key + ':' + err.name); }
+                 }
+                 return {jquery: true, kendo: !!window.kendo,
+                         found: found, set: set, missed: missed};
+               }""", wanted)
+    except Exception as e:      # noqa: BLE001 -- reported, never swallowed
+        log("    could not reach the widgets: %s" % type(e).__name__)
+        return False
+    got = got or {}
+    if not got.get("jquery"):
+        log("    no jQuery on the page, so there are no Kendo widgets to "
+            "set (kendo=%s)" % got.get("kendo"))
+        return False
+    if got.get("found"):
+        log("    the widgets on this tab: %s" % ", ".join(got["found"]))
+    if got.get("missed"):
+        log("    not set through Kendo: %s" % ", ".join(got["missed"]))
+    if got.get("set"):
+        log("    set through Kendo's own API: %s" % ", ".join(got["set"]))
+        return True
+    return False
 
 
 def _set_through_angular(page, wanted: dict, log=print) -> bool:

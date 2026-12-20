@@ -2571,3 +2571,22 @@ def test_a_typed_pick_never_presses_enter():
         "filled and makes every later field vanish")
     assert 'press("Tab")' in src, (
         "_type_and_enter has to commit the Kendo box with Tab")
+
+
+def test_the_tax_fields_are_set_through_their_kendo_widgets():
+    """A Kendo widget keeps its value in the widget object and syncs its
+    input FROM it. Writing the input tells neither Kendo nor the ng-model
+    bound to it, so `vm.onSubmit()` read an empty model, called the form
+    invalid and fired no request -- five fields filled, nothing posted,
+    reload empty (12/19). widget.value() + trigger('change') is Kendo's own
+    API and is what the binding listens for."""
+    src = inspect.getsource(drive._set_through_kendo)
+    assert "trigger('change')" in src, (
+        "setting a widget without its change event tells ng-model nothing")
+    assert "kendoDropDownList" in src and "kendoNumericTextBox" in src
+    # a Social never goes through here
+    assert "ssn|social" in src, "a Social must be skipped by name"
+    # and it runs before the first Save, not only after one posts nothing
+    fill = inspect.getsource(drive.fill_tax)
+    assert "_set_through_kendo" in fill, (
+        "the first Save should already have a filled model")
