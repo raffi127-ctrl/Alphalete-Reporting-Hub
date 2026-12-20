@@ -114,11 +114,16 @@ def revenue_board(owner: str, sv_path: Path, target: dt.date, out_dir: Path, lay
         headers = ['LINES ACTIVATED<br><span class="dd">this week ($)</span>'] + [
             f'{lab}<br><span class="dd">${int(rate)}/line</span>'
             for lab, (_thr, rate) in zip(tier_band_labels(bands), bands)]
-        from automations.nds_metrics.revenue_extras import activated_cell
+        from automations.nds_metrics.revenue_extras import activated_cell, one_away
         for row in rows:
             n, lines_act, bad, sold, act_dollars = counts.get(row["rep"], (0, 0, False, 0, 0.0))
             row["extra"] = tier_cells(n, lines_act, bands)
             row["extra"][0] = activated_cell((lines_act, act_dollars))     # "11 ($2,090)", the NDS board's cell
+            # the whole row lights up one order from the next tier, like the NDS
+            # board (Carlos 2026-12-20: "whenever someone is one away from the
+            # next tier lets highlight them yellow like that"). A disqualified
+            # rep earns no tier, so theirs stays plain, as on rep_tiers.
+            row["near"] = not bad and one_away(n, bands)
             # orders AND lines beside the name (Carlos 2026-11-15: "also add in
             # the amount of apps that they're at (so lines that they're at for
             # the week)")
