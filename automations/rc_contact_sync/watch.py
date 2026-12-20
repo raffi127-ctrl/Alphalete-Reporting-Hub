@@ -51,6 +51,9 @@ CARLOS = "U046G04P5LG"
 SEBASTIAN = "U05LLCCSB2Q"
 LOOKBACK_DAYS = 14
 FIRST_HOUR, LAST_HOUR = 7, 22         # posts 7am-10pm; overnight ones go at 7
+# Toll-free senders are businesses' robots (12/20: AT&T's "Thanks for requesting
+# a callback!" from 855-419-7365), never a customer waiting on Taylor.
+TOLL_FREE = ("800", "833", "844", "855", "866", "877", "888")
 MAX_TEXTS = 3                         # newest unanswered texts quoted per person
 ANSWERED_CALLS = ("accepted", "call connected", "answered", "received")
 
@@ -130,7 +133,7 @@ def waiting(msgs: Sequence[dict], calls: Optional[Sequence[dict]], names: Dict[s
     events: Dict[str, List[tuple]] = {}      # who -> [(when, kind, detail, number)]
 
     def add(n, when, kind, detail=""):
-        if n and n not in ours and len(n) == 10:
+        if n and n not in ours and len(n) == 10 and n[:3] not in TOLL_FREE:
             events.setdefault(who(n), []).append((when, kind, detail, n))
 
     for m in msgs:

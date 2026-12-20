@@ -76,6 +76,9 @@ class Waiting(unittest.TestCase):
                 msg("14:00", REP, [US, SAM], "Hey Taylor can you activate Sam's SIM?")]
         self.assertEqual([w["who"] for w in run(msgs)], ["Rae Seller"])
 
+    def test_toll_free_robots_are_ignored(self):
+        self.assertEqual(run([msg("15:00", "8554197365", [US], "Hi, it's AT&T. Thanks for requesting a callback!")]), [])
+
     def test_unknown_number_is_its_own_person(self):
         got = run([msg("15:00", "4695550000", [US], "Who do I talk to about my order?")])
         self.assertEqual(got[0]["who"], "+14695550000")
