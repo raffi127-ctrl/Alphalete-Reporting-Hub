@@ -757,6 +757,11 @@ def _selling_end(now: dt.datetime):
     try:
         for r in enrollments():
             key = str(r.get("office_key") or "").strip().lower()
+            # A one-off day's own end wins outright: it is the time the owner
+            # gave for that date, earlier or later than the usual one.
+            once = (EXTRA_SELLING_END.get(key) or {}).get(now.date().isoformat())
+            if once:
+                return once
             ov = (SELLING_END_OVERRIDES.get(key) or {}).get(now.weekday())
             if ov and ov > end:
                 end = ov
@@ -775,7 +780,15 @@ def _selling_end(now: dt.datetime):
 #                    checks on Slack today. His Mac's SaraPlus session had
 #                    lapsed overnight, and on a normal Sunday the sweep only
 #                    resumes a session (never signs in), so nothing relayed.
-EXTRA_SELLING_DATES = {"carlos-b2batt": {"2026-11-22"}}
+#   raf           -- Raf 2026-12-20 (a Sunday, via Megan): "his lucy turned on
+#                    today for knock boards / sales until 7:30" Central. The
+#                    boards' half of this is offices.EXTRA_FIELD_DAYS.
+EXTRA_SELLING_DATES = {"carlos-b2batt": {"2026-11-22"},
+                       "raf": {"2026-12-20"}}
+# When a one-off day STOPS, per office key -> ISO date -> (hour, minute). Left
+# out, the date runs to the weekday end. After it the machine goes back to
+# reading sales quietly, the same as any evening.
+EXTRA_SELLING_END = {"raf": {"2026-12-20": (19, 30)}}
 
 
 def _extra_selling_day(now: dt.datetime) -> bool:

@@ -369,9 +369,13 @@ def _final_slot(dest: Dict, now: dt.datetime, office=None) -> Optional[dt.dateti
         except Exception:  # noqa: BLE001 — a typo in the tab is no final, not a crash
             return None
         return now.replace(hour=h, minute=m, second=0, microsecond=0)
-    if office is None or now.weekday() == 6:
+    once = O.extra_field_day(office, now) if office is not None else None
+    if once:
+        # A one-off field day (offices.EXTRA_FIELD_DAYS) ends when it says.
+        text = once[1]
+    elif office is None or now.weekday() == 6:
         return None
-    if now.weekday() == 5:
+    elif now.weekday() == 5:
         if not getattr(office, "saturday", True):
             return None
         text = getattr(office, "sat_end", "") or ""

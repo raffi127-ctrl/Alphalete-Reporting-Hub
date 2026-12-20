@@ -75,5 +75,45 @@ class ExtraKnocksDates(unittest.TestCase):
             self.assertFalse(C.extra_knocks_day(SUN))
 
 
+class RafsSunday(unittest.TestCase):
+    """Raf 2026-12-20: his machine on for one Sunday, until 7:30 PM Central."""
+    DAY = dt.datetime(2026, 12, 20, 17, 0)
+    RAF = [{"office_key": "raf"}]
+
+    def test_his_machine_alerts_until_seven_thirty(self):
+        with mock.patch.object(C, "enrollments", return_value=self.RAF):
+            self.assertTrue(C.in_selling_window(self.DAY))
+            self.assertTrue(C.in_selling_window(self.DAY.replace(hour=19, minute=30)))
+            self.assertFalse(C.in_selling_window(self.DAY.replace(hour=19, minute=31)))
+            # the next Sunday is off again, and his weekday end is untouched
+            self.assertFalse(C.in_selling_window(dt.datetime(2026, 12, 27, 17, 0)))
+            self.assertTrue(C.in_selling_window(dt.datetime(2026, 12, 21, 23, 0)))
+
+    def test_nobody_else_moves(self):
+        for key in ("cyrus", "carlos-b2batt", "rafael"):
+            with mock.patch.object(C, "enrollments", return_value=[{"office_key": key}]):
+                self.assertFalse(C.in_selling_window(self.DAY), key)
+
+    def test_his_boards_post_until_seven_thirty(self):
+        from automations.icd_alerts import knocks_post as K, offices as O
+        raf = O.OFFICES["raf"]
+        self.assertTrue(O.in_field_hours(raf, self.DAY))
+        self.assertTrue(K.in_field_hours(raf, self.DAY))
+        self.assertTrue(O.in_field_hours(raf, self.DAY.replace(hour=19, minute=30)))
+        self.assertFalse(O.in_field_hours(raf, self.DAY.replace(hour=19, minute=31)))
+        self.assertFalse(O.in_field_hours(raf, dt.datetime(2026, 12, 27, 17, 0)))
+        self.assertFalse(O.in_field_hours(raf, dt.datetime(2026, 12, 13, 17, 0)))
+        # the day's last board goes at 7:30, not at his weekday 10 PM
+        self.assertEqual(K._final_slot({}, self.DAY, raf),
+                         self.DAY.replace(hour=19, minute=30))
+        self.assertIsNone(K._final_slot({}, dt.datetime(2026, 12, 27, 17, 0), raf))
+
+    def test_other_offices_keep_sunday_off(self):
+        from automations.icd_alerts import offices as O
+        for key, office in O.OFFICES.items():
+            if key != "raf":
+                self.assertFalse(O.in_field_hours(office, self.DAY), key)
+
+
 if __name__ == "__main__":
     unittest.main()

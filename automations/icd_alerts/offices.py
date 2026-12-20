@@ -339,6 +339,22 @@ OFFICES: Dict[str, AlertOffice] = {
 }
 
 
+# ONE-OFF FIELD DAYS, per office key -> ISO date -> (start, end) on the
+# office's own clock. That date the office's boards post inside that window
+# even though the weekday says no (a Sunday), and the day's last board goes at
+# the end time. Only the office that asked moves. Safe to leave old dates here.
+#   raf -- Raf 2026-12-20 (a Sunday, via Megan): "his lucy turned on today for
+#          knock boards / sales until 7:30" Central. His own computer's half
+#          (reading and announcing sales) is config.EXTRA_SELLING_DATES.
+EXTRA_FIELD_DAYS = {"raf": {"2026-12-20": ("12:00", "19:30")}}
+
+
+def extra_field_day(office: "AlertOffice", now):
+    """(start, end) if `now`'s date is a one-off field day for this office."""
+    return (EXTRA_FIELD_DAYS.get(str(getattr(office, "key", "") or "").lower())
+            or {}).get(now.date().isoformat())
+
+
 def in_field_hours(office: "AlertOffice", now=None) -> bool:
     """Is this office's field actually out right now, on their own clock?
 
@@ -347,6 +363,9 @@ def in_field_hours(office: "AlertOffice", now=None) -> bool:
     an hour ago is how a useful feed becomes one people mute.
     """
     now = now or office_now(office)
+    once = extra_field_day(office, now)
+    if once:
+        return _hm(once[0]) <= (now.hour, now.minute) <= _hm(once[1])
     if now.weekday() == 6:
         return False
     if now.weekday() == 5:
