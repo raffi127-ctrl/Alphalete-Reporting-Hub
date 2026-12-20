@@ -81,5 +81,33 @@ class BoardVerizon(unittest.TestCase):
         self.assertNotIn("NEW A Players", cfg.BOARD_GROUPS)
 
 
+class TopOffTime(unittest.TestCase):
+    """2026-12-19: the top-off was killed at 15 minutes while it believed it
+    had 45, and All Campaigns never ran."""
+
+    def test_each_step_is_told_its_own_limit_and_a_timeout_does_not_stop_the_next(self):
+        import subprocess
+        calls = []
+
+        def fake_run(cmd, cwd=None, env=None, timeout=None):
+            calls.append((cmd[3], env.get("HUB_REPORT_TIMEOUT_S"), timeout))
+            if cmd[3] == "automations.org_sales_board.run":
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            return mock.Mock(returncode=0)
+
+        with mock.patch.dict("os.environ", {"HUB_REPORT_TIMEOUT_S": "2700"}), \
+                mock.patch("subprocess.run", side_effect=fake_run):
+            run._top_off_verizon()
+        self.assertEqual(calls, [
+            ("automations.org_sales_board.run", str(run.TOP_OFF_TIMEOUT_S),
+             run.TOP_OFF_TIMEOUT_S),
+            ("automations.all_campaigns_board.run", str(run.TOP_OFF_TIMEOUT_S),
+             run.TOP_OFF_TIMEOUT_S)])
+
+    def test_the_boards_backfill_skips_its_tableau_pulls_inside_that_limit(self):
+        from automations.org_sales_board import delta_lastweek_backfill as dlb
+        self.assertLess(run.TOP_OFF_TIMEOUT_S, dlb.STAGE2_MIN_LEFT_S)
+
+
 if __name__ == "__main__":
     unittest.main()

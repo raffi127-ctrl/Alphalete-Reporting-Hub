@@ -255,17 +255,34 @@ def verizon_status(day: dt.date) -> tuple:
     return False, "Verizon PDF not in yet"
 
 
+# Each top-off step's own limit, and the deadline the step is TOLD it has.
+# 2026-12-19: the step inherited this run's HUB_REPORT_TIMEOUT_S (45 minutes),
+# so the board's last-week backfill, which skips its Tableau program pulls
+# when under 20 minutes are left, thought it had time, started them, and was
+# killed at 15 minutes mid-pull. All Campaigns never ran and nothing was
+# texted, although Verizon had filled in the first minute.
+TOP_OFF_TIMEOUT_S = 900
+
+
 def _top_off_verizon() -> None:
     """Verizon section, then All Campaigns (the tab this image shows, which is
     written from the board, not computed). Same commands as board_catchup.sh;
-    --no-manifest so a one-section pull never gives the day's verdict."""
+    --no-manifest so a one-section pull never gives the day's verdict.
+
+    A step that runs out of time does not stop the next one: Verizon is written
+    early, and _verizon_blank still decides afterwards whether anything sends."""
+    import os
     import subprocess
     root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ, HUB_REPORT_TIMEOUT_S=str(TOP_OFF_TIMEOUT_S))
     for args in (["automations.org_sales_board.run", "--step", "daily",
                   "--skip-compare", "--no-manifest", "--sections", "Verizon"],
                  ["automations.all_campaigns_board.run", "--apply"]):
-        rc = subprocess.run([sys.executable, "-u", "-m"] + args, cwd=str(root),
-                            timeout=900).returncode
+        try:
+            rc = subprocess.run([sys.executable, "-u", "-m"] + args, cwd=str(root),
+                                env=env, timeout=TOP_OFF_TIMEOUT_S).returncode
+        except subprocess.TimeoutExpired:
+            rc = "timed out after %ds" % TOP_OFF_TIMEOUT_S
         print("  verizon top-off: %s exit=%s" % (args[0], rc), flush=True)
 
 
