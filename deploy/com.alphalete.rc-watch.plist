@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.alphalete.rc-watch</string>
+
+    <!-- Hourly watch on Taylor's line while Taylor is away (Carlos 2026-12-20).
+         LUCY 2. Path is the laptop placeholder; install_agent.py rewrites it. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/rc_watch.sh</string>
+        <string>--post</string>
+        <!-- the last day; after it every run exits at once -->
+        <string>--until</string>
+        <string>2026-12-27</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/megan/1st Claude Folder</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/megan/1st Claude Folder</string>
+    </dict>
+
+    <!-- Every hour at :05, machine LOCAL time (Lucy 2 is Central). The module
+         only posts 7am-10pm; the 7:05 run picks up the night. -->
+    <key>StartCalendarInterval</key>
+    <dict><key>Minute</key><integer>5</integer></dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/rc-watch.launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/rc-watch.launchd.err.log</string>
+</dict>
+</plist>

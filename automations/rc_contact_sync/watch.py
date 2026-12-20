@@ -1,0 +1,304 @@
+"""Hourly watch on Taylor's RingCentral line while Taylor is away: who texted
+or called, still has no answer, and needs one -> a Slack group DM (as Lucy)
+to Carlos and Sebastian.
+
+Carlos 2026-12-20: "Taylor is out on vacation right now for a week or so, so
+for the next week, I want you to, every hour, be checking the messages. If
+there's anyone that reaches out or missed phone calls, send us a Slack message
+about it. And you only need to let us know about a call or a message if no
+one's responded to it and it needs responding to. Make sure messages are
+being left unread that you opened."
+
+    lucy rerun rc_watch                       # preview: prints the Slack message, posts nothing
+    lucy rerun rc_watch --post                # posts what is NEW since the last post
+    lucy rerun rc_watch --post --since 2026-12-13 --all   # everything still waiting, new or not
+
+What counts, per person (a contact's "<Name> - Line N" numbers are the same
+person; a number not in Taylor's book is its own person):
+  * REACHING OUT = a text from them to Taylor's line, or an inbound call that
+    was not picked up (missed, voicemail).
+  * ANSWERED = after it, a text typed from Taylor's line to any of their
+    numbers (Lucy's own templates -- wrap-up, shipped, delivered, check-ins --
+    are not answers), a rep writing in their group thread, a call we made to
+    them, or a call from them that was picked up.
+  * NEEDS A REPLY = something unanswered that is not just a closer: a bare
+    ok / thanks / tapback / blank picture does not need one. A missed call
+    always does.
+  * A rep's own message in a customer's group thread is not a request to
+    Taylor; it counts only when it is one-to-one with Taylor's line or names
+    Taylor. A rep = a sender seen in 2+ customers' group threads.
+
+Only what is NEW since the last post is sent (state file keyed by person and
+their newest unanswered contact), so an hourly run is quiet when nothing
+changed. Read-only on RingCentral: the unread guard puts back any text that
+turned Read while this ran. Never writes to a Sheet.
+
+Python 3.9-safe (Lucy runtime).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+from typing import Dict, List, Optional, Sequence
+
+from automations.rc_contact_sync import config as C
+from automations.rc_contact_sync import ringcentral as RC
+
+REPORT_ID = "rc_watch"
+STATE_PATH = C.CONFIG_DIR / "rc-watch-posted.json"
+CARLOS = "U046G04P5LG"
+SEBASTIAN = "U05LLCCSB2Q"
+LOOKBACK_DAYS = 14
+FIRST_HOUR, LAST_HOUR = 7, 22         # posts 7am-10pm; overnight ones go at 7
+MAX_TEXTS = 3                         # newest unanswered texts quoted per person
+ANSWERED_CALLS = ("accepted", "call connected", "answered", "received")
+
+
+# --- pure helpers (tested without a login) ----------------------------------------
+
+def _clip(s: str, n: int = 220) -> str:
+    s = " ".join(str(s or "").split())
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def is_closer(body: str) -> bool:
+    """A text that needs no answer: blank / picture, a tapback, a bare ok."""
+    from automations.rc_contact_sync.followup import needs_no_reply
+    return needs_no_reply(body)
+
+
+def is_auto(body: str) -> bool:
+    """One of Lucy's own texts, or a rep's pasted wrap-up: never an answer."""
+    from automations.rc_contact_sync import inbox
+    low = (body or "").lower()
+    return (inbox.template_of(body) != "typed by a person (not a template)"
+            or ("order #" in low and "ban" in low))
+
+
+def find_reps(msgs: Sequence[dict], ours: set) -> set:
+    """Senders seen in group threads with 2+ different other people: reps."""
+    from automations.rc_contact_sync.inbox import _recipients, _sender
+    seen: Dict[str, set] = {}
+    for m in msgs:
+        if m.get("direction") != "Inbound":
+            continue
+        s = _sender(m)
+        others = {n for n in _recipients(m) if n and n not in ours and n != s}
+        if others:
+            seen.setdefault(s, set()).update(others)
+    return {s for s, o in seen.items() if len(o) >= 2}
+
+
+def waiting(msgs: Sequence[dict], calls: Optional[Sequence[dict]], names: Dict[str, str],
+            ours: set, reps: set) -> List[Dict]:
+    """Everyone with unanswered contact that needs a reply, oldest first:
+    {who, numbers, since, newest, texts: [(when, body)], calls: [(when, result)]}."""
+    from automations.rc_contact_sync.inbox import _base, _recipients, _sender, _when
+
+    def who(n: str) -> str:
+        return _base(names[n]) if n in names else RC.e164(n)
+
+    events: Dict[str, List[tuple]] = {}      # who -> [(when, kind, detail, number)]
+
+    def add(n, when, kind, detail=""):
+        if n and n not in ours and len(n) == 10:
+            events.setdefault(who(n), []).append((when, kind, detail, n))
+
+    for m in msgs:
+        body = str(m.get("subject") or "")
+        when = _when(m)
+        s, to = _sender(m), [n for n in _recipients(m) if n]
+        others = [n for n in to if n not in ours and n != s]
+        if m.get("direction") == "Outbound":
+            if not is_auto(body):
+                for n in to:
+                    add(n, when, "answer")
+            continue
+        if s in reps:
+            # a rep in the thread answers the customers in it ...
+            if not is_auto(body):
+                for n in others:
+                    add(n, when, "answer")
+            # ... and is only asking Taylor when it is one-to-one or names Taylor
+            if not others or "taylor" in body.lower():
+                add(s, when, "text", body)
+            continue
+        add(s, when, "text", body)
+    for c in calls or []:
+        when = c["when"].strftime("%Y-%m-%d %H:%M")
+        if c["inbound"]:
+            picked = (c.get("result") or "").lower() in ANSWERED_CALLS
+            add(c["from"], when, "answer" if picked else "call", c.get("result") or "Missed")
+        else:
+            add(c["to"], when, "answer")
+
+    out: List[Dict] = []
+    for person, evs in events.items():
+        evs.sort(key=lambda e: e[0])
+        last_answer = max((e[0] for e in evs if e[1] == "answer"), default="")
+        open_ = [e for e in evs if e[1] != "answer" and e[0] > last_answer]
+        need = [e for e in open_ if e[1] == "call" or not is_closer(e[2])]
+        if not need:
+            continue
+        out.append({
+            "who": person,
+            "numbers": sorted({e[3] for e in open_}),
+            "since": open_[0][0], "newest": open_[-1][0],
+            "texts": [(e[0], e[2]) for e in open_ if e[1] == "text"][-MAX_TEXTS:],
+            "calls": [(e[0], e[2]) for e in open_ if e[1] == "call"],
+            "answered_before": last_answer})
+    return sorted(out, key=lambda w: w["since"])
+
+
+def new_since_post(items: Sequence[Dict], state: Dict[str, str]) -> List[Dict]:
+    """Only people whose newest unanswered contact is newer than what was posted."""
+    return [w for w in items if w["newest"] > state.get(w["who"], "")]
+
+
+def _ago(when: str, now: dt.datetime) -> str:
+    try:
+        t = dt.datetime.strptime(when, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return when
+    day = "today" if t.date() == now.date() else (
+        "yesterday" if t.date() == now.date() - dt.timedelta(days=1)
+        else "%s %d/%d" % (t.strftime("%a"), t.month, t.day))
+    return "%s %d:%02d%s" % (day, t.hour % 12 or 12, t.minute, "am" if t.hour < 12 else "pm")
+
+
+def slack_text(items: Sequence[Dict], reps_of: Dict[str, str], now: dt.datetime,
+               still: int = 0) -> str:
+    lines = [":iphone: *Taylor's line: %d %s a reply*" % (
+        len(items), "person needs" if len(items) == 1 else "people need")]
+    for w in items:
+        rep = next((reps_of[n] for n in w["numbers"] if reps_of.get(n)), "")
+        nums = ", ".join("%s-%s-%s" % (n[:3], n[3:6], n[6:]) for n in w["numbers"])
+        lines.append("")
+        lines.append("• *%s*  %s%s  ·  waiting since %s" % (
+            w["who"], nums, ("  ·  rep: %s" % rep) if rep else "", _ago(w["since"], now)))
+        for when, res in w["calls"]:
+            lines.append("    :telephone_receiver: missed call %s%s" % (
+                _ago(when, now), " (%s)" % res if res and res.lower() not in ("missed",) else ""))
+        for when, body in w["texts"]:
+            lines.append("    > %s  _(%s)_" % (_clip(body) or "(picture / blank)", _ago(when, now)))
+    if still:
+        lines.append("")
+        lines.append("_%d more from earlier still have no answer._" % still)
+    lines.append("")
+    lines.append("_Texts I read stay unread in RingCentral._")
+    return "\n".join(lines)
+
+
+def in_window(now: dt.datetime, until: dt.date) -> bool:
+    return now.date() <= until and FIRST_HOUR <= now.hour <= LAST_HOUR
+
+
+# --- the run ------------------------------------------------------------------------
+
+def reps_by_phone(log=print) -> Dict[str, str]:
+    """{phone: rep} off the NDS Order Log tab, so each person shows their rep."""
+    try:
+        from automations.nds_metrics import order_log_tab as T
+        from automations.recruiting_report.fill import _retry, open_by_key
+        rows = _retry(lambda: open_by_key(T.VANTURA_SHEET_ID).worksheet(T.TAB).get_all_values())
+        h = [x.strip().lower() for x in rows[0]]
+        ip, ir = h.index("phone #"), h.index("rep")
+        return {RC.norm_phone(r[ip]): r[ir].strip() for r in rows[1:]
+                if len(r) > max(ip, ir) and RC.norm_phone(r[ip])}
+    except Exception as e:  # noqa: BLE001
+        log("  (rep lookup off the NDS Order Log failed: %s: %s)" % (type(e).__name__, str(e)[:120]))
+        return {}
+
+
+def _load() -> Dict[str, str]:
+    if not STATE_PATH.exists():
+        return {}
+    return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+
+
+def _save(state: Dict[str, str]) -> None:
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.replace(STATE_PATH)
+
+
+def post(text: str, log=print) -> None:
+    from automations.icd_alerts.post import assert_posting_as_lucy
+    from automations.shared import slack_metrics_post as smp
+    assert_posting_as_lucy(log=log)
+    client = smp._client()
+    ch = client.conversations_open(users="%s,%s" % (CARLOS, SEBASTIAN))["channel"]["id"]
+    client.chat_postMessage(channel=ch, text=text, unfurl_links=False, unfurl_media=False)
+    log("✓ posted to Carlos + Sebastian as Lucy (%s)" % ch)
+
+
+def run(*, live: bool, since: Optional[dt.date], everything: bool, until: dt.date,
+        force: bool = False, log=print) -> int:
+    from automations.rc_contact_sync import followup as F
+    from automations.rc_contact_sync import inbox
+    now = dt.datetime.now()
+    if not force and not in_window(now, until):
+        log("outside the watch window (%02d:00-%02d:59, through %s) -- nothing to do"
+            % (FIRST_HOUR, LAST_HOUR, until))
+        print("=== done ===", flush=True)
+        return 0
+    since = since or (now.date() - dt.timedelta(days=LOOKBACK_DAYS))
+    creds = C.rc_creds()
+    info = RC.token_info(creds)
+    token = info["access_token"]
+    RC.assert_identity(RC.identity(info), creds.get("expected_owner_id") or C.RC_OWNER_ID)
+    watch_token = RC.token(creds, jwt=creds["watch_jwt"]) if creds.get("watch_jwt") else token
+    watch_ext = str(creds["watch_extension_id"])
+    names = inbox.name_map(RC.address_book(token, str(creds["contacts_extension_id"])))
+    msgs = inbox._messages_since(watch_token, watch_ext, since)
+    calls = F.call_log(watch_token, watch_ext, since, log=log)
+    ours = {inbox._sender(m) for m in msgs if m.get("direction") == "Outbound"}
+    reps = find_reps(msgs, ours)
+    items = waiting(msgs, calls, names, ours, reps)
+    log("%d text(s), %s call(s) since %s; %d people waiting on a reply%s"
+        % (len(msgs), "?" if calls is None else len(calls), since, len(items),
+           " (CALL LOG UNREADABLE: missed calls not checked)" if calls is None else ""))
+    state = _load()
+    fresh = list(items) if everything else new_since_post(items, state)
+    for w in items:
+        log("  %s %s  %s  since %s  texts %d  missed calls %d" % (
+            "NEW" if w in fresh else "   ", w["who"], ",".join(w["numbers"]), w["since"],
+            len(w["texts"]), len(w["calls"])))
+    if not fresh:
+        log("nothing new to send")
+        print("=== done ===", flush=True)
+        return 0
+    text = slack_text(fresh, reps_by_phone(log=log), now, still=len(items) - len(fresh))
+    log("---\n%s\n---" % text)
+    if not live:
+        log("PREVIEW -- nothing posted (pass --post)")
+        print("=== done ===", flush=True)
+        return 0
+    post(text, log=log)
+    for w in items:
+        state[w["who"]] = max(state.get(w["who"], ""), w["newest"])
+    _save(state)
+    print("=== done ===", flush=True)
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="rc_watch", description=__doc__.split("\n")[0])
+    ap.add_argument("--post", action="store_true", help="post to Slack (default: preview)")
+    ap.add_argument("--since", default=None, metavar="YYYY-MM-DD",
+                    help="how far back to read (default: %d days)" % LOOKBACK_DAYS)
+    ap.add_argument("--all", action="store_true", help="everyone still waiting, not just new ones")
+    ap.add_argument("--until", default="2026-12-27", metavar="YYYY-MM-DD",
+                    help="last day of the watch (Taylor back)")
+    ap.add_argument("--any-hour", action="store_true", help="ignore the 7am-10pm window")
+    a = ap.parse_args(argv)
+    return run(live=a.post, since=dt.date.fromisoformat(a.since) if a.since else None,
+               everything=a.all, until=dt.date.fromisoformat(a.until), force=a.any_hour)
+
+
+if __name__ == "__main__":
+    import sys
+    from automations.rc_contact_sync.unread_guard import guarded
+    sys.exit(guarded(main))

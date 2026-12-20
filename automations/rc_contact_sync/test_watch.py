@@ -1,0 +1,111 @@
+import datetime as dt
+import unittest
+
+from automations.rc_contact_sync import watch as W
+
+US = "9450000000"            # Taylor's line
+PAT = "2145550101"           # a customer
+PAT2 = "2145550102"          # the same customer's line 2
+REP = "8175550199"           # a rep, in two customers' threads
+SAM = "2145550103"           # another customer
+NAMES = {PAT: "Pat Example", PAT2: "Pat Example - Line 2", SAM: "Sam Sample", REP: "Rae Seller"}
+
+
+def msg(when, frm, to, body, out=False):
+    return {"creationTime": "2026-12-20T%s:00Z" % when, "direction": "Outbound" if out else "Inbound",
+            "from": {"phoneNumber": "+1" + frm}, "to": [{"phoneNumber": "+1" + n} for n in to],
+            "subject": body}
+
+
+def call(hhmm, frm, to, inbound=True, result="Missed"):
+    return {"when": dt.datetime(2026, 12, 20, int(hhmm[:2]), int(hhmm[3:])), "inbound": inbound,
+            "from": frm, "to": to, "result": result, "seconds": 0}
+
+
+def run(msgs, calls=()):
+    ours = {US}
+    return W.waiting(msgs, list(calls), NAMES, ours, W.find_reps(msgs, ours))
+
+
+class Waiting(unittest.TestCase):
+    def test_unanswered_question_is_listed(self):
+        got = run([msg("15:00", PAT, [US], "Where is my other phone?")])
+        self.assertEqual([w["who"] for w in got], ["Pat Example"])
+        self.assertEqual(got[0]["texts"][0][1], "Where is my other phone?")
+
+    def test_typed_answer_clears_it_but_a_template_does_not(self):
+        q = msg("15:00", PAT, [US], "Where is my other phone?")
+        auto = msg("15:10", US, [PAT], "Hello! This is Taylor with AT&T. I see that your device(s) have been delivered!", out=True)
+        typed = msg("15:20", US, [PAT], "It ships Monday", out=True)
+        self.assertEqual(len(run([q, auto])), 1)
+        self.assertEqual(run([q, auto, typed]), [])
+
+    def test_a_question_after_our_answer_is_open_again(self):
+        got = run([msg("15:00", PAT, [US], "Hi?"), msg("15:20", US, [PAT], "Hi Pat", out=True),
+                   msg("16:00", PAT, [US], "Can you call me about my bill")])
+        self.assertEqual(len(got), 1)
+        self.assertEqual(len(got[0]["texts"]), 1)
+
+    def test_ok_thanks_and_tapbacks_need_no_reply(self):
+        for body in ("Ok", "Thank you!", "gracias", "", 'Liked "see you then"'):
+            self.assertEqual(run([msg("15:00", PAT, [US], body)]), [], body)
+
+    def test_line_numbers_are_the_same_person(self):
+        got = run([msg("15:00", PAT2, [US], "My second phone won't turn on"),
+                   msg("15:30", US, [PAT], "Try holding the side button", out=True)])
+        self.assertEqual(got, [])
+
+    def test_missed_call_needs_a_reply_until_we_call_back(self):
+        self.assertEqual(run([], [call("14:00", PAT, US)])[0]["calls"][0][1], "Missed")
+        self.assertEqual(run([], [call("14:00", PAT, US), call("14:30", US, PAT, inbound=False)]), [])
+        self.assertEqual(run([], [call("14:00", PAT, US, result="Accepted")]), [])
+
+    def test_rep_answering_in_the_group_thread_counts(self):
+        msgs = [msg("13:00", REP, [US, SAM], "Welcome Sam! Order # 99-1 BAN # 1"),
+                msg("14:00", PAT, [US, REP], "When do I get my phone"),
+                msg("14:30", REP, [US, PAT], "It ships tomorrow Pat")]
+        self.assertEqual(run(msgs), [])
+
+    def test_rep_wrapup_in_a_thread_is_not_a_request(self):
+        msgs = [msg("13:00", REP, [US, SAM], "Hi Sam! Here's your order wrap-up. Order # 99-1 BAN # 1"),
+                msg("13:05", REP, [US, PAT], "Hi Pat! Here's your order wrap-up. Order # 99-2 BAN # 2")]
+        self.assertEqual(run(msgs), [])
+
+    def test_rep_asking_taylor_is_listed(self):
+        msgs = [msg("13:00", REP, [US, SAM], "Hi Sam"), msg("13:05", REP, [US, PAT], "Hi Pat"),
+                msg("14:00", REP, [US, SAM], "Hey Taylor can you activate Sam's SIM?")]
+        self.assertEqual([w["who"] for w in run(msgs)], ["Rae Seller"])
+
+    def test_unknown_number_is_its_own_person(self):
+        got = run([msg("15:00", "4695550000", [US], "Who do I talk to about my order?")])
+        self.assertEqual(got[0]["who"], "+14695550000")
+
+
+class Posting(unittest.TestCase):
+    def test_only_new_since_last_post(self):
+        items = [{"who": "Pat Example", "newest": "2026-12-20 15:00"},
+                 {"who": "Sam Sample", "newest": "2026-12-20 16:00"}]
+        state = {"Pat Example": "2026-12-20 15:00", "Sam Sample": "2026-12-20 12:00"}
+        self.assertEqual([w["who"] for w in W.new_since_post(items, state)], ["Sam Sample"])
+
+    def test_slack_text(self):
+        now = dt.datetime(2026, 12, 20, 16, 0)
+        items = [{"who": "Pat Example", "numbers": [PAT], "since": "2026-12-19 13:05",
+                  "newest": "2026-12-20 15:00", "texts": [("2026-12-20 15:00", "Where is my phone?")],
+                  "calls": [("2026-12-19 13:05", "Voicemail")]}]
+        t = W.slack_text(items, {PAT: "Rae Seller"}, now, still=2)
+        self.assertIn("*Pat Example*  214-555-0101  ·  rep: Rae Seller  ·  waiting since yesterday 1:05pm", t)
+        self.assertIn("missed call yesterday 1:05pm (Voicemail)", t)
+        self.assertIn("> Where is my phone?  _(today 3:00pm)_", t)
+        self.assertIn("2 more from earlier", t)
+
+    def test_window(self):
+        until = dt.date(2026, 12, 27)
+        self.assertTrue(W.in_window(dt.datetime(2026, 12, 20, 7, 5), until))
+        self.assertTrue(W.in_window(dt.datetime(2026, 12, 27, 22, 5), until))
+        self.assertFalse(W.in_window(dt.datetime(2026, 12, 21, 3, 5), until))
+        self.assertFalse(W.in_window(dt.datetime(2026, 12, 28, 9, 5), until))
+
+
+if __name__ == "__main__":
+    unittest.main()

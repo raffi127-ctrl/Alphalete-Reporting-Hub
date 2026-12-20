@@ -7089,6 +7089,52 @@
    "timeout_minutes": 10,
    "machine": "Lucy 2"
   },
+  "rc_watch": {
+   "hand_run_only": true,
+   "close_on": "exit_zero",
+   "_close_on_note": "Read-only on RingCentral (the unread guard puts back anything that turned Read); exits non-zero only on a crash.",
+   "on_scheduler": false,
+   "_off_scheduler_note": "Carlos 2026-12-20 (Taylor on vacation ~a week): 'every hour, be checking the messages. If there's anyone that reaches out or missed phone calls, send us a Slack message about it ... only ... if no one's responded to it and it needs responding to. Make sure messages are being left unread.' Its own clock is deploy/com.alphalete.rc-watch.plist (hourly at :05, posts 7am-10pm, through --until 2026-12-27; install with `lucy rerun install_rc_watch_agent`, stop early with `--remove`). By hand: `lucy rerun rc_watch` previews, `--post` sends what is new to Carlos + Sebastian as Lucy, `--all` resends everyone still waiting.",
+   "display_name": "RC watch (Taylor's line: unanswered texts + missed calls to Slack)",
+   "source_type": "api",
+   "data_sources": [],
+   "command": [
+    "automations.rc_contact_sync.watch"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10,
+   "machine": "Lucy 2"
+  },
+  "install_rc_watch_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "Install/refresh com.alphalete.rc-watch on LUCY 2 (hourly rc_watch while Taylor is away, Carlos 2026-12-20). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",
+   "machine": "Lucy 2",
+   "display_name": "Install RC watch hourly agent (Taylor's line)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "rc-watch"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "rc_resend_failed": {
    "hand_run_only": true,
    "close_on": "exit_zero",
