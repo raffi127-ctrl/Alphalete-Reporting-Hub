@@ -62,17 +62,36 @@ def _clip(s: str, n: int = 220) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+# Short sign-offs needs_no_reply misses (first run 12/20: "Yes thanks", "Okay,
+# I will do that", "don't worry i already talk to that text about the watches").
+CLOSER_STARTS = ("ok", "okay", "yes", "yeah", "yep", "si ", "sí ", "perfect", "great", "got it",
+                 "will do", "sounds good", "alright", "all set")
+CLOSER_ANYWHERE = ("thank", "gracias", "don't worry", "dont worry", "no worries",
+                   "never mind", "nevermind", "all set", "i'm all set", "im all set")
+
+
 def is_closer(body: str) -> bool:
-    """A text that needs no answer: blank / picture, a tapback, a bare ok."""
-    from automations.rc_contact_sync.followup import needs_no_reply
-    return needs_no_reply(body)
+    """A text that needs no answer: blank / picture, a tapback, a bare ok,
+    or a short sign-off with no question in it."""
+    from automations.rc_contact_sync.followup import _TAPBACKS, needs_no_reply
+    b = " ".join(str(body or "").lower().split())
+    if not b.strip(" .!") or b.startswith(_TAPBACKS):
+        return True
+    if "?" in b:                  # "Ok but when does it ship?" is a question
+        return False
+    if needs_no_reply(body):
+        return True
+    if len(b) > 60:
+        return False
+    return b.startswith(CLOSER_STARTS) or any(n in b for n in CLOSER_ANYWHERE)
 
 
 # A rep's own order summary pasted into the thread (first run 12/20: "D2D Wrap
 # Up Old Account # ... Number Transfer Pin", "Welcome to Verizon ... Office
 # Location Code"): never a request, never an answer.
 WRAPUP_NEEDLES = ("old account #", "number transfer pin", "office location code",
-                  "welcome to verizon", "order wrap-up", "order wrap up", "d2d wrap up")
+                  "welcome to verizon", "order wrap-up", "order wrap up", "d2d wrap up",
+                  "verizon port center", "payoff rebates")
 
 
 def is_auto(body: str) -> bool:

@@ -86,6 +86,12 @@ class Waiting(unittest.TestCase):
                      "Hola Jesus, es Annett. Gracias por escoger AT&T! Here's your order wrap-up. Order # 99-1 BAN # 1"):
             self.assertEqual(run([msg("15:00", PAT, [US], body)]), [], body)
 
+    def test_short_signoffs_close_it_but_a_question_does_not(self):
+        for body in ("Yes thanks", "Okay, I will do that", "don't worry i already talk to that text about the watches"):
+            self.assertEqual(run([msg("15:00", PAT, [US], body)]), [], body)
+        for body in ("Ok but when does it ship?", "Yes I still need help activating my second line and the watch please"):
+            self.assertEqual(len(run([msg("15:00", PAT, [US], body)])), 1, body)
+
     def test_a_closer_after_a_question_closes_it(self):
         self.assertEqual(run([msg("15:00", PAT, [US], "where do I track the phone"),
                               msg("15:10", PAT, [US], "Ok I see the tracking number")]), [])
