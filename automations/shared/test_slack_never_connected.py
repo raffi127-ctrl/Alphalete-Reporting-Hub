@@ -54,6 +54,45 @@ class HandshakeTimeoutsGetMoreTries(unittest.TestCase):
                 self.assertTrue(_never_connected_retries("chat.postMessage", e))
 
 
+def _raised_in(filename: str, func: str, error: OSError) -> URLError:
+    """The error as urllib hands it over: raised inside `func` of `filename`,
+    caught a frame up, wrapped in URLError — so its traceback has that frame."""
+    ns: dict = {}
+    exec(compile("def %s(e):\n    raise e\n" % func, filename, "exec"), ns)
+    try:
+        ns[func](error)
+    except OSError as err:
+        return URLError(err)
+    raise AssertionError("did not raise")
+
+
+class PlainOsTimeoutsDuringTheHandshake(unittest.TestCase):
+    """2026-12-20 4:09 PM, Lucy 3, rep_knock_threads: conversations.info died on
+    "[Errno 60] Operation timed out" raised from ssl's do_handshake. No word
+    "handshake" in it, so it got no extra tries and opened a FAILED alert."""
+
+    def test_errno_60_inside_do_handshake(self):
+        e = _raised_in("/py/lib/ssl.py", "do_handshake",
+                       TimeoutError(60, "Operation timed out"))
+        for m in ("conversations.info", "chat.postMessage"):
+            with self.subTest(m):
+                self.assertTrue(_never_connected_retries(m, e))
+
+    def test_connect_timeout_inside_create_connection(self):
+        e = _raised_in("/py/lib/socket.py", "create_connection",
+                       socket.timeout("timed out"))
+        self.assertTrue(_never_connected_retries("chat.postMessage", e))
+
+    def test_the_same_error_while_sending_is_not_retried(self):
+        e = _raised_in("/py/lib/ssl.py", "sendall",
+                       TimeoutError(60, "Operation timed out"))
+        self.assertFalse(_never_connected_retries("chat.postMessage", e))
+
+    def test_the_same_error_with_no_traceback_is_not_retried(self):
+        e = URLError(TimeoutError(60, "Operation timed out"))
+        self.assertFalse(_never_connected_retries("chat.postMessage", e))
+
+
 class MidRequestFailuresDoNot(unittest.TestCase):
     """Slack may already have these — the extra tries must not cover them."""
 

@@ -149,8 +149,29 @@ def _never_reached_slack(error) -> bool:
     reason = error.reason if isinstance(error, URLError) else error
     if isinstance(reason, (ConnectionRefusedError, socket.gaierror)):
         return True
-    return (isinstance(reason, (socket.timeout, TimeoutError, ssl.SSLError))
-            and "handshake" in str(reason).lower())
+    if (isinstance(reason, (socket.timeout, TimeoutError, ssl.SSLError))
+            and "handshake" in str(reason).lower()):
+        return True
+    return isinstance(reason, OSError) and _raised_before_sending(reason)
+
+
+# Where the error was RAISED settles it when the message doesn't say. macOS can
+# end a stalled handshake with a plain "[Errno 60] Operation timed out", no word
+# "handshake" in it (Lucy 3, rep_knock_threads, 2026-12-20 4:09 PM: one blip, a
+# FAILED alert, clean again ten minutes later). Raised inside ssl's do_handshake
+# or socket's create_connection = before the first request byte. A timeout while
+# sending or reading is raised from send/recv frames, never these.
+_PRE_REQUEST_FRAMES = {("ssl.py", "do_handshake"), ("socket.py", "create_connection")}
+
+
+def _raised_before_sending(exc) -> bool:
+    tb = getattr(exc, "__traceback__", None)
+    while tb is not None:
+        code = tb.tb_frame.f_code
+        if (os.path.basename(code.co_filename), code.co_name) in _PRE_REQUEST_FRAMES:
+            return True
+        tb = tb.tb_next
+    return False
 
 
 _RETRY_HANDLERS = None
