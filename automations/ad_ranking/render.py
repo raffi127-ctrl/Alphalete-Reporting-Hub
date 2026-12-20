@@ -15,14 +15,17 @@ The layout and colors are the ones Carlos settled on 2026-12-17:
     in the same columns as the ranked ones (2026-12-19: "add CPA to everything
     ... all the way in the far right"; "I don't know if I need to see the
     applicants and the first rounds booked ... show the cost per second round
-    the same way that the top chart shows it").
+    the same way that the top chart shows it");
+  * a "Total / average" row under each table (2026-12-19: "under the tables,
+    include a totals section or an average section, depending on what the column
+    is"): counts and budget added up, costs and percents over all its ads.
 """
 from __future__ import annotations  # Lucy 2 runs Python 3.9
 
 import datetime as dt
 import html
 from pathlib import Path
-from typing import Dict, List, Sequence
+from typing import Dict, List, Optional, Sequence
 
 from automations.ad_ranking import build as B
 
@@ -61,6 +64,7 @@ b.g,b.y,b.r,b.x{display:inline-block;min-width:33px;text-align:center;border-rad
 b.x{background:#e3e7ec;color:#36424f}b.g{background:#bfe6c8;color:#0f4a22}b.y{background:#fbe08a;color:#5c4300}b.r{background:#f6b9ae;color:#7a1607}
 tr.gone td:not(.cd){opacity:.42}em.cl{font-style:normal;background:#e3e7ec;color:#36424f;border-radius:3px;padding:0 4px;font-size:8.8px}
 td.k.no{font-weight:400;font-size:10px}
+tr.tot td{background:#eef2f6;border-top:1.5px solid #16202b;border-bottom:0;font-weight:700;padding-top:4.5px;padding-bottom:4.5px}tr.tot td.sh{padding-left:0}tr.tot td.sh i{color:#36424f;font-weight:400;font-size:8.6px;margin-right:3px}
 col.w-n{width:22px}col.w-c2{width:63px}col.w-s2{width:43px}col.w-ch{width:73px}col.w-sc{width:53px}col.w-h{width:49px}col.w-b{width:45px}col.w-a{width:49px}
 .lgs{margin-top:8px}.lg{margin:4px 0 0;font-size:10px;color:#36424f}.lg:first-child{margin-top:0}.lg b{margin:0 4px 0 0}.lg u{display:inline-block;width:124px;text-decoration:none;font-weight:700}
 .f{color:#5a6673;font-size:9px;margin-top:8px}.none{color:#5a6673;font-style:italic;padding:4px 0}
@@ -99,13 +103,29 @@ def _budget(a: Dict) -> str:
     return '<em class="cl">closed</em>' if not a["live"] else money(a["budget"])
 
 
-def _cost(a: Dict, what: str, cents: bool = False) -> str:
-    c = B.cost_per(a, what)
+def _cost(c: Optional[float], cents: bool = False) -> str:
     return "none yet" if c is None else "${:,.2f}".format(c) if cents else money(c)
 
 
 COLGROUP = ('<colgroup><col class="w-n"><col><col class="w-c2"><col class="w-s2"><col class="w-ch"><col class="w-ch">'
             '<col class="w-ch"><col class="w-sc"><col class="w-h"><col class="w-b"><col class="w-a"></colgroup>')
+
+
+def _numbers(a: Dict, cost: Dict[str, Optional[float]], budget: str) -> str:
+    """The nine cells after the ad's name -- one ad, or a table's totals."""
+    c2 = _cost(cost["s2"])
+    return ('<td class="k%s">%s</td><td>%d</td>%s%s%s%s<td>%s</td><td class="cd">%s</td><td>%s</td>'
+            % ("" if c2[0] == "$" else " no", c2, a["s2"],
+               chip(a["s2s"], a["due2"], 60, 50, "none due yet"),
+               chip(a["hire"], a["off"], 70, 60, "none offered"),
+               chip(a["hs"], a["due_st"], 70, 60, "none due yet"), _sched(a), _cost(cost["hire"]), budget,
+               _cost(cost["applies"], cents=True)))
+
+
+def _total_row(rows: Sequence[Dict]) -> str:
+    t = B.totals(rows)
+    return '<tr class="tot"><td class="ad" colspan="2"><b>Total / average</b><span>%d ads</span></td>%s</tr>' % (
+        len(rows), _numbers(t, t["cost"], money(t["budget"])))
 
 
 def table(rows: Sequence[Dict], ranks: bool = True) -> str:
@@ -120,13 +140,10 @@ def table(rows: Sequence[Dict], ranks: bool = True) -> str:
          % ('<th class="n">#</th><th class="l">Ad</th>' if ranks else '<th class="l" colspan="2">Ad</th>'))
     for i, a in enumerate(rows, 1):
         ad = '<td class="n">%d</td>%s' % (i, _ad(a)) if ranks else _ad(a).replace("<td ", '<td colspan="2" ', 1)
-        c2 = _cost(a, "s2")
-        h += ('<tr%s>%s<td class="k%s">%s</td><td>%d</td>%s%s%s%s<td>%s</td><td class="cd">%s</td><td>%s</td></tr>'
-              % ('' if a["live"] else ' class="gone"', ad, "" if c2[0] == "$" else " no", c2, a["s2"],
-                 chip(a["s2s"], a["due2"], 60, 50, "none due yet"),
-                 chip(a["hire"], a["off"], 70, 60, "none offered"),
-                 chip(a["hs"], a["due_st"], 70, 60, "none due yet"), _sched(a), _cost(a, "hire"), _budget(a),
-                 _cost(a, "applies", cents=True)))
+        h += '<tr%s>%s%s</tr>' % ('' if a["live"] else ' class="gone"', ad,
+                                  _numbers(a, {w: B.cost_per(a, w) for w in B.COSTS}, _budget(a)))
+    if len(rows) > 1:
+        h += _total_row(rows)
     return '<table class="rk">%s%s</table>' % (COLGROUP, h)
 
 
@@ -171,7 +188,7 @@ def page_html(ads: Sequence[Dict], now: dt.datetime, warnings: Sequence[str] = (
 <h2>Your ads <small>a week old or more%s</small></h2>%s
 <h2>Too new to rank <small>under %d days old%s</small></h2>%s
 <h2>Kinetic <small>Raf pays for these</small></h2>%s
-<div class=f>Cost = everything the ad has spent since it was posted, divided by 2nd rounds (or hires) booked. CPA = spent divided by applications on Indeed. Cost per hire takes about 14 days to settle. Offered = marked offered after a 2nd round, through %s. Hires booked = first day of training booked, including first days still to come. Showed / scheduled = showed up for their first day, out of hires whose first day already came. Scheduled to start = first days still to come. Bookings as of %s. %s</div>
+<div class=f>Total / average = counts and daily budget are added up; costs and percents are for all the ads in that table together (all the money divided by all the bookings). Cost = everything the ad has spent since it was posted, divided by 2nd rounds (or hires) booked. CPA = spent divided by applications on Indeed. Cost per hire takes about 14 days to settle. Offered = marked offered after a 2nd round, through %s. Hires booked = first day of training booked, including first days still to come. Showed / scheduled = showed up for their first day, out of hires whose first day already came. Scheduled to start = first days still to come. Bookings as of %s. %s</div>
 </div>""" % (CSS, _day(now.date()), now.year, now.strftime("%-I:%M %p"),
              mine_n, ", %d flagged" % held if held else "", money(mine_b), money(mine_b * 7), raf_n, money(raf_b), money(raf_b * 7),
              all_n, money(all_b), money(all_b * 7), warn, yours,

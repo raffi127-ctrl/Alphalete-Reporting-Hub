@@ -212,7 +212,33 @@ class Numbers(unittest.TestCase):
             self.assertEqual(by(B.ads_from_ledger(LEDGER, dt.date(2026, 12, day)), "Raw")["new"], new)
 
 
+    def test_totals_add_counts_and_average_costs_over_all_the_money(self):
+        a = ads()
+        f = {by(a, "Peak").key: {"s2": 30, "s2s": 15, "hire": 8, "hs": 2}, by(a, "Hawk").key: {"s2": 10, "s2s": 9},
+             by(a, "Revolt").key: {"s2": 20, "s2s": 6, "hire": 1}}
+        S = B.sections(B.metrics(a, f, {by(a, "Peak").key: {"off": 11, "up2": 4, "upst": 6}}))["mine"]
+        t = B.totals(S)
+        self.assertEqual((t["s2"], t["s2s"], t["due2"], t["hire"], t["off"], t["hs"], t["due_st"], t["sched"]),
+                         (60, 30, 56, 9, 12, 2, 3, 6))
+        self.assertEqual(t["budget"], sum(x["budget"] for x in S if x["live"]))      # closed ads spend nothing a day
+        self.assertLess(t["budget"], sum(x["budget"] for x in S))
+        money = sum(x["spend"] for x in S)
+        self.assertAlmostEqual(t["cost"]["s2"], money / 60)
+        self.assertAlmostEqual(t["cost"]["hire"], money / 9)                          # Hawk's money counts too
+        # an account the sweep could not read: its bookings never make the rest look cheaper
+        unread = B.Ad(S[0], spend=0.0, s2=100)
+        self.assertAlmostEqual(B.totals(list(S) + [unread])["cost"]["s2"], money / 60)
+        self.assertEqual(B.totals([unread])["cost"], {"s2": None, "hire": None, "applies": None})
+
+
 class Page(unittest.TestCase):
+    def test_a_total_row_under_each_table_with_two_or_more_ads(self):
+        html = RN.page_html(B.metrics(ads(), {}, {}), dt.datetime(2026, 12, 18, 5, 20))
+        self.assertEqual(html.count('<tr class="tot">'), 1)          # one new ad and one Kinetic ad need none
+        mine = html.split("Your ads <small>")[1].split("<h2>")[0]
+        self.assertTrue(mine.split('<tr class="tot">')[1].endswith("</tr></table>\n"))
+        self.assertIn("<b>Total / average</b><span>3 ads</span>", mine)
+
     def test_every_table_has_the_same_columns_with_cpa_last(self):
         a = ads()
         html = RN.page_html(B.metrics(a, {by(a, "Raw").key: {"apps": 70, "f1": 30, "s2": 8}}, {}),

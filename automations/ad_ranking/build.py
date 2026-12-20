@@ -321,6 +321,26 @@ def cost_per(a: Dict, what: str) -> Optional[float]:
     return a["spend"] / n if n and a["spend"] > 0 else None
 
 
+COUNTS = ("s2", "s2s", "due2", "hire", "off", "hs", "due_st", "sched")
+COSTS = ("s2", "hire", "applies")
+
+
+def totals(ads: Sequence[Ad]) -> Dict:
+    """The row under a table: every count added up, the daily budget of the ads
+    still running, and "cost" = {what: all the money / all the bookings}.
+
+    The costs are NOT the plain average of the column: an ad with one 2nd round
+    at $449 would weigh as much as one with 51. Money spent on an ad with no
+    bookings yet still counts; an ad whose spend could not be read ($0) is left
+    out of the costs, or its bookings would look free."""
+    t: Dict = {k: sum(a[k] for a in ads) for k in COUNTS}
+    t["budget"] = sum(a["budget"] for a in ads if a["live"])
+    read = [a for a in ads if a["spend"] > 0]
+    spend = sum(a["spend"] for a in read)
+    t["cost"] = {w: cost_per({"spend": spend, w: sum(a.get(w) or 0 for a in read)}, w) for w in COSTS}
+    return t
+
+
 def sections(ads: Sequence[Ad]) -> Dict[str, List[Ad]]:
     """mine (ranked), new (too new to rank), raf (Kinetic) -- each by cost per
     2nd round booked, the ones without a cost last (most spent first)."""
