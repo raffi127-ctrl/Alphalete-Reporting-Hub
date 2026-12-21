@@ -231,6 +231,15 @@ class Numbers(unittest.TestCase):
         self.assertEqual(B.totals([unread])["cost"], {"s2": None, "hire": None, "applies": None})
 
 
+class FirstDays(unittest.TestCase):
+    def test_from_noon_todays_first_days_have_come(self):
+        morning, afternoon = RUN.labels_for(TODAY), RUN.labels_for(TODAY, starts_done=True)
+        self.assertEqual(morning(TODAY), [B.L_2ND, B.L_START])
+        self.assertEqual(afternoon(TODAY), [B.L_2ND])          # today's 2nds can still be ahead
+        self.assertEqual(afternoon(TODAY + dt.timedelta(days=1)), [B.L_2ND, B.L_START])
+        self.assertEqual(afternoon(TODAY - dt.timedelta(days=1)), [B.L_OFFER])
+
+
 class Page(unittest.TestCase):
     def test_a_total_row_under_each_table_with_two_or_more_ads(self):
         html = RN.page_html(B.metrics(ads(), {}, {}), dt.datetime(2026, 12, 18, 5, 20))

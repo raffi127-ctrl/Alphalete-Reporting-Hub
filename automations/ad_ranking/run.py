@@ -91,13 +91,25 @@ def read_call_list(since: dt.date) -> List[List[str]]:
     return rows
 
 
-def labels_for(today: dt.date):
+# First days are in the morning. A build from noon on counts today's first days
+# as already come, so the people who showed this morning are in "Showed /
+# scheduled" and the ones who did not are too (Carlos 12/21, a Monday afternoon:
+# "we had new starts show so take that into account"). Before noon -- the 5 AM
+# build -- today's first days are still ahead.
+FIRST_DAY_DONE_HOUR = 12
+
+
+def labels_for(today: dt.date, starts_done: bool = False):
     def f(d: dt.date):
-        return [B.L_OFFER] if d < today else [B.L_2ND, B.L_START]
+        if d < today:
+            return [B.L_OFFER]
+        if d == today and starts_done:
+            return [B.L_2ND]
+        return [B.L_2ND, B.L_START]
     return f
 
 
-def gather(today: dt.date):
+def gather(today: dt.date, starts_done: bool = False):
     """(ads with numbers, warnings, spend-through line)."""
     from automations.ad_sales_board import source_dump as SD
     from automations.second_round_report import appstream_people as AP
@@ -110,7 +122,8 @@ def gather(today: dt.date):
     header, rows = SD.dump(wins, log=_log)
     funnel = B.from_dump(ads, SD.LEAD + header, rows, log=_log)
     first = min(a["posted"] for a in ads)
-    people_rows = AP.pull(first, today + dt.timedelta(days=28), OFFICE, log=_log, labels_for=labels_for(today))
+    people_rows = AP.pull(first, today + dt.timedelta(days=28), OFFICE, log=_log,
+                          labels_for=labels_for(today, starts_done))
     idx = B.call_list_index(read_call_list(first))
     people = B.people_counts(people_rows, idx, ads, today, log=_log)
     ads = B.metrics(ads, funnel, people)
@@ -201,7 +214,7 @@ def main(argv=None) -> int:
         if not got:
             _log("another run is building it right now -- leaving it to that one")
             return 0
-        ads, warn, spend = gather(today)
+        ads, warn, spend = gather(today, starts_done=now.hour >= FIRST_DAY_DONE_HOUR)
         now = dt.datetime.now()
         png = RN.render_png(RN.page_html(ads, now, warn, spend), OUT_DIR / ("ad_ranking_%s.png" % today.isoformat()))
         S = B.sections(ads)
