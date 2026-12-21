@@ -1500,7 +1500,7 @@ def new_year_window(now_art: dt.datetime) -> bool:
 # Candidate jokes stay warm -- never making fun of anyone who's interviewing.
 HOLIDAY_FROM, HOLIDAY_TO = dt.date(2026, 12, 4), dt.date(2027, 1, 2)
 HOLIDAY_SLOTS = [(h, m) for h in (13, 14, 15, 16) for m in (0, 15, 30, 45)
-                 if (13, 30) <= (h, m) <= (16, 30)]
+                 if (13, 30) <= (h, m) <= (16, 0)]   # Eve 12/21: 1 h before the 5 PM close
 HOLIDAY_XMAS = [
     "🎶 Fa la la la la… let's close these interviews 🎄",
     "🎶 Jingle bells, jingle bells… book that 2nd round all the way 🔔",
@@ -1689,12 +1689,27 @@ def live_window(now_ct: dt.datetime) -> bool:
     # Megan picked option A (Eve 12/4): every 20 min -> the :00 :20 :40 fires.
     # Camila 12/10: "muy juntos, nadie les da bola" -> every 40 min from 8:40
     # (8:40 9:20 10:00 10:40 ... 16:40), still on the :00 :20 :40 fires.
+    # Eve 12/21: every post in the channel at least 1 hour apart. Fixed
+    # slots, an hour after each other and an hour clear of the fixed posts
+    # (7:50 morning, 11:20 break, 12:20 ice breaker, 5 PM close). 10:50 and
+    # 16:20 are dropped: they'd land 30-40 min before the break / the close.
+    # Holiday season: a slot within an hour of that day's holiday post is
+    # skipped too. All slots are on existing launchd fires (:20 / :50).
+    if now_ct.weekday() >= 5:
+        return False
     hm = now_ct.hour * 60 + now_ct.minute
-    return (now_ct.weekday() < 5 and (8, 40) <= (now_ct.hour, now_ct.minute) < (17, 0)
-            and (hm - (8 * 60 + 40)) % LIVE_EVERY < 5)
+    slot = next((h * 60 + m for h, m in LIVE_SLOTS if 0 <= hm - (h * 60 + m) < 5), None)
+    if slot is None:
+        return False
+    D = now_ct.date()
+    if HOLIDAY_FROM <= D <= HOLIDAY_TO:
+        hh, hmn = holiday_slot(D)
+        if abs(slot - (hh * 60 + hmn)) < 60:
+            return False
+    return True
 
 
-LIVE_EVERY = 40          # minutes between live posts (Camila 12/10; was 20)
+LIVE_SLOTS = [(8, 50), (9, 50), (13, 20), (14, 20), (15, 20)]   # CT (Eve 12/21: 1 h apart)
 # Camila 12/10: no 5-star lines in the live posts ("no depende de ellos" --
 # the candidate's rating isn't the recruiter's doing). The rows are still
 # recorded as seen, so turning it back on never dumps the day. The 5 PM

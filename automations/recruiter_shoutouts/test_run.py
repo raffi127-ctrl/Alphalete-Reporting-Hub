@@ -500,21 +500,22 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertTrue(r.big_news({"team|250": ("team", "", 250)}, {}))
 
     def test_live_window(self):
-        wed = dt.datetime(2026, 12, 2)
-        self.assertFalse(r.live_window(wed.replace(hour=8, minute=0)))
-        self.assertFalse(r.live_window(wed.replace(hour=8, minute=15)))   # morning fire only
-        self.assertFalse(r.live_window(wed.replace(hour=8, minute=30)))
-        self.assertTrue(r.live_window(wed.replace(hour=8, minute=40)))
-        # Camila 12/10: every 40 min from 8:40 (was 20)
-        self.assertFalse(r.live_window(wed.replace(hour=9, minute=0)))
-        self.assertTrue(r.live_window(wed.replace(hour=9, minute=20)))
-        self.assertFalse(r.live_window(wed.replace(hour=9, minute=40)))
-        self.assertTrue(r.live_window(wed.replace(hour=10, minute=0)))
-        self.assertTrue(r.live_window(wed.replace(hour=16, minute=40)))
-        self.assertFalse(r.live_window(wed.replace(hour=16, minute=20)))
-        self.assertFalse(r.live_window(wed.replace(hour=9, minute=15)))
-        self.assertFalse(r.live_window(wed.replace(hour=9, minute=45)))
-        self.assertFalse(r.live_window(wed.replace(hour=17, minute=0)))
+        # Eve 12/21: every post 1 h apart -> 8:50 9:50 13:20 14:20 15:20
+        wed = dt.datetime(2027, 1, 13)            # outside the holiday season
+        on = {(8, 50), (9, 50), (13, 20), (14, 20), (15, 20)}
+        for h in range(7, 18):
+            for m in (0, 15, 20, 30, 40, 45, 50):
+                self.assertEqual(r.live_window(wed.replace(hour=h, minute=m)), (h, m) in on, (h, m))
+        self.assertTrue(r.live_window(wed.replace(hour=13, minute=24)))   # late fire still counts
+        self.assertFalse(r.live_window(dt.datetime(2027, 1, 16, 13, 20)))  # Saturday
+
+    def test_live_skips_slot_near_holiday_post(self):
+        D = dt.date(2026, 12, 22)
+        hh, hm = r.holiday_slot(D)
+        hol = hh * 60 + hm
+        for h, m in r.LIVE_SLOTS:
+            near = abs(h * 60 + m - hol) < 60
+            self.assertEqual(r.live_window(dt.datetime(2026, 12, 22, h, m)), not near, (h, m))
 
     def test_messi_only_when_the_team_beats_every_earlier_day(self):
         rows = ([row(f"A{i}", "11/10/2026", "Qualify") for i in range(4)]
