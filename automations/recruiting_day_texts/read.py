@@ -2,8 +2,10 @@
 
 A row that is MISSING from the report raises (never read as zero). A cell
 whose link says count=0 is a proven zero ([[feedback_empty_means_proven_zero]]).
-A detail page that lists fewer people than its cell's count also raises: a
-half-read schedule texted to an owner is worse than no text.
+A detail page that lists fewer people than its cell's count (after waiting
+and one fresh load) no longer stops the text (Eve 2026-12-21, Khalil's 96 vs
+94): it goes out with a note giving both numbers -- better with the note than
+not at all. A detail page that lists NOBODY still raises: that one never drew.
 """
 from __future__ import annotations
 
@@ -36,6 +38,9 @@ class Day:
     # so a 2nd round filed under another spelling still matches. Read side
     # only -- never in the hand-off payload.
     ns_contacts: Dict[str, List[str]] = field(default_factory=dict)
+    # {label: [cell count, names listed]} for a detail page that stayed short
+    # of its cell -- the text carries a note with both numbers.
+    short: Dict[str, List[int]] = field(default_factory=dict)
 
     def ns_with_times(self) -> List[Tuple[Optional[dt.time], str]]:
         """New starts sorted by start time; anyone without one goes last."""
@@ -328,9 +333,13 @@ def read_day(app, office: C.Office, day: dt.date, labels=C.LABELS,
             log("  %s: 0" % lbl)
             continue
         t = _detail_rows(app, h, n, _READ_TABLE, log=log, label=lbl)
+        if not t["rows"]:
+            raise RuntimeError("%s: cell says %d, detail page listed 0"
+                               % (lbl, n))
         if len(t["rows"]) < n:
-            raise RuntimeError("%s: cell says %d, detail page listed %d"
-                               % (lbl, n, len(t["rows"])))
+            log("  %s: cell says %d, detail page listed %d -- sending with a note"
+                % (lbl, n, len(t["rows"])))
+            out.short[lbl] = [n, len(t["rows"])]
         if lbl == C.L_FIRST:
             out.first = timed(t["header"], t["rows"], day, lbl)
         elif lbl == C.L_SECOND:
@@ -430,7 +439,7 @@ def to_payload(office: C.Office, mode: str, d: Day,
             "ns_scheduled": d.ns_scheduled, "ns_showed": d.ns_showed,
             "ns_times": {k: v.strftime("%H:%M") for k, v in d.ns_times.items()},
             "ns_hired_by": None if d.ns_hired_by is None else dict(d.ns_hired_by),
-            "usual": avg or {}}
+            "usual": avg or {}, "short": dict(d.short)}
 
 
 def from_payload(p: Dict) -> Tuple[C.Office, str, Day, Dict[str, float]]:
@@ -443,7 +452,8 @@ def from_payload(p: Dict) -> Tuple[C.Office, str, Day, Dict[str, float]]:
             second=[(tt(a), b) for a, b in p["second"]],
             ns_scheduled=list(p["ns_scheduled"]), ns_showed=list(p["ns_showed"]),
             ns_times={k: tt(v) for k, v in (p.get("ns_times") or {}).items()},
-            ns_hired_by=None if hb is None else dict(hb))
+            ns_hired_by=None if hb is None else dict(hb),
+            short={k: list(v) for k, v in (p.get("short") or {}).items()})
     return C.office(p["office"]), p["mode"], d, dict(p.get("usual") or {})
 
 

@@ -183,6 +183,18 @@ class Copy(unittest.TestCase):
         self.assertEqual(T.morning(OFF, d),
                          "Good Morning Alphalete Team \u2600\ufe0f Here\u2019s today's Schedule:")
 
+    def test_short_page_adds_a_note_and_survives_the_hand_off(self):
+        d = RD.Day(day=DAY, owner="x", first=[(dt.time(8), "a")] * 94,
+                   short={C.L_FIRST: [96, 94]})
+        want = ("Good Morning Alphalete Team \u2600\ufe0f Here\u2019s today's Schedule:"
+                "\nNote: AppStream shows 96 first interviews today, but only 94 names are listed.")
+        self.assertEqual(T.morning(OFF, d), want)
+        o2, _, d2, _ = RD.from_payload(RD.to_payload(C.OFFICES["khalil"], "morning", d))
+        self.assertEqual(d2.short, {C.L_FIRST: [96, 94]})
+        old = RD.to_payload(C.OFFICES["khalil"], "morning", d)
+        old.pop("short")                           # queued by code from before 12/21
+        self.assertEqual(RD.from_payload(old)[2].short, {})
+
     def test_render(self):
         d = RD.Day(day=DAY, owner="Rafael Hidalgo", first=[(dt.time(8, 15), "a")],
                    ns_scheduled=["Arielle Adams"])
@@ -458,7 +470,7 @@ class DetailPageFillsIn(unittest.TestCase):
 
     def test_still_short_after_two_loads_comes_back_short(self):
         t, heard, loads = self._read(_App(_FillingPage([21])), 23)
-        self.assertEqual(len(t["rows"]), 21)       # read_day then refuses, as before
+        self.assertEqual(len(t["rows"]), 21)       # read_day sends it with a note
         self.assertEqual(loads, 2)
         self.assertIn("giving up", heard[-1])
 
