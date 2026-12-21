@@ -2546,7 +2546,12 @@ def test_writing_to_the_model_never_invents_a_field_or_touches_a_social():
     import inspect
     from automations.apex_new_starts import drive
     body = inspect.getsource(drive._set_through_angular)
-    assert "if (!(k in bi)) continue" in body, "never invent a field"
+    # NEVER INVENT A FIELD -- but a blank record holds no keys at all, so
+    # the page's own control is the proof that the field is real.
+    assert "if (!(k in bi) && !document.querySelector(" in body, (
+        "a key the record lacks is only written when the form has its input")
+    assert "absent.push(k); continue;" in body, (
+        "a field with no control on the page is reported, never written")
     assert "/ssn|social/i.test(k)" in body
     assert "$apply" in body, "Angular's own API, not a faked event"
 
@@ -2590,3 +2595,26 @@ def test_the_tax_fields_are_set_through_their_kendo_widgets():
     fill = inspect.getsource(drive.fill_tax)
     assert "_set_through_kendo" in fill, (
         "the first Save should already have a filled model")
+
+
+def test_the_scope_is_found_through_the_injector_not_element_scope():
+    """Apex ships AngularJS with $compileProvider.debugInfoEnabled(false),
+    and on such a build angular.element(el).scope() returns undefined -- the
+    whole of "model[(no scope)]" in the 12/19 and 12/20 logs. The injector is
+    still reachable, so $rootScope is, and the controller that owns the
+    record is found by walking the scope tree for employeeBankInfo."""
+    src = inspect.getsource(drive._set_through_angular)
+    assert "injector()" in src, (
+        "element.scope() is undefined with debug info off; go by the injector")
+    assert "$rootScope" in src and "$$childHead" in src, (
+        "the owning scope is found by walking the tree from $rootScope")
+    # and a failure has to say what it found
+    assert "no scope, even through the injector" in src
+    # a blank record does not hold the key yet, but the form has the control
+    assert "document.querySelector" in src
+
+
+def test_the_model_is_filled_before_the_first_save():
+    fill = inspect.getsource(drive.fill_tax)
+    assert "_set_through_angular" in fill, (
+        "the first Save should already have a filled view model")

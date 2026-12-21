@@ -1954,7 +1954,13 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     # reads the model. Doing it here means the FIRST Save has a filled model
     # instead of discovering an empty one and costing a second trip.
     if model:
+        # KENDO FIRST IF IT IS THERE, THEN THE VIEW MODEL. The 12/20 run
+        # settled that there is no jQuery and no Kendo on this tab, so the
+        # second one is what does the work -- reaching the scope through the
+        # injector, because Apex ships AngularJS with debug info off and
+        # element.scope() therefore returns undefined.
         _set_through_kendo(page, model, log=log)
+        _set_through_angular(page, model, log=log)
     return {"set": set_, "missed": miss, "absent": gaps, "model": model}
 
 
@@ -2919,28 +2925,83 @@ def _set_through_angular(page, wanted: dict, log=print) -> bool:
                  const f = document.querySelector('form');
                  const ng = window.angular;
                  if (!f || !ng) return [];
-                 const sc = ng.element(f).scope();
+                 /* THE SCOPE, ON A BUILD WITH DEBUG INFO OFF. Apex runs
+                    AngularJS the way production AngularJS ships it --
+                    $compileProvider.debugInfoEnabled(false) -- and on such a
+                    build angular.element(el).scope() returns UNDEFINED. That
+                    is the whole of "model[(no scope)]": not a missing
+                    framework, a switched-off convenience.
+                    The injector is still reachable (jqLite keeps it on the
+                    app root), so $rootScope is too, and the controller that
+                    owns the record is found by walking the scope tree for
+                    the one holding employeeBankInfo. */
+                 const findScope = (f) => {
+                   if (!ng) return null;
+                   let sc = null;
+                   try { sc = ng.element(f).scope() || null; } catch (e) { sc = null; }
+                   if (sc) return sc;
+                   let root = null;
+                   for (const el of [f, document.body, document.documentElement]) {
+                     try {
+                       const inj = ng.element(el).injector();
+                       if (inj) { root = inj.get('$rootScope'); break; }
+                     } catch (e) { /* try the next one */ }
+                   }
+                   if (!root) return null;
+                   const seen = [];
+                   const walk = (n, d) => {
+                     if (!n || d > 40) return;
+                     seen.push(n);
+                     walk(n.$$childHead, d + 1);
+                     walk(n.$$nextSibling, d + 1);
+                   };
+                   walk(root, 0);
+                   const owner = seen.find(n => n && n.vm
+                       && Object.prototype.hasOwnProperty.call(n.vm,
+                            'employeeBankInfo'));
+                   return owner || seen.find(n => n && n.vm) || root;
+                 };
+                 const sc = findScope(f);
                  const vm = sc && (sc.vm || (sc.$parent && sc.$parent.vm));
                  const bi = vm && (vm.employeeBankInfo || vm.employee);
-                 if (!bi) return [];
-                 const set = [];
+                 if (!bi) return {set: [], absent: [], had: [],
+                   why: (!sc ? 'no scope, even through the injector'
+                         : !vm ? 'a scope, but no vm on it'
+                         : 'a vm, but no employeeBankInfo or employee')};
+                 const set = [], absent = [];
+                 const had = Object.keys(bi).filter(
+                   k => !/ssn|social/i.test(k)).slice(0, 18);
                  sc.$apply(() => {
                    for (const k of Object.keys(want)) {
                      if (/ssn|social/i.test(k)) continue;
-                     if (!(k in bi)) continue;      // never invent a field
+                     /* NEVER INVENT A FIELD -- but a blank record does
+                        not hold the key yet, and the form plainly has the
+                        control for it. The page's own input is the proof,
+                        not the state of an empty object. */
+                     if (!(k in bi) && !document.querySelector(
+                           '[name="' + k + '"]')) { absent.push(k); continue; }
                      bi[k] = want[k];
                      set.push(k);
                    }
                  });
-                 return set; }""", dict(wanted)) or []
+                 return {set: set, absent: absent, had: had,
+                         why: ''}; }""", dict(wanted)) or {}
     except Exception as e:     # noqa: BLE001 -- no Angular, or mid-navigation
         log("    could not reach the view model (%s)" % type(e).__name__)
         return False
-    if not done:
-        log("    the view model has none of those fields -- nothing written")
+    done = done or {}
+    wrote = list(done.get("set") or [])
+    if not wrote:
+        log("    nothing written to the view model (%s). The record held: "
+            "%s; no control on the page for: %s"
+            % (done.get("why") or "reached it, wrote nothing",
+               ", ".join(str(x) for x in (done.get("had") or []))
+               or "(nothing readable)",
+               ", ".join(str(x) for x in (done.get("absent") or []))
+               or "(none)"))
         return False
     log("    put %s into the view model through Angular's own $apply"
-        % ", ".join(sorted(done)))
+        % ", ".join(sorted(wrote)))
     return True
 
 
@@ -2982,7 +3043,43 @@ def _describe_form(page) -> str:
                  let model = '(no scope)';
                  try {
                    const ng = window.angular;
-                   const sc = ng && ng.element(f).scope();
+                 /* THE SCOPE, ON A BUILD WITH DEBUG INFO OFF. Apex runs
+                    AngularJS the way production AngularJS ships it --
+                    $compileProvider.debugInfoEnabled(false) -- and on such a
+                    build angular.element(el).scope() returns UNDEFINED. That
+                    is the whole of "model[(no scope)]": not a missing
+                    framework, a switched-off convenience.
+                    The injector is still reachable (jqLite keeps it on the
+                    app root), so $rootScope is too, and the controller that
+                    owns the record is found by walking the scope tree for
+                    the one holding employeeBankInfo. */
+                 const findScope = (f) => {
+                   if (!ng) return null;
+                   let sc = null;
+                   try { sc = ng.element(f).scope() || null; } catch (e) { sc = null; }
+                   if (sc) return sc;
+                   let root = null;
+                   for (const el of [f, document.body, document.documentElement]) {
+                     try {
+                       const inj = ng.element(el).injector();
+                       if (inj) { root = inj.get('$rootScope'); break; }
+                     } catch (e) { /* try the next one */ }
+                   }
+                   if (!root) return null;
+                   const seen = [];
+                   const walk = (n, d) => {
+                     if (!n || d > 40) return;
+                     seen.push(n);
+                     walk(n.$$childHead, d + 1);
+                     walk(n.$$nextSibling, d + 1);
+                   };
+                   walk(root, 0);
+                   const owner = seen.find(n => n && n.vm
+                       && Object.prototype.hasOwnProperty.call(n.vm,
+                            'employeeBankInfo'));
+                   return owner || seen.find(n => n && n.vm) || root;
+                 };
+                   const sc = findScope(f);
                    const vm = sc && (sc.vm || sc.$parent && sc.$parent.vm);
                    const bi = vm && (vm.employeeBankInfo || vm.employee);
                    if (bi) {
