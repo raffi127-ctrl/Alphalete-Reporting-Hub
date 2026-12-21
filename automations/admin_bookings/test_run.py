@@ -38,6 +38,11 @@ class FirstRowsTest(unittest.TestCase):
         for leak in ("555-0100", "a@example.com"):
             self.assertNotIn(leak, flat)
 
+    def test_moved_on_means_showed(self):
+        self.assertEqual(run.show_up("2nd On Nov 25"), "yes")
+        self.assertEqual(run.show_up("First Day of Sales"), "yes")
+        self.assertEqual(run.show_up(""), "")
+
 
 if __name__ == "__main__":
     unittest.main()

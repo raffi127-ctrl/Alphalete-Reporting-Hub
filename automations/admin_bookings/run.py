@@ -55,12 +55,20 @@ def _sel(cell: str) -> str:
 
 
 def show_up(cell: str) -> str:
-    """'Yes No ; (x)1 ; ( )2' -> 'yes'; (x)2 -> 'no'; neither ticked -> ''."""
+    """'Yes No ; (x)1 ; ( )2' -> 'yes'; (x)2 -> 'no'; neither ticked -> ''.
+
+    Once someone is moved on, the radios are REPLACED by text -- '2nd On
+    Nov 25', 'First Day of Sales' (interviewer_retention.from_calendar) --
+    and those people showed. The first run (12/21) read them as blank:
+    382 of 389 blanks were 'Invite to next - Booked' with a Done By."""
     c = cell or ""
     if "(x)1" in c:
         return "yes"
     if "(x)2" in c:
         return "no"
+    low = c.strip().lower()
+    if low.startswith("2nd on") or "first day" in low:
+        return "yes"
     return ""
 
 
