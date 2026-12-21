@@ -688,6 +688,9 @@ RECIPIENTS: dict = {
         # (apply_adds, aditivo) y despues aca, para que seed_groups no lo
         # marque para SACAR — el caso de Juan Botero el 2026-08-28.
         "parkwchan19@gmail.com",
+        # BACK IN 2026-12-21 (Wayne por mail: "add Eli out of Little Rock"):
+        # Elijah Armstrong, mercado Little Rock. Habia salido el 2026-10-09.
+        "armstronge719@gmail.com",
     ],
     "starr": [
         "iraffi127@icloud.com",

@@ -162,12 +162,6 @@ INACTIVE_ICDS: dict[str, str] = {
     # stays in "ATT Fiber Owners". Rows stay for the history.
     "roberto luconi": "off Pat's captainship 2026-09-08 (two-week zero rule); "
                       "out of the Metrics view since 2026-09-19 (Eve)",
-    # Wayne's Team. New owner: 0.00% on 0-30 for 10/3-10/5, blank from 10/6
-    # on. 2026-10-09 the live Metrics view had him under no team at all (not
-    # Wayne's, not "Unassigned"). Eve 2026-10-09: off Wayne's captainship.
-    # Row stays for the history.
-    "elijah armstrong": "off Wayne's captainship (Eve 2026-10-09); out of "
-                        "the Metrics view since 2026-10-06",
     # Wayne's Team. Office 21873 (Meridian, AR) fell off the AT&T Fiber roster
     # 2026-11-21; zero rule 2026-12-08 (0 in WE 11.29 + 12.06, last sale WE
     # 11.22), Eve OK — off the ORG SB, Wayne's Captain Team group and the

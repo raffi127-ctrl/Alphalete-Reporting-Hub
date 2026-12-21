@@ -124,6 +124,7 @@ ICD_TIMEZONES: Dict[str, str] = {
     # are waiting on Office Access)
     "Christian Esposito": "America/New_York",            # Orlando, FL (split state; Orlando is Eastern)
     "Michael Murphy":   "America/New_York",              # Atlanta, GA
+    "Elijah Armstrong": "America/Chicago",               # Little Rock, AR (back in 2026-12-21)
     # raf (EXTRA_KNOCK_OWNERS, not on his board block). Ownerville access
     # granted 2026-09-14 evening; placed that night WITHOUT the address harvest
     # (Lucy 3's session was busy with the waves): 1,000+ of her Order Log sales
