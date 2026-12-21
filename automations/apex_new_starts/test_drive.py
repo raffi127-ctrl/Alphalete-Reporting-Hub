@@ -2637,3 +2637,54 @@ def test_every_run_reports_what_the_tax_controls_bind_to():
     fill = inspect.getsource(drive.fill_tax)
     assert "tax_bindings" in fill, (
         "the bindings are logged on every run, not only after a failure")
+
+
+def test_the_values_go_onto_the_elements_that_carry_the_ng_model():
+    """The 12/21 run proved window.angular is not on the tax page.
+
+    Every scope route returned from its first line with nothing. The way in
+    is each control's own ng-model attribute, so the writer has to match on
+    the model's tail -- the box we type into is the display half and its
+    bound partner is a different element.
+    """
+    body = inspect.getsource(drive._set_through_ng_model)
+    assert "ng-model" in body
+    assert "tail" in body
+    # by name, by model tail, and by the ...ID spelling Apex stores
+    assert "'id'" in body or "+ 'id'" in body or "/id$/" in body
+    # a select is set by its option's TEXT, so no ID is ever hardcoded
+    assert "o.text" in body
+    assert "selectedIndex" in body
+    # and an input through the native setter, or the digest discards it
+    assert "getOwnPropertyDescriptor" in body
+    assert "ssn|social" in body
+
+
+def test_the_taxed_in_state_uses_apex_s_own_button():
+    """StateToBeTaxedIn binds to vm.stateTaxedInFiller, not to the record.
+
+    The page carries a button whose ng-click copies the employee's own
+    state into it -- a real click on Apex's own control, which is the path
+    the page was built for.
+    """
+    body = inspect.getsource(drive._use_the_employees_state)
+    assert "use the employee" in body.lower()
+    assert "stateTaxedInFiller" in body
+    assert "b.click()" in body
+
+
+def test_the_bound_controls_are_set_before_the_first_save():
+    """Filling the model on the first pass, not after a Save posts nothing."""
+    body = inspect.getsource(drive.fill_tax)
+    assert "_set_through_ng_model" in body
+    assert "_use_the_employees_state" in body
+
+
+def test_the_bindings_report_names_the_shape_and_whether_angular_exists():
+    """Four runs were spent on a global that was never there.
+
+    The dump says so now, in one line, on every run.
+    """
+    body = inspect.getsource(drive.tax_bindings)
+    assert "typeof window.angular" in body
+    assert "options" in body

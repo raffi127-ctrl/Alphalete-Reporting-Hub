@@ -1960,6 +1960,8 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         # injector, because Apex ships AngularJS with debug info off and
         # element.scope() therefore returns undefined.
         tax_bindings(page, log=log)
+        _set_through_ng_model(page, model, log=log)
+        _use_the_employees_state(page, log=log)
         _set_through_kendo(page, model, log=log)
         _set_through_angular(page, model, log=log)
     return {"set": set_, "missed": miss, "absent": gaps, "model": model}
@@ -2765,7 +2767,12 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         # never called done on the strength of having written something.
         if model_values and _set_through_kendo(page, model_values, log=log):
             pass
-        if model_values and _set_through_angular(page, model_values, log=log):
+        bound = bool(model_values) and _set_through_ng_model(
+            page, model_values, log=log)
+        if bound:
+            _use_the_employees_state(page, log=log)
+        if bound or (model_values and _set_through_angular(
+                page, model_values, log=log)):
             try:
                 page.click("[data-ans-save]", timeout=8000)
                 page.wait_for_timeout(2000)
@@ -2896,6 +2903,173 @@ def _set_through_kendo(page, wanted: dict, log=print) -> bool:
         log("    not set through Kendo: %s" % ", ".join(got["missed"]))
     if got.get("set"):
         log("    set through Kendo's own API: %s" % ", ".join(got["set"]))
+        return True
+    return False
+
+
+def _set_through_ng_model(page, wanted: dict, log=print) -> bool:
+    """Set each value on the element that carries its ng-model.
+
+    THE WAY IN, now that the page has been read instead of guessed at.
+    Four runs reported "nothing written to the view model"; the 12/21 run
+    finally showed why -- `window.angular` IS NOT ON THIS PAGE. Every scope
+    route (element.scope(), the injector, $rootScope, $apply) returns from
+    its first line with nothing, and no amount of walking fixes a global
+    that does not exist.
+
+    What IS on the page is each control's ng-model attribute, which names
+    the exact property `vm.onSubmit()` reads:
+
+        MaritalStatus    -> vm.employeeBankInfo.MaritalStatusID
+        ClaimDependants  -> vm.employeeBankInfo.ClaimDependants
+        StateToBeTaxedIn -> vm.stateTaxedInFiller
+
+    So the values go onto those elements and ngModel's own listener carries
+    them into the model. Three things make that work where typing did not:
+
+      * the match is by ng-model TAIL as well as by name, because the box
+        we type into is the display half (`MaritalStatus_input`, reported
+        as "(no ng-model)") and its partner is the one that is bound.
+      * a <select> is set by its OPTION, picked on the option's text, so
+        "Head of household" becomes the ID Apex stores without anybody
+        hardcoding an ID.
+      * an <input> is set through the NATIVE value setter before the event
+        is dispatched. Assigning .value directly leaves Angular's own
+        cached $viewValue in place and the write is discarded on the next
+        digest -- the thing that makes a filled box read back empty.
+
+    Never touches, reads or returns anything matching ssn or social.
+    """
+    if not wanted:
+        return False
+    try:
+        done = page.evaluate(
+            """(want) => {
+                 const tail = (m) => String(m || '').split('.').pop();
+                 const all = [...document.querySelectorAll('input, select')];
+                 const findEl = (k) => {
+                   const key = k.toLowerCase();
+                   /* by name or id first */
+                   let el = all.find(e => (e.name || e.id || '').toLowerCase()
+                                            === key);
+                   if (el && (el.getAttribute('ng-model')
+                           || el.getAttribute('data-ng-model'))) return el;
+                   /* then by the TAIL of the ng-model, so ClaimDependants
+                      finds vm.employeeBankInfo.ClaimDependants and
+                      MaritalStatus finds ...MaritalStatusID */
+                   const bound = all.filter(e => e.getAttribute('ng-model')
+                                              || e.getAttribute('data-ng-model'));
+                   el = bound.find(e => tail(e.getAttribute('ng-model')
+                            || e.getAttribute('data-ng-model')).toLowerCase()
+                            === key);
+                   if (el) return el;
+                   el = bound.find(e => {
+                     const t = tail(e.getAttribute('ng-model')
+                            || e.getAttribute('data-ng-model')).toLowerCase();
+                     return t === key + 'id' || t.replace(/id$/, '') === key;
+                   });
+                   if (el) return el;
+                   /* last, the element whose own name is the display half's
+                      partner: MaritalStatus_input -> MaritalStatus */
+                   return bound.find(e => (e.name || e.id || '').toLowerCase()
+                                            === key.replace(/_input$/, ''));
+                 };
+                 const fire = (el, names) => {
+                   for (const n of names)
+                     el.dispatchEvent(new Event(n, {bubbles: true}));
+                 };
+                 const set = [], missed = [], shapes = [];
+                 for (const k of Object.keys(want)) {
+                   if (/ssn|social/i.test(k)) continue;
+                   const el = findEl(k);
+                   if (!el) { missed.push(k + ':no bound control'); continue; }
+                   const model = el.getAttribute('ng-model')
+                              || el.getAttribute('data-ng-model') || '';
+                   const want_s = String(want[k]).trim();
+                   shapes.push(k + ' = <' + el.tagName.toLowerCase()
+                     + (el.type ? ' ' + el.type : '')
+                     + (el.tagName === 'SELECT'
+                        ? ' ' + el.options.length + ' options' : '')
+                     + '> ' + model);
+                   if (el.tagName === 'SELECT') {
+                     const opt = [...el.options].find(o =>
+                       (o.text || '').trim().toLowerCase()
+                         === want_s.toLowerCase())
+                       || [...el.options].find(o =>
+                       (o.text || '').trim().toLowerCase()
+                         .startsWith(want_s.toLowerCase()));
+                     if (!opt) {
+                       missed.push(k + ':no option "' + want_s + '"');
+                       continue;
+                     }
+                     el.value = opt.value;
+                     el.selectedIndex = opt.index;
+                     fire(el, ['input', 'change']);
+                     set.push(k + '=' + (opt.text || '').trim());
+                     continue;
+                   }
+                   /* NATIVE SETTER, then the event. Assigning .value on its
+                      own leaves ngModel's cached $viewValue untouched and
+                      the next digest paints the old one back. */
+                   const proto = el instanceof HTMLTextAreaElement
+                     ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                   const d = Object.getOwnPropertyDescriptor(proto, 'value');
+                   if (d && d.set) { d.set.call(el, want_s); }
+                   else { el.value = want_s; }
+                   fire(el, ['input', 'change', 'blur']);
+                   set.push(k);
+                 }
+                 return {set: set, missed: missed, shapes: shapes,
+                         angular: typeof window.angular}; }""",
+            dict(wanted)) or {}
+    except Exception as e:     # noqa: BLE001 -- mid-navigation
+        log("    could not set the bound controls (%s)" % type(e).__name__)
+        return False
+    done = done if isinstance(done, dict) else {}
+    for sh in (done.get("shapes") or []):
+        log("      %s" % sh)
+    missed = list(done.get("missed") or [])
+    if missed:
+        log("    not set on its bound control: %s" % ", ".join(
+            str(m) for m in missed))
+    wrote = list(done.get("set") or [])
+    if not wrote:
+        log("    nothing set on a bound control (window.angular is %s)"
+            % (done.get("angular") or "undefined"))
+        return False
+    log("    set on the page's own bound controls: %s" % ", ".join(
+        str(w) for w in wrote))
+    return True
+
+
+def _use_the_employees_state(page, log=print) -> bool:
+    """Click Apex's own "Use the employee's ..." button for the tax state.
+
+    StateToBeTaxedIn binds to `vm.stateTaxedInFiller`, not to the record,
+    and the page carries a button whose ng-click copies the employee's own
+    state into it. A real click on Apex's own control beats writing the
+    property: it is the path the page was built for, and the profile tab
+    has already saved the state it copies from.
+    """
+    try:
+        hit = page.evaluate(
+            """() => {
+                 const b = [...document.querySelectorAll(
+                     'a, button, input[type=button]')].find(e => {
+                   const t = (e.innerText || e.value || '').trim();
+                   const c = e.getAttribute('ng-click') || '';
+                   return /use the employee/i.test(t)
+                       || /stateTaxedInFiller\\s*=/.test(c);
+                 });
+                 if (!b) return '';
+                 b.click();
+                 return (b.innerText || b.value || 'the button').trim()
+                          .slice(0, 60); }""")
+    except Exception:          # noqa: BLE001
+        return False
+    if hit:
+        page.wait_for_timeout(600)
+        log("    clicked Apex's own %r to fill the taxed-in state" % hit)
         return True
     return False
 
@@ -3070,15 +3244,20 @@ def tax_bindings(page, log=print) -> dict:
     try:
         got = page.evaluate(
             r"""() => {
-                 const out = [];
+                 const out = ['window.angular is ' + typeof window.angular];
                  for (const e of document.querySelectorAll('input, select')) {
                    const nm = e.name || e.id || '';
                    if (!nm || /ssn|social/i.test(nm)) continue;
                    const m = e.getAttribute('ng-model')
                           || e.getAttribute('data-ng-model') || '';
-                   out.push(nm + (m ? ' -> ' + m : ' -> (no ng-model)'));
+                   const shape = e.tagName.toLowerCase()
+                     + (e.tagName === 'SELECT'
+                        ? '[' + e.options.length + ' options]'
+                        : e.type ? '[' + e.type + ']' : '');
+                   out.push(nm + ' (' + shape + ')'
+                     + (m ? ' -> ' + m : ' -> (no ng-model)'));
                  }
-                 return out.slice(0, 24); }""")
+                 return out.slice(0, 26); }""")
     except Exception:      # noqa: BLE001 -- mid-navigation
         return {}
     if got:
