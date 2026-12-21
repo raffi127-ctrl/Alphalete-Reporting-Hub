@@ -530,7 +530,9 @@ def plan(values, formulas, raw, monday: dt.date,
         not_added += todo
     elif adds:
         not_added += adds
-    off_keys = {_norm(base_name(n)) for n in off_board}
+    # T'd / F'd on the board this Sunday: they left, they aren't "missing"
+    # (WE 12.27 listed Melvin + Ismael, both T on Sunday)
+    off_keys = {_norm(base_name(n)) for n in off_board + terminated}
     missing = [n for n in ns_names if _norm(base_name(n)) not in on_board
                and _norm(base_name(n)) not in ns_term
                and _norm(base_name(n)) not in off_keys
@@ -754,12 +756,14 @@ def _renumber(ws, first: int, last: int, col: int = 2) -> None:
     """The '#' column, just left of the names, counts down the rows (=B4+1); a
     deleted row leaves its neighbour with =#REF!+1. Put the chain back on those.
     Raf's board has '#' in B, the Fiber template (Cy's) in A -- 12/7 Cy's WE
-    12.13 kept four =#REF!+1 because only B was looked at."""
+    12.13 kept four =#REF!+1 because only B was looked at. The first row is a
+    typed 1: when IT is the one deleted, the new first row's =#REF!+1 goes
+    back to 1 (WE 12.27: Zyon's row 4 went, the whole column read #REF!)."""
     L = K.col_letter(col)
     got = ws.get(range_name="%s%d:%s%d" % (L, first, L, last), value_render_option="FORMULA")
-    fix = [{"range": "%s%d" % (L, r), "values": [["=%s%d+1" % (L, r - 1)]]}
+    fix = [{"range": "%s%d" % (L, r), "values": [[1 if r == first else "=%s%d+1" % (L, r - 1)]]}
            for r, row in zip(range(first, last + 1), got + [[]] * (last - first + 1))
-           if r > first and "#REF!" in str(row[0] if row else "")]
+           if "#REF!" in str(row[0] if row else "")]
     if fix:
         ws.batch_update(fix, value_input_option="USER_ENTERED")
 

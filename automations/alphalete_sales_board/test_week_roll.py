@@ -665,5 +665,28 @@ class TestOwnerSideTabs(unittest.TestCase):
             self.assertEqual(W.side_formula(f, "Sales Board WE 12.20", 123), f)
 
 
+class RenumberFirstRowTest(unittest.TestCase):
+    """WE 12.27: row 4 (the typed 1) was deleted, B4 read =#REF!+1 and the
+    whole '#' column went #REF!. The first row goes back to 1."""
+
+    def test_deleted_first_row_gets_its_one_back(self):
+        from automations.alphalete_sales_board import week_roll as W
+
+        class _WS:
+            def __init__(self):
+                self.sent = None
+
+            def get(self, range_name, value_render_option):
+                return [["=#REF!+1"], ["=B4+1"], ["=#REF!+1"]]
+
+            def batch_update(self, fix, value_input_option):
+                self.sent = fix
+
+        ws = _WS()
+        W._renumber(ws, 4, 6)
+        self.assertEqual(ws.sent, [{"range": "B4", "values": [[1]]},
+                                   {"range": "B6", "values": [["=B5+1"]]}])
+
+
 if __name__ == "__main__":
     unittest.main()
