@@ -51,7 +51,8 @@ OFFICE_PINS: Dict[str, str] = {
 PREFERRED_OFFICES: Dict[str, str] = {
     # Coel Reif moved from Tally (23171) to Southpeak Management Group on
     # 2026-12-14; Tally reads 0 knocks since. Eve requested access to 24066
-    # on 2026-12-21 ("Request Sent").
+    # on 2026-12-21 ("Request Sent"); Coel approved it the same day.
+    # Stays here (not OFFICE_PINS) while Tally 23171 is still listed.
     "Coel Reif": "24066",
 }
 
