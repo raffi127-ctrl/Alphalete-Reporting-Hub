@@ -20295,6 +20295,27 @@
    "timeout_minutes": 40,
    "verify": null
   },
+  "admin_bookings": {
+   "on_scheduler": false,
+   "hand_run_only": true,
+   "machine": "Lucy 2",
+   "_note": "MANUAL (Carlos 2026-12-21): first rounds by who booked them (AI Messaging is its own admin) and how far ahead -- booked for the same day / one day out, and who showed. Reads the Calendar day view (p=102) one day at a time; its Booked by cell carries the admin and the booking time. Writes ONLY Lucy 2's own queue workbook, tab 'Admin Bookings <office>' (interview day, slot, booked by, show up, job board, follow up status, done by -- no applicant names, phones or emails). READ-ONLY on AppStream. Args: --office 11580 --from YYYY-MM-DD --through YYYY-MM-DD [--dry-run].",
+   "display_name": "First rounds by admin and booking lead time (calendar read)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.admin_bookings.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "timeout_minutes": 45,
+   "verify": null
+  },
   "install_ad_ranking_agent": {
    "on_scheduler": false,
    "_note": "Installer for com.alphalete.ad-ranking on Lucy 2: deploy/ad_ranking.sh -> automations.ad_ranking.run --drop daily 5:00 (retries 5:30/6:00/6:15), Carlos's ad ranking page into the Morning Reports PDF for A Players only (Carlos 2026-12-18). `lucy rerun install_ad_ranking_agent` after `lucy update`; `... --remove` to stop it.",
