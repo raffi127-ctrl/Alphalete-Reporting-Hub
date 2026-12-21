@@ -914,8 +914,29 @@ def drive_crosstab_dialog(page, view_url: str, crosstab_sheet: str,
             pass
         page.wait_for_timeout(500)
 
+    def _wait_for_loading_glass(limit_ms: int = 180_000) -> None:
+        """Tableau's "loading" overlay (vizclient-progress-dialog-Dialog-Glass)
+        sits over the whole viz while a query runs and swallows every click —
+        the fixed 25s hydration wait above isn't always enough. 2026-12-21:
+        Sabrina's B2B Order Log query ran long, the overlay outlived both 30s
+        click retries on all 3 runs, and vantura_churn died for every office.
+        Wait for it to go away; no-op when it isn't there."""
+        glass = viz.locator('[data-tb-test-id="vizclient-progress-dialog-Dialog-Glass"]')
+        try:
+            if glass.count() == 0:
+                return
+        except Exception:
+            return
+        if verbose:
+            print("  … Tableau still loading — waiting for it to finish", flush=True)
+        try:
+            glass.first.wait_for(state="hidden", timeout=limit_ms)
+        except Exception:
+            pass   # still up after the limit: the click below reports it as before
+
     if verbose:
         print(f"Download → Crosstab → {crosstab_sheet!r} → CSV…", flush=True)
+    _wait_for_loading_glass()
     _clear_error_toast()
     dl_btn.click()
     page.wait_for_timeout(1800)
