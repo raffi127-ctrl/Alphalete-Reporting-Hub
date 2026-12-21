@@ -200,5 +200,42 @@ class TestApply(unittest.TestCase):
         self.assertTrue(notes and "NOT added" in notes[0])
 
 
+
+
+class ElPasoBoxTest(unittest.TestCase):
+    """Eve 2026-12-21: WE 12.20's El Paso 1st weeks never went up -- only the
+    New Starts/Raf box was read."""
+
+    def test_reads_el_paso_box(self):
+        from automations.alphalete_sales_board import first_weeks as FW
+        w = 12
+        def row(*cells):
+            r = [""] * w
+            for i, v in cells:
+                r[i] = v
+            return r
+        grid = [row() for _ in range(5)] + [
+            row((2, "New Starts - El Paso")),
+            row((2, "Classroom"), (3, "Trainers"), (4, "Location"), (5, "Team"),
+                (6, "Monday"), (7, "Tuesday")),
+            row((6, "Roll Call"), (7, "Roll Call")),
+            row(),
+            row((2, "Abraham Vega"), (3, "Algemar Kennel"), (4, "El Paso"),
+                (5, "Se7en Sins"), (6, "Here")),
+            row((2, "Aaron Chan"), (3, "Sage Ortiz"), (6, "Here"), (7, "Terminated")),
+            row(),
+            row((2, "Leadership Promotions from this week")),
+        ]
+        got = FW.read_el_paso(grid, "Sales Board WE 12.20", dt.date(2026, 12, 21))
+        self.assertEqual([c.name for c in got], ["Abraham Vega", "Aaron Chan"])
+        self.assertEqual((got[0].trainer, got[0].location, got[0].team, got[0].row),
+                         ("Algemar Kennel", "El Paso", "Se7en Sins", 10))
+        self.assertTrue(got[1].terminated)
+
+    def test_no_box_is_empty(self):
+        from automations.alphalete_sales_board import first_weeks as FW
+        self.assertEqual(FW.read_el_paso([["", "", "x"]], "Sales Board WE 12.20"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
