@@ -7135,6 +7135,29 @@
    "timeout_minutes": 10,
    "machine": "Lucy 2"
   },
+  "lucy_send_file": {
+   "hand_run_only": true,
+   "close_on": "exit_zero",
+   "_close_on_note": "Posts one file and clears the drop tab; exits non-zero if the tab is empty or Slack refuses.",
+   "on_scheduler": false,
+   "_off_scheduler_note": "Carlos 2026-12-21: 'send the PDF and you should send from you not from me'. A file built on another machine goes into the 'file drop' tab (automations.shared.lucy_send_file.drop) and `lucy rerun lucy_send_file --to <slack ids>` posts it as Lucy, then clears the tab.",
+   "display_name": "Lucy sends a file (from the file-drop tab) to people on Slack",
+   "source_type": "api",
+   "data_sources": [],
+   "command": [
+    "automations.shared.lucy_send_file"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10,
+   "machine": "Lucy 2"
+  },
   "install_rc_watch_agent": {
    "on_scheduler": false,
    "_off_scheduler_note": "Install/refresh com.alphalete.rc-watch on LUCY 2 (hourly rc_watch while Taylor is away, Carlos 2026-12-20). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",
