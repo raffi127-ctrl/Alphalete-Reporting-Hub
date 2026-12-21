@@ -2618,3 +2618,22 @@ def test_the_model_is_filled_before_the_first_save():
     fill = inspect.getsource(drive.fill_tax)
     assert "_set_through_angular" in fill, (
         "the first Save should already have a filled view model")
+
+
+def test_the_writer_uses_the_path_the_page_names():
+    """Guessing the object was the mistake. An input's ng-model is a plain
+    HTML attribute -- it survives debugInfoEnabled(false), needs no scope and
+    no jQuery, and it names the exact property vm.onSubmit() reads. The
+    writer sets THAT path."""
+    src = inspect.getsource(drive._set_through_angular)
+    assert "getAttribute('ng-model')" in src
+    assert "setPath" in src, "the dotted path the page names is what gets set"
+    assert "paths[k]" in src, "the page's own binding comes before any guess"
+
+
+def test_every_run_reports_what_the_tax_controls_bind_to():
+    src = inspect.getsource(drive.tax_bindings)
+    assert "ng-model" in src and "ssn|social" in src
+    fill = inspect.getsource(drive.fill_tax)
+    assert "tax_bindings" in fill, (
+        "the bindings are logged on every run, not only after a failure")

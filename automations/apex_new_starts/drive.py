@@ -1959,6 +1959,7 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         # second one is what does the work -- reaching the scope through the
         # injector, because Apex ships AngularJS with debug info off and
         # element.scope() therefore returns undefined.
+        tax_bindings(page, log=log)
         _set_through_kendo(page, model, log=log)
         _set_through_angular(page, model, log=log)
     return {"set": set_, "missed": miss, "absent": gaps, "model": model}
@@ -2963,14 +2964,50 @@ def _set_through_angular(page, wanted: dict, log=print) -> bool:
                  };
                  const sc = findScope(f);
                  const vm = sc && (sc.vm || (sc.$parent && sc.$parent.vm));
+                 /* THE PAGE SAYS WHERE EACH VALUE GOES. Guessing the
+                    object was the mistake: the writer looked for
+                    vm.employeeBankInfo, and if the tax fields bind to some
+                    other object -- vm.employeeTaxInfo, vm.taxInfo, anything
+                    -- it wrote nothing and said the model had none of those
+                    fields. An input's ng-model is a plain HTML attribute, so
+                    it survives debugInfoEnabled(false) and names the exact
+                    path Save reads. Set THAT, not a guess. */
+                 const paths = {};
+                 for (const k of Object.keys(want)) {
+                   if (/ssn|social/i.test(k)) continue;
+                   const el = [...document.querySelectorAll('input, select')]
+                     .find(e => (e.name || e.id || '').toLowerCase()
+                                  === k.toLowerCase());
+                   const m = el && (el.getAttribute('ng-model')
+                                 || el.getAttribute('data-ng-model'));
+                   if (m) paths[k] = m;
+                 }
                  const bi = vm && (vm.employeeBankInfo || vm.employee);
-                 if (!bi) return {set: [], absent: [], had: [],
+                 if (!bi && !Object.keys(paths).length)
+                   return {set: [], absent: [], had: [], paths: paths,
                    why: (!sc ? 'no scope, even through the injector'
                          : !vm ? 'a scope, but no vm on it'
                          : 'a vm, but no employeeBankInfo or employee')};
                  const set = [], absent = [];
-                 const had = Object.keys(bi).filter(
-                   k => !/ssn|social/i.test(k)).slice(0, 18);
+                 const had = bi ? Object.keys(bi).filter(
+                   k => !/ssn|social/i.test(k)).slice(0, 18) : [];
+                 /* Walk a dotted path from the scope and set its last part.
+                    `vm.employeeTaxInfo.MaritalStatus` on a scope whose vm
+                    has no employeeTaxInfo yet gets the object made, because
+                    a blank record is exactly the case being filled. */
+                 const setPath = (expr, val) => {
+                   const parts = String(expr).split('.');
+                   let node = sc;
+                   for (let i = 0; i < parts.length - 1; i++) {
+                     const key = parts[i];
+                     if (node[key] === null || node[key] === undefined)
+                       node[key] = {};
+                     node = node[key];
+                     if (typeof node !== 'object') return false;
+                   }
+                   node[parts[parts.length - 1]] = val;
+                   return true;
+                 };
                  sc.$apply(() => {
                    for (const k of Object.keys(want)) {
                      if (/ssn|social/i.test(k)) continue;
@@ -2978,6 +3015,18 @@ def _set_through_angular(page, wanted: dict, log=print) -> bool:
                         not hold the key yet, and the form plainly has the
                         control for it. The page's own input is the proof,
                         not the state of an empty object. */
+                     /* The page's own ng-model first -- it names the
+                        exact property Save reads. */
+                     if (paths[k]) {
+                       if (setPath(paths[k], want[k])) { set.push(k); }
+                       else { absent.push(k + ':path-blocked'); }
+                       continue;
+                     }
+                     /* NEVER INVENT A FIELD -- but a blank record does
+                        not hold the key yet, and the form plainly has the
+                        control for it. The page's own input is the proof,
+                        not the state of an empty object. */
+                     if (!bi) { absent.push(k + ':no-record'); continue; }
                      if (!(k in bi) && !document.querySelector(
                            '[name="' + k + '"]')) { absent.push(k); continue; }
                      bi[k] = want[k];
@@ -2985,7 +3034,7 @@ def _set_through_angular(page, wanted: dict, log=print) -> bool:
                    }
                  });
                  return {set: set, absent: absent, had: had,
-                         why: ''}; }""", dict(wanted)) or {}
+                         paths: paths, why: ''}; }""", dict(wanted)) or {}
     except Exception as e:     # noqa: BLE001 -- no Angular, or mid-navigation
         log("    could not reach the view model (%s)" % type(e).__name__)
         return False
@@ -3000,9 +3049,41 @@ def _set_through_angular(page, wanted: dict, log=print) -> bool:
                ", ".join(str(x) for x in (done.get("absent") or []))
                or "(none)"))
         return False
+    paths = done.get("paths") or {}
+    if paths:
+        log("    the page binds these to: %s"
+            % ", ".join("%s -> %s" % (k, v) for k, v in sorted(paths.items())))
     log("    put %s into the view model through Angular's own $apply"
         % ", ".join(sorted(wrote)))
     return True
+
+
+def tax_bindings(page, log=print) -> dict:
+    """What each tax control is bound to, read straight off the page.
+
+    An ng-model is a plain HTML attribute: it survives
+    debugInfoEnabled(false), needs no scope, no jQuery and no guessing, and
+    it names the exact property `vm.onSubmit()` reads. Logged on every run,
+    whether or not anything failed, so the next failure never has to be
+    guessed at again.
+    """
+    try:
+        got = page.evaluate(
+            r"""() => {
+                 const out = [];
+                 for (const e of document.querySelectorAll('input, select')) {
+                   const nm = e.name || e.id || '';
+                   if (!nm || /ssn|social/i.test(nm)) continue;
+                   const m = e.getAttribute('ng-model')
+                          || e.getAttribute('data-ng-model') || '';
+                   out.push(nm + (m ? ' -> ' + m : ' -> (no ng-model)'));
+                 }
+                 return out.slice(0, 24); }""")
+    except Exception:      # noqa: BLE001 -- mid-navigation
+        return {}
+    if got:
+        log("    this tab's controls bind to: %s" % "; ".join(got))
+    return {"bindings": list(got or [])}
 
 
 def _describe_form(page) -> str:
