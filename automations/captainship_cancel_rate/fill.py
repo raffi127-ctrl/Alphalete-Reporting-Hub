@@ -292,7 +292,13 @@ def insert_missing_reps(ws, sections: dict, data: dict, *,
         for s in sections.values():
             if s["header_row"] > req["_anchor"]:
                 s["header_row"] += delta
-                s["avg_row"] += delta
+                # Cancel Rate calls it avg_row; Activation Rate and ABP (which
+                # reuse this function) call it office_avg_row. Shifting only
+                # avg_row raised KeyError on those tabs whenever a rep was
+                # added to the TOP box (Aiye Afariogun, Wayne, 2026-12-21).
+                for k in ("avg_row", "office_avg_row"):
+                    if k in s:
+                        s[k] += delta
                 s["rep_header_row"] += delta
                 s["rep_rows"] = {n: (r + delta if r > req["_anchor"] else r)
                                  for n, r in s["rep_rows"].items()}
