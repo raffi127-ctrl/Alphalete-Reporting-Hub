@@ -381,5 +381,46 @@ class OfficeSheetsTest(unittest.TestCase):
         got = self.O.replies_by_owner(rows)
         self.assertEqual(got, {"Sahil Multani": {"+19192223333": ["Text reply 12/17: too pricey"]}})
 
+
+class TestBadNumber(unittest.TestCase):
+    """2026-12-20: +13228640455 (area code 322 doesn't exist) failed the run
+    every time — a bad number is order data, not a failed run, and never retried."""
+    ERR = {"errorCode": "InvalidParameter",
+           "message": "Parameter [to.phoneNumber] value has invalid value: "
+                      "PstnPhoneNumber{original='+13228640455', countryCode='1'}"}
+
+    def test_recognised(self):
+        from automations.cancel_feedback import ringcentral as rc
+        self.assertTrue(rc.is_bad_number(self.ERR))
+
+    def test_other_errors_still_fail(self):
+        from automations.cancel_feedback import ringcentral as rc
+        self.assertFalse(rc.is_bad_number(None))
+        self.assertFalse(rc.is_bad_number({"errorCode": "CMN-401", "message": "token"}))
+        self.assertFalse(rc.is_bad_number({"errorCode": "InvalidParameter",
+                                           "message": "Parameter [from.phoneNumber] bad"}))
+
+    def test_run_stays_green_and_logs_bad_number(self):
+        from unittest import mock
+        from automations.cancel_feedback import run as R
+        from automations.cancel_feedback import ringcentral as rc
+        cust = {"phone": "+13228640455", "first": "Ana", "customer_name": "Ana X",
+                "kind": "cancel", "reason": "", "rep": "Rep A", "owner": "O"}
+        logged = []
+        with mock.patch.object(R.source, "gather", return_value=[cust]), \
+             mock.patch.object(R.flog, "already_texted_phones", return_value=set()), \
+             mock.patch.object(R.flog, "opted_out_phones", return_value=set()), \
+             mock.patch.object(R.flog, "record_outreach",
+                               side_effect=lambda e, log=None: logged.extend(e)), \
+             mock.patch.object(R, "_within_quiet_hours", return_value=True), \
+             mock.patch.object(R.C, "rc_creds", return_value={"send_from": "+1"}), \
+             mock.patch.object(rc, "get_access_token", return_value="t"), \
+             mock.patch.object(rc, "send", return_value=(False, None, self.ERR)), \
+             mock.patch.object(R.time, "sleep"):
+            code = R.run("test", dry_run=False, log=lambda *a: None)
+        self.assertEqual(code, 0)
+        self.assertEqual(logged[0]["status"], "bad number")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -103,14 +103,20 @@ def run(scope: str = "test", day: Optional[dt.date] = None, *,
                     % (c["phone"], c["customer_name"], c["kind"],
                        (" · " + c["reason"]) if c["reason"] else "", msg))
                 continue
-            ok, mid, _ = rc.send(token, creds["send_from"], c["phone"], msg, log=log)
+            ok, mid, err = rc.send(token, creds["send_from"], c["phone"], msg, log=log)
+            # A number RingCentral says doesn't exist is bad order data, not a
+            # failed run: log it as "bad number" (not "failed", so it is never
+            # retried) and keep the run green.
+            bad = (not ok) and rc.is_bad_number(err)
+            status = "sent" if ok else ("bad number" if bad else "failed")
             sent += 1 if ok else 0
-            failed += 0 if ok else 1
+            failed += 1 if status == "failed" else 0
             entries.append({"texted_at": now_iso, "customer": c["customer_name"],
                             "phone": c["phone"], "kind": c["kind"], "reason": c["reason"],
                             "rep": c["rep"], "owner": c["owner"],
-                            "status": "sent" if ok else "failed", "message_id": mid or ""})
-            log("  %s -> %s  %s" % ("sent" if ok else "FAILED", c["phone"], c["customer_name"]))
+                            "status": status, "message_id": mid or ""})
+            log("  %s -> %s  %s" % ({"sent": "sent", "bad number": "BAD NUMBER (skipped for good)",
+                                      "failed": "FAILED"}[status], c["phone"], c["customer_name"]))
             time.sleep(1.2)   # gentle spacing: stay under the SMS send rate limit
     finally:
         # Log whatever actually went out, even if the loop raised partway.

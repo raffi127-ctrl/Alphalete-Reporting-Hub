@@ -65,6 +65,19 @@ def send(token: str, send_from: str, to: str, text: str,
     return False, None, err
 
 
+def is_bad_number(err: Optional[dict]) -> bool:
+    """RingCentral refused the RECIPIENT number itself (HTTP 400 InvalidParameter
+    on to.phoneNumber) — e.g. a rep typed area code 322, which doesn't exist.
+    That's bad data on the order, not a broken run: retrying can never work
+    (2026-12-20: +13228640455 failed the job every run)."""
+    if not isinstance(err, dict):
+        return False
+    if err.get("errorCode") != "InvalidParameter":
+        return False
+    blob = str(err.get("message", "")) + str(err.get("errors", ""))
+    return "to.phoneNumber" in blob or "to[0].phoneNumber" in blob
+
+
 def send_sms(creds: Dict[str, str], to: str, text: str,
              *, log=print) -> Tuple[bool, Optional[str], Optional[dict]]:
     """Convenience one-shot (fetches its own token). For bulk sends use
