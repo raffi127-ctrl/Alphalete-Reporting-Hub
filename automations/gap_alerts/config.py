@@ -177,6 +177,18 @@ RAF = {
     # falls back to `group` at the tick cadence, which would have kept
     # texting the Knocking Chat every 15 minutes from here.
     "enabled": False,
+    # STAND-IN FOR HIS OWN COMPUTER (Megan 2026-12-21). His MacBook stopped
+    # checking in at 10:59 AM, a restart did not bring it back, nobody was at
+    # it, and an office computer cannot be reached from here. While it is
+    # dark (alphalete_sales_board.eco_cover.dark) Lucy 1 posts his board to
+    # these two Slack rooms, exactly where his own computer posts it; the
+    # moment his computer hands anything over again, this stops. See
+    # enabled(). SLACK ONLY ON PURPOSE: no text group, no under-125 text, no
+    # leader tags -- a stand-in posts the board and nothing else.
+    "cover_destinations": [
+        {"kind": "slack", "channel_id": SLACK_HOURLY_CHANNEL, "cadence_min": 30, "thread_daily": True},
+        {"kind": "slack", "channel_id": "C068PH3RFSM", "name": "#alphalete-sales", "cadence_min": 30},
+    ],
     # "destinations": [
     #     {"kind": "imessage", "name": "Knocking Chat A-Players", "cadence_min": 30},
     #     {"kind": "slack", "channel_id": SLACK_HOURLY_CHANNEL, "cadence_min": 30, "thread_daily": True},
@@ -700,12 +712,49 @@ def for_this_machine(offices: List[Dict]) -> List[Dict]:
             if (o.get("machine") or "Lucy 1").strip() == here]
 
 
-def enabled() -> List[Dict]:
+# THE STAND-IN SWITCH. False = wired but posting nothing by itself: a hand run
+# naming the office (--only rafael) still builds it, which is how the board is
+# previewed before this goes live. True = Lucy 1 posts for an office whose own
+# computer is dark, and only while it is.
+ECO_COVER_LIVE = False
+_ECO_DARK: Dict[str, bool] = {}          # one answer per process (one tick)
+
+
+def _eco_dark() -> bool:
+    if "v" not in _ECO_DARK:
+        try:
+            from automations.alphalete_sales_board import eco_cover
+            _ECO_DARK["v"] = bool(eco_cover.dark_cached(log=lambda *_a: None))
+        except Exception:  # noqa: BLE001 -- unknown is "his computer is fine"
+            _ECO_DARK["v"] = False
+    return _ECO_DARK["v"]
+
+
+def covering(only: str = "") -> List[Dict]:
+    """Offices this machine is standing in for right now (see RAF's
+    `cover_destinations`). Each comes back as a COPY that is switched on with
+    the stand-in rooms and nothing else, so the real row -- and everything
+    else that reads it -- still says his board is off here."""
+    named = {k.strip().lower() for k in (only or "").split(",") if k.strip()}
+    out = []
+    for o in OFFICES:
+        if o.get("enabled", True) or not o.get("cover_destinations"):
+            continue
+        if o["key"] in named or (ECO_COVER_LIVE and _eco_dark()):
+            c = dict(o, enabled=True, leader_tags=False,
+                     destinations=[dict(d) for d in o["cover_destinations"]])
+            c.pop("floor_text", None)
+            out.append(c)
+    return out
+
+
+def enabled(only: str = "") -> List[Dict]:
     """The offices that actually run. A row with enabled=False is WIRED but
     switched off — Jay's two are waiting on Office Access, and a live row we
     cannot impersonate would fail every tick and open incidents instead of
-    posting."""
-    return for_this_machine([o for o in OFFICES if o.get("enabled", True)])
+    posting. Plus any office this machine is standing in for (covering)."""
+    return for_this_machine(covering(only)
+                            + [o for o in OFFICES if o.get("enabled", True)])
 
 
 def office(key: str) -> Optional[Dict]:

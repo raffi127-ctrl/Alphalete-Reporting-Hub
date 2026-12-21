@@ -22,6 +22,9 @@ catch-up post may repeat lines this sweep already posted. Once, not ongoing.
 from __future__ import annotations
 
 import datetime as dt
+import json
+import time
+from pathlib import Path
 from typing import Optional
 
 ECO_OFFICE = "raf"                 # his key on the 'ICD Relay' tab
@@ -70,3 +73,27 @@ def dark(now: Optional[dt.datetime] = None, log=print) -> bool:
         log("eco cover: Raf's own computer last checked in %s -- this sweep "
             "announces for it" % (last.strftime("%H:%M") if last else "never today"))
     return is_dark
+
+
+# FOR A JOB THAT ASKS EVERY MINUTE (the knocks board stand-in, gap_alerts):
+# one sheet read every few minutes instead of one a tick. The sales sweep asks
+# dark() directly -- it only asks when it has a line to say.
+CACHE = Path.home() / ".config" / "recruiting-report" / "eco_cover_dark.json"
+CACHE_TTL_S = 180
+
+
+def dark_cached(now: Optional[dt.datetime] = None, log=print) -> bool:
+    try:
+        got = json.loads(CACHE.read_text(encoding="utf-8"))
+        if 0 <= time.time() - float(got["at"]) < CACHE_TTL_S:
+            return bool(got["dark"])
+    except Exception:  # noqa: BLE001 -- no cache yet, or an unreadable one
+        pass
+    answer = dark(now, log=log)
+    try:
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        CACHE.write_text(json.dumps({"at": time.time(), "dark": answer}),
+                         encoding="utf-8")
+    except Exception:  # noqa: BLE001 -- a cache that cannot be written is a read next time
+        pass
+    return answer

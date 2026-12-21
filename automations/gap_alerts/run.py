@@ -1880,7 +1880,7 @@ def tick(day: dt.date, *, send: bool, only: str = "",
     impersonation exit). Two sessions on one profile is the launch race that
     has cost other reports an office.
     """
-    offices = [o for o in C.enabled()
+    offices = [o for o in C.enabled(only)
                if not only or o["key"] in {k.strip().lower()
                                            for k in only.split(",")}]
     if not offices:
