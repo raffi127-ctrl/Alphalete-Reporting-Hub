@@ -2688,3 +2688,19 @@ def test_the_bindings_report_names_the_shape_and_whether_angular_exists():
     body = inspect.getsource(drive.tax_bindings)
     assert "typeof window.angular" in body
     assert "options" in body
+
+
+def test_the_create_form_sets_its_bound_controls_before_save():
+    """Save stays grey for the same reason the tax tab would not save.
+
+    Apex named FirstName among the boxes it would not accept -- a plain
+    text box that had typed cleanly a moment before. ng-invalid on a typed
+    box is a value that never reached the model, and on this form the
+    model is what enables Save.
+    """
+    body = inspect.getsource(drive.create_person)
+    assert "_set_through_ng_model" in body
+    assert "tax_bindings" in body
+    # by the ng-model TAIL, because the ...ID_97 suffix is per-render
+    assert "PayFrequencyID" in body
+    assert "_97" not in body.split("model = {}")[1].split("return")[0]

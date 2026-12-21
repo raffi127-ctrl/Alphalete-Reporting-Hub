@@ -4510,6 +4510,31 @@ def create_person(page, values, log=print) -> dict:
     log("    filled: %s" % ", ".join(set_))
     if miss:
         log("    DID NOT TAKE: %s" % ", ".join(miss))
+    # AND THE SAME DISEASE AS THE TAX TAB, which is why Save stays grey.
+    # Apex named the boxes it would not accept and FirstName was among them
+    # -- a plain text box that had typed cleanly a moment before. A typed
+    # box reading ng-invalid is a box whose value never reached the model,
+    # and on this form the model is what enables Save.
+    #
+    # The ...ID_97 suffix on the dropdowns is per-render, so nothing here
+    # matches on it: _set_through_ng_model matches on the TAIL of the
+    # ng-model, which is stable.
+    model = {}
+    for key, want in (("FirstName", values.get("first_name")),
+                      ("MiddleName", values.get("middle_name")),
+                      ("LastName", values.get("last_name")),
+                      ("UserName", user),
+                      ("EmailAddress", email),
+                      ("PayFrequencyID", values.get("pay_frequency")),
+                      ("JobTitleID", values.get("position")),
+                      ("BasisOfPayID", values.get("pay_basis")),
+                      ("StateWorkingInID", values.get("pay_state"))):
+        want = str(want or "").strip()
+        if want:
+            model[key] = want
+    if model:
+        tax_bindings(page, log=log)
+        _set_through_ng_model(page, model, log=log)
     return _press_create_save(page, user, log=log)
 
 
