@@ -192,6 +192,12 @@ class Day:
         return self.S / self.B if self.B else 0.0
 
 
+def recruiters_only(people: dict) -> dict:
+    """people minus the rows the office owner interviewed: no "Owner" in the
+    5 PM rankings (Eve 12/21, it showed in Best week on 12/18)."""
+    return {k: v for k, v in people.items() if k not in NOT_RECRUITERS}
+
+
 def by_person_day(rows):
     """{person key: {date: Day}} and {person key: display name}."""
     out = collections.defaultdict(lambda: collections.defaultdict(Day))
@@ -779,6 +785,7 @@ def who(name: str, ids: dict) -> str:
 def build(data: dict, D: dt.date, sample: bool = False) -> list:
     """Return the shoutout messages (Slack mrkdwn) for day D, in post order."""
     people, names = by_person_day(data["rows"])
+    ranked_people = recruiters_only(people)   # Eve 12/21: "Owner" is no recruiter
     pct = lambda x: f"{round(x * 100)}%"
     day_lbl = f"{D.strftime('%a')} {D.month}/{D.day}"
     msgs = []
@@ -788,7 +795,7 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
 
     # 1. Top 3 SHOWED UP retention (2nd rounds that day: showed / booked).
     #    Perla 12/2: the Top 3 is show-up, the green list is qualified.
-    shown = sorted(((k, d[D]) for k, d in people.items()
+    shown = sorted(((k, d[D]) for k, d in ranked_people.items()
                     if D in d and d[D].B >= MIN_BOOKED),
                    key=lambda kv: (-kv[1].sr, -kv[1].S))
     # Megan 12/3: "I don't like how bulky her posts are", then "still really
@@ -807,7 +814,7 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     # 4. Green streak — days without interviews are skipped (don't break it);
     #    announced only at 5, 10, 15... so it is news, not a daily list.
     streaks = []
-    for k, d in people.items():
+    for k, d in ranked_people.items():
         if D not in d or not is_green(d[D]):
             continue
         n, day = 0, D
@@ -830,7 +837,7 @@ def build(data: dict, D: dt.date, sample: bool = False) -> list:
     if D.weekday() == 4 or sample:
         mon = _week_start(D) if D.weekday() == 4 else _week_start(D) - dt.timedelta(weeks=1)
         bests = []
-        for k, d in people.items():
+        for k, d in ranked_people.items():
             this, g = week_qr(d, mon)
             if g < MIN_WEEK or not (GREEN_LO <= this < GREEN_HI):
                 continue
@@ -865,7 +872,7 @@ def names_reply(data: dict, D: dt.date):
     None when nobody is in the green and nobody had zero declines."""
     people, names = by_person_day(data["rows"])
     day_lbl = f"{D.strftime('%a')} {D.month}/{D.day}"
-    ranked = sorted(((k, d[D]) for k, d in people.items()
+    ranked = sorted(((k, d[D]) for k, d in recruiters_only(people).items()
                      if D in d and d[D].graded >= MIN_GRADED),
                     key=lambda kv: (-kv[1].qr, -kv[1].Q))
     out = []

@@ -166,6 +166,20 @@ class ShoutoutsTest(unittest.TestCase):
         self.assertIn("showed up retention", top)
         self.assertIn("🥇 *A* 100% · 🥈 *B* 67%", top)          # one line (Megan 12/3)
 
+    def test_owner_never_in_the_5pm_rankings(self):
+        """Eve 12/21: "Owner" showed in Best week on 12/18. The office owner
+        never shows in a ranking."""
+        def r2(who, showed):
+            x = row(who, "11/30/2026", "Qualify", "3 Star")
+            x.update(booked="Booked", date2="12/1/2026", showed=showed)
+            return x
+        rows = [r2("Owner", "Showed")] * 4 + [r2("A", "Showed")] * 2 + [r2("A", "No Show")]
+        msg = r.build({"rows": rows}, self.D)[0]
+        self.assertNotIn("Owner", msg)
+        self.assertIn("🥇 *A* 67%", msg)
+        reply = r.names_reply({"rows": rows}, dt.date(2026, 11, 30)) or ""
+        self.assertNotIn("Owner", reply)
+
     def test_top3_tags_known_recruiters(self):
         """Camila 12/16: the 5 PM post @-tags who has a Slack id; the rest stay bold."""
         def r2(who, showed):
