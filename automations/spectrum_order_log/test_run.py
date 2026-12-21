@@ -107,8 +107,8 @@ class GigRenameTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             run.shape(fields, [])
 
-class InstallWeeks(unittest.TestCase):
-    """Raf 12/03: 'The install date should be added' — rep tabs group by INSTALL week."""
+class RepTabs(unittest.TestCase):
+    """Rep tabs: install date shown (Raf 12/03), sections = pay buckets (SCI call 12/21)."""
     def _rec(self, **kw):
         rec = {h: "" for _, h in run.COLUMNS}
         rec.update({"Rep": "Ann Lee", "Status": "Installed", "Sale Week": "11/28/2026",
@@ -130,15 +130,31 @@ class InstallWeeks(unittest.TestCase):
         self.assertEqual(run.install_week(dt.date(2026, 12, 5)), dt.date(2026, 12, 5))
         self.assertEqual(run.install_week(dt.date(2026, 11, 29)), dt.date(2026, 12, 5))
 
-    def test_sold_one_week_installed_the_next_lands_in_install_week(self):
-        text = self._text([self._rec(**{"Install Date": "12/1/2026"})])
-        self.assertIn("Installed 11/29 to 12/05", text)
-        self.assertNotIn("Sold", text)
-        self.assertIn("INSTALLED", text)
+    def test_rep_tab_sections_are_pay_buckets(self):
+        recs = [self._rec(**{"Customer Name": "A", "_pay": ("pay", dt.date(2026, 12, 23))}),
+                self._rec(**{"Customer Name": "B", "_pay": ("paid", dt.date(2026, 12, 16))}),
+                self._rec(**{"Customer Name": "C", "Status": "Pending", "_pay": ("waiting", None)}),
+                self._rec(**{"Customer Name": "D", "Status": "Canceled", "_pay": ("canceled", None)})]
+        text = self._text(recs)
+        order = [text.index(t) for t in ("To be paid on DD Wed 12/23", "Waiting for usage",
+                                         "Paid on DD Wed 12/16", "Canceled (not paid)")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("SALE week", text)
+        self.assertNotIn("INSTALLED", text)
 
-    def test_installed_without_date_gets_own_section(self):
-        text = self._text([self._rec()])
-        self.assertIn("no install date", text)
+    def test_daily_post_keeps_install_weeks_until_live(self):
+        import tempfile
+        from openpyxl import load_workbook
+        self.assertFalse(run.PAY_SECTIONS_LIVE)
+        with tempfile.TemporaryDirectory() as d:
+            p = run.to_xlsx([self._rec(**{"Install Date": "12/1/2026"})], Path(d) / "x.xlsx",
+                            dt.date(2026, 12, 3), pay_sections=False)
+            ws = load_workbook(p)["Ann Lee"]
+            text = " ".join(str(c.value) for row in ws.iter_rows() for c in row if c.value)
+        self.assertIn("Installed 11/29 to 12/05", text)
+
+    def test_line_without_pay_section_waits(self):
+        self.assertIn("Waiting for usage", self._text([self._rec()]))
 
     def test_null_dates_blank_and_old_load_without_columns_still_runs(self):
         fields = [f for f, _ in run.COLUMNS]

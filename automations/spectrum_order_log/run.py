@@ -16,6 +16,7 @@ WHERE THE DATA COMES FROM
 
     python -m automations.spectrum_order_log.run              # dry run: build, post nothing
     python -m automations.spectrum_order_log.run --sample     # DM the same thread to Eve only
+    python -m automations.spectrum_order_log.run --sample-raf --reps 4   # group DM Raf + Eve, 4 varied reps
     python -m automations.spectrum_order_log.run --post       # #alphalete-sales post: name index + one reply per rep
     python -m automations.spectrum_order_log.run --find <account #> "<customer>"   # READ-ONLY: print matching lines
 
@@ -45,6 +46,10 @@ MAUD_SLACK_ID = "U045USN7NCD"  # resources/owner-slack-ids.md
 # Raf OK'd the re-sent sample 12/06 ("This looks good") -> posting is back on.
 # Set True again to pause --post (incl. the daily Metrics step); samples still work.
 HOLD_POST = False
+# Rep tabs by WHEN the line gets paid (SCI call 12/21, paid.py). Samples always
+# use it; --post (the daily Metrics step) keeps the install-week tabs until Raf
+# OKs the sample (Eve 12/21: sample to Raf + Eve first). Flip to True then.
+PAY_SECTIONS_LIVE = False
 METRICS_CHANNEL = "C068PH3RFSM"   # #alphalete-sales (same as the AT&T log)
 NON_REP_TABS = {"Order Log", "By Rep"}
 
@@ -372,6 +377,9 @@ def shape(fields: list, rows: list) -> "list[dict]":
                 rec[h] = ""
         if not str(rec["Rep"]).strip() and not str(rec["Order #"]).strip():
             continue
+        # Not a column on the sheet: the one-per-line id Credico's DD also
+        # carries, so paid.py can tell which lines a DD already paid.
+        rec["_ext"] = r[at["External ID"]] if "External ID" in at and at["External ID"] < len(r) else ""
         out.append(rec)
 
     def _key(rec):
@@ -442,15 +450,17 @@ def _sheet_title(name: str, used: set) -> str:
     return title
 
 
-# Sections are INSTALL weeks (Sun-Sat), like the AT&T log. History: until
-# 12/03/2026 SCI's Order Log had no install date, so the sections were sale
-# weeks — Raf read them as install/pay weeks ("Sold mm/dd" banner, 187075334).
-# SCI then added 'Install Date'; Raf 12/03: "The install date should be added,
-# can we get these remade." An installed line with no date yet goes in its own
-# section instead of being guessed into a week.
-INSTALL_WEEK_NOTE = ("Weeks below = week the line was INSTALLED "
-                     "(Spectrum's Install Date).")
+# Sections = WHEN THE LINE GETS PAID (call with SCI, 2026-12-21; see paid.py):
+# Charter pays by sale week, 2 weeks later, once the line has usage and is
+# still active. Until 12/21 the sections were install weeks (Raf 12/03), which
+# read like pay weeks and weren't. Order on the tab: what's coming (earliest
+# DD first), waiting for usage, already paid (newest DD first), canceled.
+PAY_NOTE = ("Spectrum pays by SALE week, 2 weeks later, once the line has USAGE "
+            "(by the Sunday before the DD) and is still active. Lines that get "
+            "usage later are paid in a later DD. Dates below are estimates.")
 NO_DATE = dt.date.min
+SECTION_FILL = {"pay": "2E7D32", "waiting": "C55A11", "paid": "2563EB",
+                "canceled": "7F7F7F"}
 
 
 def install_week(d: "dt.date") -> "dt.date":
@@ -458,13 +468,116 @@ def install_week(d: "dt.date") -> "dt.date":
     return d + dt.timedelta(days=(5 - d.weekday()) % 7)
 
 
+def section_label(kind: str, dd) -> str:
+    if kind == "pay":
+        return f"💰 To be paid on DD Wed {dd:%m/%d}"
+    if kind == "paid":
+        return f"✅ Paid on DD Wed {dd:%m/%d}"
+    if kind == "waiting":
+        return "⏳ Waiting for usage (not paid until the customer uses it)"
+    return "❌ Canceled (not paid)"
+
+
+def _section_key(sec) -> tuple:
+    kind, dd = sec
+    rank = {"pay": 0, "waiting": 1, "paid": 2, "canceled": 3}[kind]
+    if kind == "pay":
+        return (rank, dd)
+    if kind == "paid":
+        return (rank, -dd.toordinal())
+    return (rank, 0)
+
+
+def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
+    """One tab per rep, laid out like the AT&T log's rep tabs: one section per
+    pay bucket (rec['_pay'], set by paid.place_all). Returns tabs added."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    center = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    head_fill = PatternFill("solid", fgColor="434343")
+    ncol = len(REP_TAB_COLUMNS)
+    used = {ws.title for ws in wb.worksheets}
+
+    per_rep: dict = {}
+    for rec in recs:
+        rep = str(rec["Rep"] or "").strip()
+        if not rep:
+            continue
+        sec = rec.get("_pay") or ("waiting", None)
+        per_rep.setdefault(rep, {}).setdefault(sec, []).append(rec)
+
+    def banner(sh, r, text, fill):
+        c = sh.cell(row=r, column=1, value=text)
+        c.fill, c.font, c.alignment, c.border = fill, head_font, center, border
+        sh.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
+
+    def header(sh, r):
+        for i, h in enumerate(REP_TAB_COLUMNS, 1):
+            c = sh.cell(row=r, column=i, value=h)
+            c.fill, c.font, c.alignment, c.border = head_fill, head_font, center, border
+
+    def line(sh, r, rec):
+        st = str(rec["Status"]).lower()
+        for i, h in enumerate(REP_TAB_COLUMNS, 1):
+            c = sh.cell(row=r, column=i, value=_cell_value(h, rec[h]))
+            c.border, c.alignment = border, center
+            if isinstance(c.value, dt.date):
+                c.number_format = "m/d/yyyy"
+            elif h == "PIA $" and isinstance(c.value, float):
+                c.number_format = "$#,##0.00"
+            if h == "Status":
+                if st in STATUS_FILL:
+                    c.fill = PatternFill("solid", fgColor=STATUS_FILL[st])
+                if st in STATUS_TEXT:
+                    c.font = Font(bold=True, color=STATUS_TEXT[st])
+
+    def by_date(rec):
+        return _parse_date(rec["Sale Date"]) or dt.date.min
+
+    for rep in sorted(per_rep, key=str.lower):
+        secs = per_rep[rep]
+        sh = wb.create_sheet(_sheet_title(rep, used))
+        r = 1
+        note = sh.cell(row=r, column=1, value=PAY_NOTE)
+        note.font = Font(italic=True, bold=True, color="7F7F7F")
+        note.alignment = Alignment(wrap_text=True, vertical="center")
+        sh.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
+        sh.row_dimensions[r].height = 45
+        r += 2
+        for sec in sorted(secs, key=_section_key):
+            rows = sorted(secs[sec], key=by_date)
+            kind, dd = sec
+            banner(sh, r, f"{section_label(kind, dd)}  •  {len(rows)} line(s)",
+                   PatternFill("solid", fgColor=SECTION_FILL[kind]))
+            header(sh, r + 1)
+            r += 2
+            for rec in rows:
+                line(sh, r, rec)
+                r += 1
+            r += 1
+        for i, h in enumerate(REP_TAB_COLUMNS, 1):
+            col = get_column_letter(i)
+            data = [len(str(rec[h] or "")) for bk in secs.values() for rec in bk]
+            sh.column_dimensions[col].width = min(
+                max([len(h)] + data) + 3, 40)
+        # Big black name band on top, same as the AT&T rep tabs: Slack's
+        # phone preview never shows the tab name.
+        from automations.uploaded.order_log_split import _name_banner
+        _name_banner(sh, rep)
+    return len(per_rep)
+
+
+# The layout the channel had until the pay sections are OK'd (PAY_SECTIONS_LIVE).
+INSTALL_WEEK_NOTE = ("Weeks below = week the line was INSTALLED "
+                     "(Spectrum's Install Date).")
 def week_label(start, wk) -> str:
     if start is None:
         return "Installed: no install date in Spectrum's data yet"
     return f"Installed {start:%m/%d} to {wk:%m/%d}"
 
 
-def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
+def _add_rep_tabs_by_install(wb, recs: "list[dict]", border, head_font) -> int:
     """One tab per rep, laid out like the AT&T log's rep tabs: a section per
     INSTALL week with the installed lines (earliest week first), then one
     'Pending / Canceled' section. Returns how many tabs were added."""
@@ -567,7 +680,8 @@ def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
     return len(per_rep)
 
 
-def to_xlsx(recs: "list[dict]", path: Path, today: dt.date) -> Path:
+def to_xlsx(recs: "list[dict]", path: Path, today: dt.date,
+            pay_sections: bool = True) -> Path:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
@@ -635,7 +749,10 @@ def to_xlsx(recs: "list[dict]", path: Path, today: dt.date) -> Path:
     for col in "BCDE":
         by.column_dimensions[col].width = 12
 
-    _add_rep_tabs(wb, recs, border, head_font)
+    if pay_sections:
+        _add_rep_tabs(wb, recs, border, head_font)
+    else:
+        _add_rep_tabs_by_install(wb, recs, border, head_font)
 
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
@@ -654,6 +771,9 @@ def main(argv=None) -> int:
                    help="same sample, group DM Maud + Eve (Eve 12/04: Raf didn't answer)")
     g.add_argument("--post", action="store_true",
                    help="#alphalete-sales: one thread, name index + a file per rep")
+    ap.add_argument("--reps", type=int, default=None, metavar="N",
+                    help="samples only: just N reps that between them show every "
+                         "pay section (default 4 on a sample; --post is always everyone)")
     g.add_argument("--find", nargs="+", metavar="TEXT",
                    help="READ-ONLY: print the lines matching an account #, order #, "
                         "customer or rep -- no file, no post, no sales board copy")
@@ -700,8 +820,28 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             print(f"  ⚠ lag check skipped: {type(e).__name__}: {str(e)[:200]}")
 
+    # When each line gets paid (call with SCI 12/21, see paid.py): the DDs
+    # already out come from the RH workbooks' 'Raw Spectrum' tabs.
+    from automations.spectrum_order_log import paid as PAID
+    sample = args.sample or args.sample_raf or args.sample_maud
+    pay_sections = sample or PAY_SECTIONS_LIVE or not args.post
+    try:
+        dds = PAID.load(PROGRAM_START) if pay_sections else PAID.Paid()
+    except Exception as e:  # noqa: BLE001
+        if not args.post:
+            raise      # a sample must show the real paid lines -- fail loud
+        print(f"  ⚠ could not read the DDs ({type(e).__name__}: {str(e)[:200]}) -- "
+              f"nothing marked paid, past DDs moved to the coming one")
+        dds = PAID.Paid()
+    if pay_sections:
+        PAID.place_all(recs, dds, today)
+    if sample and (args.reps or 4) > 0:
+        keep = PAID.sample_reps(recs, args.reps or 4)
+        recs = [r for r in recs if str(r.get("Rep") or "").strip() in keep]
+        print(f"  sample: {len(keep)} rep(s) {keep} -> {len(recs)} line(s)")
+
     name = f"Spectrum Order Log {today:%m-%d-%Y}.xlsx"
-    path = to_xlsx(recs, OUT_DIR / name, today)
+    path = to_xlsx(recs, OUT_DIR / name, today, pay_sections=pay_sections)
     print(f"  saved {path}")
     comment = "📡 Spectrum Order Log"
 
@@ -718,7 +858,7 @@ def main(argv=None) -> int:
                                 stamp, title_text="Spectrum Order Log",
                                 emoji="📡", skip=NON_REP_TABS)
 
-    if args.sample or args.sample_raf or args.sample_maud:
+    if sample:
         from automations.shared.slack_metrics_post import _client
         # Lucy USER token: the bot-app token only exists on Lucy 2 (failed on
         # Lucy 4 11/25). --sample = DM Lucy <-> Eve; --sample-raf = group DM
@@ -729,9 +869,11 @@ def main(argv=None) -> int:
                  MAUD_SLACK_ID if args.sample_maud else None)
         users = f"{owner},{EVE_SLACK_ID}" if owner else EVE_SLACK_ID
         ch = client.conversations_open(users=users)["channel"]["id"]
-        text = (f"For your review before it goes out — {comment}, now with "
-                f"the install date ({len(recs)} lines). Each rep's tab is "
-                f"grouped by the week the line was INSTALLED 👇"
+        text = (f"For your review before it goes out — {comment}, now grouped by "
+                f"WHEN each line gets paid (from today's call with SCI): 💰 to be "
+                f"paid on DD <date> · ⏳ waiting for usage · ✅ already paid · "
+                f"❌ canceled. Sunday is the usage cutoff, Monday left out for "
+                f"now. Sample with a few reps only 👇"
                 if owner else
                 f"SAMPLE — {comment} ({len(recs)} lines). The post below is "
                 f"what goes in #alphalete-sales once you say go 👇")
