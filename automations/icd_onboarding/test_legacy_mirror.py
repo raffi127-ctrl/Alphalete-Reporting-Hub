@@ -66,6 +66,31 @@ class MirrorTests(unittest.TestCase):
         self.assertEqual(ws.wrote[0]["range"], "H4")
         self.assertEqual(ws.wrote[0]["values"], [["Unperformable"]])
 
+    def test_a_dated_tick_lands_as_a_checkbox_not_a_date(self):
+        """The board ticks with the day; the D2D OBCL's boxes want TRUE.
+
+        D2D OBCL 12.21, 2026-12-21: sixteen Onboarding Quizzes / Blue Ink
+        boxes read "12/21/2026" instead of a green check.
+        """
+        grid = _grid()
+        grid[1] = grid[1] + ["Blue Ink"]
+        grid[2] = grid[2] + ["FALSE"]
+        grid[3] = grid[3] + ["FALSE"]
+        ws = _WS("D2D OBCL 12.14", grid)
+        out = LM.mirror(_BK([ws]), dt.date(2026, 12, 14),
+                        {"Blue Ink": {"Bea Sample": "12/21/2026"}},
+                        log=lambda *a: None)
+        self.assertEqual(out["written"], 1)
+        self.assertEqual(ws.wrote[0]["range"], "J4")
+        self.assertIs(ws.wrote[0]["values"][0][0], True)
+
+    def test_a_status_word_is_never_turned_into_a_tick(self):
+        for word in ("Passed", "RQ", "Taken - Pending", "Unperformable"):
+            self.assertEqual(LM.office_value(word), word)
+        self.assertIs(LM.office_value("12/21/2026"), True)
+        self.assertIs(LM.office_value("1/4/2027"), True)
+        self.assertEqual(LM.office_value(None), "")
+
     def test_a_name_the_office_copy_has_not_got_is_counted_never_added(self):
         ws = _WS("D2D OBCL 12.14", _grid())
         bk = _BK([ws])

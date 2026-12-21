@@ -23,6 +23,7 @@ one-way and deliberately small:
 
 WHEN THE GOOGLE ONE GOES, delete this module and its call in `fillers.apply`.
 """
+import re
 from typing import Dict, Mapping, Optional
 
 from automations.icd_onboarding import board as B
@@ -30,6 +31,24 @@ from automations.icd_onboarding import board as B
 
 # The office's own tab, named for the week: "D2D OBCL 12.14", "D2D OBCL 12.7".
 TAB_PREFIX = "D2D OBCL"
+
+# A TICK ON THE BOARD IS A DATE; ON THE OFFICE'S TAB IT IS A CHECKBOX.
+# `fillers.plan` writes a done step as the day it was done ("12/21/2026"),
+# which is the board's own shape. The D2D OBCL's step columns are checkboxes,
+# so the date went in as a date sitting in a checkbox: a red-cornered
+# "12/21/2026" where a green check belonged (Onboarding Quizzes and Blue Ink
+# on D2D OBCL 12.21 -- Megan, 2026-12-21: "why are there dates here?").
+# Statuses ("Passed", "RQ", "Taken - Pending") are words and pass through.
+_STAMP = re.compile(r"^\s*\d{1,2}/\d{1,2}/\d{4}\s*$")
+
+
+def office_value(value):
+    """What the board's value should read on the office's own tab."""
+    if value is None:
+        return ""
+    if value is True or _STAMP.match(str(value)):
+        return True
+    return str(value)
 
 
 def tab_names_for(week_start) -> list:
@@ -129,7 +148,7 @@ def mirror(workbook, week_start, got: Mapping[str, Mapping[str, object]],
             if r is None:
                 out["no_row"] += 1
                 continue
-            writes.append((r + 1, j + 1, "" if value is None else str(value)))
+            writes.append((r + 1, j + 1, office_value(value)))
 
     if not writes:
         return out
