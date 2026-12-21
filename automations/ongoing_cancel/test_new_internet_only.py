@@ -24,7 +24,8 @@ class NewInternetOnly(unittest.TestCase):
         b2b = "https://x/#/site/sci/views/ATTTRACKER-B2B/B2BCancelRates?:iid=1"
         self.assertEqual(pull.new_internet_only(b2b), b2b)
 
-    def test_only_orens_office_keeps_upgrades(self):
+    def test_every_office_is_new_internet_only(self):
+        # Oren's too since 2026-12-21 (Raf + Dylan, #omnia-sales).
         asked = {}
         for o in offices.OFFICES.values():
             with mock.patch.dict(os.environ, {"ONGOING_CANCEL_SLICE_OWNER": o.owner}), \
@@ -32,7 +33,7 @@ class NewInternetOnly(unittest.TestCase):
                     mock.patch.object(pull, "download_crosstab_patchright") as dl:
                 pull.fetch_crosstab(Path("x.csv"))
             asked[o.key] = pull.NEW_INTERNET_FILTER in dl.call_args[0][0]
-        self.assertEqual([k for k, new_only in asked.items() if not new_only], ["oren"])
+        self.assertEqual([k for k, new_only in asked.items() if not new_only], [])
 
     def _wrap_up_map(self, full_fails=False):
         def fetch(with_upgrades=None):
@@ -45,7 +46,9 @@ class NewInternetOnly(unittest.TestCase):
             return {"days": ["d"], "rows": [
                 {"owner": "Oren Shezaf", "rep": "REP ONE", "per_day": {"d": (rate, "")}},
                 {"owner": "Cyrus Wade", "rep": "REP TWO", "per_day": {"d": (rate, "")}}]}
+        # The keep-upgrades path, on an office put back on the list.
         with mock.patch.dict(os.environ), \
+                mock.patch.object(pull, "KEEP_UPGRADES_OWNERS", ("Oren Shezaf",)), \
                 mock.patch.object(pull, "fetch_crosstab", fetch), \
                 mock.patch.object(pull, "parse", parse):
             return cancel_rates.fetch_map(log=lambda *_: None, every_office=True)

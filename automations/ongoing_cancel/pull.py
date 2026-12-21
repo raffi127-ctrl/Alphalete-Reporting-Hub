@@ -41,10 +41,10 @@ def _num(v: str):
 # as a URL filter.
 NEW_INTERNET_FILTER = "Product%20Type%20(Broken%20Out)=NEW%20INTERNET"
 
-# Offices that still count upgrades. Oren's: Raf is studying Jean's cancels with
-# upgrades in, and Dylan asked to leave that one as it was (2026-12-13).
-# Take the name out once they say so.
-KEEP_UPGRADES_OWNERS = ("Oren Shezaf",)
+# Offices that still count upgrades. Empty: Oren's (Jean's cancels) kept them
+# 2026-12-13 -> 12-21, then Raf + Dylan OK'd new internet only (#omnia-sales,
+# 2026-12-21). Add an owner here to keep their upgrades in again.
+KEEP_UPGRADES_OWNERS: tuple = ()
 
 
 def keeps_upgrades(owner: str) -> bool:
