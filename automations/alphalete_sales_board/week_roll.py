@@ -858,13 +858,24 @@ def plan_pool_names(values, formulas, board_names) -> Dict[str, str]:
     return cells
 
 
-def plan_pool_repoint(formulas, pool: int, old_board: str, new_board: str) -> Dict[str, str]:
-    """The dropdown's list still reading last week's board reads this week's."""
+def plan_pool_repoint(formulas, pool: int, old_board: Optional[str], new_board: str,
+                      last: Optional[int] = None) -> Dict[str, str]:
+    """The dropdown's list still reading last week's board reads this week's,
+    and it ends on this week's last rep row: a range sized for last week's
+    board pulls TOTALS and the stats labels in when the board shrinks
+    (WE 12.27: $C4:$C131 on a board whose reps end at row 115)."""
     out: Dict[str, str] = {}
+    names = [b for b in (old_board, new_board) if b]
     for c, f in enumerate(formulas[pool] if pool < len(formulas) else [], 1):
         f = str(f)
-        if f.startswith("=") and "'%s'" % old_board in f:
-            out[K.col_letter(c) + str(pool + 1)] = f.replace("'%s'" % old_board, "'%s'" % new_board)
+        if not f.startswith("=") or not any("'%s'" % b in f for b in names):
+            continue
+        g = f.replace("'%s'" % old_board, "'%s'" % new_board) if old_board else f
+        if last:
+            g = re.sub(r"('%s'!\$?[A-Z]+\$?\d+:\$?[A-Z]+\$?)\d+" % re.escape(new_board),
+                       lambda m: m.group(1) + str(last), g)
+        if g != f:
+            out[K.col_letter(c) + str(pool + 1)] = g
     return out
 
 
@@ -980,12 +991,14 @@ def lineup_step(sh, lineup: Optional[str], old_board: Optional[str], board: Opti
         if not cols:
             return ["'%s': no car-ride table found, names not checked" % lineup]
         formulas = ws.get_all_values(value_render_option="FORMULA")
-        repoint = plan_pool_repoint(formulas, pool, old_board, board) if old_board else {}
+        bv = sh.worksheet(board).get_all_values()
+        first, last = K.block_rows(bv)
+        repoint = plan_pool_repoint(formulas, pool, old_board, board, last)
+        for a1, f in sorted(repoint.items()):
+            print("    %s: list -> %s" % (a1, f))
         if repoint and apply:
             ws.batch_update([{"range": a, "values": [[f]]} for a, f in repoint.items()],
                             value_input_option="USER_ENTERED")
-        bv = sh.worksheet(board).get_all_values()
-        first, last = K.block_rows(bv)
         nc = K.layout(bv).name_col
         names = [str(_cell(bv, r, nc)) for r in range(first, last + 1)]
         dropdowns = _dropdown_cells(sh, lineup, header + 1, pool - 1)

@@ -199,6 +199,19 @@ class LineUpNamesFollowTheBoard(unittest.TestCase):
                          {"B7": "={'Sales Board WE 11.15'!$C4:$C77}"})
         self.assertEqual(W.plan_pool_repoint(f, 6, "Sales Board WE 11.01", "Sales Board WE 11.15"), {})
 
+    def test_the_list_ends_on_the_new_boards_last_rep(self):
+        f = self._grid()
+        f[6][1] = "={'Sales Board WE 12.20'!$C4:$C131}"
+        self.assertEqual(
+            W.plan_pool_repoint(f, 6, "Sales Board WE 12.20", "Sales Board WE 12.27", 115),
+            {"B7": "={'Sales Board WE 12.27'!$C4:$C115}"})
+        # already on this week's board (rerun / morning fixer): only the end row
+        f[6][1] = "={'Sales Board WE 12.27'!$C4:$C131}"
+        self.assertEqual(W.plan_pool_repoint(f, 6, None, "Sales Board WE 12.27", 115),
+                         {"B7": "={'Sales Board WE 12.27'!$C4:$C115}"})
+        f[6][1] = "={'Sales Board WE 12.27'!$C4:$C115}"
+        self.assertEqual(W.plan_pool_repoint(f, 6, None, "Sales Board WE 12.27", 115), {})
+
     def test_doubts_name_the_cell(self):
         g = self._grid()
         doubts = W.lineup_doubts(g, self._all(g), self.BOARD)
