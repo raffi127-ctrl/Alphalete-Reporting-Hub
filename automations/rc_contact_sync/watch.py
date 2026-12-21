@@ -355,7 +355,8 @@ def _vm_transcript(token: str, m: dict, hear: bool = False) -> str:
     return ""
 
 
-def detail(numbers: Sequence[str], since: dt.date, hear: bool = False, log=print) -> int:
+def detail(numbers: Sequence[str], since: dt.date, hear: bool = False, save_vm: bool = False,
+           log=print) -> int:
     """Every text (both ways, group members, attachments), call and voicemail
     transcript touching these numbers since `since`. Reads only."""
     from automations.rc_contact_sync import followup as F
@@ -383,6 +384,8 @@ def detail(numbers: Sequence[str], since: dt.date, hear: bool = False, log=print
     def label(n: str) -> str:
         return "%s (%s)" % (names[n], n) if n in names else n
 
+    vm_files: Dict[str, bytes] = {}
+
     for n in want:
         log("\n==================== %s ====================" % label(n))
         rows = []
@@ -408,10 +411,38 @@ def detail(numbers: Sequence[str], since: dt.date, hear: bool = False, log=print
                 continue
             rows.append((inbox._when(m), "VOICEMAIL from %s: %s" % (
                 label(n), _vm_transcript(watch_token, m, hear=hear) or "(no transcript)")))
+        if save_vm:
+            for m in vms:
+                if inbox._sender(m) != n:
+                    continue
+                for a in m.get("attachments") or []:
+                    if a.get("type") == "AudioRecording" and a.get("uri"):
+                        import requests
+                        r = RC._authed(requests.get, a["uri"], watch_token, timeout=60)
+                        if r.ok:
+                            ext = "mp3" if "mpeg" in (a.get("contentType") or "") else "wav"
+                            vm_files["%s_%s.%s" % (n, inbox._when(m).replace(" ", "_").replace(":", ""), ext)] = r.content
         for when, line in sorted(rows):
             log("%s  %s" % (when, line))
         if not rows:
             log("(nothing since %s)" % since)
+    if save_vm and vm_files:
+        # the recordings go to the private 'file drop' tab, zipped, for a Mac
+        # that can hear them (Whisper is not on every Lucy)
+        import io
+        import zipfile
+        from automations.shared import lucy_send_file as L
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for name, data in vm_files.items():
+                z.writestr(name, data)
+        tmp = C.CONFIG_DIR / "rc-watch-voicemails.zip"
+        tmp.write_bytes(buf.getvalue())
+        try:
+            log("%d voicemail recording(s) -> the '%s' tab (%d chunk(s))"
+                % (len(vm_files), L.TAB, L.drop(str(tmp), "voicemails")))
+        finally:
+            tmp.unlink()
     print("=== done ===", flush=True)
     return 0
 
@@ -427,12 +458,14 @@ def main(argv=None) -> int:
     ap.add_argument("--any-hour", action="store_true", help="ignore the 7am-10pm window")
     ap.add_argument("--detail", default="", metavar="PHONE,PHONE",
                     help="instead: every text, call and voicemail for these numbers (reads only)")
+    ap.add_argument("--save-vm", action="store_true",
+                    help="with --detail: zip the voicemail recordings into the private file-drop tab")
     ap.add_argument("--hear", action="store_true",
                     help="with --detail: Whisper hears voicemails RingCentral did not transcribe")
     a = ap.parse_args(argv)
     if a.detail:
         return detail(a.detail.split(","), dt.date.fromisoformat(a.since) if a.since
-                      else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS), hear=a.hear)
+                      else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS), hear=a.hear, save_vm=a.save_vm)
     return run(live=a.post, since=dt.date.fromisoformat(a.since) if a.since else None,
                everything=a.all, until=dt.date.fromisoformat(a.until), force=a.any_hour)
 
