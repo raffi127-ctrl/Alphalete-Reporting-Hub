@@ -159,6 +159,15 @@ Blue Ink key:
    funnel appears. The seed skips it rather than failing now
    (`eco_steps.seed`), so this costs coverage, not the whole step.
 
+6. **Keep a no-show's booking on the Retention Report after an override**
+   (2026-12-21, Cruise Turner; Jovanna De La Torre asked). When someone who
+   was booked and no-showed applies again, "Overwrite Old Applicants (Send to
+   AI)" moves them back to the call list, and their old booking drops out of
+   that week's "Interviews Booked". Alphalete main funnel, week of 12/6:
+   647 booked before Sunday, 632 after (RCL 50% to 49%). The override is
+   AppStream's own button, and a person pressing it does the same thing.
+   Ask: count the booking in the week it was made, even after an overwrite.
+
 ## Done
 
 (nothing yet)
