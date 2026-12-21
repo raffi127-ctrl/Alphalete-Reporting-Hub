@@ -319,21 +319,43 @@ def run(*, live: bool, since: Optional[dt.date], everything: bool, until: dt.dat
 
 # --- detail: everything on the line for a few numbers (read-only) ------------------
 
-def _vm_transcript(token: str, m: dict) -> str:
-    """A voicemail's transcription text, '' when RingCentral has none."""
+VM_WHISPER = "mlx-community/whisper-small-mlx"   # multilingual: callers leave Spanish voicemails
+
+
+def _vm_transcript(token: str, m: dict, hear: bool = False) -> str:
+    """A voicemail's transcription text. RingCentral's own when it has one;
+    with hear=True and none there, the recording is downloaded and Whisper
+    (on this Mac) hears it. '' when neither works."""
     import requests
     for a in m.get("attachments") or []:
         if a.get("type") == "AudioTranscription" and a.get("uri"):
             try:
                 r = RC._authed(requests.get, a["uri"], token, timeout=25)
-                if r.ok:
+                if r.ok and r.text.strip():
                     return r.text.strip()
             except Exception:  # noqa: BLE001
-                return ""
+                pass
+    if not hear:
+        return ""
+    for a in m.get("attachments") or []:
+        if a.get("type") == "AudioRecording" and a.get("uri"):
+            import tempfile
+            try:
+                r = RC._authed(requests.get, a["uri"], token, timeout=60)
+                if not r.ok:
+                    return "(could not download the recording: %s)" % r.status_code
+                ext = ".mp3" if "mpeg" in (a.get("contentType") or "") else ".wav"
+                with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as f:
+                    f.write(r.content)
+                import mlx_whisper
+                got = mlx_whisper.transcribe(f.name, path_or_hf_repo=VM_WHISPER)
+                return "[Whisper, %s] %s" % (got.get("language", "?"), (got.get("text") or "").strip())
+            except Exception as e:  # noqa: BLE001
+                return "(Whisper could not hear it: %s: %s)" % (type(e).__name__, str(e)[:150])
     return ""
 
 
-def detail(numbers: Sequence[str], since: dt.date, log=print) -> int:
+def detail(numbers: Sequence[str], since: dt.date, hear: bool = False, log=print) -> int:
     """Every text (both ways, group members, attachments), call and voicemail
     transcript touching these numbers since `since`. Reads only."""
     from automations.rc_contact_sync import followup as F
@@ -385,7 +407,7 @@ def detail(numbers: Sequence[str], since: dt.date, log=print) -> int:
             if inbox._sender(m) != n:
                 continue
             rows.append((inbox._when(m), "VOICEMAIL from %s: %s" % (
-                label(n), _vm_transcript(watch_token, m) or "(no transcript)")))
+                label(n), _vm_transcript(watch_token, m, hear=hear) or "(no transcript)")))
         for when, line in sorted(rows):
             log("%s  %s" % (when, line))
         if not rows:
@@ -405,10 +427,12 @@ def main(argv=None) -> int:
     ap.add_argument("--any-hour", action="store_true", help="ignore the 7am-10pm window")
     ap.add_argument("--detail", default="", metavar="PHONE,PHONE",
                     help="instead: every text, call and voicemail for these numbers (reads only)")
+    ap.add_argument("--hear", action="store_true",
+                    help="with --detail: Whisper hears voicemails RingCentral did not transcribe")
     a = ap.parse_args(argv)
     if a.detail:
         return detail(a.detail.split(","), dt.date.fromisoformat(a.since) if a.since
-                      else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS))
+                      else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS), hear=a.hear)
     return run(live=a.post, since=dt.date.fromisoformat(a.since) if a.since else None,
                everything=a.all, until=dt.date.fromisoformat(a.until), force=a.any_hour)
 
