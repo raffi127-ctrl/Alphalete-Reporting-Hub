@@ -53,6 +53,7 @@ except Exception:  # noqa: BLE001
 
 from automations.shared.name_case import titlecase_name
 from automations.rc_contact_sync import config as C
+from automations.rc_contact_sync import ported
 from automations.rc_contact_sync import ringcentral as RC
 from automations.rc_contact_sync.delivered import _cell, _hdr, _parse_date
 
@@ -381,6 +382,7 @@ def run(*, live: bool = False, limit: Optional[int] = None, kinds: Sequence[str]
                 recent.update(inbox._recipients(m))
         log("texted since %s: %d number(s) -- skipped this run" % (not_texted_since, len(recent)))
 
+    by_order = ported.tab_lines(values[0], values[1:])
     sent = skipped = failed = 0
     seen_numbers = set()
     preview: List[str] = []
@@ -392,7 +394,10 @@ def run(*, live: bool = False, limit: Optional[int] = None, kinds: Sequence[str]
                 log("  - [%s] %s (%d days): no main number -- SKIPPED" % (kind, who, t["days"]))
                 skipped += 1
                 continue
-            talking = in_conversation([phone] + list(t.get("phones") or []), chat, today)
+            # 12/21: account phone none of the ported numbers -> they get it too
+            extra = next((x for x in (ported.for_order(phone, wo, dsi, by_order)
+                                      for wo, dsi in t.get("orders") or []) if x), [])
+            talking = in_conversation([phone] + list(t.get("phones") or []) + extra, chat, today)
             if talking:
                 log("  - [%s] %s: %s -- SKIPPED" % (kind, who, talking))
                 skipped += 1
@@ -413,14 +418,15 @@ def run(*, live: bool = False, limit: Optional[int] = None, kinds: Sequence[str]
             line = "[%s] %s | rep %s | %s %s (%d days) | %s | %s" % (
                 kind, who, titlecase_name(t["rep"]),
                 "delivered" if KINDS[kind].get("basis") == "delivered" else "active",
-                since.strftime("%m/%d"), t["days"], lang, RC.e164(phone))
+                since.strftime("%m/%d"), t["days"], lang,
+                RC.e164(phone) + "".join(" + %s (ported)" % RC.e164(n) for n in extra))
             if not live:
                 log("  [dry-run] " + line)
                 preview.append(line + "\n  " + text)
                 sent += 1
                 continue
             try:
-                res = RC.send_group_mms(token, from_number, [phone], text)
+                res = RC.send_group_mms(token, from_number, ported.recipients(phone, extra), text)
             except RC.RCError as e:
                 failed += 1
                 log("  x %s: %s" % (who, str(e)[:200]))

@@ -51,6 +51,7 @@ from typing import Dict, List, Optional, Sequence
 
 from automations.icd_alerts.rep_names import one_day_seller
 from automations.rc_contact_sync import config as C
+from automations.rc_contact_sync import ported
 from automations.rc_contact_sync import ringcentral as RC
 from automations.rc_contact_sync.delivered import (
     _cell, _hdr, _order_key, _parse_date, customer_phone, feed_orders, holds,
@@ -276,6 +277,7 @@ def run(*, live: bool = False, limit: Optional[int] = None,
     msgs = inbox._messages_since(watch_token, str(creds["watch_extension_id"]),
                                  today - dt.timedelta(days=MAX_ORDER_AGE_DAYS))
     names = inbox.name_map(book)
+    by_order = ported.tab_lines(header, rows)
     done = skipped = failed = 0
     preview: List[str] = []
     for t in targets[:limit] if limit else targets:
@@ -294,7 +296,9 @@ def run(*, live: bool = False, limit: Optional[int] = None,
             preview.append("SKIPPED %s: %s" % (who, why))
             skipped += 1
             continue
-        talked = texted_us(own_numbers(t["customer"], phone, names), msgs, today)
+        # 12/21: account phone none of the ported numbers -> they get it too
+        extra = ported.for_order(phone, t["wireless_order"], t["dsi"], by_order)
+        talked = texted_us(own_numbers(t["customer"], phone, names) + extra, msgs, today)
         if talked:
             why = "texted us %s, Taylor is already talking to them" % talked
             log("  - %s: %s -- SKIPPED" % (who, why))
@@ -303,9 +307,10 @@ def run(*, live: bool = False, limit: Optional[int] = None,
             continue
         lang = language_for(t["customer"], notes_of.get(t["key"], []))
         text = build_text(checkin.first_name(t["customer"]), t["numbers"], t["phones"], lang)
-        to = [phone, rep_phone]
-        line = "%s (lines %s, %s, %s) -- %s + rep %s" % (
-            who, ", ".join(t["lines"]), t["status"], lang, RC.e164(phone), titlecase_name(t["rep"]))
+        to = ported.recipients(phone, extra, rep_phone)
+        line = "%s (lines %s, %s, %s) -- %s%s + rep %s" % (
+            who, ", ".join(t["lines"]), t["status"], lang, RC.e164(phone),
+            "".join(" + %s (ported)" % RC.e164(n) for n in extra), titlecase_name(t["rep"]))
         if not live:
             log("  [dry-run] " + line)
             preview.append("%s\n%s" % (line, text))

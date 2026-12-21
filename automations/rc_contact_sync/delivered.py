@@ -83,6 +83,7 @@ except Exception:  # noqa: BLE001
 from automations.icd_alerts.rep_names import one_day_seller
 from automations.shared.name_case import titlecase_name
 from automations.rc_contact_sync import config as C
+from automations.rc_contact_sync import ported
 from automations.rc_contact_sync import ringcentral as RC
 
 REPORT_ID = "rc_delivered_text"
@@ -522,6 +523,7 @@ def run(*, live: bool = False, limit: Optional[int] = None,
     chat = inbox._messages_since(watch_token, str(creds["watch_extension_id"]),
                                  today - dt.timedelta(days=checkin.CHAT_LOOKBACK_DAYS))
 
+    by_order = ported.tab_lines(header, rows)
     # 4. one group text per customer
     if limit:
         targets = targets[:limit]
@@ -535,8 +537,11 @@ def run(*, live: bool = False, limit: Optional[int] = None,
             log("  – %s (%s): no contact phone in the feed window — SKIPPED" % (who, lines_txt))
             skipped += 1
             continue
+        # 12/21: account phone none of the ported numbers -> they get it too
+        extra = ported.for_order(phone, t["wireless_order"], t["dsi"], by_order)
         talking = checkin.in_conversation(
-            [RC.norm_phone(phone)] + [RC.norm_phone(l.get("phone", "")) for l in t["lines"]], chat, today)
+            [RC.norm_phone(phone)] + [RC.norm_phone(l.get("phone", "")) for l in t["lines"]] + extra,
+            chat, today)
         if talking:
             log("  – %s (%s): %s — SKIPPED" % (who, lines_txt, talking))
             skipped += 1
@@ -547,19 +552,20 @@ def run(*, live: bool = False, limit: Optional[int] = None,
                 % (who, lines_txt, titlecase_name(t["rep"])))
             skipped += 1
             continue
-        to = [phone, rep_phone]
+        to = ported.recipients(phone, extra, rep_phone)
+        also = "".join(" + %s (ported)" % RC.e164(n) for n in extra)
         asked = lang_from_notes(notes_of.get(" ".join(t["customer"].split()).lower(), []))
         text = {"en": TEXT, "es": TEXT_ES}.get(asked) or text_for(t["customer"])
         lang = "es" if text is TEXT_ES else "en"
         why = ("status" if any(l["why"] == "status" for l in t["lines"])
                else "by date" if any(l["why"] == "date" for l in t["lines"]) else "by tracking")
         if not live:
-            log("  [dry-run] %s — %s (%s, %s) — group: %s (customer) + %s (%s)"
-                % (who, lines_txt, why, lang, RC.e164(phone), RC.e164(rep_phone),
+            log("  [dry-run] %s — %s (%s, %s) — group: %s (customer)%s + %s (%s)"
+                % (who, lines_txt, why, lang, RC.e164(phone), also, RC.e164(rep_phone),
                    titlecase_name(t["rep"])))
-            preview.append("%s | %s | %s | %s | ordered %s | %s\n  customer %s + rep %s (%s)\n  mark Yes on sheet row(s) %s"
+            preview.append("%s | %s | %s | %s | ordered %s | %s\n  customer %s%s + rep %s (%s)\n  mark Yes on sheet row(s) %s"
                            % (who, lines_txt, why, lang, t["order_date"], t["wireless_order"] or t["dsi"],
-                              RC.e164(phone), RC.e164(rep_phone), titlecase_name(t["rep"]),
+                              RC.e164(phone), also, RC.e164(rep_phone), titlecase_name(t["rep"]),
                               ", ".join(str(l["sheet_row"]) for l in t["lines"])))
             sent += 1
             continue

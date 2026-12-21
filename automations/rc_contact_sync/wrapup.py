@@ -53,6 +53,7 @@ except Exception:  # noqa: BLE001
 
 from automations.shared.name_case import titlecase_name
 from automations.rc_contact_sync import config as C
+from automations.rc_contact_sync import ported
 from automations.rc_contact_sync import ringcentral as RC
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -424,14 +425,18 @@ def run(since: dt.date, until: dt.date, *, live: bool = False,
             skipped += 1
             continue
         text = build_text(cust)
-        to = [cust["phone"], rep_phone]
+        # 12/21: a port order whose account phone is none of the ported
+        # numbers -> the ported numbers get it too (ported.py)
+        extra = ported.extra_numbers(cust["phone"], cust.get("lines") or [])
+        to = ported.recipients(cust["phone"], extra, rep_phone)
+        also = "".join(" + %s (ported)" % RC.e164(n) for n in extra)
         if not live:
-            log("  [dry-run] group: %s (customer) + %s (%s)\n%s\n"
-                % (RC.e164(cust["phone"]), RC.e164(rep_phone),
+            log("  [dry-run] group: %s (customer)%s + %s (%s)\n%s\n"
+                % (RC.e164(cust["phone"]), also, RC.e164(rep_phone),
                    titlecase_name(cust["rep"]),
                    "\n".join("      " + ln for ln in text.split("\n"))))
-            preview.append("GROUP %s | %s (customer %s) + %s (rep %s)\n%s"
-                           % (cust["day"], who, RC.e164(cust["phone"]),
+            preview.append("GROUP %s | %s (customer %s%s) + %s (rep %s)\n%s"
+                           % (cust["day"], who, RC.e164(cust["phone"]), also,
                               RC.e164(rep_phone), titlecase_name(cust["rep"]),
                               text))
             sent += 1
