@@ -137,7 +137,12 @@ RATES_OFF = frozenset({"carlos", "atef"})
 # and on 11/3 it fell out of step with the day-late CHURN RATES dashboard and
 # the drop alert fired (Megan 2026-11-03: "turn it off now"). Sabrina rides her
 # own entry and is unaffected.
-CHURN_OFF = frozenset({"atef"})
+# carlos: his own B2B office wound down (Megan 2026-12-20). He moved to Fiber
+# under Raf's codes in October and his b2b_metrics thread stopped 10/21; his
+# CHURN RATES 0-30 base ran 9 (11/20) -> 3 -> 2 -> 1 -> 0 on 12/20, when the
+# last activation aged out and the source-drop alert fired. His LUCY CHURN and
+# Activations tabs keep their last numbers; nothing reads them any more.
+CHURN_OFF = frozenset({"atef", "carlos"})
 
 
 def _activation_cfg():
