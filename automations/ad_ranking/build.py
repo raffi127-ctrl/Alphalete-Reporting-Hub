@@ -29,9 +29,19 @@ import re
 from collections import defaultdict
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-# Kinetic's ads are paid by Raf (Carlos 2026-12-16: "Separate the ads on
-# kinetic because raf is paying for those").
-RAF_PAYS = {"Kinetic"}
+# Ads Raf pays for: account -> first posting date that is his (None = every
+# posting). Kinetic: Carlos 2026-12-16, "Separate the ads on kinetic because raf
+# is paying for those". Maverick from 12/21: "rafs card was on the maverick
+# account so we're going to post there" -- the AT&T Sales Rep it already had
+# (posted 12/14) stays in Carlos's table.
+RAF_PAYS = {"Kinetic": None, "Maverick": dt.date(2026, 12, 21)}
+
+
+def raf_pays(account: str, posted: dt.date) -> bool:
+    if account not in RAF_PAYS:
+        return False
+    since = RAF_PAYS[account]
+    return since is None or posted >= since
 # Ads younger than this sit in "Too new to rank". Carlos 2026-12-19: "You tell me
 # when an ad should go from too new to rank to the table". Checked on his own ads
 # (Ad Daily spend x 'SL History' 2nds, 39 postings since 10/18 that spent $500+):
@@ -157,7 +167,7 @@ def ads_from_ledger(rows: Sequence[Sequence], today: dt.date,
         out.append(Ad(account=acct, full_account=str(g(r, "Indeed Account")), title=str(g(r, "Ad Title")).strip(),
                       city=str(g(r, "City")).strip(), zip=str(g(r, "Zip")).strip(), posted=posted,
                       status=status, live=live, budget=_num(g(r, "Daily Budget")),
-                      spend=_num(g(r, "Spend")), applies=int(_num(g(r, "Applies"))), last=last, raf=acct in RAF_PAYS,
+                      spend=_num(g(r, "Spend")), applies=int(_num(g(r, "Applies"))), last=last, raf=raf_pays(acct, posted),
                       new=(today - posted).days < NEW_DAYS, updated=str(g(r, "Updated"))))
     return out
 
@@ -342,7 +352,7 @@ def totals(ads: Sequence[Ad]) -> Dict:
 
 
 def sections(ads: Sequence[Ad]) -> Dict[str, List[Ad]]:
-    """mine (ranked), new (too new to rank), raf (Kinetic) -- each by cost per
+    """mine (ranked), new (too new to rank), raf (RAF_PAYS) -- each by cost per
     2nd round booked, the ones without a cost last (most spent first)."""
     def order(a):
         c = cost_per(a, "s2")

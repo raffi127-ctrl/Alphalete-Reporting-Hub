@@ -231,6 +231,14 @@ class Numbers(unittest.TestCase):
         self.assertEqual(B.totals([unread])["cost"], {"s2": None, "hire": None, "applies": None})
 
 
+class RafPays(unittest.TestCase):
+    def test_maverick_is_rafs_from_12_21_only(self):
+        self.assertTrue(B.raf_pays("Kinetic", dt.date(2026, 12, 9)))
+        self.assertFalse(B.raf_pays("Maverick", dt.date(2026, 12, 14)))   # Carlos's AT&T Sales Rep
+        self.assertTrue(B.raf_pays("Maverick", dt.date(2026, 12, 22)))
+        self.assertFalse(B.raf_pays("Peak", dt.date(2026, 12, 22)))
+
+
 class FirstDays(unittest.TestCase):
     def test_from_noon_todays_first_days_have_come(self):
         morning, afternoon = RUN.labels_for(TODAY), RUN.labels_for(TODAY, starts_done=True)
@@ -268,7 +276,7 @@ class Page(unittest.TestCase):
         html = RN.page_html(m, dt.datetime(2026, 12, 18, 5, 20), ["<b>flag</b>"], "Spend through Thursday.")
         for want in ("Showed /<br>scheduled", "Scheduled<br>to start", "Hires booked<br>of offered",
                      "15/26", 'class="y">58%', "8/11", 'class="g">73%', "2/2", 'class="x">100%',
-                     '<em class="cl">closed</em>', "Kinetic, Raf pays (1)", "$199</b> a day",
+                     '<em class="cl">closed</em>', "Raf pays (1)", "Raf pays for these <small>Kinetic</small>", "$199</b> a day",
                      "Too new to rank", "<b>flag</b>", "Spend through Thursday."):
             self.assertIn(want, html)
 

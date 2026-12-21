@@ -9,8 +9,8 @@ The layout and colors are the ones Carlos settled on 2026-12-17:
     accepted and 60% new starts showing);
   * gray when fewer than 3 people;
   * "Scheduled to start" = first days still ahead;
-  * closed ads stay, grayed, with "closed" in the budget column; Kinetic
-    (Raf pays) in its own table; ads under a week old in "Too new to rank";
+  * closed ads stay, grayed, with "closed" in the budget column; Raf's ads
+    (RAF_PAYS: Kinetic, Maverick from 12/21) in their own table; ads under a week old in "Too new to rank";
   * CPA far right, after the daily budget, on every table, and the too-new ads
     in the same columns as the ranked ones (2026-12-19: "add CPA to everything
     ... all the way in the far right"; "I don't know if I need to see the
@@ -179,7 +179,7 @@ def page_html(ads: Sequence[Dict], now: dt.datetime, warnings: Sequence[str] = (
 <h1>Indeed ads, ranked by cost per 2nd round booked</h1>
 <div class=sub>Carlos Hidalgo, DFW &nbsp;|&nbsp; %s, %d &nbsp;|&nbsp; %s</div>
 <div class=b><div class=me><i>Your ads (%d%s)</i><b>%s</b> a day<em>%s a week</em></div>
-<div><i>Kinetic, Raf pays (%d)</i><b>%s</b> a day<em>%s a week</em></div>
+<div><i>Raf pays (%d)</i><b>%s</b> a day<em>%s a week</em></div>
 <div><i>Everything (%d)</i><b>%s</b> a day<em>%s a week</em></div></div>
 %s
 <div class=lgs><div class=lg><u>2nds showed</u><b class=g>60%%+</b><b class=y>50-59%%</b><b class=r>under 50%%</b> &nbsp;Out of 2nds scheduled through yesterday.</div>
@@ -187,13 +187,14 @@ def page_html(ads: Sequence[Dict], now: dt.datetime, warnings: Sequence[str] = (
 <div class=lg><u>Showed / scheduled</u><b class=g>70%%+</b><b class=y>60-69%%</b><b class=r>under 60%%</b> &nbsp;First days that already came. Raf's floor is 60%%.%s</div></div>
 <h2>Your ads <small>a week old or more%s</small></h2>%s
 <h2>Too new to rank <small>under %d days old%s</small></h2>%s
-<h2>Kinetic <small>Raf pays for these</small></h2>%s
+<h2>Raf pays for these <small>%s</small></h2>%s
 <div class=f>Total / average = counts and daily budget are added up; costs and percents are for all the ads in that table together (all the money divided by all the bookings). Cost = everything the ad has spent since it was posted, divided by 2nd rounds (or hires) booked. CPA = spent divided by applications on Indeed. Cost per hire takes about 14 days to settle. Offered = marked offered after a 2nd round, through %s. Hires booked = first day of training booked, including first days still to come. Showed / scheduled = showed up for their first day, out of hires whose first day already came. Scheduled to start = first days still to come. Bookings as of %s. %s</div>
 </div>""" % (CSS, _day(now.date()), now.year, now.strftime("%-I:%M %p"),
              mine_n, ", %d flagged" % held if held else "", money(mine_b), money(mine_b * 7), raf_n, money(raf_b), money(raf_b * 7),
              all_n, money(all_b), money(all_b * 7), warn, yours,
              " &nbsp;(%d closed, grayed out)" % gone if gone else "", table(S["mine"]),
-             B.NEW_DAYS, " &nbsp;(%s)" % moves if moves else "", table(S["new"], ranks=False), table(S["raf"]),
+             B.NEW_DAYS, " &nbsp;(%s)" % moves if moves else "", table(S["new"], ranks=False),
+             e(", ".join(sorted({a["account"] for a in S["raf"]}))), table(S["raf"]),
              _day(yday), now.strftime("%-I:%M %p"), e(spend_through))
 
 
