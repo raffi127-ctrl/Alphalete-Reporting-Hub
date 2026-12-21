@@ -6286,7 +6286,8 @@
    "freshness_target": null,
    "depends_on": [],
    "verify": null,
-   "timeout_minutes": 8,
+   "timeout_minutes": 15,
+   "_timeout_note": "8 -> 15 on 2026-12-21 (Megan): 8 was set 2026-08-07, before the OwnerVille/Slack deactivation (10/13) and the ARC check (11/23) were added. A full pass takes ~3.5 min, and an OwnerVille re-login alone took 4.5 min on 12/21, so the 9:02 run was cut off inside ARC before it posted.",
    "order": 49,
    "_order_note": "Megan's master sequence 2026-08-20 (drag-and-drop board): integer slots 1-60, one shared order across all days"
   },
