@@ -145,7 +145,7 @@ def _download(token: str, att: dict) -> Optional[Tuple[str, bytes, str]]:
     uri = att.get("uri")
     if not uri:
         return None
-    r = requests.get(uri, headers={"Authorization": "Bearer %s" % token}, timeout=60)
+    r = RC._authed(requests.get, uri, token, timeout=60)
     if not r.ok:
         raise RC.RCError("picture download failed (%s)" % r.status_code)
     ctype = str(att.get("contentType") or "image/png")

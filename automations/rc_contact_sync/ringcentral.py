@@ -81,19 +81,75 @@ def token_info(creds: Dict[str, str], jwt: Optional[str] = None) -> Dict:
     if not r.ok:
         raise RCError("RingCentral auth failed (%s): %s"
                       % (r.status_code, r.text[:300]))
-    return r.json()
+    info = r.json()
+    _MINTED[info.get("access_token", "")] = (creds, jwt)
+    return info
 
 
 def token(creds: Dict[str, str], jwt: Optional[str] = None) -> str:
     return token_info(creds, jwt)["access_token"]
 
 
+# --- a dropped token signs in again -------------------------------------------
+# 2026-12-21 7:39 AM, Lucy 2: rc_contact_sync's token was dropped halfway
+# through ("Token not found", OAU-213) while rc watch, the shipped-phone text
+# and the unread guards were all signed in as Taylor at once. Every call after
+# it failed -- 23 contacts, then the inbox read -- and the run died.
+#
+# A 401 on the token itself means RingCentral did nothing with the request, so
+# signing in again with the SAME JWT (same person, so assert_identity still
+# holds) and sending it once more is safe, posts included. Only tokens minted
+# here can be renewed; anything else fails exactly as before.
+_MINTED: Dict[str, tuple] = {}   # access token -> (creds, jwt) it came from
+_NEWER: Dict[str, str] = {}      # dropped token -> the one that replaced it
+
+
+def _token_dropped(r) -> bool:
+    if getattr(r, "status_code", None) != 401:
+        return False
+    t = getattr(r, "text", "") or ""
+    return "TokenInvalid" in t or "OAU-213" in t
+
+
+def _live(tok: str) -> str:
+    """The newest token in `tok`'s line -- callers keep the string they were
+    handed, so a renewal has to be found again on every call."""
+    seen = set()
+    while tok in _NEWER and tok not in seen:
+        seen.add(tok)
+        tok = _NEWER[tok]
+    return tok
+
+
+def _sign_in_again(tok: str) -> Optional[str]:
+    src = _MINTED.get(tok)
+    if src is None:
+        return None
+    new = token_info(*src)["access_token"]
+    _NEWER[tok] = new
+    return new
+
+
+def _authed(send, url: str, token: str, headers: Optional[dict] = None, **kw):
+    """send(url, headers=..., **kw) with the bearer token, signing in again
+    ONCE if RingCentral dropped it."""
+    tok = _live(token)
+    hdr = dict(headers or {})
+    hdr["Authorization"] = "Bearer %s" % tok
+    r = send(url, headers=hdr, **kw)
+    if _token_dropped(r):
+        new = _sign_in_again(tok)
+        if new:
+            hdr["Authorization"] = "Bearer %s" % new
+            r = send(url, headers=hdr, **kw)
+    return r
+
+
 def _get(token: str, path: str, params: Optional[dict] = None) -> dict:
     """GET with the 429 back-off every RingCentral loop needs."""
-    hdr = {"Authorization": "Bearer %s" % token}
     url = "%s%s" % (C.RC_BASE_URL, path)
     for _ in range(8):
-        r = requests.get(url, headers=hdr, params=params or {}, timeout=25)
+        r = _authed(requests.get, url, token, params=params or {}, timeout=25)
         if r.status_code == 429:
             time.sleep(int(r.headers.get("Retry-After", 15)))
             continue
@@ -178,14 +234,14 @@ def create_contact(token: str, ext_id: str, *, first: str, last: str,
             "company": company,
             "mobilePhone": e164(phone),
             "notes": notes}
-    hdr = {"Authorization": "Bearer %s" % token,
-           "Content-Type": "application/json"}
+    hdr = {"Content-Type": "application/json"}
     url = ("%s/restapi/v1.0/account/~/extension/%s/address-book/contact"
            % (C.RC_BASE_URL, ext_id))
     last_err = None
     for attempt in range(5):
         try:
-            r = requests.post(url, headers=hdr, json=body, timeout=40)
+            r = _authed(requests.post, url, token, headers=hdr, json=body,
+                        timeout=40)
         except requests.exceptions.RequestException as e:
             # a slow/dropped connection (ReadTimeout killed a 159-contact
             # backfill on 2026-11-02) -- wait and try again, like a 429; the
@@ -257,11 +313,11 @@ def set_read_status(token: str, ext_id: str, msg_id: str, status: str = "Unread"
     """Flip one message-store record Read/Unread (so the RingCentral app shows
     it as waiting). Needs the EditMessages permission on the app; a 403 is
     raised as RCError with RingCentral's own words."""
-    hdr = {"Authorization": "Bearer %s" % token}
     url = "%s/restapi/v1.0/account/~/extension/%s/message-store/%s" % (
         C.RC_BASE_URL, ext_id, msg_id)
     for _ in range(6):
-        resp = requests.put(url, headers=hdr, json={"readStatus": status}, timeout=25)
+        resp = _authed(requests.put, url, token, json={"readStatus": status},
+                       timeout=25)
         if resp.status_code == 429:
             time.sleep(int(resp.headers.get("Retry-After", 15)))
             continue
@@ -324,7 +380,7 @@ def send_group_mms(token: str, from_number: str, to_numbers: List[str],
     body = {"from": {"phoneNumber": e164(from_number)},
             "to": [{"phoneNumber": e164(n)} for n in to_numbers],
             "text": text}
-    hdr = {"Authorization": "Bearer %s" % token}
+    hdr: dict = {}
     if attachment:
         url = "%s/restapi/v1.0/account/~/extension/~/mms" % C.RC_BASE_URL
         import json as _json
@@ -339,7 +395,7 @@ def send_group_mms(token: str, from_number: str, to_numbers: List[str],
     last_err = None
     for attempt in range(5):
         try:
-            r = requests.post(url, headers=hdr, timeout=40, **req)
+            r = _authed(requests.post, url, token, headers=hdr, timeout=40, **req)
         except requests.exceptions.RequestException as e:
             # NOTE: a timeout AFTER RingCentral accepted the send would resend
             # on retry; RC's SMS endpoint answers fast, so the risk is small,
