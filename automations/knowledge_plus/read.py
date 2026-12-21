@@ -171,9 +171,16 @@ def main(argv: List[str] = None) -> int:
                         if "pdf" in (r.headers.get("content-type") or "").lower() else None)
                 try:
                     page.get_by_text(title, exact=True).first.click(timeout=8000)
-                except Exception as e:  # noqa: BLE001
-                    log("[kplus] could not open %r: %s" % (title, type(e).__name__))
-                    continue
+                except Exception:  # noqa: BLE001 — not under Promotions: search it
+                    try:
+                        box = page.locator("input[placeholder*='Search']:visible").first
+                        box.fill(title)
+                        box.press("Enter")
+                        time.sleep(6)
+                        page.get_by_text(title, exact=False).nth(1).click(timeout=8000)
+                    except Exception as e:  # noqa: BLE001
+                        log("[kplus] could not open %r: %s" % (title, type(e).__name__))
+                        continue
                 time.sleep(8)
                 d = _dump(page, "open:" + title, log)
                 srcs = page.evaluate("""() => Array.from(document.querySelectorAll(
