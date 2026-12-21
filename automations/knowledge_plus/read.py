@@ -108,6 +108,8 @@ def main(argv: List[str] = None) -> int:
                     help="Knowledge+ path or full url to read (repeatable)")
     ap.add_argument("--click", action="append", default=[],
                     help="home-page tile text to open, spaces as _ (repeatable)")
+    ap.add_argument("--open", action="append", default=[],
+                    help="Promotions document title to open + fetch its PDF, spaces as _")
     a = ap.parse_args(argv)
 
     from patchright.sync_api import sync_playwright
@@ -158,6 +160,41 @@ def main(argv: List[str] = None) -> int:
                     pages.append(_dump(page, "click:" + label, log))
                 except Exception as e:  # noqa: BLE001
                     log("[kplus] could not click %r: %s" % (label, type(e).__name__))
+            pdf_n = 0
+            for title in a.open:
+                title = title.replace("_", " ")
+                page.goto(BASE + "/asset/list?id=16&name=Promotions",
+                          wait_until="domcontentloaded", timeout=60000)
+                time.sleep(5)
+                pdf_urls: List[str] = []
+                page.on("response", lambda r: pdf_urls.append(r.url)
+                        if "pdf" in (r.headers.get("content-type") or "").lower() else None)
+                try:
+                    page.get_by_text(title, exact=True).first.click(timeout=8000)
+                except Exception as e:  # noqa: BLE001
+                    log("[kplus] could not open %r: %s" % (title, type(e).__name__))
+                    continue
+                time.sleep(8)
+                d = _dump(page, "open:" + title, log)
+                srcs = page.evaluate("""() => Array.from(document.querySelectorAll(
+                    'iframe,embed,object,a[href]')).map(e => e.src || e.data || e.href || '')
+                    .filter(u => /pdf|blob:|download|file/i.test(u))""")
+                d["pdf_candidates"] = list(dict.fromkeys(pdf_urls + srcs))[:20]
+                pages.append(d)
+                for u in d["pdf_candidates"]:
+                    if u.startswith("blob:"):
+                        continue
+                    try:
+                        resp = page.request.get(u, timeout=60000)
+                        body = resp.body()
+                    except Exception as e:  # noqa: BLE001
+                        log("[kplus] fetch failed %s: %s" % (u[:80], type(e).__name__))
+                        continue
+                    if body[:4] == b"%PDF":
+                        pdf_n += 1
+                        _upload_bytes(body, "KPlus PDF %d" % pdf_n, log=log)
+                        d.setdefault("pdf_tabs", []).append(["KPlus PDF %d" % pdf_n, u])
+                        break
             for path in a.path:
                 url = path if path.startswith("http") else BASE + path
                 page.goto(url, wait_until="domcontentloaded", timeout=60000)
