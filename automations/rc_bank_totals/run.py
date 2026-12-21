@@ -171,7 +171,7 @@ def add(who: str, we: dt.date, dry: bool) -> None:
     if isinstance(hdr, float):   # copied format can be 0.00, which shows Nov 1 (11.1) as "11.10"
         s.batchUpdate(spreadsheetId=p["sheet"], body={"requests": [{"repeatCell": {
             "range": {"sheetId": g, "startRowIndex": 0, "endRowIndex": 1, "startColumnIndex": 1, "endColumnIndex": 2},
-            "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": "0.0#"}}},
+            "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": "0.00" if we.day % 10 == 0 else "0.0#"}}},
             "fields": "userEnteredFormat.numberFormat"}}]}).execute()
     print("  done")
 
