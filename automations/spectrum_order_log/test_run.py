@@ -137,7 +137,7 @@ class RepTabs(unittest.TestCase):
                 self._rec(**{"Customer Name": "D", "Status": "Canceled", "_pay": ("canceled", None)})]
         text = self._text(recs)
         order = [text.index(t) for t in ("To be paid on DD Wed 12/23", "Waiting for usage",
-                                         "Paid on DD Wed 12/16", "Canceled (not paid)")]
+                                         "Paid on DD Wed 12/16", "disconnected (not paid)")]
         self.assertEqual(order, sorted(order))
         self.assertIn("SALE week", text)
         self.assertNotIn("INSTALLED", text)

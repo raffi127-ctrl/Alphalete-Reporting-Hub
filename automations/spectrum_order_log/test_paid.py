@@ -85,10 +85,19 @@ class Place(unittest.TestCase):
         self.assertEqual(P.place(rec(Usage="No Usage"), p, self.TODAY), ("waiting", None))
         self.assertEqual(P.place(rec(Status="Pending"), p, self.TODAY), ("waiting", None))
         self.assertEqual(P.place(rec(Status="Canceled"), p, self.TODAY), ("canceled", None))
+        self.assertEqual(P.place(rec(Status="Disconnect"), p, self.TODAY), ("canceled", None))
+        self.assertEqual(P.place(rec(Status="Pending Usage"), p, self.TODAY), ("waiting", None))
 
     def test_no_dd_read_moves_past_dds_up(self):
         self.assertEqual(P.place(rec(**{"Sale Date": "11/20/2026"}), P.Paid(), self.TODAY),
                          ("pay", D(2026, 12, 23)))
+
+
+class CommissionWeek(unittest.TestCase):
+    def test_pay_week_label_gives_its_wednesday(self):
+        rows = [["", "", "", "", "", "", "843: Dec 13 - Dec 19 2026"]]
+        sat = P._commission_saturday(HEAD, rows)
+        self.assertEqual(sat - dt.timedelta(days=3), D(2026, 12, 16))
 
 
 class SampleReps(unittest.TestCase):

@@ -132,6 +132,9 @@ class Paid:
 
 # ------------------------------------------------------------ sections
 PAID, PAY, WAITING, CANCELED = "paid", "pay", "waiting", "canceled"
+# Not active = not paid (Alexandra 12/21). 'Pending Usage' / 'Submitted' /
+# 'Pending' are waiting (12/21 dry run: SCI's statuses beyond Installed/Canceled).
+GONE = ("canceled", "cancelled", "disconnect", "disconnected")
 
 
 def place(rec: dict, paid: Paid, today: dt.date):
@@ -147,7 +150,7 @@ def place(rec: dict, paid: Paid, today: dt.date):
     if dd:
         return PAID, dd
     st = str(rec.get("Status") or "").strip().lower()
-    if st in ("canceled", "cancelled"):
+    if st in GONE:
         return CANCELED, None
     if st != "installed" or not has_usage(rec.get("Usage")):
         return WAITING, None
@@ -241,8 +244,11 @@ def load(program_start: dt.date) -> Paid:
         if hi is None:
             continue
         head, rows = vals[hi], vals[hi + 1:]
+        # Credico's CommissionWeek is the PAY week ('Dec 13 - Dec 19 2026' on
+        # RH 12.13.26 = the DD of Wed 12/16, paying sales through 12/5) --
+        # dry run 12/21: reading it as the sale week put every DD a week late.
         sat = _commission_saturday(head, rows) or week + dt.timedelta(days=6)
-        dd = sat + dt.timedelta(days=11)
+        dd = sat - dt.timedelta(days=3)
         n = paid.add_dd(dd, head, rows)
         print(f"  paid: {f['name'].strip()} -> DD {dd:%m/%d}: {n} base line(s)", flush=True)
     return paid

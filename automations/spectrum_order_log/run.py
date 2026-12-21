@@ -88,8 +88,9 @@ EMPTY_VALUES = {"", "null", "none", "%null%"}
 
 # Same colors as the AT&T log (uploaded.order_log.STATUS_COLORS).
 STATUS_FILL = {"installed": "57BB8A", "pending": "FFD666", "canceled": "E67C73",
-               "cancelled": "E67C73"}
-STATUS_TEXT = {"canceled": "CC0000", "cancelled": "CC0000"}
+               "cancelled": "E67C73", "pending usage": "FFD666", "submitted": "FFD666",
+               "disconnect": "E67C73"}
+STATUS_TEXT = {"canceled": "CC0000", "cancelled": "CC0000", "disconnect": "CC0000"}
 STATUS_ORDER = {"pending": 0, "installed": 1, "canceled": 2, "cancelled": 2}
 
 
@@ -475,7 +476,7 @@ def section_label(kind: str, dd) -> str:
         return f"✅ Paid on DD Wed {dd:%m/%d}"
     if kind == "waiting":
         return "⏳ Waiting for usage (not paid until the customer uses it)"
-    return "❌ Canceled (not paid)"
+    return "❌ Canceled / disconnected (not paid)"
 
 
 def _section_key(sec) -> tuple:
