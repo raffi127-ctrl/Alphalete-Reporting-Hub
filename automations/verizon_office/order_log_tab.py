@@ -497,6 +497,11 @@ def _ensure_tab(sh, title: str, cols: int):
         return _retry(lambda: sh.add_worksheet(title=title, rows=1000, cols=cols))
 
 
+def grid_rows(n_rows: int) -> int:
+    """Header + orders + 50 spare, never under 1,000: write() resizes to this."""
+    return max(1000, n_rows + 51)
+
+
 def _format_requests(sheet_id: int, n_rows: int, existing_rules: int) -> List[dict]:
     """The NDS tab's look: centered, dark header, frozen row, header filter,
     id columns as TEXT, one date pattern, Yes/No dropdown on Being worked on,
@@ -506,8 +511,9 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int) -> List[di
     def rng(r0, r1, c0, c1):
         return {"sheetId": sheet_id, "startRowIndex": r0, "endRowIndex": r1,
                 "startColumnIndex": c0, "endColumnIndex": c1}
+    end = grid_rows(n_rows)  # to the grid's bottom, not a fixed 1,000 (NDS tab lost colours past row 1,000 on 12/21)
     reqs = [
-        {"repeatCell": {"range": rng(0, 1000, 0, n_cols), "cell": {"userEnteredFormat": {
+        {"repeatCell": {"range": rng(0, end, 0, n_cols), "cell": {"userEnteredFormat": {
             "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE"}},
             "fields": "userEnteredFormat(horizontalAlignment,verticalAlignment)"}},
         {"repeatCell": {"range": rng(0, 1, 0, n_cols), "cell": {"userEnteredFormat": {
@@ -518,23 +524,23 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int) -> List[di
         {"updateSheetProperties": {"properties": {"sheetId": sheet_id, "gridProperties": {"frozenRowCount": 1}},
                                    "fields": "gridProperties.frozenRowCount"}},
         {"setBasicFilter": {"filter": {"range": rng(0, max(n_rows, 1) + 1, 0, n_cols)}}},
-        {"repeatCell": {"range": rng(1, 1000, 0, max(n_cols, 26)),
+        {"repeatCell": {"range": rng(1, end, 0, max(n_cols, 26)),
                         "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": "General"}}},
                         "fields": "userEnteredFormat.numberFormat"}},
     ]
     for name in _TEXT_COLS:
         c = _COL[name]
-        reqs.append({"repeatCell": {"range": rng(1, 1000, c, c + 1),
+        reqs.append({"repeatCell": {"range": rng(1, end, c, c + 1),
                                     "cell": {"userEnteredFormat": {"numberFormat": {"type": "TEXT"}}},
                                     "fields": "userEnteredFormat.numberFormat"}})
     for name in _DATE_COLS:
         c = _COL[name]
-        reqs.append({"repeatCell": {"range": rng(1, 1000, c, c + 1),
+        reqs.append({"repeatCell": {"range": rng(1, end, c, c + 1),
                                     "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE", "pattern": "mm/dd/yyyy"}}},
                                     "fields": "userEnteredFormat.numberFormat"}})
-    reqs.append({"setDataValidation": {"range": rng(0, 1000, 0, max(n_cols, 26))}})
+    reqs.append({"setDataValidation": {"range": rng(0, end, 0, max(n_cols, 26))}})
     c_w = _COL["Being worked on"]
-    reqs.append({"setDataValidation": {"range": rng(1, 1000, c_w, c_w + 1), "rule": {
+    reqs.append({"setDataValidation": {"range": rng(1, end, c_w, c_w + 1), "rule": {
         "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": "Yes"}, {"userEnteredValue": "No"}]},
         "showCustomUi": True, "strict": False}}})
     reqs.append({"autoResizeDimensions": {"dimensions": {"sheetId": sheet_id, "dimension": "COLUMNS",
@@ -557,7 +563,7 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int) -> List[di
     ]
     for i, (formula, (r, g, b)) in enumerate(rules):
         reqs.append({"addConditionalFormatRule": {"index": i, "rule": {
-            "ranges": [rng(1, 1000, 0, n_cols)],
+            "ranges": [rng(1, end, 0, n_cols)],
             "booleanRule": {"condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": formula}]},
                             "format": {"backgroundColor": {"red": r, "green": g, "blue": b}}}}}})
     return reqs
@@ -688,7 +694,7 @@ def push(fresh_lines: Sequence[Dict[str, str]], *, today: Optional[dt.date] = No
             if r[c].isdigit():
                 r[c] = "'" + r[c]
     body = [list(HEADERS)] + rows
-    _retry(lambda: ws.resize(rows=max(1000, len(body) + 50), cols=len(HEADERS)))
+    _retry(lambda: ws.resize(rows=grid_rows(len(rows)), cols=len(HEADERS)))
     _retry(lambda: ws.clear())
     _retry(lambda: ws.update(body, "A1", value_input_option="USER_ENTERED"))
     meta = _retry(lambda: sh.fetch_sheet_metadata({"fields": "sheets(properties(sheetId),conditionalFormats)"}))

@@ -551,6 +551,22 @@ class NotSaveableColour(unittest.TestCase):
         c = adds[2]["rule"]["booleanRule"]["format"]["backgroundColor"]
         self.assertEqual((c["red"], c["green"], c["blue"]), T.PURPLE)
 
+    def test_formats_reach_past_row_1000_on_a_big_tab(self):
+        # 12/21: colours stopped at row 1,000 once the tab passed 999 orders
+        reqs = T._format_requests(7, 1500, 0)
+        ends = []
+        for r in reqs:
+            body = r.get("repeatCell") or r.get("setDataValidation")
+            if body:
+                ends.append(body["range"]["endRowIndex"])
+            if "addConditionalFormatRule" in r:
+                ends.extend(g["endRowIndex"] for g in r["addConditionalFormatRule"]["rule"]["ranges"])
+        self.assertTrue(ends)
+        # header row is its own 0..1 range; every other range ends at the grid's bottom
+        self.assertEqual({e for e in ends if e > 1}, {T.grid_rows(1500)})
+        self.assertEqual(T.grid_rows(1500), 1551)
+        self.assertEqual(T.grid_rows(10), 1000)
+
 
 
 

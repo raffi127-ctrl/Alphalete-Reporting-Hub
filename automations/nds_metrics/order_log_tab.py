@@ -872,6 +872,12 @@ def device_options(rows: Sequence[Sequence[str]]) -> List[str]:
     return sorted({str(r[c]).strip() for r in rows if c < len(r) and str(r[c]).strip()})
 
 
+def grid_rows(n_rows: int) -> int:
+    """How many rows the tab's grid has: the header, the orders and 50 spare,
+    never under 1,000. write() resizes to this and every format range ends here."""
+    return max(1000, n_rows + 51)
+
+
 def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
                      existing_groups: Sequence[dict] = (), devices: Sequence[str] = ()) -> List[dict]:
     n_cols = len(HEADERS)
@@ -879,9 +885,13 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
     def rng(r0, r1, c0, c1):
         return {"sheetId": sheet_id, "startRowIndex": r0, "endRowIndex": r1,
                 "startColumnIndex": c0, "endColumnIndex": c1}
+    # Every range runs to the bottom of the grid, which write() sizes to the
+    # rows + 50 spare. A fixed 1,000 left row 1,001 down with no colours,
+    # dropdowns or date format once the tab passed 999 orders (Carlos 12/21).
+    end = grid_rows(n_rows)
     reqs = [
         # everything centered (Carlos 2026-10-29)
-        {"repeatCell": {"range": rng(0, 1000, 0, n_cols), "cell": {"userEnteredFormat": {
+        {"repeatCell": {"range": rng(0, end, 0, n_cols), "cell": {"userEnteredFormat": {
             "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE"}},
             "fields": "userEnteredFormat(horizontalAlignment,verticalAlignment)"}},
         {"repeatCell": {"range": rng(0, 1, 0, n_cols), "cell": {"userEnteredFormat": {
@@ -899,17 +909,17 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
     # "11/8/2026" (a date) -- Carlos: "when I'm sorting it, it's like they're
     # two different options". Every column is reset to AUTOMATIC first, then
     # the id/zip/e-mail columns get TEXT and the date columns one date pattern.
-    reqs.append({"repeatCell": {"range": rng(1, 1000, 0, max(n_cols, 30)),
+    reqs.append({"repeatCell": {"range": rng(1, end, 0, max(n_cols, 30)),
                                 "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": "General"}}},
                                 "fields": "userEnteredFormat.numberFormat"}})
     for name in _TEXT_COLS:
         c = _COL[name]
-        reqs.append({"repeatCell": {"range": rng(1, 1000, c, c + 1),
+        reqs.append({"repeatCell": {"range": rng(1, end, c, c + 1),
                                     "cell": {"userEnteredFormat": {"numberFormat": {"type": "TEXT"}}},
                                     "fields": "userEnteredFormat.numberFormat"}})
     for name in _DATE_COLS:
         c = _COL[name]
-        reqs.append({"repeatCell": {"range": rng(1, 1000, c, c + 1),
+        reqs.append({"repeatCell": {"range": rng(1, end, c, c + 1),
                                     "cell": {"userEnteredFormat": {"numberFormat": {"type": "DATE", "pattern": "mm/dd/yyyy"}}},
                                     "fields": "userEnteredFormat.numberFormat"}})
     # Shipping Notes' hover notes (att_order_status) belong to a line, not a
@@ -917,22 +927,22 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
     # 06:50 job writes them back on the right cells.
     # (every column, not just Shipping Notes: a column move leaves the old
     # column's notes behind on whatever lands there -- 11/17's regrouping)
-    reqs.append({"repeatCell": {"range": rng(1, 1000, 0, max(n_cols, 30)),
+    reqs.append({"repeatCell": {"range": rng(1, end, 0, max(n_cols, 30)),
                                 "cell": {"note": ""}, "fields": "note"}})
     # "Being worked on" / "Delivered Message Sent": a Yes / No dropdown on every data row.
     # Cleared off EVERY column first: a rule stays on its letter when a column
     # is added (11/11: R, S, T and U all carried it, so Last Updated's dates and
     # the Notes showed red "invalid" corners -- Carlos: "Column R has a bunch of
     # red dots in the top-right corner").
-    reqs.append({"setDataValidation": {"range": rng(0, 1000, 0, max(n_cols, 30))}})
+    reqs.append({"setDataValidation": {"range": rng(0, end, 0, max(n_cols, 30))}})
     for name, options in DROPDOWNS.items():
         c_w = _COL[name]
-        reqs.append({"setDataValidation": {"range": rng(1, 1000, c_w, c_w + 1), "rule": {
+        reqs.append({"setDataValidation": {"range": rng(1, end, c_w, c_w + 1), "rule": {
             "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": o} for o in options]},
             "showCustomUi": True, "strict": False}}})
     if devices:
         c_d = _COL["Device"]
-        reqs.append({"setDataValidation": {"range": rng(1, 1000, c_d, c_d + 1), "rule": {
+        reqs.append({"setDataValidation": {"range": rng(1, end, c_d, c_d + 1), "rule": {
             "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": o} for o in list(devices)[:500]]},
             "showCustomUi": True, "strict": False}}})
     # columns wide enough for full names (auto-fit, then a floor for the typed columns)
@@ -950,7 +960,7 @@ def _format_requests(sheet_id: int, n_rows: int, existing_rules: int,
     rules = status_rules()
     for i, (formula, (r, g, b)) in enumerate(rules):
         reqs.append({"addConditionalFormatRule": {"index": i, "rule": {
-            "ranges": [rng(1, 1000, 0, n_cols)],
+            "ranges": [rng(1, end, 0, n_cols)],
             "booleanRule": {"condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": formula}]},
                             "format": {"backgroundColor": {"red": r, "green": g, "blue": b}}}}}})
     reqs.extend(group_requests(sheet_id, existing_groups))
@@ -1067,7 +1077,7 @@ def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
         if r[zc].isdigit() and r[zc].startswith("0"):
             r[zc] = "'" + r[zc]
     body = [list(HEADERS)] + rows
-    _retry(lambda: ws.resize(rows=max(1000, len(body) + 50), cols=len(HEADERS)))
+    _retry(lambda: ws.resize(rows=grid_rows(len(rows)), cols=len(HEADERS)))
     _retry(lambda: ws.clear())
     _retry(lambda: ws.update(body, "A1", value_input_option="USER_ENTERED"))
     meta = _retry(lambda: sh.fetch_sheet_metadata(
