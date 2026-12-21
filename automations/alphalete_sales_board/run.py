@@ -584,7 +584,15 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
         if gained or (baseline and today):
             for group in C.LIVE_GROUPS:
                 N.text_group(group, body, dry_run=not send, log=_log)
-        if not baseline and not C.SLACK_LINES:
+        # WHO SPEAKS IN SLACK. Normally Raf's own computer (config.SLACK_LINES
+        # is False). While that computer is dark, this sweep does -- see
+        # eco_cover. Asked only when there is a line to say, and only on a
+        # run that really sends.
+        _slack_lines = C.SLACK_LINES
+        if not baseline and not _slack_lines and send:
+            from automations.alphalete_sales_board import eco_cover
+            _slack_lines = eco_cover.dark(log=_log)
+        if not baseline and not _slack_lines:
             # Raf's ECO computer announces these in #alphalete-sales now
             # (config.SLACK_LINES). Said in the log so a quiet channel on a
             # day his Mac is shut is explainable from here.
@@ -592,7 +600,7 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
                  "%d credit-check line(s) not posted from this sweep"
                  % (len([r for r in gained if r not in text_only]),
                     len(rec_gained)))
-        if not baseline and C.SLACK_LINES:
+        if not baseline and _slack_lines:
             # THE SAME DAILY GIF ALLOWANCE THE ICD OFFICES GET. Raf's board
             # posts the same lines from shared/sale_hype, and without this it
             # was the one room with no cap: a rep past the gif bar stays past

@@ -22,7 +22,7 @@ class TheSweepLeavesSlackToEco(unittest.TestCase):
         self.assertIs(C.SLACK_LINES, False)
 
     def test_every_slack_line_sits_behind_the_switch(self):
-        i = RUN.index("if not baseline and C.SLACK_LINES:")
+        i = RUN.index("if not baseline and _slack_lines:")
         j = RUN.index("CARLOS'S FOURTEEN", i)
         gated = RUN[i:j]
         # Both kinds: the per-sale hype and the credit-check lines.
@@ -35,7 +35,7 @@ class TheSweepLeavesSlackToEco(unittest.TestCase):
     def test_the_texts_are_not_behind_it(self):
         # The leaderboard text to his chats is the sweep's own job and stays.
         i = RUN.index("for group in C.LIVE_GROUPS:")
-        self.assertLess(i, RUN.index("if not baseline and C.SLACK_LINES:"))
+        self.assertLess(i, RUN.index("if not baseline and _slack_lines:"))
         self.assertIn("N.text_group(group, body", RUN[i:i + 200])
 
     def test_a_skipped_line_is_said_in_the_log(self):
