@@ -463,6 +463,7 @@ def _find_owner_and_impersonate(page, sheet_tab_name: str, aliases_raw: dict) ->
 
     table = page.locator("table#promotingOffices")
     sb = page.locator("#promotingOffices_filter input").first
+    skip_numbers: set = set()
 
     def _try_search(cand: str) -> tuple:
         """Run the filter for `cand`; return (matching_row_or_None, visible_names_list)."""
@@ -479,6 +480,9 @@ def _find_owner_and_impersonate(page, sheet_tab_name: str, aliases_raw: dict) ->
             cells = tr.locator("td").all()
             if len(cells) < 3:
                 continue
+            # The owner's not-yet-granted new office: same name, "Request Sent".
+            if skip_numbers and cells[0].inner_text().strip() in skip_numbers:
+                continue
             name_text = " ".join(cells[2].inner_text().lower().split())
             visible.append(name_text)
             if name_text == cand_lower:
@@ -489,7 +493,7 @@ def _find_owner_and_impersonate(page, sheet_tab_name: str, aliases_raw: dict) ->
     # its office number, never by name: Shealey Miller is Angel Padilla's
     # 23858, and a name search would take whichever of his two rows is first.
     from automations.shared.ownerville_office_pins import (
-        account_fallback, pinned_office)
+        account_fallback, pinned_office, preferred_office)
 
     def _row_by_number(number: str):
         try:
@@ -515,6 +519,26 @@ def _find_owner_and_impersonate(page, sheet_tab_name: str, aliases_raw: dict) ->
     else:
         candidates = get_search_candidates(sheet_tab_name, aliases_raw)
         owner_row = None
+        # An office the owner MOVED to, used as soon as it is granted; until
+        # then (missing / "Request Sent") the name search below runs as before.
+        preferred = preferred_office(sheet_tab_name)
+        if preferred:
+            row = _row_by_number(preferred)
+            state = ""
+            if row is not None:
+                try:
+                    state = (row.locator("td").last.inner_text(timeout=4000)
+                             or "").strip().lower()
+                except Exception:  # noqa: BLE001
+                    state = "unreadable"
+            if row is not None and "request" not in state and state != "unreadable":
+                print(f"  ✓ '{sheet_tab_name}' → office {preferred} (preferred, granted)")
+                owner_row = row
+                candidates = []
+            else:
+                skip_numbers.add(preferred)
+                print(f"  ⏳ Preferred office {preferred} for '{sheet_tab_name}' "
+                      f"not granted yet ({state or 'not listed'}) — using the name search.")
     last_visible_names: list[str] = []
 
     for cand in candidates:

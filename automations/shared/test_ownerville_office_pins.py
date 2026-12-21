@@ -75,5 +75,21 @@ class NightMailRecipients(unittest.TestCase):
                          ["nuri@22select.com"])
 
 
+class PreferredOffice(unittest.TestCase):
+    """Coel Reif moved to Southpeak 24066; used only once granted."""
+
+    def test_coel_prefers_southpeak_but_is_not_pinned(self):
+        from automations.shared import ownerville_office_pins as P
+        self.assertEqual(P.preferred_office("coel  REIF"), "24066")
+        self.assertIsNone(P.pinned_office("Coel Reif"))
+        self.assertIsNone(P.preferred_office("Nuri Burgos"))
+
+    def test_either_coel_office_passes_the_identity_check(self):
+        for label in ("Coel Reif (24066 - Southpeak Management Group, Inc)",
+                      "Coel Reif (23171 - Tally Management Group, Inc)"):
+            KP.assert_impersonating(_Page(label), "RQ", "Coel Reif", {},
+                                    verbose=False)
+
+
 if __name__ == "__main__":
     unittest.main()

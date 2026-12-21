@@ -41,6 +41,21 @@ OFFICE_PINS: Dict[str, str] = {
 }
 
 
+# board name -> office number to use ONLY once ownerville has granted it.
+# Unlike a pin, a missing or still-pending row is not a failure: the search
+# goes on by name, exactly as before. For an owner who moved offices while the
+# Office Access request for the new one is still waiting — the first run after
+# the grant picks the new office up on its own, nobody has to push anything.
+# The name check after impersonation still holds (same owner on both rows).
+# Once the old office is gone, move the entry to OFFICE_PINS or drop it.
+PREFERRED_OFFICES: Dict[str, str] = {
+    # Coel Reif moved from Tally (23171) to Southpeak Management Group on
+    # 2026-12-14; Tally reads 0 knocks since. Eve requested access to 24066
+    # on 2026-12-21 ("Request Sent").
+    "Coel Reif": "24066",
+}
+
+
 def _key(name) -> str:
     return " ".join(str(name or "").lower().split())
 
@@ -66,6 +81,15 @@ def scoped_pins(pins: Dict[str, str]):
     finally:
         _SCOPED.clear()
         _SCOPED.update(saved)
+
+
+def preferred_office(name) -> Optional[str]:
+    """The office to try first for `name` if it is granted, else None."""
+    k = _key(name)
+    for n, office in PREFERRED_OFFICES.items():
+        if _key(n) == k:
+            return office
+    return None
 
 
 def pinned_office(name) -> Optional[str]:
