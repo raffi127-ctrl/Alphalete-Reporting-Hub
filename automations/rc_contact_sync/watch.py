@@ -317,6 +317,83 @@ def run(*, live: bool, since: Optional[dt.date], everything: bool, until: dt.dat
     return 0
 
 
+# --- detail: everything on the line for a few numbers (read-only) ------------------
+
+def _vm_transcript(token: str, m: dict) -> str:
+    """A voicemail's transcription text, '' when RingCentral has none."""
+    import requests
+    for a in m.get("attachments") or []:
+        if a.get("type") == "AudioTranscription" and a.get("uri"):
+            try:
+                r = RC._authed(requests.get, a["uri"], token, timeout=25)
+                if r.ok:
+                    return r.text.strip()
+            except Exception:  # noqa: BLE001
+                return ""
+    return ""
+
+
+def detail(numbers: Sequence[str], since: dt.date, log=print) -> int:
+    """Every text (both ways, group members, attachments), call and voicemail
+    transcript touching these numbers since `since`. Reads only."""
+    from automations.rc_contact_sync import followup as F
+    from automations.rc_contact_sync import inbox
+    want = [RC.norm_phone(n) for n in numbers if RC.norm_phone(n)]
+    creds = C.rc_creds()
+    info = RC.token_info(creds)
+    token = info["access_token"]
+    RC.assert_identity(RC.identity(info), creds.get("expected_owner_id") or C.RC_OWNER_ID)
+    watch_token = RC.token(creds, jwt=creds["watch_jwt"]) if creds.get("watch_jwt") else token
+    watch_ext = str(creds["watch_extension_id"])
+    names = inbox.name_map(RC.address_book(token, str(creds["contacts_extension_id"])))
+    msgs = inbox._messages_since(watch_token, watch_ext, since)
+    calls = F.call_log(watch_token, watch_ext, since, log=log) or []
+    vms = []
+    start = dt.datetime.combine(since, dt.time.min).astimezone()
+    try:
+        vms = RC._get(watch_token, "/restapi/v1.0/account/~/extension/%s/message-store" % watch_ext,
+                      {"messageType": "VoiceMail", "perPage": 250,
+                       "dateFrom": start.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+                      ).get("records", [])
+    except RC.RCError as e:
+        log("  voicemail NOT readable: %s" % str(e)[:200])
+
+    def label(n: str) -> str:
+        return "%s (%s)" % (names[n], n) if n in names else n
+
+    for n in want:
+        log("\n==================== %s ====================" % label(n))
+        rows = []
+        for m in msgs:
+            s, to = inbox._sender(m), [x for x in inbox._recipients(m) if x]
+            if n != s and n not in to:
+                continue
+            att = [a.get("contentType", "") for a in (m.get("attachments") or [])
+                   if not str(a.get("contentType", "")).startswith("text/")]
+            rows.append((inbox._when(m), "%s %s -> %s%s: %s" % (
+                "OUT" if m.get("direction") == "Outbound" else "IN ",
+                label(s), ", ".join(label(x) for x in to),
+                ("  [attached: %s]" % ", ".join(att)) if att else "",
+                str(m.get("subject") or "").replace("\n", " / "))))
+        for c in calls:
+            if n not in (c["from"], c["to"]):
+                continue
+            rows.append((c["when"].strftime("%Y-%m-%d %H:%M"), "CALL %s %s -> %s  result=%s  %ss" % (
+                "IN " if c["inbound"] else "OUT", label(c["from"]), label(c["to"]),
+                c.get("result"), c.get("seconds"))))
+        for m in vms:
+            if inbox._sender(m) != n:
+                continue
+            rows.append((inbox._when(m), "VOICEMAIL from %s: %s" % (
+                label(n), _vm_transcript(watch_token, m) or "(no transcript)")))
+        for when, line in sorted(rows):
+            log("%s  %s" % (when, line))
+        if not rows:
+            log("(nothing since %s)" % since)
+    print("=== done ===", flush=True)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="rc_watch", description=__doc__.split("\n")[0])
     ap.add_argument("--post", action="store_true", help="post to Slack (default: preview)")
@@ -326,7 +403,12 @@ def main(argv=None) -> int:
     ap.add_argument("--until", default="2026-12-27", metavar="YYYY-MM-DD",
                     help="last day of the watch (Taylor back)")
     ap.add_argument("--any-hour", action="store_true", help="ignore the 7am-10pm window")
+    ap.add_argument("--detail", default="", metavar="PHONE,PHONE",
+                    help="instead: every text, call and voicemail for these numbers (reads only)")
     a = ap.parse_args(argv)
+    if a.detail:
+        return detail(a.detail.split(","), dt.date.fromisoformat(a.since) if a.since
+                      else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS))
     return run(live=a.post, since=dt.date.fromisoformat(a.since) if a.since else None,
                everything=a.all, until=dt.date.fromisoformat(a.until), force=a.any_hour)
 
