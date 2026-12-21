@@ -86,6 +86,19 @@ def _fill_login(page, email: str, password: str, log) -> bool:
     return True
 
 
+def _okay(page, log) -> None:
+    """Close Knowledge+'s 'Location Permission Request' box (geolocation is
+    already granted on the context; the box still wants its Okay)."""
+    try:
+        b = page.locator("button:has-text('Okay'):visible")
+        if b.count():
+            b.first.click(timeout=4000)
+            log("[kplus] clicked Okay on the location box")
+            time.sleep(2)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main(argv: List[str] = None) -> int:
     ap = argparse.ArgumentParser(prog="kplus_read")
     ap.add_argument("--search", action="append", default=[],
@@ -106,17 +119,19 @@ def main(argv: List[str] = None) -> int:
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
             str(NDS_SARA_PROFILE), headless=True, args=["--disable-sync"],
-            viewport={"width": 1500, "height": 1100})
+            viewport={"width": 1500, "height": 1100},
+            permissions=["geolocation"],
+            geolocation={"latitude": 32.7767, "longitude": -96.7970})
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             page.goto(BASE + "/sara-sign-in", wait_until="domcontentloaded",
                       timeout=60000)
             pages.append(_dump(page, "sara-sign-in", log))
-            # Up to three hops: Knowledge+ form -> SARA form -> back.
-            for _ in range(3):
-                if not _fill_login(page, cr["email"], cr["password"], log):
-                    break
-                time.sleep(6)
+            _okay(page, log)
+            # ONE submit only: a wrong guess repeated can lock the SARA login.
+            if _fill_login(page, cr["email"], cr["password"], log):
+                time.sleep(8)
+                _okay(page, log)
                 pages.append(_dump(page, "after-login", log))
             if "attknowledgeplus.com" not in page.url:
                 page.goto(BASE + "/", wait_until="domcontentloaded", timeout=60000)
