@@ -691,6 +691,9 @@ RECIPIENTS: dict = {
         # BACK IN 2026-12-21 (Wayne por mail: "add Eli out of Little Rock"):
         # Elijah Armstrong, mercado Little Rock. Habia salido el 2026-10-09.
         "armstronge719@gmail.com",
+        # IN 2026-12-21 (Eve OK): Aiye Afariogun, en Wayne's Team de Tableau;
+        # filas del board desde el ✅ del 2026-12-19.
+        "aiye.afariogun.b@gmail.com",
     ],
     "starr": [
         "iraffi127@icloud.com",

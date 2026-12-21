@@ -111,6 +111,8 @@ OWNER_EMAILS: Dict[str, str] = {
     "Michael Murphy":      "alistacquisition@gmail.com",
     # BACK IN 2026-12-21 (Wayne: "add Eli out of Little Rock").
     "Elijah Armstrong":    "armstronge719@gmail.com",
+    # IN 2026-12-21 (Eve OK). Zone pending harvest_zones --only wayne.
+    "Aiye Afariogun":      "aiye.afariogun.b@gmail.com",
     # NDS (Eve 2026-09-15 evening: the 9 PM mail goes to the NDS captainships
     # too). Read the same way as the rest: People API, read-only, members of
     # "Khalil's / Colten's / Jairo's Captainship". Every roster owner is here,
