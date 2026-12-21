@@ -9,7 +9,8 @@ url, title, visible text, links -- to the control sheet's 'KPlus Read' tab
 (base64 JSON) plus a screenshot of the last page to 'KPlus Shot'.
 
     lucy rerun kplus_read                       # sign in + home page
-    lucy rerun kplus_read --search "samsung tiered offer"
+    lucy rerun kplus_read --search samsung_tiered   (_ = space)
+    lucy rerun kplus_read --click Promotions
     lucy rerun kplus_read --path "/asset/view?id=2927"
 
 Never clicks anything that changes data; never prints the password.
@@ -105,6 +106,8 @@ def main(argv: List[str] = None) -> int:
                     help="Knowledge+ search term (repeatable)")
     ap.add_argument("--path", action="append", default=[],
                     help="Knowledge+ path or full url to read (repeatable)")
+    ap.add_argument("--click", action="append", default=[],
+                    help="home-page tile text to open, spaces as _ (repeatable)")
     a = ap.parse_args(argv)
 
     from patchright.sync_api import sync_playwright
@@ -137,13 +140,24 @@ def main(argv: List[str] = None) -> int:
                 page.goto(BASE + "/", wait_until="domcontentloaded", timeout=60000)
             pages.append(_dump(page, "home", log))
             for term in a.search:
-                for url in (BASE + "/search?q=" + quote_plus(term),
-                            BASE + "/search?query=" + quote_plus(term)):
-                    page.goto(url, wait_until="domcontentloaded", timeout=60000)
-                    d = _dump(page, "search:" + term, log)
-                    pages.append(d)
-                    if term.split()[0].lower() in d["text"].lower():
-                        break
+                term = term.replace("_", " ")
+                page.goto(BASE + "/home", wait_until="domcontentloaded", timeout=60000)
+                time.sleep(4)
+                box = page.locator("input[placeholder*='Search']:visible").first
+                box.fill(term)
+                box.press("Enter")
+                time.sleep(6)
+                pages.append(_dump(page, "search:" + term, log))
+            for label in a.click:
+                label = label.replace("_", " ")
+                page.goto(BASE + "/home", wait_until="domcontentloaded", timeout=60000)
+                time.sleep(4)
+                try:
+                    page.get_by_text(label, exact=True).first.click(timeout=8000)
+                    time.sleep(6)
+                    pages.append(_dump(page, "click:" + label, log))
+                except Exception as e:  # noqa: BLE001
+                    log("[kplus] could not click %r: %s" % (label, type(e).__name__))
             for path in a.path:
                 url = path if path.startswith("http") else BASE + path
                 page.goto(url, wait_until="domcontentloaded", timeout=60000)
