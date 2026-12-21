@@ -13,6 +13,11 @@ def _keys(offices):
     return [o["key"] for o in offices]
 
 
+class TheSwitch(unittest.TestCase):
+    def test_it_is_on(self):
+        self.assertIs(C.ECO_COVER_LIVE, True)
+
+
 class StandIn(unittest.TestCase):
 
     def setUp(self):
@@ -51,6 +56,7 @@ class StandIn(unittest.TestCase):
                          {"C09JG28CD27", "C068PH3RFSM"})
         self.assertNotIn("floor_text", cfg)        # no under-125 text
         self.assertFalse(cfg.get("leader_tags"))   # no @-tags
+        self.assertFalse(C.compares(cfg))          # no Chan line, like his own board
         # a copy: the registry row is untouched
         self.assertIs(C.RAF["enabled"], False)
         self.assertIn("floor_text", C.RAF)

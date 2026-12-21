@@ -716,7 +716,7 @@ def for_this_machine(offices: List[Dict]) -> List[Dict]:
 # naming the office (--only rafael) still builds it, which is how the board is
 # previewed before this goes live. True = Lucy 1 posts for an office whose own
 # computer is dark, and only while it is.
-ECO_COVER_LIVE = False
+ECO_COVER_LIVE = True     # live 2026-12-21, after the preview to Megan's DM
 _ECO_DARK: Dict[str, bool] = {}          # one answer per process (one tick)
 
 
@@ -741,7 +741,9 @@ def covering(only: str = "") -> List[Dict]:
         if o.get("enabled", True) or not o.get("cover_destinations"):
             continue
         if o["key"] in named or (ECO_COVER_LIVE and _eco_dark()):
-            c = dict(o, enabled=True, leader_tags=False,
+            # compare=False: his own computer's board has no same-day Chan
+            # line above the office total, so the stand-in has none either.
+            c = dict(o, enabled=True, leader_tags=False, compare=False,
                      destinations=[dict(d) for d in o["cover_destinations"]])
             c.pop("floor_text", None)
             out.append(c)
