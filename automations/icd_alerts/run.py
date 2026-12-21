@@ -952,6 +952,15 @@ def main(argv=None) -> int:
     were told to wake computers that were awake. A scheduled run that dies
     now says so first.
     """
+    # LAUNCHD FIRED US -- said before anything can go wrong, because that
+    # is the one fact keepalive needs and the one nothing else records. A
+    # stamp here proves the job is being run at all; whether the sweep then
+    # succeeds is a separate question with its own reporting.
+    try:
+        from automations.icd_alerts import keepalive as _KA
+        _KA.touch_tick()
+    except Exception:      # noqa: BLE001 — never cost a sweep
+        pass
     try:
         return _main(argv)
     except W.SweepTimeout:

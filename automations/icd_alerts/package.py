@@ -143,6 +143,7 @@ AGENT_FILES = [
     "automations/applicant_push/__init__.py",
     "automations/applicant_push/window.py",
     "automations/icd_alerts/watchdog.py",
+    "automations/icd_alerts/keepalive.py",
     "automations/icd_alerts/presence.py",
     "automations/icd_alerts/autoprompt.py",
     "automations/icd_alerts/state.py",

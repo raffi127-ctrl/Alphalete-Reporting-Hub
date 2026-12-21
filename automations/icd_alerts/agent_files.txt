@@ -1,6 +1,6 @@
 # The files that make up the Lucy Reports agent, one per line.
 # Generated from package.AGENT_FILES -- see test_knocks.UpdateScriptTests.
-# release: 2026.12.21.3
+# release: 2026.12.21.4
 automations/icd_alerts/__init__.py
 automations/icd_alerts/config.py
 automations/icd_alerts/relay.py
@@ -55,6 +55,7 @@ automations/recruiting_report/fetch_office.py
 automations/applicant_push/__init__.py
 automations/applicant_push/window.py
 automations/icd_alerts/watchdog.py
+automations/icd_alerts/keepalive.py
 automations/icd_alerts/presence.py
 automations/icd_alerts/autoprompt.py
 automations/icd_alerts/state.py

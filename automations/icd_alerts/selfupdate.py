@@ -308,6 +308,16 @@ def run(log=print, today: Optional[dt.date] = None) -> bool:
             sweep_cadence.ensure(log=log)
         except Exception as e:  # noqa: BLE001 — an update is not worth losing
             log("self-update: schedule check skipped (%s)" % type(e).__name__)
+        # AND THE HELPER THAT RESTARTS THE SWEEP IF IT STOPS. Here for the
+        # same reason as the cadence: setup.py ran once and nothing has
+        # revisited the machine since, so a box installed before today only
+        # gets this by updating. One that has already gone dark gets it from
+        # the one visit it still needs.
+        try:
+            from automations.icd_alerts import keepalive
+            keepalive.ensure(log=log)
+        except Exception as e:  # noqa: BLE001 — an update is not worth losing
+            log("self-update: keepalive check skipped (%s)" % type(e).__name__)
         return True
     finally:
         shutil.rmtree(staging, ignore_errors=True)
