@@ -19,7 +19,11 @@ def test_the_same_person_needs_the_name_and_the_phone_or_email():
     assert S.same(P, _row()) == "sure"
     assert S.same(P, _row(phone="")) == "name"
     assert S.same(P, dict(_row(phone=""), mail="A@Example.com")) == "sure"
-    assert S.same(P, _row(last="Leigh")) == ""
+    assert S.same(P, _row(last="Leigh", phone="")) == ""
+    assert S.same(P, _row(first="Bo", last="Leigh")) == ""                                   # same phone, someone else
+    assert S.same(P, _row(last="Leigh")) == "sure"                     # last name corrected after the copy (12/21)
+    assert S.same(P, dict(_row(last="Leigh", phone=""), mail="a@example.com")) == "sure"
+    assert S.same(P, dict(_row(first="", last="", phone=""), cells=["1", "Ann Leigh", "(214) 555-0101"])) == "sure"
     assert S.same(P, dict(_row(first="", last=""), fname="Ann", lname="Lee")) == "sure"      # the old boxes carry the name as data
 
 

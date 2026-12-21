@@ -164,15 +164,19 @@ def same(p: Dict[str, str], u: Dict) -> str:
         return ""
     name = ((first in cells and last in cells) or ("%s %s" % (first, last)) in cells
             or (_norm(u.get("fname")) == first and _norm(u.get("lname")) == last))
-    if not name:
-        return ""
     phone = _digits(p.get("phone"))[-10:]
-    if len(phone) == 10 and any(phone in _digits(c) for c in u.get("cells") or []):
-        return "sure"
     email = _norm(p.get("email"))
-    if email and (email in _norm(u.get("mail")) or any(email in c for c in cells)):
-        return "sure"
-    return "name"
+    reach = ((len(phone) == 10 and any(phone in _digits(c) for c in u.get("cells") or []))
+             or bool(email and (email in _norm(u.get("mail")) or any(email in c for c in cells))))
+    if not name:
+        # A last name fixed in Carlos's office after the person was copied to
+        # Nicolas's (12/21: a placeholder last name was corrected there, so his
+        # first-day row no longer carried the name we entered and her Yes was
+        # never copied). The first name with the phone or the email is still her.
+        first_only = (first in cells or _norm(u.get("fname")) == first
+                      or any(c.startswith(first + " ") for c in cells))
+        return "sure" if first_only and reach else ""
+    return "sure" if reach else "name"
 
 
 def find(p: Dict[str, str], units: List[Dict]) -> Optional[Dict]:
