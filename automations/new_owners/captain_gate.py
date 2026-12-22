@@ -119,7 +119,13 @@ EXCLUDE: Dict[str, tuple] = {
                "Kobe Cireus",                            # 2026-09-15
                "Jay Turnage"),                           # 2026-11-30
     "Khalil": ("Jimmy Bonilla", "Ayleen Gonzalez"),      # 2026-08-19
-    "Colten": ("Javeon Lara", "Selena Powers"),          # 2026-08-19
+    # 2026-12-22 (Eve), two-week zero rule: Lj Brown, ATT NDS - All Units en 0
+    # WE 12.20 y WE 12.13, ult. venta WE 12.06.
+    "Colten": ("Javeon Lara", "Selena Powers",           # 2026-08-19
+               "Lj Brown"),                              # 2026-12-22
+    # 2026-12-22 (Eve), two-week zero rule: Adrian Sarabia, B2B - All Units en 0
+    # WE 12.20 y WE 12.13, ult. venta WE 12.06.
+    "Luke":   ("Adrian Sarabia",),                       # 2026-12-22
     # 2026-09-07 (Eve): "de los captainship reports hay que eliminar Angel
     # Arias y Mary Maya (Jess) / Jesus Hawthorne (Pat), de todos lados donde
     # aparezcan". Las dos capitanias se armaron el 2026-09-02 y los tres

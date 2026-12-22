@@ -291,6 +291,9 @@ REMOVALS: dict = {
         # pinneado en shared/captainship_pins bajo "Colten". Grupo NO compartido
         # con el mail del Org Sales Board.
         ("Kyle Campas", "campas.kyle@gmail.com"),
+        # 2026-12-22 (Eve), regla de dos semanas: Lj Brown (ATT NDS - All
+        # Units, cero en WE 12.20 y WE 12.13). Sale de RECIPIENTS["colten"].
+        ("Lj Brown", "lajaviusbrown@yahoo.com"),
     ],
     # 2026-09-15 (Eve), regla de dos semanas: Max Powell sale de la capitania de
     # Luis (B2B - All Units, cero en WE 09.13 y WE 09.06). Su direccion sale

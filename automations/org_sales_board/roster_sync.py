@@ -112,5 +112,9 @@ EXCLUDE = (
     # ult. venta WE 11.29.
     "Derrick Marble",       # Blake's captainship — B2B - All Units
     "Francisco Castillo",   # Pat's captainship — Fiber New Internet + All Units
+    # --- two-week zero rule, 2026-12-22 (Eve). Cero en WE 12.20 y WE 12.13,
+    # ult. venta WE 12.06.
+    "Adrian Sarabia",       # Luke's captainship — B2B - All Units
+    "Lj Brown",             # Colten's captainship — ATT NDS - All Units
 )
 

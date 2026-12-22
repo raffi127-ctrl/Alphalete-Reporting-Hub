@@ -126,6 +126,9 @@ EXCLUDE: set = {
     # --- two-week zero rule, 2026-12-16 (Eve) ---
     "derrick marble",       # Blake
     "francisco castillo",   # Pat
+    # --- two-week zero rule, 2026-12-22 (Eve) ---
+    "adrian sarabia",       # Luke
+    "lj brown",             # Colten
 }
 
 

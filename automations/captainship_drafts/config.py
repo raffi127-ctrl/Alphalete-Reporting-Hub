@@ -900,7 +900,9 @@ RECIPIENTS: dict = {
         # moving forward?"): Kyle Campas (campas.kyle@gmail.com) sale del
         # reporte de la capitania de Colten. Sale de aca Y del grupo vivo
         # "Colten's Captainship" — seed_groups rehace el grupo desde esta lista.
-        "lajaviusbrown@yahoo.com",
+        # OUT 2026-12-22 (Eve): lajaviusbrown@ — Lj Brown, two-week zero rule
+        # (ATT NDS - All Units en 0 WE 12.20 / 12.13). Sale tambien del grupo
+        # vivo "Colten's Captainship"; si queda aca seed_groups lo repone.
         "logan.waite24@gmail.com",
         # OUT 2026-08-27 (Eve): Marcos Barbosa (marcosbarbosa.entrepeneur@gmail.com)
         # comes off Colten's captainship — and out from under Colten's org in the
