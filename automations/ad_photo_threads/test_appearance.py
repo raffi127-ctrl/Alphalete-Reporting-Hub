@@ -173,6 +173,41 @@ class RunTests(Base):
         self.assertNotIn("Ana", text)                         # only the alerts
         self.assertNotIn("appearance", text)
 
+    def _go_failing(self, results, fail_on, r):
+        """upload number `fail_on` (1-based) times out, like Jairo 12/21."""
+        cl = FakeSlack()
+        cl.deleted, cl.updated = [], []
+        cl.chat_delete = lambda channel, ts: cl.deleted.append(ts)
+        cl.chat_update = lambda channel, ts, text: cl.updated.append((ts, text))
+        n = [0]
+
+        def up(c, **kw):
+            n[0] += 1
+            if n[0] == fail_on:
+                raise TimeoutError("The read operation timed out")
+            cl.uploads.append(kw)
+        with mock.patch.object(post, "upload_with_retry", up):
+            with self.assertRaises(TimeoutError):
+                appearance.run(OFFICE, D, to="live", cl=cl, rep=r,
+                               check=lambda d, w, f: results[w],
+                               download=lambda f: (b"img", "png"))
+        return cl
+
+    def test_failed_warning_takes_its_empty_header_away(self):
+        cl = self._go_failing({"Skyler": BAD}, 1, rep(cand("A", "Skyler", "F1")))
+        self.assertEqual(cl.deleted, ["TS2"])               # the day header, not the week thread
+        self.assertEqual(post._load_state().get("_appearance_listed", {}), {})
+        self.assertEqual(post._load_state().get("_appearance_posted", []), [])
+
+    def test_failed_second_warning_fixes_the_header_count(self):
+        r = rep(cand("A", "Ana", "F1"), cand("B", "Bea", "F2"))
+        cl = self._go_failing({"Ana": BAD, "Bea": BAD}, 2, r)
+        self.assertEqual(cl.deleted, [])
+        self.assertEqual(len(cl.updated), 1)
+        self.assertEqual(cl.updated[0][0], "TS2")
+        self.assertIn("1 interviewer to talk to", cl.updated[0][1])
+        self.assertEqual(list(post._load_state()["_appearance_listed"].values()), [1])
+
     def test_wrong_zoom_name_gets_a_cross_and_the_name(self):
         bad = {"found": True, "label_seen": "ARS ZOOM 5", "tile": b"PNG",
                "problems": [("Name on Zoom", "no own name")]}

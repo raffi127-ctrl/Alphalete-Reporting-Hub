@@ -876,17 +876,30 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
     # The day header is its own message, then ONE interviewer (one photo) per
     # message (Eve 12/8): a ✅ on a message then clears exactly one person
     # (sweep_ok), and the header's count can follow.
+    head_ts = None
     if not before:
-        cl.chat_postMessage(channel=where, text=block(day, flagged, ok_names),
-                            unfurl_links=False, **extra)
-    for i, (w, g) in enumerate(flagged, before + 1):
-        text = item(i, w, g, day)
-        if g.get("tile"):
-            post.upload_with_retry(cl, channel=where, initial_comment=text,
-                                   file_uploads=[{"content": g["tile"],
-                                                  "filename": f"{w}.png"}], **extra)
-        else:
-            cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
+        head_ts = cl.chat_postMessage(channel=where, text=block(day, flagged, ok_names),
+                                      unfurl_links=False, **extra).get("ts")
+    sent = 0
+    try:
+        for i, (w, g) in enumerate(flagged, before + 1):
+            text = item(i, w, g, day)
+            if g.get("tile"):
+                post.upload_with_retry(cl, channel=where, initial_comment=text,
+                                       file_uploads=[{"content": g["tile"],
+                                                      "filename": f"{w}.png"}], **extra)
+            else:
+                cl.chat_postMessage(channel=where, text=text, unfurl_links=False, **extra)
+            sent += 1
+    except Exception:
+        # Eve 12/22 (Jairo 12/21): the header went out, the warning under it
+        # timed out, and the thread sat there saying "1 interviewer" with
+        # nobody below. Never leave a header that promises more than landed.
+        _undo_unsent(cl, where, thread, day, head_ts, before, sent)
+        for who, g in flagged[:sent]:
+            if thread:
+                _mark_posted(o, who, day, {_rule(k) for k, _ in g["problems"]})
+        raise
     for who, g in flagged:
         if thread:
             _mark_posted(o, who, day, {_rule(k) for k, _ in g["problems"]})
@@ -896,6 +909,35 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
                 _norm(who)] = day.isoformat()
             post._save_state(state)
     return counts
+
+
+def _undo_unsent(cl, where: str, thread: Optional[str], day: dt.date,
+                 head_ts: Optional[str], before: int, sent: int) -> None:
+    """A warning failed to post: take back what it promised. Nothing of the
+    day landed -> the header this run posted is deleted. Some landed -> the
+    header's count is set to what did. The day's listed count drops back so
+    the next check numbers (and posts a header) correctly. Its own failures
+    are printed, never raised: the original error is the one that matters."""
+    if thread:
+        key = f"{thread}|{day.isoformat()}"
+        state = post._load_state()
+        listed = state.setdefault("_appearance_listed", {})
+        if before + sent:
+            listed[key] = before + sent
+        else:
+            listed.pop(key, None)
+        post._save_state(state)
+    if not head_ts:
+        return
+    try:
+        if sent:
+            cl.chat_update(channel=where, ts=head_ts, text=_header_text(day, sent))
+        else:
+            cl.chat_delete(channel=where, ts=head_ts)
+            print(f"  appearance: warning didn't post, empty day header deleted ({day})")
+    except Exception as e:  # noqa: BLE001
+        print(f"  appearance: couldn't fix the day header {head_ts}: "
+              f"{type(e).__name__}: {str(e)[:160]}")
 
 
 ALERT_TO = "U088E2KJEV8"   # Eve (resources/owner-slack-ids.md)
