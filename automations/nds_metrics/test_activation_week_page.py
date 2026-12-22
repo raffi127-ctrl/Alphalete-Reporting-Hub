@@ -38,7 +38,7 @@ class ActivationWeekPage(unittest.TestCase):
             self.assertEqual(N.activation_week_page(self.day, log=self.logs.append, now=self.now), "dropped")
         got = ST.parts("morning", self.day)
         self.assertIn("activation_by_we", got)
-        self.assertEqual(got["activation_by_we"]["text"], "NDS Activation by Week Ending")
+        self.assertEqual(got["activation_by_we"]["text"], "NDS Activation by Week Ending — December 22")
 
     def test_after_the_file_went_nothing_is_shot_or_texted(self):
         ST.mark_sent("morning", self.day, "test")

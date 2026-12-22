@@ -2892,7 +2892,8 @@ def activation_week_page(today: dt.date, log=print, now: Optional[dt.datetime] =
     if ST.is_sent("morning", today):          # the PDF went while the picture was taken
         log("[nds] activation by week page: the morning file went meanwhile -- not added")
         return "already sent"
-    res = ST.drop(TC.token("morning", ACTIVATION_WEEK_PART), "NDS Activation by Week Ending", [png], now=now)
+    title = "NDS Activation by Week Ending — %s %d" % (today.strftime("%B"), today.day)   # dated like the other pages
+    res = ST.drop(TC.token("morning", ACTIVATION_WEEK_PART), title, [png], now=now)
     log(f"[nds] activation by week page -> morning file ({res})")
     return "dropped"
 
