@@ -9,8 +9,14 @@ hand something that could not be done, because one page load was slow.
 
 So a timeout is a HICCUP, not a refusal: it is remembered, and the alert goes
 out only when the SAME person hiccups on the next pass too. A pass that reaches
-them cleanly forgets it. Refusals OwnerVille actually gave (confirm box, save,
-re-open) still alert the first time -- those are real.
+them cleanly forgets it. Refusals OwnerVille actually gave (box would not tick,
+save, re-open) still alert the first time -- those are real.
+
+"NO CONFIRM BOX" WAITS A PASS TOO (2026-12-22). Jey-La Linzy was posted as
+"needs doing by hand" and minutes later OwnerVille showed Owner Submit
+COMPLETED, Approved, with a badge number. No box means nothing was pressed, so
+waiting risks nothing; if the box is really gone (2026-11-16) the next pass
+says so again and the alert goes out.
 
 Per office, per press, per name. Kept on the machine that runs the board, the
 same way `ov_misses` is: the next pass of that office runs on that machine.
@@ -24,11 +30,12 @@ from typing import Dict, Iterable, List, Optional
 
 from automations.icd_onboarding import board as B
 
-# What a slow or half-loaded page looks like from Playwright. OwnerVille's own
-# answers about a person never contain these.
+# What a slow or half-loaded page looks like from Playwright, plus the one
+# refusal that can clear by itself (see "NO CONFIRM BOX" above).
 HICCUP_MARKS = ("TimeoutError", "Timeout ", "waiting for navigation",
                 "Target page, context or browser has been closed",
-                "Execution context was destroyed")
+                "Execution context was destroyed",
+                "no confirm box in Owner Submit")
 
 # A hiccup older than this is not "the last pass" any more (overnight gap, a
 # board that skipped a day): a fresh timeout after it starts the count again.

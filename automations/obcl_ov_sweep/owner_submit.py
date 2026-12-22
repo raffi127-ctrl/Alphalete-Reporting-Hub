@@ -105,6 +105,32 @@ def section_states(modal, states: tuple = STATES) -> dict:
     return out
 
 
+def section_words(modal, section: str = "OWNER SUBMIT") -> str:
+    """Everything the modal prints under one section heading, on one line.
+
+    For the refusal message only -- nothing is ever decided on it. A state
+    word this module does not know reads as NO state, and the old message
+    ("no confirm box") hid the one thing needed to teach it the word."""
+    out, inside = [], False
+    try:
+        lines = (modal.inner_text() or "").splitlines()
+    except Exception:                                       # noqa: BLE001
+        return ""
+    for ln in lines:
+        ln = " ".join(ln.split())
+        if not ln:
+            continue
+        sec = _section(ln)
+        if sec:
+            if inside:
+                break
+            inside = sec == section
+            continue
+        if inside:
+            out.append(ln)
+    return " / ".join(out)[:80]
+
+
 def blockers(states: dict, required: tuple = REQUIRED) -> list:
     """Required sections that don't read COMPLETED — including any the modal
     never showed, which is not the same as done. `required` is the campaign's
@@ -433,7 +459,8 @@ def submit_one(page, name: str, *, dry_run: bool = True,
     if lab is None:
         return "refused", f"{matched}: no confirm box in Owner Submit " \
                           f"(looked for {CONFIRM_TEXT[:28]!r} and an exact " \
-                          f"{SUBMIT_LABEL!r})"
+                          f"{SUBMIT_LABEL!r}; the section reads " \
+                          f"{section_words(modal) or 'nothing'!r})"
     if not on_screen or not _shown(modal):
         # Never tick a box nobody could see: a hidden box can still be ticked
         # by script, and that is how a closed form got an attestation in it.

@@ -175,6 +175,23 @@ class SubmitOne(unittest.TestCase):
         self.assertIn("never came on screen", out[1])
         self.assertEqual(ticked, [])
 
+    def test_no_box_says_what_the_section_reads_and_presses_nothing(self):
+        """2026-12-22: an unknown state word was reported as only "no confirm
+        box", so nobody could tell what OwnerVille was showing."""
+        text = _DONE + "\nOWNER SUBMIT\nSome New Word\nBADGE\nPENDING"
+        with mock.patch.object(OS.ov, "open_set_status",
+                               lambda *a, **k: (_Modal(text), "Ada")), \
+             mock.patch.object(OS, "_open_owner_submit",
+                               lambda m, p: (None, None, False)), \
+             mock.patch.object(OS, "_tick",
+                               side_effect=AssertionError("ticked")), \
+             mock.patch.object(OS.ov, "_click_any",
+                               side_effect=AssertionError("clicked")):
+            out = OS.submit_one(_Page(), "Ada", dry_run=False)
+        self.assertEqual(out[0], "refused")
+        self.assertIn("no confirm box in Owner Submit", out[1])
+        self.assertIn("the section reads 'Some New Word'", out[1])
+
     def test_a_gap_still_refuses_before_anything_is_opened(self):
         text = _DONE.replace("BACKGROUND CHECK\nCOMPLETED",
                              "BACKGROUND CHECK\nPENDING")

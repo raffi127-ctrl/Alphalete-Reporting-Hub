@@ -36,6 +36,20 @@ class WhatIsAHiccup(unittest.TestCase):
             self.assertFalse(H.is_hiccup(said), said)
 
 
+class NoConfirmBoxWaitsAPass(unittest.TestCase):
+    """2026-12-22: posted as "by hand", and OwnerVille showed it Approved
+    minutes later."""
+
+    def test_it_is_held_like_a_timeout(self):
+        self.assertTrue(H.is_hiccup(
+            "Ada Lovelace: no confirm box in Owner Submit (looked for ...)"))
+
+    def test_a_press_that_touched_the_form_still_alerts_at_once(self):
+        for said in ("the Set Status form closed before Save Changes",
+                     "saved, but Owner Submit reads PENDING"):
+            self.assertFalse(H.is_hiccup(said), said)
+
+
 class TwiceInARow(Base):
     def test_first_timeout_is_held(self):
         self.assertEqual(H.settle("raf", "owner submit", ["Jerry"], [],

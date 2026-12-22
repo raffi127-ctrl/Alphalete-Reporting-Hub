@@ -320,8 +320,8 @@ def _press(office_key: str, week_start: dt.date, *, column: str, what: str,
                 if real:
                     failures.append((name, detail.split(": ", 1)[-1]))
             else:
-                log("    %s: OwnerVille was slow — retrying next pass before "
-                    "anyone is told" % name)
+                log("    %s: OwnerVille was slow or mid-change — retrying "
+                    "next pass before anyone is told" % name)
     else:
         HIC.settle(office_key, what, [], reached)
 
