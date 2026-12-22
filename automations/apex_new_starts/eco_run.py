@@ -1318,11 +1318,18 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
             log("  %s: %s" % (name, type(e).__name__))
             stuck.append({"name": name, "why": "%s while filling" % type(e).__name__})
             continue
-        short = [t for t, _p, _v in drive.TABS if t not in walked]
+        # A TAB THAT WAS WALKED IS NOT A TAB THAT SAVED. This read only
+        # membership, so a tab whose save came back NOT SAVED still counted
+        # and the person landed in `added`. That is how six people were
+        # reported added, twice, while their tax tab held nothing -- and why
+        # "did it work?" could not be answered from the answer (2026-12-22).
+        # supervised.py has always checked `saved`; this now matches it.
+        short = [t for t, _p, _v in drive.TABS
+                 if not (walked.get(t) or {}).get("saved")]
         if short:
             # SILENCE IS NOT A SAVE, and neither is a partial walk.
             stuck.append({"name": name,
-                          "why": "stopped before " + ", ".join(short)})
+                          "why": "did not save " + ", ".join(short)})
         else:
             added.append(name)
     out = {"added": added, "blocked": stuck}

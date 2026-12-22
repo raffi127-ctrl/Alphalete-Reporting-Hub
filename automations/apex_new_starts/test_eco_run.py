@@ -1488,3 +1488,18 @@ def test_the_kept_social_is_the_i9s_not_whichever_came_first():
     assert "ssn_from_i9" in body, (
         "which page's Social is kept must be decided, not left to API order")
     assert "ssn_doc" in body
+
+
+def test_a_person_counts_as_added_only_when_every_tab_actually_saved():
+    """`added` is what answers "did it work?", so it has to mean saved.
+
+    It used to test membership in `walked`, which holds every tab the run
+    reached -- a tab whose save came back NOT SAVED among them. Six people
+    came back "added" twice over with an empty tax tab (2026-12-22).
+    """
+    import inspect
+    src = inspect.getsource(eco_run.fill_week)
+    assert '.get("saved")' in src, (
+        "a walked tab is not a saved tab; check `saved`, as supervised does")
+    assert "if t not in walked" not in src, (
+        "membership in `walked` is back; that is the bug, not the test")
