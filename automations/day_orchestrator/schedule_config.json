@@ -3509,6 +3509,44 @@
     "weekdays": []
    }
   },
+  "daily_update_owner_dm": {
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "_note": "Raf's DM (Raf 2026-12-22, #lucy-projects): Vincent Dodson's (24332) + Rashad Reed's (23411) Daily Update, one picture each, group DM Raf + Eve. Real clock = com.alphalete.daily-update-owner-dm on Lucy 4: 5:25 PM CT Mon-Sat (--slot pm, today) and 3:45 AM CT Tue-Sun (--slot am, yesterday final). Bare rerun needs --slot and is DRY; add --post to send. Test: --post --channel D087ZGE2B0F (Eve's self-DM).",
+   "display_name": "Daily Update DM (Vincent + Rashad)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.raf_daily_update.owner_dm"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "timeout_minutes": 45
+  },
+  "install_daily_update_owner_dm_agent": {
+   "on_scheduler": false,
+   "_note": "NOT a report - one-shot LaunchAgent installer: `lucy rerun install_daily_update_owner_dm_agent`. Loads com.alphalete.daily-update-owner-dm on Lucy 4.",
+   "display_name": "Install Daily Update DM agent",
+   "machine": "Lucy 4",
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "daily-update-owner-dm"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "local",
+   "timeout_minutes": 5,
+   "verify": null
+  },
   "daily_update_calday_probe": {
    "on_scheduler": false,
    "_off_scheduler_note": "READ-ONLY, off-scheduler. `lucy rerun daily_update_calday_probe 22815 2026-11-16` prints what the calendar page actually says after we drive it to a day, instead of testing it for the one literal string read_calendar relies on (\"found for MM-DD-YYYY\"). Built 2026-11-19: that test fails for Cyrus on 11/16 on every run - three runs, two drives each on the last - so the day is abandoned and Shawn Gunnoe, Alexis Ochoa and Cameron Simpson lose their start date, on a report already live for Raf. Megan opened that day in ApplicantStream the same morning: it HAS second-round rows, so the day is not empty and the read is wrong about something. Prints the picker value, the title line, every '... for <date>' phrase on the page, whether our marker is among them, and each section's header row. Writes nothing, clicks nothing. Office and date are POSITIONAL because the mini's own argparse eats anything starting with '-'.",
