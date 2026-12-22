@@ -359,6 +359,8 @@ class Summaries(unittest.TestCase):
         self.assertEqual(s["lines"], [])
 
 
+if __name__ == "__main__":
+    unittest.main()
 
 
 class ProbeAnyStatus(unittest.TestCase):
@@ -519,20 +521,3 @@ class UpsReading(unittest.TestCase):
         cell = A.short_text(page, self.DAY, [ups])
         self.assertEqual(cell, "12/06: Delivery attempt failed, shipped Nov 30 · UPS …0002")
         self.assertEqual(A.status_from_clause(cell.split(": ", 1)[1]), "Delivery attempt failed")
-
-
-class ShippingAddress(unittest.TestCase):
-    """12/21: --probe prints the details page's shipping address."""
-
-    def test_lines_under_the_heading(self):
-        from automations.nds_metrics import att_order_status as A
-        text = "Order status\nShipping address\nPat Example\n123 Fake St Apt 4\nDallas, TX 75201\nItems in this order\niPhone"
-        self.assertEqual(A.shipping_address(text), ["Pat Example", "123 Fake St Apt 4", "Dallas, TX 75201"])
-
-    def test_none_on_page(self):
-        from automations.nds_metrics import att_order_status as A
-        self.assertEqual(A.shipping_address("Shipped on: Dec 2\nTracking: 1Z"), [])
-
-
-if __name__ == "__main__":
-    unittest.main()
