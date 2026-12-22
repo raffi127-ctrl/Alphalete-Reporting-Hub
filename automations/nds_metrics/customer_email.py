@@ -277,6 +277,9 @@ _FIELDS_JS = """
 }
 """
 ADDRESS_LABEL_RE = re.compile(r"address|street|apt|unit|suite|city|state|zip|postal", re.I)
+# an empty search box on the same page shows its placeholder as its value
+# ("Street Address", "City", "Select" -- first live run 12/21)
+PLACEHOLDER_RE = re.compile(r"(street )?address|apt\.?\s*/\s*suite|unit|city|state|zip( code)?|select|postal code", re.I)
 
 
 def pick_address(fields: Sequence[dict]) -> List[str]:
@@ -286,8 +289,10 @@ def pick_address(fields: Sequence[dict]) -> List[str]:
     for f in fields:
         lab = " ".join(str(f.get("label") or "").split())
         key = lab + " " + str(f.get("id") or "")
+        val = " ".join(str(f.get("value") or "").split())
         if ADDRESS_LABEL_RE.search(key) and not re.search(r"e-?mail", key, re.I) \
-                and not EMAIL_RE.search(str(f.get("value") or "")):
+                and not EMAIL_RE.search(val) and not PLACEHOLDER_RE.fullmatch(val) \
+                and val.lower() != lab.lower():
             item = "%s: %s" % (lab or f.get("id") or "?", str(f.get("value")).strip())
             if item not in out:
                 out.append(item)

@@ -57,6 +57,15 @@ class PickAddress(unittest.TestCase):
         self.assertEqual(E.pick_address(fields), ["Street Address: 123 Fake St", "Apt / Unit: 4",
                                                   "City: Dallas", "State: TX", "Zip Code: 75201"])
 
+    def test_empty_search_boxes_left_out(self):
+        from automations.nds_metrics import customer_email as E
+        fields = [{"label": "City", "id": "c", "value": "Dallas"},
+                  {"label": "Address", "id": "q1", "value": "Street Address"},
+                  {"label": "Apt/Suite", "id": "q2", "value": "Apt/Suite"},
+                  {"label": "State", "id": "q3", "value": "Select"},
+                  {"label": "Zip Code", "id": "q4", "value": "Zip Code"}]
+        self.assertEqual(E.pick_address(fields), ["City: Dallas"])
+
     def test_nothing_address_like(self):
         from automations.nds_metrics import customer_email as E
         self.assertEqual(E.pick_address([{"label": "Phone", "id": "p", "value": "214-555-0101"}]), [])
