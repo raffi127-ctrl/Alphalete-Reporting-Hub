@@ -764,6 +764,7 @@ REVENUE_OWNERS = [
     "Khalil Mansour", "Maxamad Aden", "Isaiah Revelle",
     "Atef Choudhury", "Carlos Hidalgo", "Kevin Driggs",
     "David Martinez", "Cinthya Reyes",
+    "Hasan Salame", "Omar Mohamad", "Omar Mohammad", "Vincent Dodson",
     # Paola Rodriguez removed 2026-08-19 (Eve): off every report — board
     # rows, All Campaigns line and both Contacts distros went with it.
     "Roshan Amin Ahmad", "Ryan McSpadden",
