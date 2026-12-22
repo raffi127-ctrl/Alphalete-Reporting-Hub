@@ -88,14 +88,14 @@ def lines(gc, since: dt.date) -> dict:
             continue
         card = acct2card[x["acct"]]
         m = R.merchant(x)
-        mk, rk = f"{card}|{R.pkey(m)}", raw.get(str(x["tid"]), "")
+        has, nm = R.rule_name(nrules, card, -x["amt"], m, x["desc"], full.get(str(x["tid"]), ""))
+        mk, rk = f"{card}|{R.pkey(nm or m)}", raw.get(str(x["tid"]), "")
         if card == R.PROMO_CARD and mk not in seen and rk not in seen and cat not in (R.REC, R.PAY_CAT):
             cat = R.PROMO
         cat = teach.get(rk) or teach.get(mk) or teach.get(R.zelle_key(card, m)) \
             or old.get(f"{card}|{R.pkey(m)[:30].strip()}") or cat
         if not {mk, rk, R.zelle_key(card, m)} & seen:
             cat = R.rule_cat(rules, card, m, x["desc"], full.get(str(x["tid"]), "")) or cat
-        has, nm = R.rule_name(nrules, card, -x["amt"], m, x["desc"], full.get(str(x["tid"]), ""))
         m = nm or (m if has else names.get(mk) or names.get(rk) or m)
         out.setdefault(_we(d), []).append((card, m, round(-x["amt"], 2), cat))
     return out

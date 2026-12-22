@@ -490,7 +490,11 @@ def main(argv=None):
         if x['acct'] not in acct2card or not x.get('tid') or x['tid'] in have: continue
         cat = category(C.settle(x))
         if not cat: continue
-        card = acct2card[x['acct']]; m = merchant(x); mk = f'{card}|{pkey(m)}'
+        card = acct2card[x['acct']]; m = merchant(x)
+        # a name rule also gives the charge its own key: one company billing several things (Aptel: recruiting,
+        # Rubix, Apex ...) must not share one remembered category (Maud 2026-12-21)
+        has, nm = rule_name(nrules, card, -x['amt'], m, x['desc'], full.get(str(x['tid']), ''))
+        mk = f'{card}|{pkey(nm or m)}'
         auto = cat
         # Maud 2026-12-11: 5719 is usually Promotion now -> a merchant not on the tab yet starts there
         # (recruiting and payroll/fees stay). 'auto' keeps the script's own answer, so the choice is remembered.
@@ -502,7 +506,6 @@ def main(argv=None):
         # e.g. a Zelle to someone new -> 'To Delete' (Maud 2026-12-15), while Megan's weekly Zelle stays put
         if not {mk, rk, zelle_key(card, m)} & seen:
             cat = rule_cat(rules, card, m, x['desc'], full.get(str(x['tid']), '')) or cat
-        has, nm = rule_name(nrules, card, -x['amt'], m, x['desc'], full.get(str(x['tid']), ''))
         m = nm or (m if has else names.get(mk) or names.get(rk) or m)
         d = dt.date.fromisoformat(x['date'])
         new.append([CARDS[card][1], card, m, round(-x['amt'], 2), cat, to_serial(d), '', '', x['tid'], auto, mk])
