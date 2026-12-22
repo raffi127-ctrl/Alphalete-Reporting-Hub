@@ -10,7 +10,9 @@ The number is the customer's MAIN contact in Taylor's book: the contact whose
 name is exactly the customer's (the sync's "<Name> - Line N" contacts are the
 lines, not the person). No contact, or more than one distinct person matching
 the words, sends nothing and says so. --with-rep adds the rep's number (same
-resolvers as the wrap-up) so it lands as the group thread. DRY RUN by default.
+resolvers as the wrap-up) so it lands as the group thread. --attach-drop sends
+the file sitting in the 'file drop' tab (lucy_send_file.drop) as a picture
+with the text, then clears the tab. DRY RUN by default.
 Python 3.9-safe.
 """
 from __future__ import annotations
@@ -61,8 +63,17 @@ def own_number(book: Sequence[dict], words: Sequence[str], to: str) -> Optional[
     return None
 
 
+def drop_attachment():
+    """(name, bytes, mime) of the file in the 'file drop' tab, and the tab."""
+    import mimetypes
+    from automations.shared import lucy_send_file as L
+    ws = L._tab()
+    name, _comment, data = L.from_rows(ws.get_all_values())
+    return (name, data, mimetypes.guess_type(name)[0] or "application/octet-stream"), ws
+
+
 def run(customer: str, text: str, *, live: bool = False, rep: str = "", to_number: str = "",
-        log=print) -> int:
+        attach_drop: bool = False, log=print) -> int:
     text = (text or "").strip()
     if not text:
         log("nothing to send: --text is empty")
@@ -101,11 +112,16 @@ def run(customer: str, text: str, *, live: bool = False, rep: str = "", to_numbe
         from_number = wrapup.TAYLOR_SMS_NUMBER
     log("from %s (Taylor's line) to %s" % (from_number, ", ".join(RC.e164(n) for n in to)))
     log("text: %s" % text)
+    attachment, drop_ws = drop_attachment() if attach_drop else (None, None)
+    if attachment:
+        log("attachment: %s (%d bytes, %s)" % (attachment[0], len(attachment[1]), attachment[2]))
     if not live:
         log("DRY RUN -- nothing sent (pass --live)")
         print("=== done ===", flush=True)
         return 0
-    res = RC.send_group_mms(token, from_number, to, text)
+    res = RC.send_group_mms(token, from_number, to, text, attachment=attachment)
+    if drop_ws is not None:
+        drop_ws.clear()
     log("SENT: message id %s, status %s" % (res.get("id"), res.get("messageStatus")))
     print("=== done ===", flush=True)
     return 0
@@ -119,9 +135,12 @@ def main(argv=None) -> int:
     ap.add_argument("--with-rep", default="", metavar="REP NAME", help="also include this rep (group thread)")
     ap.add_argument("--to", default="", metavar="NUMBER",
                     help="one of the customer's other numbers in the book (default: the main contact)")
+    ap.add_argument("--attach-drop", action="store_true",
+                    help="send the file in the 'file drop' tab with the text (picture/PDF)")
     ap.add_argument("--live", action="store_true", help="send it (default: show who and what only)")
     a = ap.parse_args(argv)
-    return run(a.customer, a.text, live=a.live, rep=a.with_rep, to_number=a.to)
+    return run(a.customer, a.text, live=a.live, rep=a.with_rep, to_number=a.to,
+               attach_drop=a.attach_drop)
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ class WithRep(unittest.TestCase):
                 mock.patch.object(S.RC, "assert_identity", lambda *a: None), \
                 mock.patch.object(S.RC, "address_book", lambda *a: BOOK), \
                 mock.patch.object(S.RC, "sender_number", lambda t: "+19450000000"), \
-                mock.patch.object(S.RC, "send_group_mms", lambda t, f, to, x: sent.append(to) or {}), \
+                mock.patch.object(S.RC, "send_group_mms", lambda t, f, to, x, **k: sent.append(to) or {}), \
                 mock.patch.object(wrapup, "resolve_reps_google", lambda n, log=print: {}), \
                 mock.patch.object(wrapup, "resolve_reps_daily_update", lambda n, log=print: daily):
             rc = S.run("John Coward", "hi", live=True, rep="Pat Seller", log=lambda *a: None)
@@ -52,6 +52,38 @@ class WithRep(unittest.TestCase):
 
     def test_rep_found_nowhere_sends_nothing(self):
         self.assertEqual(self._run({}), (1, []))
+
+
+class AttachDrop(unittest.TestCase):
+    """12/22: Carlos wanted a screenshot sent to a rep -- the file in the drop
+    tab rides along as MMS and the tab is cleared after a live send."""
+
+    def _run(self, live):
+        from automations.shared import lucy_send_file as L
+        sent, ws = [], mock.Mock()
+        ws.get_all_values.return_value = L.to_rows("chat.png", "", b"PNGDATA")
+        with mock.patch.object(S.C, "rc_creds", lambda: {"contacts_extension_id": 1}), \
+                mock.patch.object(S.RC, "token_info", lambda c: {"access_token": "t"}), \
+                mock.patch.object(S.RC, "identity", lambda i: "x"), \
+                mock.patch.object(S.RC, "assert_identity", lambda *a: None), \
+                mock.patch.object(S.RC, "address_book", lambda *a: BOOK), \
+                mock.patch.object(S.RC, "sender_number", lambda t: "+19450000000"), \
+                mock.patch.object(S.RC, "send_group_mms",
+                                  lambda t, f, to, x, attachment=None: sent.append(attachment) or {}), \
+                mock.patch.object(L, "_tab", lambda: ws):
+            rc = S.run("John Coward", "hi", live=live, attach_drop=True, log=lambda *a: None)
+        return rc, sent, ws
+
+    def test_live_send_carries_the_file_and_clears_the_tab(self):
+        rc, sent, ws = self._run(True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(sent, [("chat.png", b"PNGDATA", "image/png")])
+        ws.clear.assert_called_once()
+
+    def test_dry_run_sends_nothing_and_keeps_the_tab(self):
+        rc, sent, ws = self._run(False)
+        self.assertEqual((rc, sent), (0, []))
+        ws.clear.assert_not_called()
 
 
 if __name__ == "__main__":
