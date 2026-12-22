@@ -177,6 +177,21 @@ class NDSMultiweekTest(unittest.TestCase):
         out = lc.parse_product_sales_multiweek(self._camp(), NDS_MULTIWEEK)
         self.assertEqual(out[0][1], "KHALIL MANSOUR")
 
+    def test_carlos_and_atef_nds_reps_make_the_deck(self):
+        """Tableau tags Carlos's NDS office 'CARLOS HIDALGO TX'; both the live
+        and the recovery parser must keep it, and show the plain name."""
+        camp = lc.CAMPAIGNS["nds"]
+        self.assertIn("Atef Choudhury", camp.owners)
+        own = "CARLOS HIDALGO TX\r\n [alphalete specialized marketing inc(tx]"
+        wk = [NDS_MULTIWEEK[0], NDS_MULTIWEEK[1],
+              [own, "Rep One", "WIRELESS", "34"] + ["0"] * 6 + ["34"] + ["0"] * 3]
+        self.assertEqual(lc.parse_product_sales_multiweek(camp, wk),
+                         [("Rep One", "CARLOS HIDALGO", 34.0)])
+        live = [["Owner & Office", "Rep Name", "Product Total"],
+                [own, "Rep One", "34"], ["SOMEONE ELSE TX [x]", "Rep Two", "50"]]
+        self.assertEqual(lc.parse_rows(camp, live),
+                         [("Rep One", "CARLOS HIDALGO", 34.0)])
+
     def test_raises_when_the_finished_week_is_gone(self):
         """Once the view stops carrying the target week there is nothing to
         recover — it must say so, never quietly read the other block."""

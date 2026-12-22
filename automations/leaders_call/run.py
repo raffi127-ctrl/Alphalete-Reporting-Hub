@@ -192,11 +192,11 @@ CAMPAIGNS: dict[str, Campaign] = {
         rep_hdr=("rep",),
         owner_hdr=("owner",),
         value_hdr=("product total", "grand total", "total"),
-        # Carlos Hidalgo added 2026-12-21: his NDS office was missing from the
-        # NDS slide (Carlos: "i dont think lucy knows im on nds" — Jacob Ortega
-        # did 34 and wasn't on it).
-        owners=["Khalil Mansour", "Maxamad Aden", "Isaiah Revelle", "Carlos Hidalgo"]
-               + COLTEN_ORG,
+        # Carlos + Atef moved their AT&T from B2B to NDS (Oct 2026) and were only
+        # on the b2b list, so their NDS reps silently never made the deck
+        # (Carlos, 2026-12-21: Jacob Ortega's 34 was missing).
+        owners=["Khalil Mansour", "Maxamad Aden", "Isaiah Revelle",
+                "Carlos Hidalgo", "Atef Choudhury"] + COLTEN_ORG,
         flag_if_empty=True,           # relative This Week — guards the week roll
     ),
     "b2b": Campaign(
@@ -411,13 +411,19 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", (s or "").strip()).lower()
 
 
+def _drop_state(s: str) -> str:
+    """'CARLOS HIDALGO TX' -> 'CARLOS HIDALGO'. The NDS views tag the Texas
+    offices' owner names with the state; the config lists the person."""
+    return re.sub(r"\s+TX\s*$", "", s or "", flags=re.I)
+
+
 def _owner_key(s: str) -> str:
     """Owner match key: drop the '[legal entity]' suffix some views append
     (e.g. 'KHALIL MANSOUR [alphalete management group, inc. dba hab]') and any
     newline, then normalize. So sheet/config owner names (no bracket) match the
     Tableau 'Owner & Office' column."""
     s = (s or "").split("[")[0]
-    return _norm(s)
+    return _norm(_drop_state(s))
 
 
 def _header_row(rows: list[list[str]]) -> int:
@@ -470,7 +476,7 @@ def parse_rows(camp: Campaign, rows: list[list[str]]) -> list[tuple]:
     for r in rows[1:]:
         rep = (r[ri] if ri < len(r) else "").strip()
         owner = (r[oi] if oi is not None and oi < len(r) else "").strip()
-        owner = re.sub(r"\s*\[.*", "", owner).replace("\n", " ").strip()
+        owner = _clean_owner(owner)
         val = _num(r[vi] if vi < len(r) else "")
         if not rep or rep.lower() in ("total", "grand total"):
             continue
@@ -501,7 +507,7 @@ def _clean_owner(raw: str) -> str:
     the '[legal entity]' suffix on its own line, and the bracket regex does not
     cross a newline, so stripping in the other order leaves it in."""
     one_line = (raw or "").replace("\n", " ").replace("\r", " ")
-    return re.sub(r"\s*\[.*", "", one_line).strip()
+    return _drop_state(re.sub(r"\s*\[.*", "", one_line).strip())
 
 
 def _mdy(cell: str):
@@ -1242,19 +1248,20 @@ def _set_why(reason: str) -> None:
 RECOVERABLE = ("fiber", "nds", "b2b")
 
 
-def run_recovery(write: bool = False) -> dict:
+def run_recovery(write: bool = False, only: Optional[str] = None) -> dict:
     """Refill ONLY the three relative-week sections from their week-pinned
     stand-ins, for a Monday that never ran. BOX / Costco / Revenue are not
     touched: their own URLs already pin the week, so whatever is on the tab for
     them is already right, and re-pulling them would be risk for no gain."""
     from automations.shared.tableau_patchright import tableau_session
+    keys = (only,) if only else RECOVERABLE     # --campaign: just that section
     mon, sun = _target_week()
     print(f"RECOVERY for the week {mon.isoformat()} .. {sun.isoformat()} "
-          f"({', '.join(CAMPAIGNS[k].section_title for k in RECOVERABLE)} only; "
-          f"BOX / Costco / Revenue are left exactly as they are).", flush=True)
+          f"({', '.join(CAMPAIGNS[k].section_title for k in keys)} only; "
+          f"every other section is left exactly as it is).", flush=True)
     results: dict = {}
     with tableau_session(verbose=True) as page:
-        for k in RECOVERABLE:
+        for k in keys:
             camp = CAMPAIGNS[k]
             res = _recover_pull_parse(camp, page)
             results[camp.section_title] = res
@@ -1799,7 +1806,7 @@ def _find_deck_ts(client, cid: str, today: dt.date):
     return None
 
 
-def _repost(dry_run: bool = False) -> int:
+def _repost(dry_run: bool = False, note: str = "") -> int:
     """Quick re-post for last-minute promos: pull the LATEST promotions from Maud's
     recognition sheet, rebuild the deck from the already-written tab (no Tableau
     pull), and post the updated PDF as a REPLY in today's existing Leader's Call
@@ -1816,8 +1823,8 @@ def _repost(dry_run: bool = False) -> int:
     print(f"📄 Updated deck rebuilt ({n} rows, {len(promos)} promotions): {out.name}",
           flush=True)
     name = out.name
-    comment = ("🔄 Updated Leader's Call deck — added the latest recognition "
-               "promotions.")
+    comment = "🔄 Updated Leader's Call deck — " + (
+        note.strip() or "added the latest recognition promotions.")
     today = dt.date.today()
     from automations.shared import slack_metrics_post as smp
     client = smp._client()
@@ -1900,6 +1907,9 @@ def main() -> int:
                          "the updated PDF as a reply in today's existing Leader's "
                          "Call thread (for last-minute promos). Add --dry-run to "
                          "preview without posting.")
+    ap.add_argument("--note", default="",
+                    help="with --repost: what changed, in place of the default "
+                         "'added the latest recognition promotions.'")
     ap.add_argument("--recover", action="store_true",
                     help="OFF-DAY RECOVERY: refill ONLY Fiber / NDS / B2B from "
                          "their week-PINNED stand-ins, for a Monday that never "
@@ -1969,8 +1979,12 @@ def main() -> int:
         return _probe_week_param(CAMPAIGNS[args.campaign])
 
     if args.recover:
+        if args.campaign and args.campaign not in RECOVERABLE:
+            print("--recover --campaign must be one of: " + ", ".join(RECOVERABLE))
+            return 2
         mon, sun = _target_week()
-        results = run_recovery(write=args.write and not args.dry_run)
+        results = run_recovery(write=args.write and not args.dry_run,
+                               only=args.campaign)
         failed = _failed_sections(results)
         if failed:
             print(f"\nX recovery failed for: {', '.join(failed)} "
@@ -1986,7 +2000,7 @@ def main() -> int:
         return 0
 
     if args.repost:
-        return _repost(dry_run=args.dry_run)
+        return _repost(dry_run=args.dry_run, note=args.note)
     if args.finalize:
         return _finalize(dry_run=args.dry_run)
     if args.pdf_only:
