@@ -42,5 +42,25 @@ class EmailColumn(unittest.TestCase):
         self.assertTrue(all((e - s).days <= 6 for s, e in w))
 
 
+class PickAddress(unittest.TestCase):
+    """12/21: --address reads the customer's address off the card."""
+
+    def test_address_boxes_in_order_no_email(self):
+        from automations.nds_metrics import customer_email as E
+        fields = [{"label": "First Name", "id": "fn", "value": "Pat"},
+                  {"label": "Street Address", "id": "a1", "value": "123 Fake St"},
+                  {"label": "Apt / Unit", "id": "a2", "value": "4"},
+                  {"label": "City", "id": "c", "value": "Dallas"},
+                  {"label": "State", "id": "s", "value": "TX"},
+                  {"label": "Zip Code", "id": "z", "value": "75201"},
+                  {"label": "E-mail Address", "id": "em", "value": "pat@example.com"}]
+        self.assertEqual(E.pick_address(fields), ["Street Address: 123 Fake St", "Apt / Unit: 4",
+                                                  "City: Dallas", "State: TX", "Zip Code: 75201"])
+
+    def test_nothing_address_like(self):
+        from automations.nds_metrics import customer_email as E
+        self.assertEqual(E.pick_address([{"label": "Phone", "id": "p", "value": "214-555-0101"}]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

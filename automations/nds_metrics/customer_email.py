@@ -244,6 +244,56 @@ _CLOSE_CARD_JS = """
 """
 
 
+# --address (Carlos 12/21: "give me the address for <customer>"): every
+# filled box on the View Customer card with the label above it. No pull keeps
+# street addresses and AT&T's guest page hides them ("Sign in to see").
+_FIELDS_JS = """
+() => {
+  const out = [];
+  const labelOf = (el) => {
+    const lab = el.id && document.querySelector('label[for="' + el.id + '"]');
+    if (lab && (lab.innerText || '').trim()) return lab.innerText.trim();
+    let n = el, hops = 0;
+    while (n && hops < 6) {
+      let p = n.previousElementSibling;
+      while (p) {
+        const t = (p.innerText || p.textContent || '').trim();
+        if (t && t.length < 40) return t;
+        p = p.previousElementSibling;
+      }
+      n = n.parentElement; hops += 1;
+    }
+    return '';
+  };
+  for (const el of document.querySelectorAll('input,textarea,select')) {
+    const t = (el.type || '').toLowerCase();
+    if (['hidden', 'button', 'submit', 'password', 'checkbox', 'radio', 'image'].includes(t)) continue;
+    let v = el.tagName === 'SELECT' ? ((el.options[el.selectedIndex] || {}).text || '') : (el.value || '');
+    v = v.trim();
+    if (!v) continue;
+    out.push({label: labelOf(el), id: el.id || el.name || '', value: v});
+  }
+  return out;
+}
+"""
+ADDRESS_LABEL_RE = re.compile(r"address|street|apt|unit|suite|city|state|zip|postal", re.I)
+
+
+def pick_address(fields: Sequence[dict]) -> List[str]:
+    """The card's address boxes, in the card's order, each once ("label: value");
+    e-mail boxes left out."""
+    out: List[str] = []
+    for f in fields:
+        lab = " ".join(str(f.get("label") or "").split())
+        key = lab + " " + str(f.get("id") or "")
+        if ADDRESS_LABEL_RE.search(key) and not re.search(r"e-?mail", key, re.I) \
+                and not EMAIL_RE.search(str(f.get("value") or "")):
+            item = "%s: %s" % (lab or f.get("id") or "?", str(f.get("value")).strip())
+            if item not in out:
+                out.append(item)
+    return out
+
+
 def pick_email(found: List[dict], login_email: str = "") -> str:
     """The customer's address out of what the card shows: the input under
     the card's "E-mail Address" label first, then an input whose id says
@@ -334,7 +384,8 @@ def open_hub_panel(page, url: str, open_panel, *, nav_timeout: int, log=print,
 
 
 def harvest(want: Dict[str, dict], today: dt.date, *, headless: bool = True,
-            limit: Optional[int] = None, log=print, save=None, card: bool = False) -> Dict[str, dict]:
+            limit: Optional[int] = None, log=print, save=None, card: bool = False,
+            address: bool = False) -> Dict[str, dict]:
     """Open NDS SaraPlus and read the e-mail for each wanted order. Returns
     {dsi: {email, customer, source, seen}} for the ones found. `save(found)`
     is called after every window, so a run that dies keeps what it read
@@ -458,6 +509,22 @@ def harvest(want: Dict[str, dict], today: dt.date, *, headless: bool = True,
                 if not hit_rows and rows:
                     log("[email]   first row: %s" % " | ".join(c for c in rows[0]["cells"] if c)[:400])
                 for d, r in hit_rows:
+                    if address:
+                        cust = want.get(d, {}).get("customer", "")
+                        log("  %-14s %s -- grid row:" % (d, cust))
+                        for h, c in zip(headers, r["cells"]):
+                            if _norm(c):
+                                log("    grid  %-26s %s" % (_norm(h)[:26], _norm(c)[:120]))
+                        fields = card_fields(ctx, page, r, log=log)
+                        for f in fields:
+                            log("    card  %-26s %s" % ((f.get("label") or f.get("id") or "?")[:26],
+                                                      str(f.get("value"))[:120]))
+                        addr = pick_address(fields) or pick_address(
+                            [{"label": _norm(h), "value": c} for h, c in zip(headers, r["cells"]) if _norm(c)])
+                        log("  %-14s address> %s" % (d, " | ".join(addr) if addr else "(none found on the card)"))
+                        found[d] = {"address": addr, "customer": cust}
+                        remaining.discard(d)
+                        continue
                     email = ""
                     source = ""
                     if ecol is not None and ecol < len(r["cells"]):
@@ -511,6 +578,24 @@ def _combo_enabled(page) -> bool:
 
 def card_email(ctx, page, row: dict, login_email: str, log=print) -> str:
     """Open the row's View Customer card, read its e-mail, close it."""
+    found = _read_card(ctx, page, row, _EMAILS_JS, log=log)
+    email = pick_email(found, login_email)
+    # every address the card showed, with where it sat -- Carlos 11/11 on the
+    # first harvest: "thats the sales reps email", so the log has to show
+    # which field each address came from
+    for f in found:
+        log("    candidate %-6s %-28s label=%r id=%r" % (f.get("where"), f.get("value"),
+                                                       (f.get("label") or "")[:30], (f.get("id") or "")[:40]))
+    return email
+
+
+def card_fields(ctx, page, row: dict, log=print) -> List[dict]:
+    """--address: every filled box on the row's View Customer card."""
+    return _read_card(ctx, page, row, _FIELDS_JS, log=log)
+
+
+def _read_card(ctx, page, row: dict, js: str, log=print) -> List[dict]:
+    """Open the row's View Customer card, run `js` in every frame, close it."""
     from automations.rc_contact_sync import config as C
     pages_before = len(ctx.pages)
     try:
@@ -519,7 +604,7 @@ def card_email(ctx, page, row: dict, login_email: str, log=print) -> str:
         res = "click failed: %s" % str(e)[:120]
     if res != "clicked":
         log("    (%s)" % res)
-        return ""
+        return []
     try:
         page.wait_for_load_state("networkidle", timeout=C.NAV_TIMEOUT_MS)
     except Exception:  # noqa: BLE001
@@ -530,16 +615,9 @@ def card_email(ctx, page, row: dict, login_email: str, log=print) -> str:
     for v in views:
         for fr in v.frames:
             try:
-                found.extend(fr.evaluate(_EMAILS_JS) or [])
+                found.extend(fr.evaluate(js) or [])
             except Exception:  # noqa: BLE001
                 continue
-    email = pick_email(found, login_email)
-    # every address the card showed, with where it sat -- Carlos 11/11 on the
-    # first harvest: "thats the sales reps email", so the log has to show
-    # which field each address came from
-    for f in found:
-        log("    candidate %-6s %-28s label=%r id=%r" % (f.get("where"), f.get("value"),
-                                                       (f.get("label") or "")[:30], (f.get("id") or "")[:40]))
     # tidy up: a popped tab is closed, a RadWindow card gets its X
     for v in ctx.pages[pages_before:]:
         try:
@@ -551,15 +629,23 @@ def card_email(ctx, page, row: dict, login_email: str, log=print) -> str:
     except Exception:  # noqa: BLE001
         pass
     page.wait_for_timeout(1200)
-    return email
+    return found
 
 
 # --- entry ----------------------------------------------------------------------
 
 def run(today: Optional[dt.date] = None, *, dry_run: bool = False, limit: Optional[int] = None,
         only: Sequence[str] = (), headless: bool = True, refresh: bool = False, card: bool = False,
-        log=print) -> int:
+        address: bool = False, log=print) -> int:
     today = today or dt.date.today()
+    if address:
+        # read-only: the card's address is logged, nothing cached, tab untouched
+        if not only:
+            log("[email] --address needs --dsi")
+            return 2
+        want = wanted_orders(today, {}, only=only, log=log)
+        harvest(want, today, headless=headless, log=log, address=True)
+        return 0
     cache = {} if refresh else load_cache()
     if refresh:
         log("[email] --refresh: the cache is rebuilt from scratch and every order is read again")
@@ -591,13 +677,15 @@ def main(argv=None) -> int:
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--card", action="store_true",
                     help="also open each order's View Customer card and log every address on it")
+    ap.add_argument("--address", action="store_true",
+                    help="with --dsi: log the customer's address off the View Customer card (read-only)")
     ap.add_argument("--refresh", action="store_true",
                     help="forget the cache and read every order again (a wrong column was read on 11/11)")
     ap.add_argument("--today", default=None, help="YYYY-MM-DD (default: today)")
     a = ap.parse_args(argv)
     today = dt.datetime.strptime(a.today, "%Y-%m-%d").date() if a.today else dt.date.today()
     rc = run(today, dry_run=a.dry_run, limit=a.limit, only=a.dsi, headless=not a.headed,
-             refresh=a.refresh, card=a.card)
+             refresh=a.refresh, card=a.card, address=a.address)
     print("=== done ===", flush=True)
     return rc
 
