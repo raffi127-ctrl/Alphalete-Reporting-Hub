@@ -1524,6 +1524,12 @@ def _is_new_start(name, board):
     return k in board.held or k in board.in_box or lvl in ("in training", "entry level")
 
 
+#: 50% splits where the other rep has no % (left): the "Your Name" rep still
+#: gets half, at their OWN %; the other half stays unpaid (orange) under the
+#: rep who left. (rep who left, DD Sunday) — only when Maud says so (2026-12-22).
+SPLIT_HALF_OWN_PCT = {("elizabeth palacios", dt.date(2026, 12, 20))}
+
+
 def _apply_ns_splits(ns_splits, edited, board, cust_bonus, checks):
     """50% split with a new start (Maud 2026-11-30): each DD line is cut in
     half — the leader keeps one half (paid at their % as usual), the new start
@@ -1543,7 +1549,9 @@ def _apply_ns_splits(ns_splits, edited, board, cust_bonus, checks):
         leader = dd_rep if ns == a else a
         pct, kind, _n, lost, _l = rule_for(leader, board)
         lp = LOST_LEADERSHIP_PCT if lost else pct
-        if lp is None:
+        own = lp is None and (_name_key(leader),
+                              getattr(board, "dd_sunday", None)) in SPLIT_HALF_OWN_PCT
+        if lp is None and not own:
             checks.append(row + [f"50% split: {leader} has no % on the board — "
                                  "split not applied, do it by hand"])
             continue
@@ -1558,12 +1566,18 @@ def _apply_ns_splits(ns_splits, edited, board, cust_bonus, checks):
             d[NOTE_COL] = _add_note(d[NOTE_COL], f"{T.LEADER_SPLIT_TAG} with {ns}")
             rec["Total $ to ICD"] = half
             rec["Rep Full Name"] = ns
-            rec[NOTE_COL] = _add_note(rec[NOTE_COL],
-                                      f"{T.NS_SPLIT_TAG} with {leader} — paid at {lp:.0%}")
+            # own %: not tagged NS_SPLIT_TAG, so it counts in their Commission
+            rec[NOTE_COL] = _add_note(rec[NOTE_COL], (
+                f"50% split with {leader} — paid at own %" if own
+                else f"{T.NS_SPLIT_TAG} with {leader} — paid at {lp:.0%}"))
             out.append(rec)
             half_total += half
-        pay = round(half_total * lp, 2)
         cust = str(row[4]).title()
+        if own:
+            print(f"   transfer 50% split {cust}: {ns} gets ${half_total:,.2f} revenue at "
+                  f"their own %; {leader}'s half stays unpaid")
+            continue
+        pay = round(half_total * lp, 2)
         cust_bonus[_name_key(ns)].append((f"{cust} 50% split w/ {leader} ({lp:.0%})", pay))
         print(f"   transfer 50% split {cust}: {leader} + {ns}, each ${half_total:,.2f} "
               f"revenue, {ns} paid ${pay:,.2f} at {lp:.0%}")

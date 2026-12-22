@@ -211,6 +211,10 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
         # "70% gross revenue bonus" — a % of the sale, not a $ amount (12/2)
         pct_m = re.search(r"(\d+(?:\.\d+)?)\s*%", to_rep) if is_bonus and not _money(to_rep) else None
         split = [] if ns_split else _splits(notes)
+        # "Ns quit want 100% of all units" on a 100% transfer is not a split
+        # between people (Maud 2026-12-22): it goes to "Your Name" in full
+        if c_kind is not None and "100%" in cells[c_kind]:
+            split = [x for x in split if x[1] < 1]
         qty = _qty(cells[c_qty])
         rate = None
         if is_bonus and not pct_m:

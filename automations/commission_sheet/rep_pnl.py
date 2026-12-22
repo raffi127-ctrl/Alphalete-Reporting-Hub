@@ -46,7 +46,9 @@ PLACE = {"ximena lazcano lopez": "Algemar-Alphaletes PNL",
          "kevin mendoza": ("Bas-Alphaletes PNL", "Mindset Engine"),
          # 2026-12-09: Jay Turnage's new starts (WE 12.13 New Starts box) -> OG
          "troy cogdell": "OG-Alphaletes PNL",
-         "brandon allen": "OG-Alphaletes PNL"}
+         "brandon allen": "OG-Alphaletes PNL",
+         # 2026-12-22: left; her trainer Ana Griffin is on MJ
+         "elizabeth palacios": ("MJ-Alphaletes PNL", "Alphaletes")}
 #: trainer -> tab, for trainers who aren't on a PNL tab themselves (Maud 2026-11-25:
 #: Jay Turnage and the reps he trains go on OG)
 #: Maud 2026-12-09: Andrew Sanborn's team goes on Bas
