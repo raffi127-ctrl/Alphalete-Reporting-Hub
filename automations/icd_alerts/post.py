@@ -2793,6 +2793,18 @@ SYSTEMS = {
                "2. On that computer, open this and type the new password in "
                "the box that pops up:\n" + FINISH_SETUP_PAGE,
     },
+    # LOGIN PRESSED, NOTHING HAPPENS (sara_read.LOGIN_TIMEOUT_MESSAGE). The
+    # count is inside the message, so every failure was a NEW row seen once
+    # and waits_for_a_repeat held all of them: Colten failed 13 sweeps on
+    # 2026-12-22, and Jose ten the day before, with nobody told.
+    "saraplus_stuck": {
+        "name": "SaraPlus",
+        "what": "Credit checks and sales",
+        "why": " Lucy presses Login and SaraPlus never lets her in. This "
+               "often starts after a password change.",
+        "how": "On that computer, open this and follow the steps:\n"
+               + FINISH_SETUP_PAGE,
+    },
     # RESUME PUSHING FROM THE OFFICE'S OWN COMPUTER (Megan 2026-10-21: "set up
     # a DM to the owner/Eve/myself ... when the human check needs to be
     # done"). Filed as signin-indeed by icd_alerts/resume_push.py only after
@@ -2874,6 +2886,8 @@ def _signin_system(fault: Dict) -> Optional[str]:
         return "saraplus_password"
     if stage == "sweep" and "asking for a new password" in text:
         return "saraplus_new_password"
+    if stage == "sweep" and "will not finish signing in from this computer" in text:
+        return "saraplus_stuck"
     if stage == "knocks" and "locked page" in text:
         return "ownerville_locked"
     # AFTER the lock: the locked message says "stopped trying" too. The
@@ -4009,7 +4023,7 @@ SIGNIN_FIXED_PATH = (Path.home() / ".config" / "recruiting-report"
 
 # Which relay proves each sign-in is working again (see _RECOVERY_PROOF).
 _SIGNIN_PROOF = {"saraplus": "relay", "saraplus_password": "relay",
-                 "saraplus_new_password": "relay",
+                 "saraplus_new_password": "relay", "saraplus_stuck": "relay",
                  "servicecloud": "relay", "ownerville": "knocks",
                  "ownerville_locked": "knocks", "optix": "knocks",
                  "ownerville_stopped": "knocks",
@@ -4263,6 +4277,12 @@ def notify_faults(day: Optional[dt.date] = None, *, send: bool = False,
         office = O.get(f["office"])
         label = office.label if office else f["office"]
         system = _signin_system(f)
+        # ONE STUCK LOGIN CAN CLEAR ITSELF (Kash, Jairo 2026-12-21), so this
+        # waits for a second. Counted in ROWS: each failure files its own.
+        if system == "saraplus_stuck" and sum(
+                1 for g in faults if g["office"] == f["office"]
+                and _signin_system(g) == system) < 2:
+            continue
         # ONLY THE OFFICE CAN FIX IT -> THEIR GROUP DM, NEVER THE CHANNEL
         # (Megan 2026-10-28: "this alert should be going to the ICD dm with
         # Eve and I not in the alerts channel since we can't do anything

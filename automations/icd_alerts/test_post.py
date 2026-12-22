@@ -792,6 +792,31 @@ class FaultReporting(unittest.TestCase):
         self.assertIn(P.FINISH_SETUP_PAGE, text)
         self.assertNotIn("password changed", text.lower())
 
+    def _stuck(self, *ns):
+        from automations.icd_alerts import sara_read as SR
+        asked = []
+        with mock.patch.object(P, "ask_office_to_sign_in",
+                               lambda *a, **k: asked.append(k)):
+            _out, posts, tab = self._run([
+                self._row(stage="sweep", count="1", detail="",
+                          summary="AccountProblem: " + SR.LOGIN_TIMEOUT_MESSAGE % n)
+                for n in ns])
+        self.assertEqual(posts, [], "the channel can't sign in for them")
+        return asked, tab
+
+    def test_a_stuck_saraplus_login_is_dmd_on_the_second_failure(self):
+        """Colten 2026-12-22: 13 failures, each its own row at count 1
+        because the number is in the message, so nobody was told."""
+        asked, tab = self._stuck(68, 69)
+        self.assertEqual({k["system"] for k in asked}, {"saraplus_stuck"})
+        self.assertEqual(tab.update_cell.call_count, 2)
+        self.assertEqual(P._SIGNIN_PROOF["saraplus_stuck"], "relay")
+
+    def test_one_stuck_saraplus_login_waits(self):
+        asked, tab = self._stuck(68)
+        self.assertEqual(asked, [])
+        tab.update_cell.assert_not_called()
+
     def test_any_office_must_act_fault_is_dmd_not_posted(self):
         dms = []
         with mock.patch.object(P, "dm_office_people",
