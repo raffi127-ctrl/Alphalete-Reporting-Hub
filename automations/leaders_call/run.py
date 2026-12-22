@@ -178,7 +178,11 @@ CAMPAIGNS: dict[str, Campaign] = {
         value_hdr=("grand total", "total"),
         owners=["Rafael Hidalgo", "Kash Rai", "Haytham Nagi", "Aya Al-Khafaji",
                 "Cyrus Wade", "Hammad Haque", "Jacob Dover", "Cody Cannon",
-                "Rashad Reed", "Salik Mallick"] + COLTEN_ORG,
+                "Rashad Reed", "Salik Mallick",
+                # On the ORG board's ATT Fiber Team but never on this list (Eve
+                # 2026-12-22). Omar is spelled both ways across our sources.
+                "Hasan Salame", "Omar Mohamad", "Omar Mohammad",
+                "Vincent Dodson"] + COLTEN_ORG,
         flag_if_empty=True,           # relative This Week — guards the week roll
     ),
     "nds": Campaign(
