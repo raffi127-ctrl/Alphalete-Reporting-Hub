@@ -119,6 +119,21 @@ class Audit(unittest.TestCase):
         fs = A.audit([exp("Casey", "Greco", RL.BOB, "12/14")], [], near)
         self.assertEqual(fs, [])
 
+    def test_typed_without_a_date(self):
+        # Eve 2026-12-22: the row was there, only its Date cell was blank.
+        lay = A.resolve(VINCENT_HDR)
+        blank = ["", "", "Lead", "Ana", "Lopez", "", "", "Leader said no"]
+        grid = [VINCENT_HDR, blank, ["12/8/26"] + blank[1:3] + ["Bo", "Ray"],
+                [""] * 8]
+        undated = A.rows_undated(grid, lay)
+        self.assertEqual([r["_row"] for r in undated], [2])
+        fs = A.audit([exp("Ana", "Lopez", RL.LEADER_NO),
+                      exp("Cy", "Diaz", RL.LEADER_NO)], [], undated=undated)
+        self.assertEqual(self.kinds(fs), [(A.MISSING, "Cy Diaz"),
+                                          (A.NO_DATE, "Ana Lopez")])
+        self.assertIn("Ana Lopez (row 2) — on the sheet, but the date is "
+                      "blank", A.report("V", DAY, 2, 0, fs))
+
     def test_rescheduled_no_show_is_not_a_mistake(self):
         # Darlene Vidal (Vincent): no-show 12/15, AppStream moved her to 12/16.
         from unittest import mock

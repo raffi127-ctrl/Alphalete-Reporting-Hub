@@ -52,12 +52,14 @@ def log(msg: str) -> None:
 
 
 def read_sheet(o: C.Office, day: dt.date):
-    """(the day's rows, rows typed under the days around it)."""
+    """(the day's rows, rows typed under the days around it, rows with no
+    date)."""
     from automations.recruiting_report.fill import _retry, open_by_key
     sh = _retry(lambda: open_by_key(o.sheet))
     grid = _retry(lambda: sh.worksheet(o.tab).get_values("A1:P"))
     lay = A.resolve(grid[0] if grid else [])
-    return A.sheet_rows(grid, lay, day), A.rows_near(grid, lay, day)
+    return (A.sheet_rows(grid, lay, day), A.rows_near(grid, lay, day),
+            A.rows_undated(grid, lay))
 
 
 def read_appstream(o: C.Office, day: dt.date) -> List[dict]:
@@ -98,10 +100,11 @@ def read_later_rosters(o: C.Office, day: dt.date) -> List[dict]:
 
 
 def find_mistakes(o: C.Office, day: dt.date, expected: List[dict],
-                  typed: List[dict], nearby: List[dict]) -> List[A.Finding]:
+                  typed: List[dict], nearby: List[dict],
+                  undated: Optional[List[dict]] = None) -> List[A.Finding]:
     """audit(), minus no-shows AppStream moved to a later day. The later days
     are only read when somebody needs it."""
-    findings = A.audit(expected, typed, nearby, o.logs_no_shows)
+    findings = A.audit(expected, typed, nearby, o.logs_no_shows, undated)
     if not A.unmatched_no_shows(findings, typed):
         return findings
     try:
@@ -178,7 +181,7 @@ def run_office(o: C.Office, day: Optional[dt.date], sheet_only: bool,
                do_post: bool = False, post_to: Optional[str] = None) -> str:
     day = day or (dt.datetime.now(ZoneInfo(o.tz)).date() - dt.timedelta(days=1))
     log("%s (%s): AppStream %s, day %s" % (o.owner, o.key, o.appstream_id, day))
-    typed, nearby = read_sheet(o, day)
+    typed, nearby, undated = read_sheet(o, day)
     log("  sheet: %d rows for %s" % (len(typed), day))
     if sheet_only:
         return "\n".join("  row %s: %s %s | %s | BOB %s" % (
@@ -194,7 +197,7 @@ def run_office(o: C.Office, day: Optional[dt.date], sheet_only: bool,
         log("  " + msg)
         return msg
     expected = read_appstream(o, day)
-    findings = find_mistakes(o, day, expected, typed, nearby)
+    findings = find_mistakes(o, day, expected, typed, nearby, undated)
     text = A.report(o.owner, day, len(expected), len(typed), findings)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUT_DIR / ("%s-%s.txt" % (day.isoformat(), o.key))
@@ -286,9 +289,9 @@ def run_followups(today: Optional[dt.date] = None,
             continue
         day = dt.date.fromisoformat(p["day"])
         try:
-            typed, nearby = read_sheet(o, day)
+            typed, nearby, undated = read_sheet(o, day)
             findings = find_mistakes(o, day, read_appstream(o, day), typed,
-                                     nearby)
+                                     nearby, undated)
         except Exception as e:  # noqa: BLE001 — try again tomorrow, max 5 days
             log("  !! recheck %s %s: %s: %s" % (o.key, day,
                                                 type(e).__name__, e))

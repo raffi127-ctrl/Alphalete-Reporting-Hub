@@ -6,6 +6,7 @@ pull Raf's Daily Update uses: raf_daily_update.run.harvest).
 
 What it flags, per person:
   * MISSING   — had a 2nd round in AppStream that day, not on the sheet.
+  * NO DATE   — on the sheet, but the row's Date cell is blank.
   * NOT IN APPSTREAM — on the sheet for that day, AppStream has no such
     2nd round (often a typo in the name, or the wrong date typed).
   * STATUS    — the sheet's status contradicts AppStream (e.g. sheet says
@@ -32,11 +33,12 @@ from automations.raf_daily_update import layout as RL
 REQUIRED = ("date", "first", "last", "status")
 
 MISSING = "missing"
+NO_DATE = "no_date"
 EXTRA = "not_in_appstream"
 STATUS = "status"
 BOB_DATE = "bob_date"
 
-KIND_ORDER = (MISSING, STATUS, BOB_DATE, EXTRA)
+KIND_ORDER = (MISSING, NO_DATE, STATUS, BOB_DATE, EXTRA)
 
 
 @dataclass(frozen=True)
@@ -101,6 +103,21 @@ def rows_near(grid: List[List[str]], lay: Dict[str, int], day: dt.date,
         r = {k: str(raw[i]).strip() for k, i in lay.items()}
         r["_row"], r["_day"] = n, d
         if r["first"] or r["last"]:
+            out.append(r)
+    return out
+
+
+def rows_undated(grid: List[List[str]], lay: Dict[str, int]) -> List[dict]:
+    """People typed with a BLANK Date cell. They belong to no day, so they
+    looked missing from the sheet (Vincent 12/18, Eve 2026-12-22)."""
+    out = []
+    for n, raw in enumerate(grid[1:], 2):
+        raw = list(raw) + [""] * 30
+        if str(raw[lay["date"]]).strip():
+            continue
+        r = {k: str(raw[i]).strip() for k, i in lay.items()}
+        r["_row"] = n
+        if r["first"] and r["last"]:
             out.append(r)
     return out
 
@@ -199,16 +216,26 @@ def check_pair(e: dict, t: dict) -> List[Finding]:
 
 def audit(expected: List[dict], typed: List[dict],
           nearby: Optional[List[dict]] = None,
-          logs_no_shows: bool = True) -> List[Finding]:
+          logs_no_shows: bool = True,
+          undated: Optional[List[dict]] = None) -> List[Finding]:
     """expected = RL.build_rows(harvest(...)); typed = sheet_rows(...);
     nearby = rows_near(...) — rows typed under the days around it.
-    logs_no_shows=False: the office only types people who showed."""
+    logs_no_shows=False: the office only types people who showed.
+    undated = rows_undated(...) — rows with no date, matched by full name or
+    phone only (they can be from any week)."""
     pairs, only_app, only_sheet = match(expected, typed)
     out = []  # type: List[Finding]
     for e in only_app:
         if e["status"] == RL.NO_SHOW and not logs_no_shows:
             continue
         if any(same(e, t) for t in (nearby or []) for same in SAME):
+            continue
+        no_date = [t for same in (_same_name, _same_phone)
+                   for t in (undated or []) if same(e, t)]
+        if no_date:
+            out.append(Finding(NO_DATE, _name(e),
+                               "on the sheet, but the date is blank",
+                               no_date[0]["_row"]))
             continue
         st = e["status"]
         what = ("moved to BOB in AppStream" if st == RL.BOB else
@@ -254,6 +281,8 @@ def drop_rescheduled(findings: List[Finding], typed: List[dict],
 TITLES = {  # (one, many)
     MISSING: ("1 person is missing from the sheet:",
               "%d people are missing from the sheet:"),
+    NO_DATE: ("1 person is on the sheet without a date:",
+              "%d people are on the sheet without a date:"),
     STATUS: ("1 row has a different status than AppStream:",
              "%d rows have a different status than AppStream:"),
     BOB_DATE: ("1 row has the wrong BOB date:",

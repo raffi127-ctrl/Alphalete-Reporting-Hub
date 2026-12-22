@@ -90,7 +90,7 @@ class RunFollowups(unittest.TestCase):
                 mock.patch.object(R, "PENDING", tmp / "pending.json"), \
                 mock.patch.object(R, "SEEN", tmp / "seen.json"), \
                 mock.patch.object(R, "_slack", return_value=client), \
-                mock.patch.object(R, "read_sheet", return_value=([], [])), \
+                mock.patch.object(R, "read_sheet", return_value=([], [], [])), \
                 mock.patch.object(R, "read_appstream", return_value=[]), \
                 mock.patch.object(R.A, "audit", return_value=fs):
             (tmp / "sent.json").write_text(
