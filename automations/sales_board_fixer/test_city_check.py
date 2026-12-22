@@ -116,3 +116,9 @@ def test_jd_mascorro_is_never_in_the_dm():
     assert not CC.asked("Joshua Mascorro")
     assert not CC.asked("JD Mascorro (Wk 2)")
     assert CC.asked("Thafer Abdallaali (Wk 2)")
+
+
+def test_raf_and_samajai_are_never_in_the_dm():
+    # Eve 2026-12-22
+    assert not CC.asked("Rafael Hidalgo (Wk 2)")
+    assert not CC.asked("Samajai Hoy")

@@ -56,7 +56,9 @@ DM_USERS = ("U0BBG374GE9",   # Alisson Rodriguez
 # Never in the "add it by hand" DM. Eve 2026-12-15: JD (Joshua) Mascorro is
 # the manager, not a new hire -- he will never have a Blue Ink packet.
 # Bare names, lowercase ('(Wk 2)' etc. come off before comparing).
-NOT_ASKED = {"joshua mascorro", "jd mascorro"}
+# Eve 2026-12-22: same for Raf (the owner, on the board when he sells) and
+# Samajai Hoy (long-time rep, no packet to find).
+NOT_ASKED = {"joshua mascorro", "jd mascorro", "rafael hidalgo", "samajai hoy"}
 
 
 def asked(name: str) -> bool:
