@@ -813,7 +813,7 @@ def cmd_knocks(headless: bool, dry_run: bool, day: dt.date) -> int:
     worst = worst_optix
     for rec in rows_of:
         key = str(rec.get("office_key") or "")
-        campaign = str(rec.get("campaign") or "att")
+        campaign = C.knocks_campaign(rec)
         if len(rows_of) > 1:
             _log("--- %s (%s) ---" % (key or "this office", campaign))
         try:

@@ -50,7 +50,11 @@ class KnocksProblem(RuntimeError):
 # fallback when the option values are not the ids. Seen on Jamis's page
 # (2026-10-06): "B2B AT&T SBS" (id 2) and "B2B-BOX-Energy" (id 16).
 _CLIENT_WORDS = {"b2b_att": ("at&t", "att"), "att": ("at&t", "att"),
-                 "nds": ("nds", "at&t"), "b2b_box": ("box",), "energy": ("energy",)}
+                 "nds": ("nds", "at&t"), "b2b_box": ("box",), "energy": ("energy",),
+                 # An office offered BOTH "RES AT&T" and "RES AT&T OOF" (NDS):
+                 # only the OOF one will do. Not found = nothing is clicked
+                 # and the pin stands.
+                 "nds_oof": ("at&t oof",)}
 # Words that mark a DIFFERENT client whose name also contains ours. Nigel's
 # page (2026-11-06) offered "RES AT&T" and "RES-ATT-Quantum Fiber": both say
 # AT&T, only one is his AT&T campaign. Candidates carrying these lose.
@@ -66,7 +70,8 @@ _CLIENT_AVOID = {"att": ("quantum", "fiber", "box", "energy", "b2b"),
                  "b2b_box": ("at&t", "att"), "energy": ("at&t", "att", "box")}
 # A client's FULL name, when we know it, beats every word match: a menu entry
 # like "Daily Box Scores" says "box" too. Compared lowercased, spaces squeezed.
-_CLIENT_NAMES = {"b2b_box": ("b2b-box-energy",), "b2b_att": ("b2b at&t sbs",)}
+_CLIENT_NAMES = {"b2b_box": ("b2b-box-energy",), "b2b_att": ("b2b at&t sbs",),
+                 "nds_oof": ("res at&t oof",)}
 
 
 def _is_v2(page) -> bool:
