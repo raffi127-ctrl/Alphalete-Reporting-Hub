@@ -1165,6 +1165,10 @@ def _rule_for(rep, board):
         return pct, "set", note, "", None
     if key in board.in_box:
         return None, KIND_MISSING, "New Starts box — no level", "", None
+    if key in {_name_key(n) for n in ALWAYS_PAID}:
+        # off the last 2 boards but sales still coming in (Maud 2026-12-17:
+        # Jordan Sullivan gets his commission "even next weeks") -> Entry Level %
+        return LEVEL_PCT["entry level"], "set", "Entry Level (off the board, always paid)", "", None
     return None, KIND_MISSING, NOTE_NOT_ON, "", None
 
 

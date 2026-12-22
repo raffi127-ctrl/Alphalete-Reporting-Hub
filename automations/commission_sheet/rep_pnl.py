@@ -48,7 +48,9 @@ PLACE = {"ximena lazcano lopez": "Algemar-Alphaletes PNL",
          "troy cogdell": "OG-Alphaletes PNL",
          "brandon allen": "OG-Alphaletes PNL",
          # 2026-12-22: left; her trainer Ana Griffin is on MJ
-         "elizabeth palacios": ("MJ-Alphaletes PNL", "Alphaletes")}
+         "elizabeth palacios": ("MJ-Alphaletes PNL", "Alphaletes"),
+         # 2026-12-22: left; his trainer Jordan Ruiz is on Bas
+         "charlie cabrera": ("Bas-Alphaletes PNL", "Ceaseless")}
 #: trainer -> tab, for trainers who aren't on a PNL tab themselves (Maud 2026-11-25:
 #: Jay Turnage and the reps he trains go on OG)
 #: Maud 2026-12-09: Andrew Sanborn's team goes on Bas
@@ -247,6 +249,11 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
         if [_num(cur[col]) or "", _num(cur[col + 1]) or ""] != [_num(w) or "" for w in want]:
             a1 = f"{_a1(col)}{i}:{_a1(col + 1)}{i}"
             writes.setdefault(t, []).append((a1, [want]))
+        # marked N but brought in / got paid money this week -> back to Y, so
+        # the row shows (N rows are filtered out) — Maud 2026-12-22
+        if str(cur[0]).strip().upper() == "N" and any(want):
+            writes.setdefault(t, []).append((f"A{i}", [["Y"]]))
+            leader.append(f"{name}: N -> Y on {t.title} (has money this week)")
         info = trainers.get(P._name_key(name))
         # Team (B) follows the board
         if info and info[1] and str(cur[1]).strip() != info[1] and cur[0] != "":
