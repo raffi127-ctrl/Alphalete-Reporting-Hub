@@ -2704,3 +2704,30 @@ def test_the_create_form_sets_its_bound_controls_before_save():
     # by the ng-model TAIL, because the ...ID_97 suffix is per-render
     assert "PayFrequencyID" in body
     assert "_97" not in body.split("model = {}")[1].split("return")[0]
+
+
+def test_the_run_reads_back_what_angular_thinks_of_the_write():
+    """Four runs never measured the one thing that splits the two causes.
+
+    ng-pristine + ng-invalid = Angular never heard the event, so the fix
+    is the event. ng-dirty + ng-valid with an empty record = Angular heard
+    it and Save threw it away, so the fix is sequencing. Guessing between
+    those cost four runs; the classes say it in one line.
+    """
+    body = inspect.getsource(drive._did_angular_see_it)
+    assert "ng-" in body
+    assert "className" in body
+    # read-only: it must never set, click or submit anything
+    for act in ("dispatchEvent", ".click()", "setPath", "value =",
+                "selectedIndex"):
+        assert act not in body, act
+    # and a Social is counted, never read
+    assert "ssn|social" in body
+    assert "holds ' + String(el.value).length" in body
+
+
+def test_the_socials_are_checked_too_before_save():
+    """They are typed with real keystrokes and still read back empty."""
+    body = inspect.getsource(drive.fill_tax)
+    assert "_did_angular_see_it" in body
+    assert "ConfirmSSN" in body.split("_did_angular_see_it")[1][:200]

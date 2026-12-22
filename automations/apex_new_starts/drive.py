@@ -1962,6 +1962,13 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         tax_bindings(page, log=log)
         _set_through_ng_model(page, model, log=log)
         _use_the_employees_state(page, log=log)
+        # AND WHAT ANGULAR MAKES OF IT, before anybody presses Save. The
+        # Socials are named here too: they are typed with real keystrokes
+        # and still read back empty, so whatever is happening is not about
+        # how a value is written.
+        _did_angular_see_it(
+            page, dict(list(model.items())
+                       + [("SSN", 1), ("ConfirmSSN", 1)]), log=log)
         _set_through_kendo(page, model, log=log)
         _set_through_angular(page, model, log=log)
     return {"set": set_, "missed": miss, "absent": gaps, "model": model}
@@ -3040,6 +3047,61 @@ def _set_through_ng_model(page, wanted: dict, log=print) -> bool:
     log("    set on the page's own bound controls: %s" % ", ".join(
         str(w) for w in wrote))
     return True
+
+
+def _did_angular_see_it(page, wanted: dict, log=print) -> dict:
+    """Read back what Angular thinks, right after the write. Never acts.
+
+    THE ONE THING FOUR RUNS NEVER MEASURED. The write now reports success
+    for all three controls and the record still reads back empty, so the
+    question is no longer "did we write" but "did Angular hear it". There
+    are exactly two ways to be here and they need opposite fixes:
+
+      * Angular never saw the event -- the control keeps ng-pristine and
+        stays ng-invalid. Then the event is wrong for this build (a
+        bundled Angular with no window.angular may bind updateOn: blur, or
+        listen on change alone) and the answer is the event, not the value.
+      * Angular saw it and Save threw it away -- the control goes ng-dirty
+        and ng-valid, and the record still comes back empty. Then the
+        write is fine and something re-renders over it, which is a
+        sequencing problem and nothing to do with how we set values.
+
+    The classes say which, in one line, on the run that happens anyway.
+    """
+    try:
+        got = page.evaluate(
+            """(want) => {
+                 const out = [];
+                 const all = [...document.querySelectorAll('input, select')];
+                 for (const k of Object.keys(want)) {
+                   const el = all.find(e => (e.name || e.id || '').toLowerCase()
+                                              === k.toLowerCase());
+                   if (!el) { out.push(k + ': no such control'); continue; }
+                   const cls = (el.className || '').split(/\\s+/)
+                     .filter(c => /^ng-/.test(c)).join(' ');
+                   /* A SOCIAL IS NEVER READ. Only whether the box holds
+                      something, and what Angular makes of it. */
+                   const secret = /ssn|social/i.test(k);
+                   const shown = secret
+                     ? (el.value ? '(holds ' + String(el.value).length
+                                   + ' characters)' : '(empty)')
+                     : JSON.stringify(String(el.value || '').slice(0, 24));
+                   out.push(k + ': ' + shown + ' [' + (cls || 'no ng- class')
+                            + ']');
+                 }
+                 const f = document.querySelector('form');
+                 const fcls = f ? (f.className || '').split(/\\s+/)
+                   .filter(c => /^ng-/.test(c)).join(' ') : '';
+                 return {fields: out, form: fcls}; }""", dict(wanted)) or {}
+    except Exception as e:     # noqa: BLE001 -- mid-navigation
+        log("    could not read back what Angular thinks (%s)"
+            % type(e).__name__)
+        return {}
+    for line in (got.get("fields") or []):
+        log("      %s" % line)
+    if got.get("form"):
+        log("      the form itself is [%s]" % got["form"])
+    return got
 
 
 def _use_the_employees_state(page, log=print) -> bool:
