@@ -86,6 +86,29 @@ def parts(name: str):
     return bits[0], bits[-1]
 
 
+# A SHORT SURNAME HAS TO BE A WHOLE WORD. The surname is looked for ANYWHERE in
+# the option, which is what lets "Cruz" find "Delacruz" -- and what let a
+# last name cut down to "n" on Raf's tab (2026-12-22) find an "n" inside
+# somebody else's name. That rep's Digi Docs, Quizzes, Headshot, UID and Owner
+# Submit were all ticked onto a person who had never shown up. "Ray" sits
+# inside "Murray" and "Lee" inside "Leeson" the same way.
+SHORT_SURNAME = 3
+
+
+def surname_fits(last: str, option: str) -> bool:
+    """Does `option` carry this surname? `last` is already normalised.
+
+    One letter is an INITIAL, not a surname, and never fits: every caller tries
+    the exact full name before it gets here, so "Eli N" still finds "Eli N".
+    """
+    if len(last) < 2:
+        return False
+    n = norm(option)
+    if len(last) <= SHORT_SURNAME:
+        return last in n.split()
+    return last in n
+
+
 def strict_hits(name: str, options):
     """The existing rule: surname present AND the first four letters of the
     first name present. Kept here so both rules normalise identically —
@@ -95,7 +118,7 @@ def strict_hits(name: str, options):
         return []
     first4 = first[:4]
     return [o for o in options
-            if last in norm(o) and (not first4 or first4 in norm(o))]
+            if surname_fits(last, o) and (not first4 or first4 in norm(o))]
 
 
 def unique_near_miss(name: str, options):
@@ -105,8 +128,8 @@ def unique_near_miss(name: str, options):
     is a near-miss for ours. Two surname-mates refuse, always.
     """
     first, last = parts(name)
-    if not last:
-        return None
+    if len(last) < 2:
+        return None                 # nothing, or an initial (surname_fits)
     mates = [o for o in options if parts(o)[1] == last]
     if len(mates) != 1:
         return None                 # nobody, or the Julian/Juliet case

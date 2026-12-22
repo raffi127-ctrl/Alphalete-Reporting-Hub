@@ -119,5 +119,32 @@ class AGenerationalSuffixIsNotASurname(unittest.TestCase):
         self.assertEqual(nm.parts("Ivy Carter"), ("ivy", "carter"))
 
 
+class AShortSurnameIsAWholeWord(unittest.TestCase):
+    """Raf's 12.21 tab, 2026-12-22: a last name cut down to "n" matched the
+    first OwnerVille name with an "n" in it, and that person's finished steps
+    were ticked onto somebody who had never shown up."""
+
+    def test_a_one_letter_last_name_matches_nobody(self):
+        self.assertEqual((None, ""), nm.resolve("Sam n", ["Samson Hanley"]))
+        self.assertEqual((None, ""), nm.resolve("Sam n", ["Samuel N Hanley"]))
+
+    def test_an_initial_is_not_a_near_miss_either(self):
+        self.assertEqual((None, ""), nm.resolve("Sam N", ["Samm N"]))
+
+    def test_a_short_surname_inside_a_longer_one(self):
+        self.assertEqual((None, ""), nm.resolve("Bill Ray", ["Billy Murray"]))
+        self.assertEqual((None, ""), nm.resolve("Dana Lee", ["Dana Leeson"]))
+
+    def test_a_short_surname_that_is_theirs_still_matches(self):
+        self.assertEqual(("Billy Ray", "strict"),
+                         nm.resolve("Bill Ray", ["Billy Ray", "Billy Murray"]))
+        self.assertEqual(("Kim Li-Chen", "strict"),
+                         nm.resolve("Kim Li", ["Kim Li-Chen"]))
+
+    def test_a_longer_surname_still_matches_run_together(self):
+        self.assertEqual(("Rosa Delacruz", "strict"),
+                         nm.resolve("Rosa De La Cruz", ["Rosa Delacruz"]))
+
+
 if __name__ == "__main__":
     unittest.main()

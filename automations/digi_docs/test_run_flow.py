@@ -945,6 +945,15 @@ class EmployeeIdPickTest(unittest.TestCase):
         ov._select_person(p, "Bo Diaz")
         self.assertEqual({"label": "Bo Diaz"}, p.picked)
 
+    def test_a_one_letter_last_name_picks_nobody(self):
+        """2026-12-22: "n" is inside most names, and this pick mails a
+        contract. It has to refuse, not take the one name that has an n."""
+        from automations.digi_docs import ownerville as ov
+        p = self._picker(["Samson Hanley", "Bo Diaz"], ["1", "2"])
+        with self.assertRaises(ov.Refused):
+            ov._select_person(p, "Sam n")
+        self.assertIsNone(p.picked)
+
 
 class AttestationFailureIsNotAFailedSendTest(_NoNetwork):
     """generate_bundle IS the send. Anything after it failing is not.

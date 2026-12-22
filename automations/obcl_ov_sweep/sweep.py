@@ -356,8 +356,15 @@ def paint_plan(everyone: List[Person], ticked_now=(), ready_rows=(),
 # Final Status values this sweep may move ON to "Owner submitted" — all
 # EARLIER in the process. Anything else (Activations Email sent, Sara+
 # Received, MISSING ID, Terminated, ...) is left exactly as a person set it.
+#
+# THESE ARE THE DROPDOWN'S OWN WORDS, lowercased, and they have to be all of
+# them: the tab says "Pending on OV (Email Sent)", so the bare "pending on ov"
+# never matched and a submitted rep sat on it until somebody noticed
+# (2026-12-22). UNPERFORMABLE is a hold on the way to submit, not an ending --
+# Owner Submit ticked means the hold is over.
 STATUS_BEFORE_SUBMIT = {"", "showed up to cr", "pending on ov",
-                        "needs blueink", "waiting on bgc"}
+                        "pending on ov (email sent)", "needs blueink",
+                        "waiting on bgc", "unperformable"}
 OWNER_SUBMITTED = "Owner submitted"      # the dropdown's exact spelling
 
 

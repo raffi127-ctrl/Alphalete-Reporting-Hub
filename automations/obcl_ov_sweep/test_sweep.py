@@ -223,6 +223,16 @@ class NoShowAndStatus(unittest.TestCase):
         p = self._p(fs="Showed Up To CR", loc="Dallas", own="TRUE")
         self.assertEqual(sweep.status_updates([p]), [p])
 
+    def test_the_dropdowns_own_wording_moves_on(self):
+        """2026-12-22: the tab says "Pending on OV (Email Sent)", never the
+        bare "Pending on OV", so nobody holding it was ever moved."""
+        for fs in ("Pending on OV (Email Sent)", "UNPERFORMABLE",
+                   "Waiting on BGC", "Needs BlueInk"):
+            p = self._p(fs=fs, loc="Dallas", own="TRUE")
+            self.assertEqual(sweep.status_updates([p]), [p], fs)
+            waiting = self._p(fs=fs, loc="Dallas", own="FALSE")
+            self.assertEqual(sweep.status_updates([waiting]), [], fs)
+
     def test_missing_blue_ink_keeps_status(self):
         p = self._p(fs="Needs BlueInk", loc="Dallas", own="TRUE", blue="FALSE")
         self.assertEqual(sweep.status_updates([p]), [])

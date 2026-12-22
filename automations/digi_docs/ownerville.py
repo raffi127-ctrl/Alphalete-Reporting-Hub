@@ -498,8 +498,13 @@ def _select_person(picker, name: str, *, employee_id: str | None = None) -> None
     parts = [p for p in name.split() if p]
     last = parts[-1].lower() if parts else ""
     first4 = parts[0][:4].lower() if len(parts) > 1 else ""
+    # `surname_fits` too: this pick is the one that mails a contract, and the
+    # raw "is it in there somewhere" test pairs a one-letter last name with
+    # anybody (Raf's tab, 2026-12-22).
+    fits = _nm.norm(last)
     hits = [o for o in options
-            if last and last in o.lower() and (not first4 or first4 in o.lower())]
+            if last and last in o.lower() and (not first4 or first4 in o.lower())
+            and _nm.surname_fits(fits, o)]
     if not hits:
         # SAY WHAT THE PAGE ACTUALLY OFFERED (2026-09-14). This line has two
         # opposite meanings -- already on the campaign, so OV stops offering
