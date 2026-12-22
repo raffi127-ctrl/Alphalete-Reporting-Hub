@@ -87,6 +87,19 @@ class Daily(unittest.TestCase):
         self.assertEqual(wrote, [("A", good), ("B", good)])
         self.assertEqual(got[0]["label"], "Raf (last week)")
 
+    def test_the_week_in_progress_going_up_is_not_an_error(self):
+        wrote = []
+
+        def run(week, first, second):
+            return R.check_daily([self.entry("Jairo", "A", week, first)],
+                                 lambda *a: second, lambda e, raw: wrote.append(raw),
+                                 self.WK, dt.date(2026, 12, 22), LOG)[0]["status"]
+        up, low = per_day(155, 60), per_day(140, 60)
+        self.assertEqual(run(self.WK, low, up), R.GREW)
+        self.assertEqual(wrote, [up])                       # still written
+        self.assertEqual(run(self.WK, up, low), R.FIXED)    # going down is an error
+        self.assertEqual(run(self.LAST, low, up), R.FIXED)  # so is a closed week
+
     def test_zero_only_from_wednesday(self):
         rows = [self.entry("Al", "A", self.WK, per_day(0, 0)),
                 self.entry("Al", "A", self.LAST, per_day(42, 20))]

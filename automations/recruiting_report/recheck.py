@@ -38,6 +38,7 @@ ZERO_AFTER = 10        # 0 booked after a week with this many = suspicious
 LIST_MAX = 12
 
 SAME, KEPT, FIXED, UNSURE, UNREAD = "same", "kept", "fixed", "unsure", "unread"
+GREW = "grew"          # the week in progress went up between reads: people booking
 
 
 def differences(a: dict, b: dict) -> List[tuple]:
@@ -139,7 +140,15 @@ def check_daily(entries: List[dict], fetch: Callable[[str, str, dt.date], dict],
     def _write(r: dict, metrics: dict) -> None:
         for e in r["group"]:
             write(e, metrics["_raw"])
-    return check_all(reads, _again, _write, log)
+    out = check_all(reads, _again, _write, log)
+    # 12/22 1 PM test: three offices "read wrong" that were only booking more
+    # people while we read. In the week in progress a count going UP is work,
+    # not an error: the sheet keeps the newer number and Eve hears nothing.
+    for r, got in zip(reads, out):
+        if (r["wk"] == week and got["status"] in (FIXED, UNSURE)
+                and all(b > a for _n, a, b in got["diff"])):
+            got["status"] = GREW
+    return out
 
 
 def _moves(diff: List[tuple]) -> str:

@@ -1519,6 +1519,10 @@ def _second_read(entries: List[dict], args, week_start: dt.date, today: dt.date,
     from automations.recruiting_report import recheck
     from automations.shared.tableau_patchright import appstream_direct_session
     results: List[dict] = []
+    if args.no_slack:
+        # The 6:30 PM refill has to be done before the 7 PM post, and last week
+        # was already read twice this morning.
+        entries = [e for e in entries if e["week"] == week_start]
     try:
         log.info("second read: %d section(s)", len(entries))
         if entries:
