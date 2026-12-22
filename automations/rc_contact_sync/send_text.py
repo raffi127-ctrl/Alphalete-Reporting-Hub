@@ -12,7 +12,7 @@ lines, not the person). No contact, or more than one distinct person matching
 the words, sends nothing and says so. --with-rep adds the rep's number (same
 resolvers as the wrap-up) so it lands as the group thread. --attach-drop sends
 the file sitting in the 'file drop' tab (lucy_send_file.drop) as a picture
-with the text, then clears the tab. --rep-only texts just the --with-rep rep. DRY RUN by default.
+with the text, then clears the tab. --rep-only texts just the --with-rep rep. --with-rep "A,B" puts both on the thread. DRY RUN by default.
 Python 3.9-safe.
 """
 from __future__ import annotations
@@ -106,14 +106,18 @@ def run(customer: str, text: str, *, live: bool = False, rep: str = "", to_numbe
 
 def _send(token, book, to, text, *, live, rep, attach_drop, log) -> int:
     to = list(to)
-    if rep:
+    names = [r.strip() for r in (rep or "").split(",") if r.strip()]
+    if names:
         from automations.rc_contact_sync.delivered import rep_numbers
-        reps = rep_numbers(book, [{"rep": rep}], log=log)
-        if rep not in reps:
-            log("NOT SENT: no number for rep %r" % rep)
+        reps = rep_numbers(book, [{"rep": r} for r in names], log=log)
+        missing = [r for r in names if r not in reps]
+        if missing:
+            log("NOT SENT: no number for rep %s" % ", ".join(repr(r) for r in missing))
             print("=== done ===", flush=True)
             return 1
-        to.append(reps[rep])
+        for r in names:
+            if reps[r] not in to:
+                to.append(reps[r])
     try:
         from_number = RC.sender_number(token)
     except RC.RCError:
@@ -141,7 +145,7 @@ def main(argv=None) -> int:
                                  description="One typed text from Taylor's line to one customer (dry run by default).")
     ap.add_argument("--customer", default="", help="the customer's name as in Taylor's contacts")
     ap.add_argument("--text", required=True, help="the message, exactly as it should read")
-    ap.add_argument("--with-rep", default="", metavar="REP NAME", help="also include this rep (group thread)")
+    ap.add_argument("--with-rep", default="", metavar="REP NAME", help="also include this rep (group thread); several: comma-separated")
     ap.add_argument("--to", default="", metavar="NUMBER",
                     help="one of the customer's other numbers in the book (default: the main contact)")
     ap.add_argument("--attach-drop", action="store_true",

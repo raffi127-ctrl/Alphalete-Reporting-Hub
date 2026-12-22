@@ -30,7 +30,7 @@ class WithRep(unittest.TestCase):
     """12/19: a rep who is only on the Daily Update was "no number", while the
     wrap-up and delivered texts reach the same rep every day."""
 
-    def _run(self, daily):
+    def _run(self, daily, rep="Pat Seller"):
         from automations.rc_contact_sync import wrapup
         sent = []
         with mock.patch.object(S.C, "rc_creds", lambda: {"contacts_extension_id": 1}), \
@@ -42,7 +42,7 @@ class WithRep(unittest.TestCase):
                 mock.patch.object(S.RC, "send_group_mms", lambda t, f, to, x, **k: sent.append(to) or {}), \
                 mock.patch.object(wrapup, "resolve_reps_google", lambda n, log=print: {}), \
                 mock.patch.object(wrapup, "resolve_reps_daily_update", lambda n, log=print: daily):
-            rc = S.run("John Coward", "hi", live=True, rep="Pat Seller", log=lambda *a: None)
+            rc = S.run("John Coward", "hi", live=True, rep=rep, log=lambda *a: None)
         return rc, sent
 
     def test_rep_found_on_the_daily_update_is_on_the_thread(self):
@@ -68,6 +68,14 @@ class WithRep(unittest.TestCase):
                                   lambda n, log=print: {"Pat Seller": "+12145557777"}):
             rc = S.run("", "hi", live=True, rep="Pat Seller", rep_only=True, log=lambda *a: None)
         self.assertEqual((rc, sent), (0, [["+12145557777"]]))
+
+    def test_two_reps_both_land_on_the_thread(self):
+        rc, sent = self._run({"Pat Seller": "+12145557777", "Sam Lead": "+12145558888"}, rep="Pat Seller, Sam Lead")
+        self.assertEqual(rc, 0)
+        self.assertEqual(sent[0][1:], ["+12145557777", "+12145558888"])
+
+    def test_one_of_two_reps_missing_sends_nothing(self):
+        self.assertEqual(self._run({"Pat Seller": "+12145557777"}, rep="Pat Seller,Sam Lead"), (1, []))
 
     def test_rep_only_without_a_rep_sends_nothing(self):
         self.assertEqual(S.run("", "hi", rep_only=True, log=lambda *a: None), 2)
