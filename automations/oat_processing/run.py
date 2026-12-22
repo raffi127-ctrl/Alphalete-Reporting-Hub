@@ -1014,6 +1014,7 @@ def _try_overwrite_send(page) -> bool:
     sendable and 16 of those needed exactly this button — i.e. this one mismatch
     was the difference between a person reaching the call list and being written
     off. Pattern-match /overri|overwri/, prefer the one that also says AI."""
+    pick_await_template(page)
     # Carlos 2026-10-20: the send boxes are off before ANY send click.
     untick_send_boxes(page, live=True)
     # Who is in the slot, and how big the queue is, BEFORE the click -- so a
@@ -1241,6 +1242,82 @@ def _pad_short_last_name(page, a: Applicant, live: bool) -> bool:
     return True
 
 
+# THE NEW "AWAIT CALL" PICK (Khalil, 2026-12-21: "before I would just put the
+# number and Send to AI. Now I have to select ... and then put Send to AI").
+# AppStream made a template pick mandatory next to Send to AI that afternoon,
+# and from ~3 PM every send showed "no message at all" and stayed in the queue.
+# Lucy picks the "Await Call AI" template -- the text she keeps current
+# (await_template.py). Select or radio, any frame. If no choice reads "Await
+# Call AI" she picks NOTHING and logs the choices: sending the wrong text is
+# worse than a send that waits for a person.
+_AWAIT_PICK_JS = r"""() => {
+  const want = /await\s*call\s*ai/i, about = /await/i;
+  const blank = t => !t || /^(--|select|choose|pick|please)/i.test(t.trim());
+  const out = {seen: [], picked: ''};
+  for (const s of document.querySelectorAll('select')) {
+    const opts = [...s.options].map(o => (o.text || '').trim());
+    if (!opts.some(t => about.test(t))) continue;
+    const cur = (s.options[s.selectedIndex] || {}).text || '';
+    out.seen.push({name: s.name || s.id || '', cur: cur.trim(), opts: opts.slice(0, 12)});
+    if (want.test(cur)) { out.picked = 'already: ' + cur.trim(); continue; }
+    const i = opts.findIndex(t => want.test(t));
+    if (i < 0) continue;
+    s.selectedIndex = i;
+    s.dispatchEvent(new Event('input', {bubbles: true}));
+    s.dispatchEvent(new Event('change', {bubbles: true}));
+    out.picked = opts[i];
+  }
+  const labelOf = el => {
+    const l = el.id && document.querySelector(`label[for='${el.id}']`);
+    if (l) return l.innerText.trim();
+    const p = el.closest('label') || el.parentElement;
+    return p ? (p.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  };
+  const radios = [...document.querySelectorAll('input[type=radio]')]
+    .map(r => ({r, t: labelOf(r) || r.value || ''}))
+    .filter(x => about.test(x.t) || about.test(x.r.value || ''));
+  if (radios.length) {
+    out.seen.push({name: 'radio', opts: radios.map(x => x.t || x.r.value)});
+    const hit = radios.find(x => want.test(x.t) || want.test(x.r.value || ''));
+    if (hit) {
+      if (!hit.r.checked) { hit.r.click(); }
+      out.picked = out.picked || (hit.t || hit.r.value);
+    }
+  }
+  return out;
+}"""
+_AWAIT_SEEN_LOGGED = set()
+
+
+def pick_await_template(page) -> str:
+    """Pick 'Await Call AI' in AppStream's new required template choice, in
+    every frame. Returns what was picked ('' if nothing). Never raises."""
+    picked = ""
+    for fr in [page] + [f for f in getattr(page, "frames", [])[1:]]:
+        try:
+            got = fr.evaluate(_AWAIT_PICK_JS) or {}
+        except Exception:  # noqa: BLE001
+            continue
+        for sel in got.get("seen") or []:
+            key = (sel.get("name"), tuple(sel.get("opts") or []))
+            if key not in _AWAIT_SEEN_LOGGED:
+                _AWAIT_SEEN_LOGGED.add(key)
+                _log(f"    [await pick] choice {sel.get('name')!r}: "
+                     f"{sel.get('opts')} (was {sel.get('cur', '')!r})")
+        if got.get("picked"):
+            picked = got["picked"]
+        elif got.get("seen"):
+            _log("    [await pick] no 'Await Call AI' choice here -- picking "
+                 "nothing")
+    if picked:
+        _log(f"    [await pick] {picked}")
+        try:
+            page.wait_for_timeout(400)
+        except Exception:  # noqa: BLE001
+            pass
+    return picked
+
+
 def do_send_ai(page, a: Applicant, live: bool) -> str:
     """GOAL = get to AI. Attempt Send, then handle the ATS's post-click reveal:
     SEND > overwrite+SEND > (>1wk) flag re-text > auto-remove. Returns an outcome
@@ -1257,6 +1334,7 @@ def do_send_ai(page, a: Applicant, live: bool) -> str:
         return _office_guard_outcome()
     untick_send_boxes(page, live=True)
     _pad_short_last_name(page, a, live=True)
+    pick_await_template(page)
     _who = f"{a.first_name} {a.last_name}".strip()
     _before = _queue_total(page)
     # The duplicate table shows when the record OPENS and can be gone once
@@ -1335,6 +1413,7 @@ def do_send_ai(page, a: Applicant, live: bool) -> str:
              f"{_who}")
         if _guard_office_now(page, "Send to AI (retry)"):
             untick_send_boxes(page, live=True)
+            pick_await_template(page)
             if _click_first(page, ["Send to AI", "Send To AI"]):
                 _landed = _send_landed(page, _who, _before)
                 if _landed == "moved_unread":
@@ -2056,6 +2135,7 @@ def _armed_retext(page, a: Applicant, days, live: bool) -> str:
                 _flag_retext(a, days)
                 return "flag_retext"
             untick_send_boxes(page, live=True)
+            pick_await_template(page)
             _click_first(page, ["Send to AI", "Send To AI"], timeout=6000)
             # Wait for a DEFINITE outcome — refusal panel, or the applicant gone
             # from the slot. One 2.5s snapshot saw neither and produced both
