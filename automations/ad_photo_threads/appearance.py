@@ -178,7 +178,12 @@ def _ask(img: bytes, size: Tuple[int, int], interviewer: str, client=None,
         {"type": "image", "source": {"type": "base64", "media_type": "image/png",
          "data": base64.standard_b64encode(img).decode("ascii")}},
         {"type": "text", "text": f"Image size: {w} x {h} pixels.\n"
-         f"Interviewer: {interviewer}"}]
+         f"Interviewer: {interviewer}"
+         + ("\nThis interviewer's video is always MIRRORED: the logo and text "
+            "on their wall read backwards (Verizon reads 'nozirev', often cut "
+            "to a few letters such as 'vno'). Compare the background with the "
+            "official ones flipped left to right."
+            if _is_mirrored(interviewer) else "")}]
     # 16000, not 4000 (12/18): George's afternoon check died with "model
     # stopped: max_tokens", same as crop._ask on 9/30.
     resp = client.messages.create(
@@ -228,6 +233,31 @@ def _mirrored_logo(item: str, reason: str) -> bool:
     return "background" in t and any(w in t for w in (
         "unfamiliar logo", "unrecognized logo", "unrecognised logo",
         "mirror", "reversed", "backwards", "flipped"))
+
+
+def _is_mirrored(who: str) -> bool:
+    """config.APPEARANCE_MIRRORED, however the sheet writes her: "Nicole",
+    "Nicole Garcia", "Nicole Paz". The first name has to be there."""
+    words = set(_norm(who).split())
+    for name in config.APPEARANCE_MIRRORED:
+        full = _norm(name).split()
+        if full[0] in words and words <= set(full):
+            return True
+    return False
+
+
+_NO_LOGO = re.compile(r"\b(no|without)\b[^,;.]*\blogo")
+_REAL_ROOM = re.compile(r"\b(bed|bedroom|living room|kitchen|closet|couch|car|outside|outdoors)\b")
+
+
+def _mirrored_person_logo(who: str, item: str, reason: str) -> bool:
+    """For someone whose video is always mirrored, a background call about
+    WHAT the logo on the wall says is dropped: "wall shows a 'vno' logo with
+    red checkmark" was Verizon backwards (Nicole Garcia, 12/22). No logo at
+    all, or a real room, is still a problem."""
+    t = f"{item} {reason}".lower()
+    return (_is_mirrored(who) and "background" in t and "logo" in t
+            and not _NO_LOGO.search(t) and not _REAL_ROOM.search(t))
 
 
 _GENERIC_TILE = re.compile(
@@ -310,6 +340,7 @@ def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
                         and not _globe_as_hat(c.get("item", ""), c.get("reason", ""))
                         and not _official_room_as_other(c.get("item", ""), c.get("reason", ""))
                         and not _mirrored_logo(c.get("item", ""), c.get("reason", ""))
+                        and not _mirrored_person_logo(interviewer, c.get("item", ""), c.get("reason", ""))
                         and not _name_is_fine(c.get("item", ""), raw.get("label_seen", ""))]}
     if got["found"] and not _tile_is_theirs(got["label_seen"], interviewer):
         print(f"  appearance: tile {got['label_seen']!r} is not {interviewer!r}: skipped")

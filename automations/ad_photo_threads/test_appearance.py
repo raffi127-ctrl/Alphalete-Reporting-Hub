@@ -576,6 +576,21 @@ class MirroredLogoTest(unittest.TestCase):
         self.assertFalse(a._mirrored_logo(
             "Background", "Real bedroom with a bed and closet"))
 
+
+    def test_always_mirrored_interviewer(self):
+        a = appearance
+        vno = ("Background", "wall shows a 'vno' logo with red checkmark, not matching "
+               "any official AT&T/Verizon/Box Energy/Highline background")   # 12/22
+        for who in ("Nicole Garcia", "nicole", "Nicole Paz"):
+            self.assertTrue(a._mirrored_person_logo(who, *vno), who)
+        for who in ("Garcia", "Nicole Lopez", "Valentina", ""):
+            self.assertFalse(a._mirrored_person_logo(who, *vno), who)
+        for why in ("Real bedroom with a bed, not an official logo wall",
+                    "generic loft office, no official logo"):
+            self.assertFalse(a._mirrored_person_logo("Nicole Garcia", "Background", why))
+        self.assertFalse(a._mirrored_person_logo("Nicole Garcia", "Lighting", "dim face"))
+
+
 class TickAlert(unittest.TestCase):
     def test_screenshots_but_no_rows_anywhere_alerts(self):
         ran = {"rafael": {"rows": 0, "shots": 53}, "nii": {"rows": 0, "shots": 9}}

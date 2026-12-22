@@ -183,6 +183,11 @@ APPEARANCE_CLEARED = {
 APPEARANCE_EXEMPT = {
     "emilia serrano": {"lighting"},   # Perla 12/10: her computer tints her green now and then
 }
+# Interviewers whose Zoom video is always MIRRORED: the official logo reads
+# backwards on their wall ("nozirev" cut to "vno"), so an odd logo there is
+# never a problem (Eve 12/22, 2nd time for Nicole). A real room or a different
+# background is still flagged. Full name, first name first.
+APPEARANCE_MIRRORED = ("Nicole Paz Garcia",)
 # Eve 12/8: instead of tuning the criteria forever, a ✅ on a warning in
 # #interviewers-compliance = "she's fine": Lucy deletes that message from the
 # thread on her next tick (every 15 min) and never posts her again that day
