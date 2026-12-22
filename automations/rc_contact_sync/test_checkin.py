@@ -173,8 +173,6 @@ class RepliesReport(unittest.TestCase):
         return dt.datetime(2026, 11, 21, h, m, tzinfo=dt.timezone.utc).astimezone().strftime("%H:%M")
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 H2 = ["Rep", "Line", "Line Status", "Customer", "Wireless Order #", "DSI #", "Activation Date",
@@ -232,3 +230,49 @@ class LanguageNote(unittest.TestCase):
         self.assertEqual(K.text_for("Pat Gonzalez", "help_activate", "en"),
                          "Hey there, this is Taylor with AT&T. Do you need any help activating?")
         self.assertEqual(K.lang_from_notes(["called 11/21"]), "")
+
+
+class Active1Kind(unittest.TestCase):
+    """Carlos 2026-12-21: the day-after-activation check-in (rc_activated_text)."""
+    T = dt.date(2026, 12, 22)
+
+    def pick(self, rows, held=False):
+        return {t["customer"]: t for t in K.pick_targets(H, rows, {}, today=self.T, kind="active1",
+                                                         with_held=held)}
+
+    def test_window_is_day_1_to_3(self):
+        got = self.pick([row("Today Example", "Active", "12/22/2026", "W1"),   # day 0: not yet
+                         row("Pat Example", "Active", "12/21/2026", "W2"),     # day 1
+                         row("Sam Sample", "Active", "12/19/2026", "W3"),      # day 3 (Sunday gap)
+                         row("Old Example", "Active", "12/18/2026", "W4")])    # day 4: backlog
+        self.assertEqual(set(got), {"Pat Example", "Sam Sample"})
+
+    def test_a_dead_line_holds_them(self):
+        got = self.pick([row("Pat Example", "Active", "12/21/2026", line="1"),
+                         row("Pat Example", "Cancelled", "", line="2")], held=True)
+        self.assertIn("Cancelled", got["Pat Example"]["held"])
+
+    def test_texts(self):
+        self.assertEqual(K.text_for("PAT EXAMPLE", "active1", "en"),
+                         "Hey Pat, this is Taylor with AT&T. I see that your phones were recently activated. "
+                         "Just want to check in and see if everything's all right.")
+        self.assertTrue(K.text_for("Jose Ejemplo", "active1", "es").startswith("Hola Jose, soy Taylor de AT&T."))
+
+    def test_inbox_knows_it_as_a_template(self):
+        from automations.rc_contact_sync import inbox
+        for lang in ("en", "es"):
+            self.assertIn("rc_activated_text", inbox.template_of(K.text_for("Pat Example", "active1", lang)))
+
+    def test_typed_recently(self):
+        def out(day, body):
+            return {"direction": "Outbound", "to": [{"phoneNumber": "+12145550101"}],
+                    "creationTime": "%sT15:00:00Z" % day, "subject": body, "messageStatus": "Delivered"}
+        typed = out("2026-12-21", "Your SIM is on the way, call me if anything")
+        canned = out("2026-12-21", K.text_for("Pat Example", "active7", "en"))
+        old = out("2026-12-18", "Your SIM is on the way")
+        self.assertTrue(K.typed_recently(["2145550101"], [typed], self.T))
+        self.assertEqual(K.typed_recently(["2145550101"], [canned, old], self.T), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

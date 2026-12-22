@@ -115,6 +115,29 @@ KINDS.update({
         "en": _CHECK_EN, "es": _CHECK_ES,
     },
 })
+# Carlos 2026-12-21: "One day after a customer gets activated, I want an
+# automated text message to go out saying, 'Hey, I see that your phones were
+# recently activated. Just want to check in and see if everything's all
+# right.' Obviously, if there are prior conversations where it just doesn't
+# make sense to send that message, don't send it. If the text should be in
+# Spanish, send it in Spanish. Start tomorrow morning after one full day of
+# seeing it in active status." -> scheduled daily as rc_activated_text.
+# Days 1-3 since the FIRST activation: day 1 is the morning after, and the
+# 3-day reach covers the Sunday the job does not run, never an old backlog.
+# On top of every rule above, it is held when a line of theirs is already
+# Disconnected / Cancelled (they are on their way out) and when a person
+# texted them from Taylor's line in the last TYPED_DAYS (a canned check-in
+# right after a real message reads like nobody read it).
+KINDS["active1"] = {
+    "min": 1, "max": 3, "sent": C.CONFIG_DIR / "rc-active1-sent.json",
+    "dead_hold": True, "typed_hold": True,
+    "en": "Hey {first}, this is Taylor with AT&T. I see that your phones were recently activated. "
+          "Just want to check in and see if everything's all right.",
+    "es": "Hola {first}, soy Taylor de AT&T. Veo que sus teléfonos se activaron recientemente. "
+          "Solo quería saber si todo está bien.",
+}
+TYPED_DAYS = 3
+_DEAD = ("disconnected", "cancelled", "canceled")
 DEFAULT_KINDS = ("help_activate", "active7", "active21")
 
 # A line whose Notes / Taylor's Notes say any of these keeps the WHOLE customer
@@ -163,6 +186,29 @@ def in_conversation(numbers, msgs, today: dt.date) -> str:
         return "%d texts from them since %s -- already in a conversation" % (
             len(got), min(got).strftime("%m/%d"))
     return ""
+def typed_recently(numbers, msgs, today: dt.date, days: int = TYPED_DAYS) -> str:
+    """'' unless a PERSON (not a Lucy template) texted one of these numbers
+    from Taylor's line in the last `days` days; else why it is skipped."""
+    from automations.rc_contact_sync import inbox
+    nums = {n for n in numbers if n}
+    last = None
+    for m in msgs:
+        if m.get("direction") != "Outbound" or "Failed" in str(m.get("messageStatus")):
+            continue
+        if not nums & set(inbox._recipients(m)):
+            continue
+        if inbox.template_of(str(m.get("subject") or "")) != "typed by a person (not a template)":
+            continue
+        try:
+            d = dt.date.fromisoformat(str(m.get("creationTime") or "")[:10])
+        except ValueError:
+            continue
+        if (today - d).days < days and (last is None or d > last):
+            last = d
+    return ("Taylor's line texted them by hand %s -- a canned check-in would follow a real one"
+            % last.strftime("%m/%d")) if last else ""
+
+
 _CLOSED = ("active", "disconnected", "cancelled", "canceled", "byod", "returned")
 
 
@@ -234,8 +280,10 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
         c = by.setdefault(_who(name), {"customer": name, "rep": "", "first_active": None,
                                        "delivered": None, "active": False, "open": False,
                                        "not_saveable": False, "dnt": "", "orders": [],
-                                       "notes": [], "lines": [], "phones": []})
+                                       "notes": [], "lines": [], "phones": [], "dead": ""})
         status = _cell(row, cols, "Line Status").lower()
+        if status in _DEAD and not c["dead"]:
+            c["dead"] = "line %s is %s" % (_cell(row, cols, "Line"), _cell(row, cols, "Line Status"))
         c["rep"] = c["rep"] or _cell(row, cols, "Rep")
         if status == "active":
             c["active"] = True
@@ -281,7 +329,8 @@ def pick_targets(header: Sequence[str], rows: Sequence[Sequence[str]],
             continue
         c["days"] = days
         c["held"] = ("Not saveable" if c["not_saveable"]
-                     else "note says do not text: %s" % c["dnt"][:120] if c["dnt"] else "")
+                     else "note says do not text: %s" % c["dnt"][:120] if c["dnt"]
+                     else c["dead"] if (k.get("dead_hold") and c["dead"]) else "")
         if c["held"] and not with_held:
             continue
         out.append(c)
@@ -323,7 +372,7 @@ def _save_sent(kind: str, state: Dict[str, dict]) -> None:
 
 def run(*, live: bool = False, limit: Optional[int] = None, kinds: Sequence[str] = DEFAULT_KINDS,
         today: Optional[dt.date] = None, skip: Sequence[str] = (),
-        not_texted_since: Optional[dt.date] = None, log=print) -> int:
+        not_texted_since: Optional[dt.date] = None, report_id: str = REPORT_ID, log=print) -> int:
     from automations.nds_metrics.order_log_tab import TAB, VANTURA_SHEET_ID
     from automations.rc_contact_sync import delivered, wrapup
     from automations.recruiting_report.fill import _retry, open_by_key
@@ -353,7 +402,8 @@ def run(*, live: bool = False, limit: Optional[int] = None, kinds: Sequence[str]
                today - dt.timedelta(days=k["min"]), len(targets)))
         plan.append((kind, state, targets[:limit] if limit else targets))
     if not any(t for _k, _s, t in plan):
-        print("[%s] ✅ Finished" % REPORT_ID, flush=True)
+        delivered._rm_manifest(report_id, [], dry_run=not live, note="nobody to text today")
+        print("[%s] ✅ Finished" % report_id, flush=True)
         print("=== done ===", flush=True)
         return 0
 
@@ -384,6 +434,7 @@ def run(*, live: bool = False, limit: Optional[int] = None, kinds: Sequence[str]
 
     by_order = ported.tab_lines(values[0], values[1:])
     sent = skipped = failed = 0
+    fails: List[str] = []
     seen_numbers = set()
     preview: List[str] = []
     for kind, state, targets in plan:
@@ -402,6 +453,12 @@ def run(*, live: bool = False, limit: Optional[int] = None, kinds: Sequence[str]
                 log("  - [%s] %s: %s -- SKIPPED" % (kind, who, talking))
                 skipped += 1
                 continue
+            if KINDS[kind].get("typed_hold"):
+                typed = typed_recently([phone] + list(t.get("phones") or []) + extra, chat, today)
+                if typed:
+                    log("  - [%s] %s: %s -- SKIPPED" % (kind, who, typed))
+                    skipped += 1
+                    continue
             if phone in recent:
                 log("  - [%s] %s: texted since %s -- SKIPPED" % (kind, who, not_texted_since))
                 skipped += 1
@@ -429,6 +486,7 @@ def run(*, live: bool = False, limit: Optional[int] = None, kinds: Sequence[str]
                 res = RC.send_group_mms(token, from_number, ported.recipients(phone, extra), text)
             except RC.RCError as e:
                 failed += 1
+                fails.append(who)
                 log("  x %s: %s" % (who, str(e)[:200]))
                 continue
             state[_who(t["customer"])] = {
@@ -448,7 +506,9 @@ def run(*, live: bool = False, limit: Optional[int] = None, kinds: Sequence[str]
             _upload_bytes("\n\n".join(preview).encode(), "Checkin Preview", log=log)
         except Exception as e:  # noqa: BLE001
             log("  (preview upload failed: %s: %s)" % (type(e).__name__, str(e)[:120]))
-    print("[%s] %s Finished" % (REPORT_ID, "⚠" if failed else "✅"), flush=True)
+    delivered._rm_manifest(report_id, fails, dry_run=not live,
+                           note="%d %s, %d skipped" % (sent, "sent" if live else "previewed", skipped))
+    print("[%s] %s Finished" % (report_id, "⚠" if failed else "✅"), flush=True)
     print("=== done ===", flush=True)
     return 1 if failed else 0
 
@@ -572,6 +632,8 @@ def main(argv=None) -> int:
                     help="hold this customer this run (repeatable; exact name as on the tab)")
     ap.add_argument("--not-texted-since", default=None, metavar="YYYY-MM-DD",
                     help="skip anyone Taylor's line texted on/after this date")
+    ap.add_argument("--report-id", default=REPORT_ID,
+                    help="the id this run reports under (rc_activated_text for the scheduled day-1 text)")
     ap.add_argument("--review", action="store_true",
                     help="read-only: notes + whole text chain of every candidate -> 'Checkin Review' tab")
     a = ap.parse_args(argv)
@@ -580,7 +642,8 @@ def main(argv=None) -> int:
         return review(today=today)
     return run(live=bool(a.live and not a.dry_run), limit=a.limit, today=today,
                kinds=(a.kind,) if a.kind else DEFAULT_KINDS, skip=a.skip,
-               not_texted_since=dt.date.fromisoformat(a.not_texted_since) if a.not_texted_since else None)
+               not_texted_since=dt.date.fromisoformat(a.not_texted_since) if a.not_texted_since else None,
+               report_id=a.report_id)
 
 
 if __name__ == "__main__":

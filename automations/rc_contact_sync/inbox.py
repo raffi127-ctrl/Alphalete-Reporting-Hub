@@ -130,6 +130,8 @@ TEMPLATES = (
     ("wrap-up, Spanish (rc_wrapup)", "gracias por elegir at&t! aquí está el resumen de su pedido"),
     ("help activating (rc_checkin_text)", "do you need any help activating"),
     ("help activating, Spanish (rc_checkin_text)", "necesita ayuda para activar su servicio"),
+    ("activated check-in (rc_activated_text)", "your phones were recently activated"),
+    ("activated check-in, Spanish (rc_activated_text)", "sus teléfonos se activaron recientemente"),
     ("check-in (rc_checkin_text)", "has everything been good with your service"),
     ("check-in, Spanish (rc_checkin_text)", "ha estado bien su servicio"),
 )
