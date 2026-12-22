@@ -103,12 +103,51 @@ def check_all(reads: List[dict], fetch: Callable[[dict], dict],
     return out
 
 
+def week_totals(raw: dict) -> dict:
+    """One office's per-day read as weekly counts, so the same rules apply."""
+    out = {"_raw": raw}
+    for key, _name in COUNTS:
+        days = [v for v in (raw.get(key) or {}).values() if v is not None]
+        out[key] = sum(days) if days else None
+    return out
+
+
+def check_daily(entries: List[dict], fetch: Callable[[str, str, dt.date], dict],
+                write: Callable[[dict, dict], None], week: dt.date,
+                today: dt.date, log) -> List[dict]:
+    """The Daily Focus version. `entries`: {"icd", "office_id", "week", "raw",
+    ...}, one per tab section and week. An office on several tabs is read once
+    and corrected on all of them."""
+    groups: Dict[tuple, List[dict]] = {}
+    for e in entries:
+        groups.setdefault((str(e["office_id"]), e["week"]), []).append(e)
+    booked = {k: week_totals(g[0]["raw"]).get("first_booked") for k, g in groups.items()}
+    reads = []
+    for (office, wk), g in groups.items():
+        current = wk == week
+        # The current week is only judged from Wednesday on: a Monday 0 is normal.
+        before = booked.get((office, wk - dt.timedelta(days=7)))
+        reads.append({
+            "label": g[0]["icd"] + ("" if current else " (last week)"),
+            "metrics": week_totals(g[0]["raw"]), "group": g, "office": office, "wk": wk,
+            "booked_before": before if current and today.weekday() >= 2 else None})
+
+    def _again(r: dict) -> dict:
+        raw = fetch(r["office"], r["group"][0]["icd"], r["wk"])
+        return week_totals(raw) if raw else {}
+
+    def _write(r: dict, metrics: dict) -> None:
+        for e in r["group"]:
+            write(e, metrics["_raw"])
+    return check_all(reads, _again, _write, log)
+
+
 def _moves(diff: List[tuple]) -> str:
     return ", ".join(f"{n} {a:g} → {b:g}" for n, a, b in diff[:3])
 
 
 def message(book: str, week: dt.date, results: List[dict],
-            not_filled: Optional[List[str]] = None) -> str:
+            not_filled: Optional[List[str]] = None, title: str = "") -> str:
     """The DM. Only the all-clear or the alerts, like the Indeed photos one."""
     by = {s: [r for r in results if r["status"] == s] for s in (FIXED, UNSURE, UNREAD)}
     red = [f"*{r['label']}* – AppStream gave different numbers each time, check by hand "
@@ -118,9 +157,10 @@ def message(book: str, week: dt.date, results: List[dict],
     if not results:
         red.append("AppStream closed before the second read: nothing was checked")
     yellow = [f"*{r['label']}* – could not be read a second time" for r in by[UNREAD]]
-    yellow += [f"*{n}* – recruiting not filled this week" for n in (not_filled or [])]
+    yellow += [f"*{n}* – recruiting not filled" for n in (not_filled or [])]
     fixed = [f"*{r['label']}* – {_moves(r['diff'])}" for r in by[FIXED]]
-    lines = [f":bar_chart: *Focus Report audit – {book}, WE {week.month}/{week.day}* "
+    title = title or f"Focus Report audit – {book}, WE {week.month}/{week.day}"
+    lines = [f":bar_chart: *{title}* "
              f"({len(results)} read twice)"]
     if not (red or yellow or fixed):
         lines.append(":white_check_mark: All numbers match AppStream.")
@@ -134,6 +174,10 @@ def message(book: str, week: dt.date, results: List[dict],
             if len(rows) > LIST_MAX:
                 lines.append(f"• +{len(rows) - LIST_MAX} more")
     return "\n".join(lines)
+
+
+def needs_a_look(text: str) -> bool:
+    return ":white_check_mark:" not in text
 
 
 def send(text: str, log) -> bool:

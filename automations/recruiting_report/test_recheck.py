@@ -61,6 +61,42 @@ class CheckAll(unittest.TestCase):
         self.assertFalse(R.went_to_zero(GOOD, "42"))
 
 
+def per_day(booked, showed):
+    return {"first_booked": {"monday": booked, "tuesday": 0, "sunday": None},
+            "first_showed": {"monday": showed}}
+
+
+class Daily(unittest.TestCase):
+    WK = dt.date(2026, 12, 20)
+    LAST = dt.date(2026, 12, 13)
+
+    def entry(self, icd, tab, week, raw, office="1"):
+        return {"icd": icd, "tab": tab, "office_id": office, "week": week, "raw": raw}
+
+    def test_office_on_two_tabs_is_read_once_and_fixed_on_both(self):
+        good, bad, calls, wrote = per_day(100, 60), per_day(140, 30), [], []
+
+        def fetch(office, icd, wk):
+            calls.append(office)
+            return good
+        got = R.check_daily([self.entry("Raf", t, self.LAST, bad) for t in ("A", "B")],
+                            fetch, lambda e, raw: wrote.append((e["tab"], raw)),
+                            self.WK, dt.date(2026, 12, 22), LOG)
+        self.assertEqual(len(calls), 2)          # second + third read, not four
+        self.assertEqual(wrote, [("A", good), ("B", good)])
+        self.assertEqual(got[0]["label"], "Raf (last week)")
+
+    def test_zero_only_from_wednesday(self):
+        rows = [self.entry("Al", "A", self.WK, per_day(0, 0)),
+                self.entry("Al", "A", self.LAST, per_day(42, 20))]
+
+        def fetch(office, icd, wk):
+            return per_day(0, 0) if wk == self.WK else per_day(42, 20)
+        for day, want in ((21, False), (22, False), (23, True)):
+            got = R.check_daily(rows, fetch, None, self.WK, dt.date(2026, 12, day), LOG)
+            self.assertEqual([g["zero"] for g in got], [want, False], day)
+
+
 class Message(unittest.TestCase):
     def test_all_clear(self):
         t = R.message("ATT Program", WEEK, [{"label": "A", "status": R.SAME, "diff": [], "zero": False}])

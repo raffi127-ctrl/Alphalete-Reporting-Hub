@@ -1203,6 +1203,9 @@ def run_captainship(captainship: str, args, week_start: dt.date,
     # they had been resolving only through the machine-local all-offices.json.
     auto_pinned_this_run: List[Tuple[str, str]] = []
 
+    # What each section got, for the second read at the end (recheck.py).
+    first_reads: List[dict] = []
+
     col3 = fill._retry(ws.col_values, 3)
 
     # Sync the section body to col V every full run: add new ICDs, remove
@@ -1422,6 +1425,9 @@ def run_captainship(captainship: str, args, week_start: dt.date,
             cur_daily = _combine_weekend_into_weekdays(cur_raw)
             for line in fill_icd_section(ws, icd, anchor, metric_rows, cur_daily, args.dry_run):
                 log.info(line)
+            _entry = {"icd": icd, "office_id": office_id, "ws": ws,
+                      "anchor": anchor, "rows": metric_rows}
+            first_reads.append(dict(_entry, week=week_start, raw=cur_raw))
 
             if last_raw:
                 # Only clear last week NOW that we have data to write into it.
@@ -1430,6 +1436,7 @@ def run_captainship(captainship: str, args, week_start: dt.date,
                 last_daily = _combine_weekend_into_weekdays(last_raw)
                 for line in fill_icd_section_last_week(ws, icd, metric_rows, last_daily, args.dry_run):
                     log.info(line)
+                first_reads.append(dict(_entry, week=last_week_start, raw=last_raw))
 
             # Fetch NEXT week (week_start + 7) for forward-looking scheduled counts
             next_week_start = week_start + dt.timedelta(days=7)
@@ -1499,8 +1506,48 @@ def run_captainship(captainship: str, args, week_start: dt.date,
         "unmapped":     unmapped_this_run,
         "auto_pinned":  auto_pinned_this_run,
         "tab":          ws.title,
+        "first_reads":  first_reads,
         "icds":         icds,   # col-V names processed (full list on a non-only run)
     }
+
+
+def _second_read(entries: List[dict], args, week_start: dt.date, today: dt.date,
+                 not_filled: List[str], log) -> None:
+    """Read every office again, correct what the first read got wrong, and DM
+    Eve the audit (Eve 2026-12-22). Runs after the tabs are filled and before
+    the screenshots go out. Never raises: the report is already on the Sheet."""
+    from automations.recruiting_report import recheck
+    from automations.shared.tableau_patchright import appstream_direct_session
+    results: List[dict] = []
+    try:
+        log.info("second read: %d section(s)", len(entries))
+        if entries:
+            with appstream_direct_session(verbose=True) as page:
+                def _write(e: dict, raw: dict) -> None:
+                    daily = _combine_weekend_into_weekdays(raw)
+                    if e["week"] == week_start:
+                        lines = fill_icd_section(e["ws"], e["icd"], e["anchor"],
+                                                 e["rows"], daily, args.dry_run)
+                    else:
+                        lines = fill_icd_section_last_week(
+                            e["ws"], e["icd"], e["rows"], daily, args.dry_run)
+                    for line in lines:
+                        log.info(line)
+
+                results = recheck.check_daily(
+                    entries,
+                    lambda office, icd, wk: fetch_office.fetch_one_daily(
+                        page, office, icd, wk),
+                    _write, week_start, today, log)
+    except Exception as e:  # noqa: BLE001
+        log.warning("second read stopped: %s: %s", type(e).__name__, e)
+    text = recheck.message("", week_start, results, not_filled,
+                           title=f"Daily Focus audit – {today.strftime('%a')} "
+                                 f"{today.month}/{today.day}")
+    log.info("[focus audit]\n%s", text)
+    # The 6:30 PM refill (--no-slack) only writes to Eve when something is off.
+    if not args.dry_run and (not args.no_slack or recheck.needs_a_look(text)):
+        recheck.send(text, log)
 
 
 def _send_focus_dms(targets, results_by_cs: dict, today: dt.date, log) -> None:
@@ -1867,6 +1914,12 @@ def main() -> int:
     # "Retry the skipped ICDs" button runs this same flag, so it was never
     # specific to a re-run queued by hand. The full run that preceded the retry
     # already sent the screenshots; the retry's job is to fill the cells.
+    if not args.only and not args.retry_inaccessible and not args.alt_appstream:
+        _second_read([e for r in results_by_cs.values()
+                      for e in r.get("first_reads", [])],
+                     args, week_start, today,
+                     sorted(set(skipped) | set(unmapped)), log)
+
     if (not args.dry_run and not args.only and not args.retry_inaccessible
             and not args.no_slack):
         _send_focus_dms(targets, results_by_cs, today, log)
