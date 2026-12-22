@@ -356,7 +356,7 @@ def _vm_transcript(token: str, m: dict, hear: bool = False) -> str:
 
 
 def detail(numbers: Sequence[str], since: dt.date, hear: bool = False, save_vm: bool = False,
-           log=print) -> int:
+           save_files: bool = False, log=print) -> int:
     """Every text (both ways, group members, attachments), call and voicemail
     transcript touching these numbers since `since`. Reads only."""
     from automations.rc_contact_sync import followup as F
@@ -422,11 +422,26 @@ def detail(numbers: Sequence[str], since: dt.date, hear: bool = False, save_vm: 
                         if r.ok:
                             ext = "mp3" if "mpeg" in (a.get("contentType") or "") else "wav"
                             vm_files["%s_%s.%s" % (n, inbox._when(m).replace(" ", "_").replace(":", ""), ext)] = r.content
+        if save_files:
+            # pictures / PDFs the texts carried, for a Mac to open
+            import requests
+            for m in msgs:
+                s, to = inbox._sender(m), [x for x in inbox._recipients(m) if x]
+                if n != s and n not in to:
+                    continue
+                for i, a in enumerate(m.get("attachments") or []):
+                    ct = str(a.get("contentType", ""))
+                    if ct.startswith("text/") or not a.get("uri"):
+                        continue
+                    r = RC._authed(requests.get, a["uri"], watch_token, timeout=60)
+                    if r.ok:
+                        ext = ct.split("/")[-1].split(";")[0] or "bin"
+                        vm_files["%s_%s_%d.%s" % (n, inbox._when(m).replace(" ", "_").replace(":", ""), i, ext)] = r.content
         for when, line in sorted(rows):
             log("%s  %s" % (when, line))
         if not rows:
             log("(nothing since %s)" % since)
-    if save_vm and vm_files:
+    if (save_vm or save_files) and vm_files:
         # the recordings go to the private 'file drop' tab, zipped, for a Mac
         # that can hear them (Whisper is not on every Lucy)
         import io
@@ -439,10 +454,38 @@ def detail(numbers: Sequence[str], since: dt.date, hear: bool = False, save_vm: 
         tmp = C.CONFIG_DIR / "rc-watch-voicemails.zip"
         tmp.write_bytes(buf.getvalue())
         try:
-            log("%d voicemail recording(s) -> the '%s' tab (%d chunk(s))"
-                % (len(vm_files), L.TAB, L.drop(str(tmp), "voicemails")))
+            log("%d file(s) -> the '%s' tab (%d chunk(s))"
+                % (len(vm_files), L.TAB, L.drop(str(tmp), "rc files")))
         finally:
             tmp.unlink()
+    print("=== done ===", flush=True)
+    return 0
+
+
+def matches(msgs: Sequence[dict], phrases: Sequence[str]) -> List[dict]:
+    """The texts whose words hold any of the phrases (case ignored)."""
+    want = [p.strip().lower() for p in phrases if p.strip()]
+    return [m for m in msgs if any(p in str(m.get("subject") or "").lower() for p in want)]
+
+
+def grep(phrases: Sequence[str], since: dt.date, log=print) -> int:
+    """Every text on the line since `since` that says one of the phrases --
+    how Taylor has answered a kind of question before. Reads only."""
+    from automations.rc_contact_sync import inbox
+    creds = C.rc_creds()
+    info = RC.token_info(creds)
+    token = info["access_token"]
+    RC.assert_identity(RC.identity(info), creds.get("expected_owner_id") or C.RC_OWNER_ID)
+    watch_token = RC.token(creds, jwt=creds["watch_jwt"]) if creds.get("watch_jwt") else token
+    names = inbox.name_map(RC.address_book(token, str(creds["contacts_extension_id"])))
+    msgs = inbox._messages_since(watch_token, str(creds["watch_extension_id"]), since)
+    hits = sorted(matches(msgs, phrases), key=inbox._when)
+    log("%d of %d text(s) since %s say one of %s" % (len(hits), len(msgs), since, list(phrases)))
+    for m in hits:
+        s, to = inbox._sender(m), [x for x in inbox._recipients(m) if x]
+        log("%s  %s %s -> %s: %s" % (inbox._when(m), "OUT" if m.get("direction") == "Outbound" else "IN ",
+                                     names.get(s, s), ", ".join(names.get(x, x) for x in to),
+                                     str(m.get("subject") or "").replace("\n", " / ")))
     print("=== done ===", flush=True)
     return 0
 
@@ -462,10 +505,18 @@ def main(argv=None) -> int:
                     help="with --detail: zip the voicemail recordings into the private file-drop tab")
     ap.add_argument("--hear", action="store_true",
                     help="with --detail: Whisper hears voicemails RingCentral did not transcribe")
+    ap.add_argument("--save-files", action="store_true",
+                    help="with --detail: zip the pictures/PDFs the texts carried into the file-drop tab")
+    ap.add_argument("--grep", default="", metavar="WORDS|WORDS",
+                    help="instead: every text since --since that says one of these (| between them)")
     a = ap.parse_args(argv)
+    if a.grep:
+        return grep(a.grep.split("|"), dt.date.fromisoformat(a.since) if a.since
+                    else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS))
     if a.detail:
         return detail(a.detail.split(","), dt.date.fromisoformat(a.since) if a.since
-                      else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS), hear=a.hear, save_vm=a.save_vm)
+                      else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS), hear=a.hear, save_vm=a.save_vm,
+                      save_files=a.save_files)
     return run(live=a.post, since=dt.date.fromisoformat(a.since) if a.since else None,
                everything=a.all, until=dt.date.fromisoformat(a.until), force=a.any_hour)
 

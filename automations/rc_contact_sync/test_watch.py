@@ -133,5 +133,14 @@ class Posting(unittest.TestCase):
         self.assertFalse(W.in_window(dt.datetime(2026, 12, 28, 9, 5), until))
 
 
+
+class MatchesTest(unittest.TestCase):
+    def test_any_phrase_case_ignored(self):
+        msgs = [{"subject": "Your card shows Pending Valid Payment"}, {"subject": "hola"},
+                {"subject": None}, {"subject": "first bill is prorated"}]
+        got = W.matches(msgs, ["pending valid", "PRORATED", " "])
+        self.assertEqual([m["subject"] for m in got],
+                         ["Your card shows Pending Valid Payment", "first bill is prorated"])
+
 if __name__ == "__main__":
     unittest.main()
