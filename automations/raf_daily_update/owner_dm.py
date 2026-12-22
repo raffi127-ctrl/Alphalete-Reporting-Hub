@@ -1,4 +1,5 @@
-"""Raf's DM: the Daily Update of the offices he follows, twice a day.
+"""Raf's DM: the Daily Update + Daily Recruiting Report of the offices he
+follows, twice a day.
 
 Raf, #lucy-projects 2026-12-22: "Can I get a daily update slack DM'd to [me]
 for Vincent and Rashad's recruiting? Every day at 5:30pm and 4:00am please?"
@@ -11,9 +12,17 @@ WITHOUT the congrats text and leader tags -- those are for the office's team.
   am slot  4:00 AM CT Tue-Sun  YESTERDAY, final: BOB calls marked after 5:30 PM
                                are in it (at 4 AM "today" has no interviews)
 
+Raf, same thread, 7:15 AM: "I'll take daily update and daily recruiting report
+actually". The second one is the office's section of the Daily Focus workbook
+(tab 'Rafael Hidalgo', Current Week beside Last Week), the same picture the
+7 PM post uses. That tab is only refilled at 4 AM and 6:30 PM, so each send
+refills these offices' sections first; a section that can't be refilled is not
+sent (an old picture would read as today's).
+
 No 2nd rounds are held on Sundays, so there is no Sunday 5:30 PM / Monday 4 AM.
 
-READ-ONLY on ApplicantStream and writes no sheet. It does not touch Vincent's
+READ-ONLY on ApplicantStream; the only sheet cells written are the followed
+offices' own sections of the Daily Focus tab (never in a dry run). It does not touch Vincent's
 own 5 PM post in his channel. An office that fails does not hold the other
 one: the good one is sent, the run exits 1 (the wrapper alerts), and a rerun
 sends only what is missing.
@@ -46,6 +55,9 @@ FOLLOWED: Tuple[Tuple[str, str, str], ...] = (
     ("rashad", "Rashad Reed", "23411"),
 )
 
+FOCUS_TAB = "Rafael Hidalgo"
+FOCUS_CAPTAINSHIP = "Raf"
+
 STATE = DU.OUT_DIR / "owner_dm.json"
 log = DU.log
 
@@ -65,6 +77,27 @@ def caption(owner: str, rows: List[dict]) -> str:
     if not rows:
         return "*%s* \u2014 no 2nd rounds" % owner
     return "*%s* \u2014 %s" % (owner, L.summary_line(rows))
+
+
+def focus_picture(owner: str, day: dt.date, out, refill: bool):
+    """Refill one owner's Daily Focus section and draw it. Raises when the
+    pull did not come through."""
+    import logging
+    from automations.recruiting_report import daily_focus, fill, focus_shot
+    if refill:
+        week = day - dt.timedelta(days=(day.weekday() + 1) % 7)   # its Sunday
+        rc, res = daily_focus.run_captainship(
+            FOCUS_CAPTAINSHIP,
+            argparse.Namespace(only=owner, retry_inaccessible=False,
+                               dry_run=False, alt_appstream=False),
+            week, logging.getLogger("owner_dm.focus"))
+        bad = (list(res.get("inaccessible", [])) + list(res.get("unmapped", []))
+               if isinstance(res, dict) else ["no tab"])
+        if rc or bad:
+            raise RuntimeError("Daily Focus refill did not come through "
+                               "(rc=%s, %s)" % (rc, bad))
+    sh = fill.open_by_key(daily_focus.DAILY_FOCUS_SPREADSHEET_ID)
+    return focus_shot.render_section(sh, FOCUS_TAB, owner, out)
 
 
 def _load() -> Dict[str, str]:
@@ -101,33 +134,43 @@ def main(argv=None) -> int:
 
     dest = args.channel or DM_USERS
     base = "%s|%s|%s" % (day.isoformat(), args.slot, dest)
-    sent = {} if args.force else _load()
-    todo = [f for f in FOLLOWED if "%s|%s" % (base, f[0]) not in sent]
-    if args.post and not todo:
-        log("  already sent \u2014 not again")
-        return 0
-
+    sent = {} if args.force or not args.post else _load()
     failed: List[str] = []
-    ready = []
-    for key, owner, oid in (todo if args.post else FOLLOWED):
-        try:
-            rows = L.build_rows(DU._harvest_with_retry(day, oid))
-        except Exception as e:  # noqa: BLE001
-            log("  !! %s failed (%s: %s)" % (owner, type(e).__name__, e))
-            failed.append(owner)
-            continue
-        image = None
-        if any(r["status"] != L.NO_SHOW for r in rows):
-            from automations.raf_daily_update.render import render
-            image = render(rows, DU.OUT_DIR / ("owner_dm_%s_%s_%s.png"
-                                               % (key, day.isoformat(), args.slot)),
-                           "%s \u2014 Daily Update %d/%d" % (owner, day.month, day.day))
-        log("  %s | image: %s" % (caption(owner, rows), image))
-        ready.append((key, owner, rows, image))
+    ready = []                                  # (state key, caption, picture)
+    for key, owner, oid in FOLLOWED:
+        stem = "owner_dm_%s_%s_%s" % (key, day.isoformat(), args.slot)
+        if "%s|%s" % (base, key) not in sent:
+            try:
+                rows = L.build_rows(DU._harvest_with_retry(day, oid))
+                image = None
+                if any(r["status"] != L.NO_SHOW for r in rows):
+                    from automations.raf_daily_update.render import render
+                    image = render(rows, DU.OUT_DIR / (stem + ".png"),
+                                   "%s \u2014 Daily Update %d/%d"
+                                   % (owner, day.month, day.day))
+                ready.append((key, caption(owner, rows), image))
+            except Exception as e:  # noqa: BLE001 -- never holds the others
+                log("  !! %s Daily Update failed (%s: %s)"
+                    % (owner, type(e).__name__, e))
+                failed.append("%s Daily Update" % owner)
+        if "%s|%s-focus" % (base, key) not in sent:
+            try:
+                image = focus_picture(owner, day, DU.OUT_DIR / (stem + "_focus.png"),
+                                      refill=args.post)
+                ready.append((key + "-focus",
+                              "*%s* \u2014 Daily Recruiting Report" % owner, image))
+            except Exception as e:  # noqa: BLE001
+                log("  !! %s Daily Recruiting Report failed (%s: %s)"
+                    % (owner, type(e).__name__, e))
+                failed.append("%s Daily Recruiting Report" % owner)
+    for _k, text, image in ready:
+        log("  %s | image: %s" % (text, image))
 
     if args.post and ready:
         _send(ready, day, args.slot, args.channel, base,
-              with_header=args.force or "%s|header" % base not in sent)
+              with_header="%s|header" % base not in sent)
+    elif args.post and not failed:
+        log("  already sent \u2014 not again")
     if failed:
         log("  FAILED: %s" % ", ".join(failed))
         return 1
@@ -142,8 +185,7 @@ def _send(ready, day: dt.date, slot: str, channel: Optional[str], base: str,
     if with_header:
         client.chat_postMessage(channel=ch, text=header(day, slot))
         _mark("%s|header" % base)
-    for key, owner, rows, image in ready:
-        text = caption(owner, rows)
+    for key, text, image in ready:
         if image is None:
             client.chat_postMessage(channel=ch, text=text)
         else:
@@ -151,10 +193,10 @@ def _send(ready, day: dt.date, slot: str, channel: Optional[str], base: str,
                 image, comment=text, today=day, channel_id=ch, top_level=True,
                 mirror=False, file_name=image.name)
             if not res.get("ok"):
-                raise RuntimeError("%s: Slack did not take the picture" % owner)
-            time.sleep(4)      # uploads show up late; keeps the offices in order
+                raise RuntimeError("%s: Slack did not take the picture" % text)
+            time.sleep(4)      # uploads show up late; keeps the pictures in order
         _mark("%s|%s" % (base, key))
-        log("  sent %s" % owner)
+        log("  sent %s" % key)
 
 
 if __name__ == "__main__":
