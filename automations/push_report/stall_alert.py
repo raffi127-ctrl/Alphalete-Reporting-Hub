@@ -92,6 +92,16 @@ def push_start(now: dt.datetime, office: str) -> dt.datetime:
     return dt.datetime.combine(now.date(), start)
 
 
+def office_day_off(now: dt.datetime, office: str) -> bool:
+    """One office's own day off (resume_push.HOLIDAYS_BY_OFFICE, e.g. Carlos's
+    12/24-12/25): it sends nobody all day on purpose, so no stall alarm."""
+    try:
+        from automations.icd_alerts.resume_push import HOLIDAYS_BY_OFFICE as OFF
+        return now.date().isoformat() in OFF.get(str(office), ())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def in_hours(now: dt.datetime) -> bool:
     try:
         from automations.applicant_push.window import quiet_window
@@ -113,6 +123,8 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
         h = health.get(key)
         st = state.setdefault(office, {})
         if not h or not h.get("in_window"):
+            continue
+        if office_day_off(now, office):
             continue
         s = stats.get((key, office))
         why = ""

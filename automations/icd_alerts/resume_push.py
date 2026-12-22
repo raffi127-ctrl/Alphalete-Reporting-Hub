@@ -252,6 +252,24 @@ def armed(record: Optional[dict] = None) -> bool:
 # "for me lets move it to 3pm" — his office waits until Sunday 3:00 PM.
 SUNDAY_START_HOUR_BY_OFFICE = {"11580": 15}
 
+# DAYS OFF FOR ONE OFFICE (Carlos 2026-12-22: "This week, because of the
+# holidays, we're not going to push resumes on Thursday or Friday because we
+# won't be doing first-round interviews those days"). Machine-local dates, the
+# whole day. Nobody is sent; an office in PREFILL_OFFICES still reads numbers
+# off resumes for the next push, as on a weekend. Days off for EVERY office
+# live in applicant_push/window.HOLIDAYS instead.
+HOLIDAYS_BY_OFFICE = {"11580": {"2026-12-24", "2026-12-25"}}
+
+
+def holiday_now(now: Optional[dt.datetime] = None, office=None) -> bool:
+    """Is today one of this office's own days off? office=None = this
+    computer's listed office."""
+    now = now or dt.datetime.now()
+    if office is None:
+        got = _listed()
+        office = got[0] if got else ""
+    return now.date().isoformat() in HOLIDAYS_BY_OFFICE.get(str(office or ""), ())
+
 
 # WEEKEND PREFILL (Carlos 2026-12-13): while the quiet window is on, these
 # offices still walk the queue, but SEND, REMOVE AND TEXT NOBODY -- they read
@@ -294,6 +312,11 @@ def weekend_mode(live: bool, office, now: Optional[dt.datetime] = None):
     if live and night_now(now, office):
         return (False, True, "night: nobody is sent before %d:%02d -- reading numbers "
                 "and emails off resumes for the morning push (prefill)" % DAY_START)
+    if live and holiday_now(now, office):
+        if str(office or "") in PREFILL_OFFICES:
+            return (False, True, "day off for this office (no first rounds): nobody "
+                    "is sent -- reading numbers off resumes for the next push (prefill)")
+        return live, None, "day off for this office: nothing pushes"
     if not (live and quiet_now(now)):
         return live, False, ""
     if str(office or "") in PREFILL_OFFICES:
@@ -310,6 +333,8 @@ def quiet_now(now: Optional[dt.datetime] = None) -> bool:
     now = now or dt.datetime.now()
     from automations.applicant_push.window import quiet_window
     if quiet_window(now):
+        return True
+    if holiday_now(now):
         return True
     got = _listed()
     if got and now.weekday() == 6:
