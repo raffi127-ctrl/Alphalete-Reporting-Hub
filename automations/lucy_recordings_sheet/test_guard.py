@@ -253,6 +253,23 @@ class ShortNameTest(unittest.TestCase):
 
 
 class AskOwnerTest(unittest.TestCase):
+    def test_an_owner_is_never_asked_who_their_owner_is(self):
+        """Nigel Marshall, 2026-12-22: not in the bot's owner list, has an office."""
+        from unittest import mock
+        from automations.lucy_recordings_sheet import run as R
+        names = {"U1": "NIGEL MARSHALL", "U2": "Bo Ray", "U3": "Nigel"}
+        with mock.patch.object(R, "_alias_canon", lambda: R.norm):
+            g = R.guess_owners(list(names), names, ["Rafael Hidalgo"], {}, [])
+        self.assertEqual(g, {"U1": ("Nigel Marshall", R.IS_OWNER)})
+        export = {"owners": [{"id": "o1", "name": "Rafael Hidalgo"}], "reps": {}, "names": names}
+        recs = [rec("2026-12-21T18:59:00", u, 1800.0 + i * 60, u) for i, u in enumerate(names)]
+        kept, dropped = apply_guard(recs)
+        asked = [u for u, _n, _t in R.no_owner_reps(kept, dropped, export, g, "2026-12-21")]
+        self.assertEqual(sorted(asked), ["U2", "U3"])
+        with mock.patch.object(R, "_alias_canon", lambda: R.norm):
+            rep_rows = R.build({**export, "records": recs}, {}, {}, g)[1]
+        self.assertIn("Nigel Marshall", [r[2] for r in rep_rows])      # no "(auto)"
+
     def test_only_reps_with_no_owner_and_no_guess(self):
         from automations.lucy_recordings_sheet.run import no_owner_reps, ask_owner_text
         export = {"owners": [{"id": "o1", "name": "Rafael Hidalgo"}],

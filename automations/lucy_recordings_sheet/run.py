@@ -312,6 +312,24 @@ OWNER_ANSWERS = {
 }
 
 
+# Eve 2026-12-22: Lucy asked Nigel Marshall "who is your owner?" - he IS one.
+# The bot's owner list only has the offices set up in it, so an owner who sends
+# their own recording is recognized by full name in office-mapping.json.
+IS_OWNER = "is an owner"
+CONFIRMED = (ANSWERED, IS_OWNER)      # shown without "(auto)"
+
+
+def office_owner_names() -> dict:
+    """normalized full name -> owner name, for every owner with an office."""
+    out = {}
+    for e in _confirmed_offices():
+        tab = re.sub(r"\s*\(.*?\)", "", str(e.get("sheet_tab") or "")).strip()     # "(Vz)"
+        for n in (tab, str(e.get("as_owner") or "").strip()):
+            if len(norm(n).split()) >= 2:
+                out.setdefault(norm(n), tab or n)
+    return out
+
+
 def _owner_index(owner_names: list) -> dict:
     """normalized name / channel slug -> bot owner name."""
     canon = _alias_canon()
@@ -358,6 +376,7 @@ def load_guess_sources(S) -> tuple:
 def guess_owners(uids: list, names: dict, owner_names: list, slack: dict, knocks: list) -> dict:
     """uid -> (owner name, source) for the uids we can place."""
     idx = _owner_index(owner_names)
+    own_office, canon = office_owner_names(), _alias_canon()
     by_rep = {}
     for day, office, rep_name in sorted(knocks):        # later days overwrite
         own = _owner_of_label(office, idx)
@@ -368,6 +387,11 @@ def guess_owners(uids: list, names: dict, owner_names: list, slack: dict, knocks
         if uid in OWNER_ANSWERS:
             want = OWNER_ANSWERS[uid]
             out[uid] = (idx.get(norm(want)) or idx.get(_alias_canon()(want)) or want, ANSWERED)
+            continue
+        me = norm(names.get(uid, ""))
+        self_owner = own_office.get(me) or own_office.get(canon(me)) if me else ""
+        if self_owner:
+            out[uid] = (idx.get(norm(self_owner)) or idx.get(me) or self_owner, IS_OWNER)
             continue
         slug = slack.get(uid)
         if slug and idx.get(slug):
@@ -543,7 +567,7 @@ def build(export: dict, done: dict, owner_of: dict, guesses: dict | None = None,
         if oid:
             return owners.get(oid, NO_OWNER), False
         if uid in guesses:
-            return guesses[uid][0], guesses[uid][1] != ANSWERED
+            return guesses[uid][0], guesses[uid][1] not in CONFIRMED
         return NO_OWNER, False
 
     own = defaultdict(lambda: {"n": 0, "scores": []})    # (month, owner name)
