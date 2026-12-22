@@ -53,6 +53,25 @@ class WithRep(unittest.TestCase):
     def test_rep_found_nowhere_sends_nothing(self):
         self.assertEqual(self._run({}), (1, []))
 
+    def test_rep_only_texts_just_the_rep(self):
+        from automations.rc_contact_sync import wrapup
+        sent = []
+        with mock.patch.object(S.C, "rc_creds", lambda: {"contacts_extension_id": 1}), \
+                mock.patch.object(S.RC, "token_info", lambda c: {"access_token": "t"}), \
+                mock.patch.object(S.RC, "identity", lambda i: "x"), \
+                mock.patch.object(S.RC, "assert_identity", lambda *a: None), \
+                mock.patch.object(S.RC, "address_book", lambda *a: BOOK), \
+                mock.patch.object(S.RC, "sender_number", lambda t: "+19450000000"), \
+                mock.patch.object(S.RC, "send_group_mms", lambda t, f, to, x, **k: sent.append(to) or {}), \
+                mock.patch.object(wrapup, "resolve_reps_google", lambda n, log=print: {}), \
+                mock.patch.object(wrapup, "resolve_reps_daily_update",
+                                  lambda n, log=print: {"Pat Seller": "+12145557777"}):
+            rc = S.run("", "hi", live=True, rep="Pat Seller", rep_only=True, log=lambda *a: None)
+        self.assertEqual((rc, sent), (0, [["+12145557777"]]))
+
+    def test_rep_only_without_a_rep_sends_nothing(self):
+        self.assertEqual(S.run("", "hi", rep_only=True, log=lambda *a: None), 2)
+
 
 class AttachDrop(unittest.TestCase):
     """12/22: Carlos wanted a screenshot sent to a rep -- the file in the drop

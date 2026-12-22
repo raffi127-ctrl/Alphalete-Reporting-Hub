@@ -12,7 +12,7 @@ lines, not the person). No contact, or more than one distinct person matching
 the words, sends nothing and says so. --with-rep adds the rep's number (same
 resolvers as the wrap-up) so it lands as the group thread. --attach-drop sends
 the file sitting in the 'file drop' tab (lucy_send_file.drop) as a picture
-with the text, then clears the tab. DRY RUN by default.
+with the text, then clears the tab. --rep-only texts just the --with-rep rep. DRY RUN by default.
 Python 3.9-safe.
 """
 from __future__ import annotations
@@ -73,16 +73,21 @@ def drop_attachment():
 
 
 def run(customer: str, text: str, *, live: bool = False, rep: str = "", to_number: str = "",
-        attach_drop: bool = False, log=print) -> int:
+        attach_drop: bool = False, rep_only: bool = False, log=print) -> int:
     text = (text or "").strip()
     if not text:
         log("nothing to send: --text is empty")
+        return 2
+    if rep_only and not rep:
+        log("NOT SENT: --rep-only needs --with-rep")
         return 2
     creds = C.rc_creds()
     info = RC.token_info(creds)
     token = info["access_token"]
     RC.assert_identity(RC.identity(info), creds.get("expected_owner_id") or C.RC_OWNER_ID)
     book = RC.address_book(token, str(creds["contacts_extension_id"]))
+    if rep_only:
+        return _send(token, book, [], text, live=live, rep=rep, attach_drop=attach_drop, log=log)
     found = main_contacts(book, customer.split())
     for name, nums in found.items():
         log("contact: %s  %s" % (name, ", ".join(RC.e164(n) for n in nums)))
@@ -96,7 +101,11 @@ def run(customer: str, text: str, *, live: bool = False, rep: str = "", to_numbe
                               else "%d different people match %r -- name it more exactly" % (len(found), customer)))
         print("=== done ===", flush=True)
         return 1
-    to = [number]
+    return _send(token, book, [number], text, live=live, rep=rep, attach_drop=attach_drop, log=log)
+
+
+def _send(token, book, to, text, *, live, rep, attach_drop, log) -> int:
+    to = list(to)
     if rep:
         from automations.rc_contact_sync.delivered import rep_numbers
         reps = rep_numbers(book, [{"rep": rep}], log=log)
@@ -130,17 +139,21 @@ def run(customer: str, text: str, *, live: bool = False, rep: str = "", to_numbe
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="rc_send_text",
                                  description="One typed text from Taylor's line to one customer (dry run by default).")
-    ap.add_argument("--customer", required=True, help="the customer's name as in Taylor's contacts")
+    ap.add_argument("--customer", default="", help="the customer's name as in Taylor's contacts")
     ap.add_argument("--text", required=True, help="the message, exactly as it should read")
     ap.add_argument("--with-rep", default="", metavar="REP NAME", help="also include this rep (group thread)")
     ap.add_argument("--to", default="", metavar="NUMBER",
                     help="one of the customer's other numbers in the book (default: the main contact)")
     ap.add_argument("--attach-drop", action="store_true",
                     help="send the file in the 'file drop' tab with the text (picture/PDF)")
+    ap.add_argument("--rep-only", action="store_true",
+                    help="text only the --with-rep rep (no customer), e.g. to ask about a customer")
     ap.add_argument("--live", action="store_true", help="send it (default: show who and what only)")
     a = ap.parse_args(argv)
+    if not a.customer and not a.rep_only:
+        ap.error("--customer is required (or --rep-only with --with-rep)")
     return run(a.customer, a.text, live=a.live, rep=a.with_rep, to_number=a.to,
-               attach_drop=a.attach_drop)
+               attach_drop=a.attach_drop, rep_only=a.rep_only)
 
 
 if __name__ == "__main__":
