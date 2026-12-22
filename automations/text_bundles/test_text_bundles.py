@@ -345,6 +345,19 @@ class Send(_Tmp):
         self.assertEqual(R.missing("morning", got, self.day),
                          ["NDS Activation Report + Revenue — by Team"])   # the team board is waited for; the old one not
 
+    def test_the_activation_by_week_table_follows_the_activation_reports(self):
+        # Carlos 2026-12-22: "Let's add this screenshot to the morning file right
+        # under one of the activation reports" (the NDS Activation by WE tab).
+        self._fill_morning(skip=("activation_by_we",))
+        self.assertEqual(R.missing("morning", ST.parts("morning", self.day), self.day),
+                         ["NDS Activation by Week Ending"])                  # waited for, every day
+        ST.mark_none("morning", "activation_by_we", self.day, "shot failed")   # a failed shot never holds the file
+        self.assertEqual(R.missing("morning", ST.parts("morning", self.day), self.day), [])
+        self._fill_morning()
+        heads = [p[0] for p in R.assemble("morning", self.day)[0]]
+        i = heads.index("NDS Activation Report + Revenue — Each Team")
+        self.assertEqual(heads[i + 1:i + 3], ["NDS Activation by Week Ending", "2nd rounds & new starts by leader"])
+
     def test_with_is_a_preview_and_never_a_text(self):
         # a page being added: its picture on that page, DM'd or dry-run, whatever arrived and even after the PDF went
         self._fill_morning(skip=("activation_combined",))

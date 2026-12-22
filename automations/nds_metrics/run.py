@@ -2857,6 +2857,46 @@ def _open_thread(client, artifacts, today, sp: Path, state: dict, say: str, log=
     return state
 
 
+#: the morning file's page off the Vantura board's 'NDS Activation by WE' tab
+ACTIVATION_WEEK_PART = "activation_by_we"
+
+
+def activation_week_page(today: dt.date, log=print, now: Optional[dt.datetime] = None) -> str:
+    """Carlos 2026-12-22, a phone screenshot of the 'NDS Activation by WE' tab:
+    "Let's add this screenshot to the morning file right under one of the
+    activation reports".
+
+    Shot right after the morning order-log rewrite (the tab's formulas read the
+    order log, so the picture has that morning's numbers) and dropped into
+    today's morning PDF -- only BEFORE that PDF goes: a part dropped after it
+    is texted alone to both chats, and a later `rerun nds_metrics` must never
+    do that. A failed shot marks the page 'nothing today', so the PDF does not
+    wait for it."""
+    from automations.nds_metrics import activation_week_tab as AW
+    from automations.text_bundles import config as TC
+    from automations.text_bundles import store as ST
+    now = now or dt.datetime.now()
+    if today != now.date():
+        log(f"[nds] activation by week page: {today} is not today -- not for the morning file")
+        return "not today"
+    if ST.is_sent("morning", today):
+        log("[nds] activation by week page: today's morning file already went -- not added")
+        return "already sent"
+    try:
+        png = AW.render_png(OUT_DIR / f"nds_activation_by_we_{today.isoformat()}.png", log=log)
+    except Exception as e:  # noqa: BLE001 -- the file goes without it
+        ST.mark_none("morning", ACTIVATION_WEEK_PART, today, f"shot failed: {type(e).__name__}")
+        log(f"[nds] activation by week page FAILED ({type(e).__name__}: {str(e)[:160]}) "
+            f"-- the morning file goes without it")
+        return "failed"
+    if ST.is_sent("morning", today):          # the PDF went while the picture was taken
+        log("[nds] activation by week page: the morning file went meanwhile -- not added")
+        return "already sent"
+    res = ST.drop(TC.token("morning", ACTIVATION_WEEK_PART), "NDS Activation by Week Ending", [png], now=now)
+    log(f"[nds] activation by week page -> morning file ({res})")
+    return "dropped"
+
+
 def post_thread(artifacts, today, log=print, force: bool = False,
                 slot=(), named=(), say: str = "", texts: bool = True) -> List[str]:
     """Open (once a day) or extend today's thread. `slot` = the AT_POST_TIME
@@ -3372,6 +3412,11 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             print(f"[nds] NDS Order Log tab FAILED (thread unaffected): "
                   f"{type(e).__name__}: {e}")
+        # then the morning file's page off the live tab that rewrite feeds
+        try:
+            activation_week_page(today)
+        except Exception as e:  # noqa: BLE001 -- never the thread or the tab
+            print(f"[nds] activation by week page FAILED: {type(e).__name__}: {e}")
     if not a.dm and not a.post:
         print("[nds] dry-run — --dm for previews, --post for the thread")
     if short:

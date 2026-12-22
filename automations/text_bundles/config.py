@@ -112,6 +112,13 @@ BUNDLES = {
             # activation rate by team (nds_metrics.team_activation.build).
             ("activation_by_team", "NDS Activation Rate by Week Ending — by Team", ALL_DAYS),
             ("team_rep_activation", "NDS Activation Report + Revenue — Each Team", ALL_DAYS),
+            # Carlos 2026-12-22, a phone screenshot of the Vantura board's 'NDS
+            # Activation by WE' tab: "Let's add this screenshot to the morning
+            # file right under one of the activation reports" -- under the last of them
+            # (the team group above stays together). Shot by
+            # nds_metrics right after the morning order-log rewrite
+            # (activation_week_tab.render_png); a failed shot marks it none.
+            ("activation_by_we", "NDS Activation by Week Ending", ALL_DAYS),
             # Sundays too since 2026-12-20 (Carlos 12/19: "Let's do it this way
             # every morning"; 12/20: "There's reporting a missing in the
             # morning file today"): it had stayed Mon-Sat.

@@ -62,6 +62,7 @@ Activation % colours on the activation boards' bands
 >= 65%; older weeks green >= 80%, yellow >= 70%; red below.
 
     python -m automations.nds_metrics.activation_week_tab          # lay it down now
+    python -m automations.nds_metrics.activation_week_tab --picture out.png   # the morning file's picture
 Python 3.9-safe.
 """
 from __future__ import annotations
@@ -404,5 +405,59 @@ def lay_down(sh=None, log=print) -> None:
     log("[nds] %s: formulas laid down (reads %s)" % (TAB, ", ".join(ranges().values())))
 
 
+# THE MORNING FILE'S PAGE (Carlos 2026-12-22, sending a phone screenshot of
+# this tab: "Let's add this screenshot to the morning file right under one of
+# the activation reports"). The picture is the table as his phone showed it:
+# the labels, All NDS and the newest SHOWN_WEEKS weeks, from the week header
+# down (the PDF page carries the title). nds_metrics shoots it right after the
+# morning order-log rewrite, so it shows that morning's numbers.
+SHOWN_WEEKS = 8
+
+
+def picture_range(weeks: int = SHOWN_WEEKS) -> str:
+    """A1 range of the picture: labels, All NDS and the newest `weeks` weeks."""
+    return "A%d:%s%d" % (HEADER_ROW, col_letter(FIRST_WEEK_COL + weeks - 1), LAST_ROW)
+
+
+def ready(row) -> bool:
+    """The 'Lines sold' cells for All NDS and the newest week read numbers --
+    the formulas laid down a moment ago have finished (an export taken while
+    they compute shows an empty table)."""
+    return len(row) >= 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in row[:2])
+
+
+def render_png(out_path, log=print, weeks: int = SHOWN_WEEKS, sh=None, wait_s: int = 90):
+    """Export the tab's table as a PNG at `out_path` (see picture_range)."""
+    import time
+    from pathlib import Path
+    from automations.nds_metrics import order_log_tab as T
+    from automations.pnl_office.run import _token
+    from automations.recruiting_report.fill import _retry, open_by_key
+    from automations.sales_boards import render as R
+    sh = sh or open_by_key(T.VANTURA_SHEET_ID)
+    ws = _retry(lambda: sh.worksheet(TAB))
+    sold = "B%d:%s%d" % (ROW_OF["sold"], col_letter(FIRST_WEEK_COL), ROW_OF["sold"])
+    t0 = time.time()
+    while True:
+        got = _retry(lambda: ws.get(sold, value_render_option="UNFORMATTED_VALUE"))
+        row = (got or [[]])[0] if got else []
+        if ready(row):
+            break
+        if time.time() - t0 > wait_s:
+            raise RuntimeError("%s: %s still has no numbers after %ds (%r)" % (TAB, sold, wait_s, row))
+        time.sleep(5)
+    rng = picture_range(weeks)
+    img = R.export(T.VANTURA_SHEET_ID, ws.id, rng, _token())
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out)
+    log("[nds] %s: picture %s (%d lines sold in all) -> %s" % (TAB, rng, int(row[0]), out.name))
+    return out
+
+
 if __name__ == "__main__":
-    lay_down()
+    import sys
+    if len(sys.argv) > 2 and sys.argv[1] == "--picture":
+        render_png(sys.argv[2])            # a picture only: lays nothing down, drops nothing
+    else:
+        lay_down()

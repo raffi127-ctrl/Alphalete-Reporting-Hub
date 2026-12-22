@@ -57,5 +57,22 @@ class Layout(unittest.TestCase):
         self.assertEqual(len(g[0]), W.FIRST_WEEK_COL + W.WEEK_COLS)
 
 
+
+class MorningPicture(unittest.TestCase):
+    """Carlos 2026-12-22: "Let's add this screenshot to the morning file right
+    under one of the activation reports" -- his phone showed 8 weeks."""
+
+    def test_the_picture_is_labels_all_nds_and_the_newest_8_weeks(self):
+        self.assertEqual(W.picture_range(), "A3:J%d" % W.LAST_ROW)
+        self.assertEqual(W.LAST_ROW, W.ROW_OF["dis"])
+        self.assertEqual(W.picture_range(4), "A3:F%d" % W.LAST_ROW)
+
+    def test_waits_until_the_new_formulas_read_numbers(self):
+        self.assertTrue(W.ready([1171, 27]))
+        self.assertTrue(W.ready([1171.0, 0, ""]))
+        for row in ([], [1171], ["", 27], [1171, ""], ["Loading...", 27], [True, 27]):
+            self.assertFalse(W.ready(row), row)
+
+
 if __name__ == "__main__":
     unittest.main()
