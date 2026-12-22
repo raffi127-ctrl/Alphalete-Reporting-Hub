@@ -42,7 +42,7 @@ except Exception:
 
 from patchright.sync_api import sync_playwright
 
-from . import fetch_office, fill
+from . import fetch_office, fill, recheck
 
 WORKSPACE = Path(__file__).resolve().parent.parent.parent
 LOG_ROOT = WORKSPACE / "output" / "logs"
@@ -229,6 +229,9 @@ def main() -> int:
     # `replace_zeros_only`) — a wrong office already wrote zeros there, and the
     # weeks it got right must survive.
     zeros_only_tabs: set = set()
+    # What each section got this week, for the second read (recheck.py).
+    first_reads: List[dict] = []
+    audit_results: List[dict] = []
 
     try:
 
@@ -491,6 +494,16 @@ def main() -> int:
                     ws, metric_rows, sunday_to_col, we_sunday_data, args.dry_run, label=section_label
                 ):
                     log.info(line)
+                if week in week_data and tab_name not in zeros_only_tabs:
+                    _row = metric_rows.get("first_booked")
+                    _col = sunday_to_col.get(week - dt.timedelta(days=7))
+                    _before = ""
+                    if _row and _col and _row <= len(values) and _col <= len(values[_row - 1]):
+                        _before = values[_row - 1][_col - 1]
+                    first_reads.append({
+                        "label": section_label, "id": section_id, "owner": owner,
+                        "ws": ws, "rows": metric_rows, "cols": sunday_to_col,
+                        "metrics": week_data[week], "booked_before": _before})
 
             if appstream_dead:
                 break
@@ -514,6 +527,32 @@ def main() -> int:
             log.error("AppStream session was unrecoverable — stopped the fetch "
                       "phase early; remaining tabs will show as missing and can "
                       "be filled with a --retry-missing run.")
+        else:
+            # Second read of every office, minutes after the first (Eve 12/22:
+            # AppStream handed two offices wrong numbers and nobody noticed).
+            log.info("second read: %d section(s)", len(first_reads))
+
+            def _again(r: dict) -> dict:
+                nonlocal target_page
+                as_week = week - dt.timedelta(days=7)
+                try:
+                    return fetch_office.fetch_one(target_page, r["id"], r["owner"], as_week)
+                except Exception as e:  # noqa: BLE001
+                    if not _appstream_page_dead(target_page, e):
+                        raise
+                    page = _relaunch_appstream()
+                    if page is None:
+                        raise
+                    target_page = page
+                    return fetch_office.fetch_one(target_page, r["id"], r["owner"], as_week)
+
+            def _rewrite(r: dict, metrics: dict) -> None:
+                for line in fill.fill_office_section(
+                        r["ws"], r["rows"], r["cols"], {week: metrics},
+                        args.dry_run, label=r["label"]):
+                    log.info(line)
+
+            audit_results = recheck.check_all(first_reads, _again, _rewrite, log)
     finally:
         # Close the AppStream session (replaces the old `with`'s auto-teardown).
         try:
@@ -541,6 +580,16 @@ def main() -> int:
         log.warning("MISSING TABS (%d): %s", len(still_missing), ", ".join(still_missing))
     else:
         log.info("MISSING TABS: none ✓ (all %d confirmed offices filled this week)", len(confirmed_names))
+
+    # Audit DM to Eve: the full weekly run only, never a probe or one office.
+    if not args.only and not args.retry_missing:
+        _book = {"Raf": "ATT Program", "Alphalete-Org": "Alphalete Org 1on1s",
+                 "Carlos": "Carlos 1on1s", "NDS-Program": "NDS Program"}.get(
+                     fill.CAPTAINSHIP, fill.CAPTAINSHIP)
+        _audit = recheck.message(_book, week, audit_results, still_missing)
+        log.info("[focus audit]\n%s", _audit)
+        if not args.dry_run:
+            recheck.send(_audit, log)
 
     # Cross-reference the filled offices against the 'Terminated ICDs' tab and
     # ALERT the runner about anyone terminated who's still on a tab (advisory —
