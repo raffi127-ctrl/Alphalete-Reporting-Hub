@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import datetime as dt   # _repost/_find_deck_ts use it at module scope
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
