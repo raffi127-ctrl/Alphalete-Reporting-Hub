@@ -35,8 +35,8 @@ from automations.raf_daily_update import layout as L
 from automations.raf_daily_update import offices as OFF
 from automations.raf_daily_update import run as DU
 
-# Raf + Eve: every DM from Lucy to an owner includes Eve, so a reply is seen.
-DM_USERS = "U045Z8N0ZQC,U088E2KJEV8"
+# Raf only (Eve, 2026-12-22).
+DM_USERS = "U045Z8N0ZQC"
 
 # (key, owner, ApplicantStream office id). Rashad is NOT in offices.OFFICES:
 # that table is the offices with their own 5 PM post, and the Hub card counts

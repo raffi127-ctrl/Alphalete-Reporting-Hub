@@ -3512,7 +3512,7 @@
   "daily_update_owner_dm": {
    "on_scheduler": false,
    "machine": "Lucy 4",
-   "_note": "Raf's DM (Raf 2026-12-22, #lucy-projects): Vincent Dodson's (24332) + Rashad Reed's (23411) Daily Update, one picture each, group DM Raf + Eve. Real clock = com.alphalete.daily-update-owner-dm on Lucy 4: 5:25 PM CT Mon-Sat (--slot pm, today) and 3:45 AM CT Tue-Sun (--slot am, yesterday final). Bare rerun needs --slot and is DRY; add --post to send. Test: --post --channel D087ZGE2B0F (Eve's self-DM).",
+   "_note": "Raf's DM (Raf 2026-12-22, #lucy-projects): Vincent Dodson's (24332) + Rashad Reed's (23411) Daily Update, one picture each, DM to Raf only (Eve 2026-12-22). Real clock = com.alphalete.daily-update-owner-dm on Lucy 4: 5:25 PM CT Mon-Sat (--slot pm, today) and 3:45 AM CT Tue-Sun (--slot am, yesterday final). Bare rerun needs --slot and is DRY; add --post to send. Test: --post --channel D087ZGE2B0F (Eve's self-DM).",
    "display_name": "Daily Update DM (Vincent + Rashad)",
    "source_type": "appstream",
    "data_sources": [],

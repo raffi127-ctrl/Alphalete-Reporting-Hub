@@ -59,6 +59,7 @@ class Run(unittest.TestCase):
         self.assertEqual(self.go(lambda d, o: [cand("A", bob="BOB")], "--post"), 0)
         self.assertEqual(self.up.call_count, 2)
         self.assertEqual(self.client.chat_postMessage.call_count, 1)
+        self.client.conversations_open.assert_called_with(users="U045Z8N0ZQC")
         self.go(lambda d, o: [cand("A")], "--post")
         self.assertEqual(self.up.call_count, 2)
 
