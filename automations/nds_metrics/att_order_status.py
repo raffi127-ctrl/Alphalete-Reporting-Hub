@@ -458,6 +458,29 @@ def page_outline(text: str) -> List[str]:
             if l and "@" not in l and OUTLINE_RE.search(l)][:60]
 
 
+ADDRESS_HEAD_RE = re.compile(r"^shipping address\b|^ship(ping)? to\b", re.I)
+ADDRESS_STOP_RE = re.compile(r"^(billing|payment|order summary|items?|line \d+|device|shipped|delivered|"
+                             r"ordered|tracking|need help|questions)", re.I)
+
+
+def shipping_address(text: str) -> List[str]:
+    """--probe: the lines under the details page's "Shipping address" heading
+    (Carlos 12/21: "give me the address for <customer>" -- no pull keeps it)."""
+    lines = [_norm(x) for x in (text or "").splitlines()]
+    lines = [l for l in lines if l]
+    for i, l in enumerate(lines):
+        if ADDRESS_HEAD_RE.search(l):
+            rest = l[ADDRESS_HEAD_RE.search(l).end():].strip(" :")
+            out = [rest] if rest else []
+            for nxt in lines[i + 1:i + 7]:
+                if ADDRESS_STOP_RE.search(nxt) or ADDRESS_HEAD_RE.search(nxt):
+                    break
+                out.append(nxt)
+            if out:
+                return out[:5]
+    return []
+
+
 def _status_word(s: str) -> str:
     low = (s or "").lower()
     if "attempt" in low or "unable to deliver" in low:
@@ -1472,6 +1495,8 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                     if probe:
                         for ln in page_outline(s.get("text", "")):
                             log("    page> %s" % ln)
+                        for ln in shipping_address(s.get("text", "")):
+                            log("    ship to> %s" % ln)
                         log("    tab> %s" % ", ".join("line %s …%s" % (
                             x["line"], "".join(c for c in str(x["phone"]) if c.isdigit())[-4:]) for x in o["lines"]))
                     body = short_text(s.get("text", ""), today, carrier) or note_text(s, today, carrier)
