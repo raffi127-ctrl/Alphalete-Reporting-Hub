@@ -1,5 +1,6 @@
 import datetime as dt
 import unittest
+from unittest import mock
 
 from automations.first_round_scorecards import office_post as op
 
@@ -293,3 +294,122 @@ class OfficePdfTest(unittest.TestCase):
         cache[1][0]["share_url"] = "https://fathom.video/share/x"
         r = dict(row("Ana", "Isaiah Revelle", 60, time="09:00"), fathom="https://fathom.video/share/x")
         self.assertEqual(op.pdf_rows([r], cache), [cache[1]])
+
+
+class UploadsTest(OfficePdfTest):
+    """Eve, 2026-12-21: the recordings uploaded to ARS Recordings are in the
+    office's thread too, in the same format as everyone's."""
+    A, V = "https://fathom.video/share/a", "https://drive.google.com/file/d/V1/view"
+    CH = op.CHANNELS["Rafael Hidalgo"]
+    NOW = dt.datetime(2026, 10, 7, 8, 5, tzinfo=op.fathom.CT)
+
+    def setUp(self):
+        super().setUp()
+        links = mock.patch.object(op, "FATHOM_LINKS", {"Rafael Hidalgo": "U1", "Isaiah Revelle": "U2"})
+        links.start()
+        self.addCleanup(links.stop)
+        self.live, self.gone, self.edits = [], [], []
+        test, base = self, op._client()
+
+        class Client(type(base)):
+            def auth_test(self):
+                return {"user_id": "LUCY"}
+
+            def conversations_replies(self, **kw):
+                return {"messages": [{"ts": "1.0", "user": "LUCY"}] + test.live}
+
+            def files_delete(self, file):
+                test.gone.append(file)
+
+            def chat_delete(self, channel, ts):
+                test.gone.append(ts)
+
+            def chat_update(self, **kw):
+                test.edits.append(kw)
+                return {"ok": True}
+        op._client = lambda: Client()
+        self._day_rows = op.day_rows
+        op.day_rows = lambda day: self.audits
+
+    def tearDown(self):
+        op.day_rows = self._day_rows
+        super().tearDown()
+
+    def audit(self, who, score, hhmm, link):
+        return dict(row(who, "Rafael Hidalgo", score, time=hhmm, doc="D" + link[-6]), fathom=link)
+
+    def reply(self, ts, name, n, file):
+        return {"ts": ts, "user": "LUCY", "files": [{"id": file}],
+                "text": f"*{name}* — 60/100 :large_green_circle:  ·  {n} interview{'s' * (n != 1)}"}
+
+    def start(self, thread=True):
+        """Aldana is in the thread; Valentina's upload is the SAME minute."""
+        op.SHOW_SCORES = True               # put back by tearDown
+        self.cache(self.meeting(1, "09:45", "Rafael Hidalgo", self.A),
+                   dict(self.meeting("upload-v", "09:45", "Rafael Hidalgo", self.V), source="upload"))
+        self.audits = [self.audit("Aldana", 60, "09:45", self.A),
+                       self.audit("Valentina", 80, "09:45", self.V)]
+        if thread:
+            op._save({"_office_threads": {f"2026-10-06 {self.CH}": "1.0"}})
+            self.live = [{"ts": "2.0", "user": "LUCY", "text": "Office average: *60/100*"},
+                         self.reply("3.0", "Aldana", 1, "FA")]
+        op.queue_uploads(DAY, {"Valentina": [({"owner": "Rafael Hidalgo"}, {"items": {}}, "")]})
+
+    def test_joins_the_thread_like_the_others(self):
+        self.start()
+        self.assertEqual(op.post_uploads(self.NOW), 0)
+        self.assertEqual([k for k, _ in self.calls], ["pdf"])            # hers only, no new thread
+        kw = self.calls[0][1]
+        self.assertEqual((kw["channel"], kw["thread_ts"]), (self.CH, "1.0"))
+        self.assertEqual(kw["initial_comment"], "*Valentina* — 80/100 🟢  ·  1 interview\n\n"
+                         f"🎥 *Recordings:*  <{self.V}|9:45 AM>")
+        self.assertEqual(self.gone, [])
+        self.assertIn("*70/100*", self.edits[0]["text"])                 # the average on top
+        self.assertEqual(op._ledger()["_office_uploads_due"], {})
+        self.calls.clear()
+        op.post_uploads(self.NOW)
+        self.assertEqual(self.calls, [])
+
+    def test_someone_on_fathom_too_is_swapped_not_doubled(self):
+        self.start()
+        self.audits[1]["interviewer"] = "Aldana"
+        op.post_uploads(self.NOW)
+        self.assertEqual([k for k, _ in self.calls], ["pdf"])
+        self.assertIn("2 interviews", self.calls[0][1]["initial_comment"])
+        self.assertEqual(self.gone, ["FA", "3.0"])
+
+    def test_not_before_8_and_a_failure_is_tried_again(self):
+        self.start()
+        op.post_uploads(self.NOW.replace(hour=7))
+        self.assertEqual(self.calls, [])
+        real, op.add_to_thread = op.add_to_thread, lambda *a: 1 / 0
+        try:
+            self.assertEqual(op.post_uploads(self.NOW), 1)
+        finally:
+            op.add_to_thread = real
+        self.assertEqual(op._ledger()["_office_uploads_due"], {"2026-10-06": ["Rafael Hidalgo"]})
+
+    def test_office_with_only_uploads_gets_its_thread(self):
+        self.start(thread=False)
+        self.assertEqual(op.post_uploads(self.NOW), 0)
+        self.assertEqual([k for k, _ in self.calls], ["text", "text", "pdf", "pdf"])
+
+    def test_same_minute_takes_the_link_from_her_audit(self):
+        self.start()
+        rows = [{k: v for k, v in r.items() if k != "fathom"} for r in self.audits]
+        said = {rows[0]["doc"]: self.A, rows[1]["doc"]: self.V}
+        op.add_fathom(rows, DAY, meetings=[self.meeting(1, "09:45", "Rafael Hidalgo", self.A)],
+                      doc_link=said.get)
+        self.assertEqual([r["fathom"] for r in rows], [self.A, self.V])
+        self.assertEqual(op.pdf_rows([rows[1]], op.day_cache(DAY))[0][0]["recording_id"], "upload-v")
+
+    def test_a_made_up_time_is_never_shown(self):
+        self.cache(dict(self.meeting("upload-v", "08:01", "Rafael Hidalgo", self.V),
+                        source="upload", time_known=False))
+        rows = [dict(row("Valentina", "Rafael Hidalgo", 80, time="08:01", doc="D"))]
+        op.add_fathom(rows, DAY, meetings=[], doc_link=lambda d: self.V)
+        self.assertEqual(op.videos_line(rows), f"🎥 *Recordings:*  <{self.V}|Interview 1>")
+
+    def test_the_uploads_web_spelling_finds_the_channel(self):
+        for said in ("Joseph Logan", "Jose Velazquez", "Max Aden", "Nii Teiko", "Omar Mohammed"):
+            self.assertIn(op.office_name(said), op.CHANNELS)

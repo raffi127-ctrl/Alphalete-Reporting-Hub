@@ -1212,6 +1212,13 @@ def main(argv=None) -> int:
             uploaded.post_ready(now.date())
         except Exception as exc:  # noqa: BLE001
             print(f"UPLOADED RECORDINGS FAILED {type(exc).__name__}: {exc}")
+        # ... and in each office's own thread, like everyone's (Eve 12/21)
+        from automations.first_round_scorecards import office_post
+        try:
+            if office_post.LIVE:
+                office_post.post_uploads(now)
+        except Exception as exc:  # noqa: BLE001
+            print(f"UPLOADS IN THE OFFICE THREADS FAILED {type(exc).__name__}: {exc}")
     if args.due and not due(now):
         if args.post and now.time() >= POST_AFTER:
             # the day is posted: her PDF also goes under the New Script

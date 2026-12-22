@@ -19,7 +19,8 @@ How it runs when LIVE, in two halves, because hearing a day takes hours
 and Lucy 1 is the busy one:
     Lucy 3  night()       deploy/first_round_uploaded.sh, 7 PM CT: hears and grades,
                           leaves the grades in Drive
-    Lucy 1  post_ready()  on run.py's own tick: puts them in the day's thread
+    Lucy 1  post_ready()  on run.py's own tick: puts them in the day's thread; from
+                          8 AM office_post.post_uploads() adds them to each office's
 LIVE = False turns both off.
 
     python -m automations.first_round_scorecards.uploaded --date 2026-12-16 --list   # files only, no AI
@@ -783,7 +784,7 @@ def post_ready(today: dt.date) -> int:
     person's PDF for one with the whole day). Nothing is heard or graded here."""
     if not LIVE:
         return 0
-    from automations.first_round_scorecards import board, drive_auth, run
+    from automations.first_round_scorecards import board, drive_auth, office_post, run
     svc = drive_auth.service()
     files = svc.files().list(q=f"'{_handoff(svc)}' in parents and trashed = false",
                              fields="files(id,name)", orderBy="name desc", pageSize=10).execute()["files"]
@@ -801,6 +802,8 @@ def post_ready(today: dt.date) -> int:
             board.update(day)
         worst = rc or worst
         if not rc:
+            for day in sorted(graded):      # each office's own thread, in the morning
+                office_post.queue_uploads(day, graded[day])
             data = run._ledger()
             data["_uploads_posted"] = (data.get("_uploads_posted", []) + [f["id"]])[-60:]
             run._save(data)

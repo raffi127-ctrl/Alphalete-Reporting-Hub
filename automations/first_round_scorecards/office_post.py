@@ -124,7 +124,13 @@ SAME_OFFICE = {"Raf Hidalgo 2nd funnel": "Rafael Hidalgo",
                "Raf Hidalgo 3rd funnel": "Rafael Hidalgo",
                "Rafael Hidalgo 2nd Funnel": "Rafael Hidalgo",   # RAF 2nd/3rd FUNNEL columns (10/28)
                "Geoge Delgado": "George Delgado",
-               "Salik Malik": "Salik Mallick"}                  # ZOOMS INFO spelling
+               "Salik Malik": "Salik Mallick",                  # ZOOMS INFO spelling
+               # as the ARS Recordings web says them (the uploads, 2026-12-21)
+               "Joseph Logan": "Joe Logan",
+               "Jose Velazquez": "José Velazquez",
+               "Max Aden": "Max Amed",                          # Maxamad Aden, 23066
+               "Nii Teiko": "Nii Tagoe",                        # Next Horizon Group, 23275
+               "Omar Mohammed": "Omar Mohammad"}                # Kalkan Marketing, 24232
 # Rafael via Camila, 2026-12-01: the owner tagged on the day's thread, with the
 # Fathom link of every interview, so they can watch them. Office -> owner's
 # Slack ID. Raf's first pick: Isaiah. A new office = one line here.
@@ -328,12 +334,11 @@ def person_text(name: str, avg: int, mine: List[Dict]) -> str:
         tips = [f"• {day_pdf._you(board._first_sentence(t))}" for t in tips[:2]]
         # a blank line between tips too: each is a long sentence
         blocks.append(["💡 *Feedback*"] + [x for t in tips for x in ("", t)][1:])
-    audits = [f"<{_doc_url(r['doc'])}|{_clock(r.get('time'))}>" for r in mine if r.get("doc")]
+    audits = [f"<{_doc_url(r['doc'])}|{t}>" for r, t in zip(mine, _times(mine)) if r.get("doc")]
     if audits:
         blocks.append(["📄 *Full audits:*  " + "  ·  ".join(audits)])
-    videos = [f"<{r['fathom']}|{_clock(r.get('time'))}>" for r in mine if r.get("fathom")]
-    if videos:
-        blocks.append(["🎥 *Fathom recordings:*  " + "  ·  ".join(videos)])
+    if videos_line(mine):
+        blocks.append([videos_line(mine)])
     return "\n\n".join("\n".join(b) for b in blocks)
 
 
@@ -341,6 +346,22 @@ def _clock(hhmm: str) -> str:
     if not hhmm:
         return "audit"
     return dt.datetime.strptime(hhmm, "%H:%M").strftime("%I:%M %p").lstrip("0")
+
+
+def _times(mine: List[Dict]) -> List[str]:
+    """What each interview's link says: its time, or "Interview 2" for an
+    uploaded file nobody knows the time of (its 8 AM is made up)."""
+    return [f"Interview {i}" if r.get("no_clock") else _clock(r.get("time"))
+            for i, r in enumerate(mine, 1)]
+
+
+def videos_line(mine: List[Dict]) -> str:
+    """The links to her recordings; "" = none. Uploaded ones are in Drive."""
+    links = [(r["fathom"], t) for r, t in zip(mine, _times(mine)) if r.get("fathom")]
+    if not links:
+        return ""
+    label = "Recordings" if any("drive.google" in u for u, _ in links) else "Fathom recordings"
+    return f"🎥 *{label}:*  " + "  ·  ".join(f"<{u}|{t}>" for u, t in links)
 
 
 def add_fathom(rows: List[Dict], day: dt.date, meetings=None, doc_link=None) -> None:
@@ -363,8 +384,14 @@ def add_fathom(rows: List[Dict], day: dt.date, meetings=None, doc_link=None) -> 
         url = m.get("share_url") or m.get("url")
         if url and m.get("owner"):
             links[(office_name(m["owner"]), fathom.start_ct(m).strftime("%H:%M"))] = url
+    # An uploaded recording (uploaded.py) can share its office and minute with
+    # someone else's Fathom one (Raf's rooms run at once): there only the audit
+    # doc knows whose link is whose.
+    ups = [m for m, _, _ in day_cache(day) if m.get("source") == "upload"]
+    ask = {(office_name(m.get("owner") or ""), fathom.start_ct(m).strftime("%H:%M")) for m in ups}
     for r in want:
-        r["fathom"] = links.get((office_name(r["office"]), r.get("time") or ""), "")
+        key = (office_name(r["office"]), r.get("time") or "")
+        r["fathom"] = "" if key in ask else links.get(key, "")
     # Eve 12/02: Gabby's 12/1 1:47 PM (Miguel Zaragoza) was graded from Fathom,
     # but the day's list no longer matched it. The audit doc carries the link
     # (doc.py writes it): read it from there for the few rows still missing one.
@@ -372,14 +399,21 @@ def add_fathom(rows: List[Dict], day: dt.date, meetings=None, doc_link=None) -> 
         if not r["fathom"] and r.get("doc"):
             r["fathom"] = (doc_link or _doc_fathom_link)(r["doc"])
         if not r["fathom"]:
-            print(f"  {r['office']} {r.get('interviewer')} {r.get('time')}: no Fathom link found")
+            print(f"  {r['office']} {r.get('interviewer')} {r.get('time')}: no recording link found")
+    blind = {m.get("share_url") for m in ups
+             if not m.get("time_known", True) and not m.get("scheduled_ct")}
+    for r in want:
+        if r["fathom"] and r["fathom"] in blind:
+            r["no_clock"] = True
 
 
 _FATHOM_URL = re.compile(r"https://fathom\.video/share/[A-Za-z0-9_-]+")
+_DRIVE_URL = re.compile(r"https://drive\.google\.com/file/d/[A-Za-z0-9_-]+")
 
 
 def _doc_fathom_link(doc_id: str) -> str:
-    """The audit doc's 'Fathom recording' link ('' if none / unreadable). The
+    """The audit doc's recording link, Fathom's or the uploaded file's in Drive
+    (as uploaded.meeting writes it); '' if none / unreadable. The
     plain-text export drops links, so this one reads the doc as HTML."""
     try:
         from automations.first_round_scorecards import drive_auth
@@ -389,7 +423,10 @@ def _doc_fathom_link(doc_id: str) -> str:
         print(f"  audit doc {doc_id}: unreadable ({type(exc).__name__})")
         return ""
     hit = _FATHOM_URL.search(html)
-    return hit.group(0) if hit else ""
+    if hit:
+        return hit.group(0)
+    hit = _DRIVE_URL.search(html)
+    return hit.group(0) + "/view" if hit else ""
 
 
 def _safe_fathom(rows: List[Dict], day: dt.date) -> None:
@@ -450,9 +487,8 @@ def pdf_note(name: str, mine: List[Dict]) -> str:
     if SHOW_SCORES and mine:
         avg = board._avg([int(r["score"]) for r in mine])
         lines = [f"*{name}* — {avg}/100 {emoji(avg)}  ·  {_plural(len(mine))}"]
-    videos = [f"<{r['fathom']}|{_clock(r.get('time'))}>" for r in mine if r.get("fathom")]
-    if videos:
-        lines.append("🎥 *Fathom recordings:*  " + "  ·  ".join(videos))
+    if videos_line(mine):
+        lines.append(videos_line(mine))
     return "\n\n".join(lines)
 
 
@@ -580,6 +616,118 @@ def post_day(rows: List[Dict], day: dt.date, *, sample: bool, only: str = "") ->
             continue
         print(f"  {office}: thread + {len(replies) - 1} scorecard(s){' (sample)' if sample else ''}")
     return 1 if failed else 0
+
+
+# ---- the uploaded recordings, the morning after -----------------------------------
+# Eve, 2026-12-21 (Megan: "Is Valen submitting recordings?"): the recordings an
+# interviewer uploads (uploaded.py) were only in #ars-recruiting-numbers. They go
+# in the office's thread too, like everyone's. Graded overnight, so they join the
+# thread of the day they're from; not before 8 AM CT, a new thread tags the owner.
+UPLOADS_FROM = dt.time(8, 0)
+UPLOADS_KEEP_DAYS = 7               # an office that keeps failing is let go after this
+_COUNT = re.compile(r"(\d+) interviews?\b")
+
+
+def queue_uploads(day: dt.date, graded: Dict[str, List]) -> None:
+    """Remember the offices whose thread for `day` is missing these uploads."""
+    offices = {office_name(m["owner"]) for rows in graded.values()
+               for m, result, why in rows if result and not why and m.get("owner")}
+    if not offices:
+        return
+    data = _ledger()
+    due = data.setdefault("_office_uploads_due", {})
+    due[day.isoformat()] = sorted(offices | set(due.get(day.isoformat(), [])))
+    _save(data)
+
+
+def post_uploads(now: dt.datetime) -> int:
+    """Lucy 1's tick: the queued offices' threads brought up to date. One that
+    fails stays queued for the next tick. Returns 1 if any failed."""
+    due = _ledger().get("_office_uploads_due", {})
+    if not due or now.time() < UPLOADS_FROM:
+        return 0
+    failed = 0
+    for iso, offices in sorted(due.items()):
+        day = dt.date.fromisoformat(iso)
+        left: List[str] = []
+        if (now.date() - day).days <= UPLOADS_KEEP_DAYS:
+            rows = day_rows(day)
+            for office in offices:
+                try:
+                    bad = add_to_thread(rows, day, office)
+                except Exception as exc:  # noqa: BLE001 -- the other offices go on
+                    print(f"  {office}: UPLOADS FAILED {type(exc).__name__}: {exc}")
+                    bad = 1
+                if bad:
+                    left.append(office)
+        failed += len(left)
+        data = _ledger()
+        if left:
+            data["_office_uploads_due"][iso] = left
+        else:
+            data["_office_uploads_due"].pop(iso, None)
+        _save(data)
+    return 1 if failed else 0
+
+
+def add_to_thread(rows: List[Dict], day: dt.date, office: str) -> int:
+    """One office's thread = every audited interview of the day, in the format
+    it already has: a new interviewer gets her reply, one whose day grew gets
+    her reply swapped for the whole day, the averages on top are edited. Goes by
+    what the thread says now, so a retry never leaves anyone twice."""
+    mine = by_office(rows, day).get(office)
+    channel = CHANNELS.get(office, "")
+    if not mine or not channel:
+        print(f"  {office}: {'no audited interview' if channel else 'NO CHANNEL'} - uploads not posted")
+        return 0
+    key = f"{day.isoformat()} {channel}"
+    ts = _ledger().get("_office_threads", {}).get(key)
+    if not ts:                      # nobody there was on Fathom: the thread starts here
+        return post_day(rows, day, sample=False, only=office)
+    client = _client()
+    me = client.auth_test()["user_id"]
+    live = [r for r in client.conversations_replies(channel=channel, ts=ts, limit=200)["messages"][1:]
+            if r.get("user") == me]
+    cache = day_cache(day) if OFFICE_PDF else []
+    done = []
+    for name, avg, hers in office_people(mine):
+        old = [r for r in live if _reply_name(r.get("text") or "") == name]
+        same = [r for r in old if _said_count(r.get("text") or "") == len(hers)]
+        if not same:
+            path = _office_pdf(office, name, hers, cache, day) if cache else None
+            if not (path and _upload(client, channel, ts, path, name, day, pdf_note(name, hers))):
+                if not _say(client, channel=channel, thread_ts=ts,
+                            text=person_text(name, avg, hers)).get("ok"):
+                    raise RuntimeError(f"reply {name} not posted")
+            print(f"  {office}: {name} {'updated' if old else 'added'} ({_plural(len(hers))})")
+        for r in old:
+            if r not in same:       # only once the new one is up
+                for f in r.get("files") or []:
+                    client.files_delete(file=f["id"])
+                try:                # deleting the file may already take the reply
+                    _drop(client, channel, r["ts"])
+                except Exception:  # noqa: BLE001
+                    pass
+        done.append(f"{key} {name}")
+    top = next((r for r in live if (r.get("text") or "").startswith(OVERVIEW_STARTS)), None)
+    if top:
+        time.sleep(PAUSE_S)
+        client.chat_update(channel=channel, ts=top["ts"], text=overview_text(mine))
+    else:
+        _say(client, channel=channel, thread_ts=ts, text=overview_text(mine))
+    done.append(f"{key} {OVERVIEW}")
+    data = _ledger()
+    was = data.get("_office_posted", [])
+    data["_office_posted"] = (was + [k for k in done if k not in was])[-1500:]
+    _save(data)
+    return 0
+
+
+def _said_count(text: str) -> int:
+    """'*Ana* — 62/100 🟢  ·  2 interviews' -> 2 (0 = doesn't say)."""
+    line = next((ln for ln in text.split("\n") if "* — " in ln), "")
+    hit = _COUNT.search(line)
+    return int(hit.group(1)) if hit else 0
 
 
 SUMMARY_CHANNEL = "C0C42793AKS"     # #ars-recruiting-numbers: Camila + Perla, every office
