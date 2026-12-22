@@ -1,4 +1,4 @@
-"""Find one phone number (or order number) in the B2B order log, any dates.
+"""Find one phone number (or order number) in an AT&T order log, any dates.
 
 Deposit lines carry no phone number, only the customer's name. The B2B order
 log does (spe.TN, one per line sold), and Tableau still serves old dates, so
@@ -8,6 +8,11 @@ that hold the number.
 READ-ONLY: downloads crosstabs, posts nothing, writes one diag tab.
 
     rerun att_order_log_find --number <digits> --from 2025-12-01 --to 2026-06-07
+    rerun att_order_log_find --view d2d --number <order # or phone> --from 2026-12-01
+
+--view d2d searches the residential (D2D) order log instead: every owner's
+fiber / Internet Air / wireless sales, by SALE date, and prints every filled
+column of a matching row (owner, rep, install date, status, pay columns).
     python -m automations.att_order_log.find_number --number <digits> --from-file X
 """
 from __future__ import annotations
@@ -23,6 +28,17 @@ CHUNK_DAYS = 31
 SHOW = ("Owner & Office", "Rep", "Customer Name", "sp.Order Date (copy)",
         "sp.SPM Number", "Product Type (Broken Out)", "DTR Status (enriched)",
         "spe.dtr Posted Date (copy)", "spe.TN", "spe.Name")
+# Which order log: (view URL with {start}/{end} sale dates, crosstab sheet,
+# columns to print (None = every filled one), the phone column to count).
+VIEWS = {
+    "b2b": ("https://us-east-1.online.tableau.com/#/site/sci/views/"
+            "ATTTRACKER-B2B/ORDERLOG?:iid=1&Start%20Date={start}&End%20Date={end}",
+            "Order Log", SHOW, "spe.TN"),
+    "d2d": ("https://us-east-1.online.tableau.com/#/site/sci/views/"
+            "ATTTRACKER2_1-D2D/ORDERLOG/78466c86-905b-4553-9d55-5206170c7e56/"
+            "SalesBoardOriginal?:iid=1&Start%20Date={start}&End%20Date={end}",
+            "A.Order Log", None, "sp.Customer Phone"),
+}
 
 
 def digits(v) -> str:
@@ -49,14 +65,15 @@ def windows(start: dt.date, end: dt.date) -> List[Tuple[dt.date, dt.date]]:
     return out
 
 
-def search(grid, needle: str) -> Tuple[int, int, List[dict]]:
+def search(grid, needle: str, show=SHOW, phone_col="spe.TN") -> Tuple[int, int, List[dict]]:
     """(data rows, rows that have a phone, matching rows). A blank-phone count
     matters: a month whose phone column came back empty has NOT been searched."""
     if not grid:
         return 0, 0, []
     hdr = [" ".join(str(h or "").split()) for h in grid[0]]
-    want = {" ".join(s.split()): s for s in SHOW}
-    tn = hdr.index("spe.TN") if "spe.TN" in hdr else None
+    want = ({" ".join(s.split()): s for s in show} if show is not None
+            else {h: h for h in hdr if h})
+    tn = hdr.index(phone_col) if phone_col in hdr else None
     n = phones = 0
     hits, seen = [], set()
     for r in grid[1:]:
@@ -68,6 +85,8 @@ def search(grid, needle: str) -> Tuple[int, int, List[dict]]:
         if any(needle in digits(c) for c in r):
             row = {want[h]: " ".join(str(r[i] or "").split())
                    for i, h in enumerate(hdr) if h in want and i < len(r)}
+            if show is None:
+                row = {k: v for k, v in row.items() if v}
             key = tuple(sorted(row.items()))
             if key not in seen:
                 seen.add(key)
@@ -75,8 +94,9 @@ def search(grid, needle: str) -> Tuple[int, int, List[dict]]:
     return n, phones, hits
 
 
-def _report(label, grid, needle, rec) -> int:
-    n, phones, hits = search(grid, needle)
+def _report(label, grid, needle, rec, view="b2b") -> int:
+    _u, _s, show, phone_col = VIEWS[view]
+    n, phones, hits = search(grid, needle, show, phone_col)
     rec("[find] {}: {:,} rows, {:,} with a phone, {} match(es)".format(
         label, n, phones, len(hits)))
     for h in hits:
@@ -87,6 +107,8 @@ def _report(label, grid, needle, rec) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="att_order_log.find_number")
     ap.add_argument("--number", required=True)
+    ap.add_argument("--view", choices=sorted(VIEWS), default="b2b",
+                    help="b2b (default) or d2d = the residential order log")
     ap.add_argument("--from", dest="start", default=None, metavar="YYYY-MM-DD")
     ap.add_argument("--to", dest="end", default=None, metavar="YYYY-MM-DD")
     ap.add_argument("--from-file", default=None, help="search a saved export")
@@ -103,7 +125,8 @@ def main(argv=None) -> int:
         buf.append(str(msg))
 
     if args.from_file:
-        _report(Path(args.from_file).name, clean.load_grid(args.from_file), needle, rec)
+        _report(Path(args.from_file).name, clean.load_grid(args.from_file), needle, rec,
+                args.view)
         return 0
     if not args.start:
         ap.error("--from is needed (or --from-file)")
@@ -115,7 +138,7 @@ def main(argv=None) -> int:
 
     from patchright.sync_api import sync_playwright
 
-    from automations.att_order_log.run import CROSSTAB_SHEET
+    url_tmpl, sheet = VIEWS[args.view][:2]
     from automations.recruiting_report.opt_phase import drive_crosstab_dialog
     from automations.shared import tableau_patchright as tp
     from automations.vantura_churn import cdp_pull
@@ -135,15 +158,13 @@ def main(argv=None) -> int:
                 tp._ensure_tableau_authenticated(page, verbose=False,
                                                  allow_form_login=True)
                 for s, e in windows(start, end):
-                    url = ("https://us-east-1.online.tableau.com/#/site/sci/views/"
-                           "ATTTRACKER-B2B/ORDERLOG?:iid=1&Start%20Date={}"
-                           "&End%20Date={}").format(s.isoformat(), e.isoformat())
+                    url = url_tmpl.format(start=s.isoformat(), end=e.isoformat())
                     dst = Path(tmp) / "{}_{}.csv".format(s, e)
                     try:
-                        drive_crosstab_dialog(page, url, CROSSTAB_SHEET, dst,
+                        drive_crosstab_dialog(page, url, sheet, dst,
                                               verbose=False)
-                        total += _report("{} .. {}".format(s, e),
-                                         clean.load_grid(dst), needle, rec)
+                        total += _report("{} {} .. {}".format(args.view, s, e),
+                                         clean.load_grid(dst), needle, rec, args.view)
                     except Exception as ex:  # noqa: BLE001 — one month, not the run
                         failed.append("{} .. {}".format(s, e))
                         rec("[find] {} .. {}: NOT SEARCHED ({}: {})".format(

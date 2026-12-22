@@ -14942,7 +14942,7 @@
   },
   "att_order_log_find": {
    "on_scheduler": false,
-   "_off_scheduler_note": "READ-ONLY lookup, run by hand: which B2B sale holds this phone number. Pulls the ATTTRACKER-B2B ORDERLOG crosstab a month at a time for --from/--to and prints only matching rows (deposit lines carry no phone, the order log does). Posts nothing; writes the 'ATT Order Log Diag' tab. `rerun att_order_log_find --number <digits> --from YYYY-MM-DD --to YYYY-MM-DD`. About 2-5 min a month, so keep one run to ~6 months.",
+   "_off_scheduler_note": "READ-ONLY lookup, run by hand: which B2B sale holds this phone number. Pulls the ATTTRACKER-B2B ORDERLOG crosstab a month at a time for --from/--to and prints only matching rows (deposit lines carry no phone, the order log does). Posts nothing; writes the 'ATT Order Log Diag' tab. `rerun att_order_log_find --number <digits> --from YYYY-MM-DD --to YYYY-MM-DD`. Add `--view d2d` for the residential order log (every owner's fiber/Air/wireless sales by sale date; prints every filled column of a match, e.g. an order # or customer phone). About 2-5 min a month, so keep one run to ~6 months.",
    "display_name": "ATT Order Log - find a number",
    "source_type": "tableau",
    "data_sources": [],

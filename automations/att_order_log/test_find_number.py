@@ -35,6 +35,23 @@ def test_windows_cover_every_day_once():
     assert sorted(days) == [s + dt.timedelta(days=i) for i in range((e - s).days + 1)]
 
 
+D2D = [["Owner Name", "Rep", "Customer Name", "sp.Customer Phone", "Order Number", "Install Date"],
+       ["OWNER X", "REP C GP", "PERSON ONE", "555-010-0177", "99-000000000000001", ""],
+       ["OWNER X", "REP D", "PERSON TWO", "", "99-000000000000002", "1/2/2027"]]
+
+
+def test_d2d_order_number_prints_every_filled_column():
+    _u, _s, show, phone = F.VIEWS["d2d"]
+    n, phones, hits = F.search(D2D, F.needle_of("99-000000000000001"), show, phone)
+    assert (n, phones, len(hits)) == (2, 1, 1)
+    assert hits[0] == {"Owner Name": "OWNER X", "Rep": "REP C GP", "Customer Name": "PERSON ONE",
+                       "sp.Customer Phone": "555-010-0177", "Order Number": "99-000000000000001"}
+
+
+def test_b2b_view_still_default():
+    assert F.VIEWS["b2b"][1] == "Order Log" and F.VIEWS["b2b"][2] == F.SHOW
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_"):
