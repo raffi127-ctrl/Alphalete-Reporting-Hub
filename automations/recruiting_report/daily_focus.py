@@ -1545,8 +1545,7 @@ def _second_read(entries: List[dict], args, week_start: dt.date, today: dt.date,
                            title=f"Daily Focus audit – {today.strftime('%a')} "
                                  f"{today.month}/{today.day}")
     log.info("[focus audit]\n%s", text)
-    # The 6:30 PM refill (--no-slack) only writes to Eve when something is off.
-    if not args.dry_run and (not args.no_slack or recheck.needs_a_look(text)):
+    if not args.dry_run:
         recheck.send(text, log)
 
 
@@ -1918,7 +1917,8 @@ def main() -> int:
         _second_read([e for r in results_by_cs.values()
                       for e in r.get("first_reads", [])],
                      args, week_start, today,
-                     sorted(set(skipped) | set(unmapped)), log)
+                     # No access is known and posted elsewhere.
+                     sorted((set(skipped) | set(unmapped)) - set(denied)), log)
 
     if (not args.dry_run and not args.only and not args.retry_inaccessible
             and not args.no_slack):

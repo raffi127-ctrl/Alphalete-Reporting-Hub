@@ -2,6 +2,7 @@
 import datetime as dt
 import logging
 import unittest
+from unittest import mock
 
 from automations.recruiting_report import recheck as R
 
@@ -101,6 +102,14 @@ class Message(unittest.TestCase):
     def test_all_clear(self):
         t = R.message("ATT Program", WEEK, [{"label": "A", "status": R.SAME, "diff": [], "zero": False}])
         self.assertIn("All numbers match", t)
+
+    def test_all_clear_is_never_sent(self):
+        t = R.message("ATT Program", WEEK, [{"label": "A", "status": R.SAME, "diff": [], "zero": False}])
+        with mock.patch("automations.shared.incident_thread.is_lucy",
+                        side_effect=AssertionError("must not get this far")):
+            self.assertFalse(R.send(t, mock.Mock()))
+        self.assertFalse(R.needs_a_look(t))
+        self.assertTrue(R.needs_a_look(R.message("ATT Program", WEEK, [])))
 
     def test_nothing_read_is_not_an_all_clear(self):
         t = R.message("ATT Program", WEEK, [])

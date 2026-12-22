@@ -181,7 +181,11 @@ def needs_a_look(text: str) -> bool:
 
 
 def send(text: str, log) -> bool:
-    """DM Eve, only as Lucy. Never raises: the report is already filled."""
+    """DM Eve, only as Lucy, and only when something was wrong (Eve 12/22: "si
+    todo esta ok que no me llegue nada"). Never raises: the report is filled."""
+    if not needs_a_look(text):
+        log.info("[focus audit] all clear -- nothing sent")
+        return False
     try:
         from automations.ad_photo_threads import collect
         from automations.shared import incident_thread

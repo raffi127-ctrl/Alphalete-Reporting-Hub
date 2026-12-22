@@ -581,12 +581,15 @@ def main() -> int:
     else:
         log.info("MISSING TABS: none ✓ (all %d confirmed offices filled this week)", len(confirmed_names))
 
-    # Audit DM to Eve: the full weekly run only, never a probe or one office.
+    # Audit DM to Eve, only when something was wrong: the full weekly run only,
+    # never a probe or one office.
     if not args.only and not args.retry_missing:
         _book = {"Raf": "ATT Program", "Alphalete-Org": "Alphalete Org 1on1s",
                  "Carlos": "Carlos 1on1s", "NDS-Program": "NDS Program"}.get(
                      fill.CAPTAINSHIP, fill.CAPTAINSHIP)
-        _audit = recheck.message(_book, week, audit_results, still_missing)
+        _audit = recheck.message(_book, week, audit_results,
+                                 # No access is known and posted elsewhere.
+                                 [t for t in still_missing if t not in inaccessible_in_run])
         log.info("[focus audit]\n%s", _audit)
         if not args.dry_run:
             recheck.send(_audit, log)
