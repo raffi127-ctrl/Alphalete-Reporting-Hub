@@ -142,6 +142,52 @@ class RepTabs(unittest.TestCase):
         self.assertIn("SALE week", text)
         self.assertNotIn("INSTALLED", text)
 
+    def test_usage_and_pending_are_two_sections_on_both_tabs(self):    # Eve 12/22
+        import tempfile
+        from openpyxl import load_workbook
+        recs = [self._rec(**{"Customer Name": "A", "Status": "Pending Usage", "_pay": ("waiting", None)}),
+                self._rec(**{"Customer Name": "B", "Usage": "No Usage", "_pay": ("waiting", None)}),
+                self._rec(**{"Rep": "Bo Roe", "Customer Name": "C", "Status": "Submitted",
+                             "Sale Date": "11/20/2026",
+                             "_pay": ("pending", None)}),
+                self._rec(**{"Customer Name": "D", "Status": "Pending", "_pay": ("pending", None)})]
+        with tempfile.TemporaryDirectory() as d:
+            wb = load_workbook(run.to_xlsx(recs, Path(d) / "x.xlsx", dt.date(2026, 12, 22)))
+        for tab, n in (("Order Log", 2), ("Ann Lee", 1)):
+            cells = [c for row in wb[tab].iter_rows() for c in row if c.value]
+            bands = [c for c in cells if "line(s)" in str(c.value)]
+            self.assertEqual([str(c.value)[0] for c in bands], ["⏳", "🕐"], tab)
+            self.assertEqual(bands[0].fill.fgColor.rgb, "FF7E57C2")
+            self.assertIn(f"{n} line(s)", bands[1].value)
+            lilac = sorted(c.value for c in cells if c.fill.fgColor.rgb == run.USAGE_FILL)
+            self.assertEqual(lilac, ["No Usage", "Pending Usage"], tab)
+        # Pending above Submitted, though the Submitted line sold earlier
+        names = [c.value for row in wb["Order Log"].iter_rows() for c in row
+                 if c.value in ("C", "D")]
+        self.assertEqual(names, ["D", "C"])
+
+    def test_no_green_triangles_on_full_and_rep_files(self):    # Eve 12/22
+        import tempfile
+        import zipfile
+        from openpyxl import load_workbook
+        from automations.uploaded import order_log_split as ols
+        acct = "10007918641340121"
+        with tempfile.TemporaryDirectory() as d:
+            for pay in (True, False):
+                full = run.to_xlsx([self._rec(**{"Account Number": acct})], Path(d) / f"{pay}.xlsx",
+                                   dt.date(2026, 12, 22), pay_sections=pay)
+                (_, rep), = ols.rep_files(full, Path(d) / str(pay), run.NON_REP_TABS)
+                run.hide_text_number_flags(rep)
+                for f in (full, rep):
+                    with zipfile.ZipFile(f) as z:
+                        for n in z.namelist():
+                            if n.startswith("xl/worksheets/sheet"):
+                                self.assertEqual(z.read(n).count(b"<ignoredErrors>"), 1, n)
+                    vals = [c.value for row in load_workbook(f)["Ann Lee"].iter_rows() for c in row]
+                    self.assertIn(acct, vals)
+            import gc
+            gc.collect()     # rep_files leaves a read-only handle; Windows won't delete it
+
     def test_daily_post_keeps_install_weeks_until_live(self):
         import tempfile
         from openpyxl import load_workbook

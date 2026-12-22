@@ -455,13 +455,16 @@ def _sheet_title(name: str, used: set) -> str:
 # Charter pays by sale week, 2 weeks later, once the line has usage and is
 # still active. Until 12/21 the sections were install weeks (Raf 12/03), which
 # read like pay weeks and weren't. Order on the tab: what's coming (earliest
-# DD first), waiting for usage, already paid (newest DD first), canceled.
+# DD first), waiting for usage, pending, already paid (newest DD first), canceled.
 PAY_NOTE = ("Spectrum pays by SALE week, 2 weeks later, once the line has USAGE "
             "(by the Sunday before the DD) and is still active. Lines that get "
             "usage later are paid in a later DD. Dates below are estimates.")
 NO_DATE = dt.date.min
-SECTION_FILL = {"pay": "2E7D32", "waiting": "C55A11", "paid": "2563EB",
-                "canceled": "7F7F7F"}
+# 8-digit ARGB: Slack's preview can draw a 6-digit color as transparent.
+SECTION_FILL = {"pay": "FF2E7D32", "waiting": "FF7E57C2", "pending": "FFC55A11",
+                "paid": "FF2563EB", "canceled": "FF7F7F7F"}
+# Purple = call the customer (Eve 12/22): violet band, lilac cells.
+USAGE_FILL, USAGE_TEXT = "FFD9C2F0", "FF4A148C"
 
 
 def install_week(d: "dt.date") -> "dt.date":
@@ -475,13 +478,15 @@ def section_label(kind: str, dd) -> str:
     if kind == "paid":
         return f"✅ Paid on DD Wed {dd:%m/%d}"
     if kind == "waiting":
-        return "⏳ Waiting for usage (not paid until the customer uses it)"
+        return "⏳ Waiting for usage: call the customer and ask them to use the internet"
+    if kind == "pending":
+        return "🕐 Pending"
     return "❌ Canceled / disconnected (not paid)"
 
 
 def _section_key(sec) -> tuple:
     kind, dd = sec
-    rank = {"pay": 0, "waiting": 1, "paid": 2, "canceled": 3}[kind]
+    rank = {"pay": 0, "waiting": 1, "pending": 2, "paid": 3, "canceled": 4}[kind]
     if kind == "pay":
         return (rank, dd)
     if kind == "paid":
@@ -489,82 +494,98 @@ def _section_key(sec) -> tuple:
     return (rank, 0)
 
 
+def _write_sections(sh, r: int, recs: "list[dict]", columns: "list[str]",
+                    border, head_font) -> None:
+    """The pay sections from row r down: band, header, lines by sale date.
+    Used by each rep's tab and by the all-reps tab, so they always match."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    center = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    head_fill = PatternFill("solid", fgColor="FF434343")
+    ncol = len(columns)
+
+    secs: dict = {}
+    for rec in recs:
+        secs.setdefault(rec.get("_pay") or ("waiting", None), []).append(rec)
+
+    for sec in sorted(secs, key=_section_key):
+        kind, dd = sec
+        # Pending section: 'Pending' above 'Submitted' (Eve 12/22: Pending = it
+        # already moved on Spectrum's side). Everywhere else just sale date.
+        rows = sorted(secs[sec], key=lambda x: (
+            kind == "pending" and str(x["Status"]).strip().lower() == "submitted",
+            _parse_date(x["Sale Date"]) or dt.date.min, str(x["Rep"]).lower()))
+        c = sh.cell(row=r, column=1,
+                    value=f"{section_label(kind, dd)}  •  {len(rows)} line(s)")
+        c.fill = PatternFill("solid", fgColor=SECTION_FILL[kind])
+        c.font, c.alignment, c.border = head_font, center, border
+        sh.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
+        for i, h in enumerate(columns, 1):
+            c = sh.cell(row=r + 1, column=i, value=h)
+            c.fill, c.font, c.alignment, c.border = head_fill, head_font, center, border
+        r += 2
+        for rec in rows:
+            st = str(rec["Status"]).lower()
+            # The cell that says usage is missing: Status when it reads
+            # 'Pending Usage', the Usage column on an 'Installed' line.
+            push = None
+            if kind == "waiting":
+                push = "Usage" if st == "installed" else "Status"
+            for i, h in enumerate(columns, 1):
+                c = sh.cell(row=r, column=i, value=_cell_value(h, rec[h]))
+                c.border, c.alignment = border, center
+                if isinstance(c.value, dt.date):
+                    c.number_format = "m/d/yyyy"
+                elif h == "PIA $" and isinstance(c.value, float):
+                    c.number_format = "$#,##0.00"
+                if h == push:
+                    c.fill = PatternFill("solid", fgColor=USAGE_FILL)
+                    c.font = Font(bold=True, color=USAGE_TEXT)
+                elif h == "Status":
+                    if st in STATUS_FILL:
+                        c.fill = PatternFill("solid", fgColor=STATUS_FILL[st])
+                    if st in STATUS_TEXT:
+                        c.font = Font(bold=True, color=STATUS_TEXT[st])
+            r += 1
+        r += 1
+
+
+def _pay_note(sh, ncol: int) -> None:
+    from openpyxl.styles import Alignment, Font
+
+    note = sh.cell(row=1, column=1, value=PAY_NOTE)
+    note.font = Font(italic=True, bold=True, color="7F7F7F")
+    note.alignment = Alignment(wrap_text=True, vertical="center")
+    sh.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ncol)
+    sh.row_dimensions[1].height = 45
+
+
+def _fit_columns(sh, recs: "list[dict]", columns: "list[str]") -> None:
+    from openpyxl.utils import get_column_letter
+
+    for i, h in enumerate(columns, 1):
+        width = max([len(h)] + [len(str(rec[h] or "")) for rec in recs]) + 3
+        sh.column_dimensions[get_column_letter(i)].width = min(width, 40)
+
+
 def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
     """One tab per rep, laid out like the AT&T log's rep tabs: one section per
     pay bucket (rec['_pay'], set by paid.place_all). Returns tabs added."""
-    from openpyxl.styles import Alignment, Font, PatternFill
-    from openpyxl.utils import get_column_letter
+    from automations.uploaded.order_log_split import _name_banner
 
-    center = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    head_fill = PatternFill("solid", fgColor="434343")
-    ncol = len(REP_TAB_COLUMNS)
     used = {ws.title for ws in wb.worksheets}
-
     per_rep: dict = {}
     for rec in recs:
         rep = str(rec["Rep"] or "").strip()
-        if not rep:
-            continue
-        sec = rec.get("_pay") or ("waiting", None)
-        per_rep.setdefault(rep, {}).setdefault(sec, []).append(rec)
-
-    def banner(sh, r, text, fill):
-        c = sh.cell(row=r, column=1, value=text)
-        c.fill, c.font, c.alignment, c.border = fill, head_font, center, border
-        sh.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
-
-    def header(sh, r):
-        for i, h in enumerate(REP_TAB_COLUMNS, 1):
-            c = sh.cell(row=r, column=i, value=h)
-            c.fill, c.font, c.alignment, c.border = head_fill, head_font, center, border
-
-    def line(sh, r, rec):
-        st = str(rec["Status"]).lower()
-        for i, h in enumerate(REP_TAB_COLUMNS, 1):
-            c = sh.cell(row=r, column=i, value=_cell_value(h, rec[h]))
-            c.border, c.alignment = border, center
-            if isinstance(c.value, dt.date):
-                c.number_format = "m/d/yyyy"
-            elif h == "PIA $" and isinstance(c.value, float):
-                c.number_format = "$#,##0.00"
-            if h == "Status":
-                if st in STATUS_FILL:
-                    c.fill = PatternFill("solid", fgColor=STATUS_FILL[st])
-                if st in STATUS_TEXT:
-                    c.font = Font(bold=True, color=STATUS_TEXT[st])
-
-    def by_date(rec):
-        return _parse_date(rec["Sale Date"]) or dt.date.min
-
+        if rep:
+            per_rep.setdefault(rep, []).append(rec)
     for rep in sorted(per_rep, key=str.lower):
-        secs = per_rep[rep]
         sh = wb.create_sheet(_sheet_title(rep, used))
-        r = 1
-        note = sh.cell(row=r, column=1, value=PAY_NOTE)
-        note.font = Font(italic=True, bold=True, color="7F7F7F")
-        note.alignment = Alignment(wrap_text=True, vertical="center")
-        sh.merge_cells(start_row=r, start_column=1, end_row=r, end_column=ncol)
-        sh.row_dimensions[r].height = 45
-        r += 2
-        for sec in sorted(secs, key=_section_key):
-            rows = sorted(secs[sec], key=by_date)
-            kind, dd = sec
-            banner(sh, r, f"{section_label(kind, dd)}  •  {len(rows)} line(s)",
-                   PatternFill("solid", fgColor=SECTION_FILL[kind]))
-            header(sh, r + 1)
-            r += 2
-            for rec in rows:
-                line(sh, r, rec)
-                r += 1
-            r += 1
-        for i, h in enumerate(REP_TAB_COLUMNS, 1):
-            col = get_column_letter(i)
-            data = [len(str(rec[h] or "")) for bk in secs.values() for rec in bk]
-            sh.column_dimensions[col].width = min(
-                max([len(h)] + data) + 3, 40)
+        _pay_note(sh, len(REP_TAB_COLUMNS))
+        _write_sections(sh, 3, per_rep[rep], REP_TAB_COLUMNS, border, head_font)
+        _fit_columns(sh, per_rep[rep], REP_TAB_COLUMNS)
         # Big black name band on top, same as the AT&T rep tabs: Slack's
         # phone preview never shows the tab name.
-        from automations.uploaded.order_log_split import _name_banner
         _name_banner(sh, rep)
     return len(per_rep)
 
@@ -681,6 +702,36 @@ def _add_rep_tabs_by_install(wb, recs: "list[dict]", border, head_font) -> int:
     return len(per_rep)
 
 
+def hide_text_number_flags(path: Path) -> None:
+    """No green triangles in Excel ("number stored as text") on account and
+    order numbers (Eve 12/22). They stay text: Excel keeps 15 digits and the
+    accounts have 17. openpyxl can't write <ignoredErrors> and drops it on
+    load, so this is the LAST step on a file, after every save."""
+    import os
+    import re
+    import zipfile
+
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    # Sheet parts that the schema puts AFTER ignoredErrors.
+    after = re.compile(r"<(?:smartTags|drawing|legacyDrawing|legacyDrawingHF|picture|"
+                       r"oleObjects|controls|webPublishItems|tableParts|extLst)\b|</worksheet>")
+    with zipfile.ZipFile(path) as zin, \
+            zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", item.filename):
+                xml = data.decode("utf-8")
+                if "<ignoredErrors" not in xml:
+                    at = after.search(xml, xml.index("</sheetData>")
+                                      if "</sheetData>" in xml else 0).start()
+                    xml = (xml[:at] + '<ignoredErrors><ignoredError sqref="A1:XFD1048576" '
+                           'numberStoredAsText="1"/></ignoredErrors>' + xml[at:])
+                data = xml.encode("utf-8")
+            zout.writestr(item, data)
+    os.replace(tmp, path)
+
+
 def to_xlsx(recs: "list[dict]", path: Path, today: dt.date,
             pay_sections: bool = True) -> Path:
     from openpyxl import Workbook
@@ -696,31 +747,37 @@ def to_xlsx(recs: "list[dict]", path: Path, today: dt.date,
     wb = Workbook()
     ws = wb.active
     ws.title = "Order Log"
-    ws.append(headers)
-    for c in ws[1]:
-        c.fill, c.font, c.alignment, c.border = head_fill, head_font, center, border
-    status_col = headers.index("Status") + 1
-    for rec in recs:
-        ws.append([_cell_value(h, rec[h]) for h in headers])
-        r = ws.max_row
-        st = str(rec["Status"]).lower()
-        for c in ws[r]:
-            c.border, c.alignment = border, center
-            if isinstance(c.value, dt.date):
-                c.number_format = "m/d/yyyy"
-            if c.column == headers.index("PIA $") + 1 and isinstance(c.value, float):
-                c.number_format = "$#,##0.00"
-        sc = ws.cell(row=r, column=status_col)
-        if st in STATUS_FILL:
-            sc.fill = PatternFill("solid", fgColor=STATUS_FILL[st])
-        if st in STATUS_TEXT:
-            sc.font = Font(bold=True, color=STATUS_TEXT[st])
-    ws.freeze_panes = "B2"
-    ws.auto_filter.ref = ws.dimensions
-    for i, h in enumerate(headers, 1):
-        width = max([len(h)] + [len(str(ws.cell(row=r, column=i).value or ""))
-                                for r in range(2, ws.max_row + 1)])
-        ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = min(width + 3, 40)
+    if pay_sections:
+        # Everyone together, in the same sections as the rep tabs (JD / Eve 12/22).
+        _pay_note(ws, len(headers))
+        _write_sections(ws, 3, recs, headers, border, head_font)
+        _fit_columns(ws, recs, headers)
+    else:
+        ws.append(headers)
+        for c in ws[1]:
+            c.fill, c.font, c.alignment, c.border = head_fill, head_font, center, border
+        status_col = headers.index("Status") + 1
+        for rec in recs:
+            ws.append([_cell_value(h, rec[h]) for h in headers])
+            r = ws.max_row
+            st = str(rec["Status"]).lower()
+            for c in ws[r]:
+                c.border, c.alignment = border, center
+                if isinstance(c.value, dt.date):
+                    c.number_format = "m/d/yyyy"
+                if c.column == headers.index("PIA $") + 1 and isinstance(c.value, float):
+                    c.number_format = "$#,##0.00"
+            sc = ws.cell(row=r, column=status_col)
+            if st in STATUS_FILL:
+                sc.fill = PatternFill("solid", fgColor=STATUS_FILL[st])
+            if st in STATUS_TEXT:
+                sc.font = Font(bold=True, color=STATUS_TEXT[st])
+        ws.freeze_panes = "B2"
+        ws.auto_filter.ref = ws.dimensions
+        for i, h in enumerate(headers, 1):
+            width = max([len(h)] + [len(str(ws.cell(row=r, column=i).value or ""))
+                                    for r in range(2, ws.max_row + 1)])
+            ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = min(width + 3, 40)
 
     # By Rep: sales, installed, pending, canceled — the at-a-glance tab.
     by = wb.create_sheet("By Rep")
@@ -757,6 +814,7 @@ def to_xlsx(recs: "list[dict]", path: Path, today: dt.date,
 
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
+    hide_text_number_flags(path)
     return path
 
 
@@ -836,6 +894,7 @@ def main(argv=None) -> int:
         dds = PAID.Paid()
     if pay_sections:
         PAID.place_all(recs, dds, today)
+        PAID.print_status_check(recs, today)
     if sample and (args.reps or 4) > 0:
         keep = PAID.sample_reps(recs, args.reps or 4)
         recs = [r for r in recs if str(r.get("Rep") or "").strip() in keep]
@@ -857,7 +916,8 @@ def main(argv=None) -> int:
     def _thread(client, channel):
         return ols.post_threads(client, channel, [(ols.WHOLE, path)], split_dir,
                                 stamp, title_text="Spectrum Order Log",
-                                emoji="📡", skip=NON_REP_TABS)
+                                emoji="📡", skip=NON_REP_TABS,
+                                finish=hide_text_number_flags)
 
     if sample:
         from automations.shared.slack_metrics_post import _client
@@ -872,8 +932,8 @@ def main(argv=None) -> int:
         ch = client.conversations_open(users=users)["channel"]["id"]
         text = (f"For your review before it goes out — {comment}, now grouped by "
                 f"WHEN each line gets paid (from today's call with SCI): 💰 to be "
-                f"paid on DD <date> · ⏳ waiting for usage · ✅ already paid · "
-                f"❌ canceled. Sunday is the usage cutoff, Monday left out for "
+                f"paid on DD <date> · ⏳ waiting for usage · 🕐 pending · "
+                f"✅ already paid · ❌ canceled. Sunday is the usage cutoff, Monday left out for "
                 f"now. Sample with a few reps only 👇"
                 if owner else
                 f"SAMPLE — {comment} ({len(recs)} lines). The post below is "

@@ -83,7 +83,8 @@ class Place(unittest.TestCase):
     def test_no_usage_pending_and_canceled(self):
         p = self.paid()
         self.assertEqual(P.place(rec(Usage="No Usage"), p, self.TODAY), ("waiting", None))
-        self.assertEqual(P.place(rec(Status="Pending"), p, self.TODAY), ("waiting", None))
+        self.assertEqual(P.place(rec(Status="Pending"), p, self.TODAY), ("pending", None))
+        self.assertEqual(P.place(rec(Status="Submitted"), p, self.TODAY), ("pending", None))
         self.assertEqual(P.place(rec(Status="Canceled"), p, self.TODAY), ("canceled", None))
         self.assertEqual(P.place(rec(Status="Disconnect"), p, self.TODAY), ("canceled", None))
         self.assertEqual(P.place(rec(Status="Pending Usage"), p, self.TODAY), ("waiting", None))

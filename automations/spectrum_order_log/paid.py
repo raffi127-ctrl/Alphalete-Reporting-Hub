@@ -131,9 +131,12 @@ class Paid:
 
 
 # ------------------------------------------------------------ sections
-PAID, PAY, WAITING, CANCELED = "paid", "pay", "waiting", "canceled"
-# Not active = not paid (Alexandra 12/21). 'Pending Usage' / 'Submitted' /
-# 'Pending' are waiting (12/21 dry run: SCI's statuses beyond Installed/Canceled).
+PAID, PAY, WAITING, PENDING, CANCELED = "paid", "pay", "waiting", "pending", "canceled"
+# Not active = not paid (Alexandra 12/21).
+# WAITING = only the customer's usage is missing, the rep can push it:
+# 'Pending Usage', or 'Installed' with no usage. PENDING = still on Spectrum's
+# side: 'Pending' / 'Submitted' (Eve 12/22: two sections, one under the other).
+USAGE_STATUSES = ("installed", "pending usage")
 GONE = ("canceled", "cancelled", "disconnect", "disconnected")
 
 
@@ -141,7 +144,8 @@ def place(rec: dict, paid: Paid, today: dt.date):
     """(kind, DD date or None) for one line:
       paid      -> it was in that DD
       pay       -> expected in that DD (has usage, active, not paid yet)
-      waiting   -> no usage yet (installed or still pending)
+      waiting   -> installed / 'Pending Usage': the customer has to use it
+      pending   -> 'Pending' / 'Submitted': still with Spectrum
       canceled  -> canceled and never paid
     """
     from automations.spectrum_order_log.run import _parse_date
@@ -152,6 +156,8 @@ def place(rec: dict, paid: Paid, today: dt.date):
     st = str(rec.get("Status") or "").strip().lower()
     if st in GONE:
         return CANCELED, None
+    if st not in USAGE_STATUSES:
+        return PENDING, None
     if st != "installed" or not has_usage(rec.get("Usage")):
         return WAITING, None
     sale = _parse_date(rec.get("Sale Date"))
@@ -184,9 +190,26 @@ def place_all(recs: list, paid: Paid, today: dt.date) -> dict:
     return counts
 
 
+def print_status_check(recs: list, today: dt.date) -> None:
+    """Counts per status: how many lines have a past / future / no install
+    date, and usage. SCI never defined 'Submitted' / 'Pending' / 'Pending
+    Usage'; this shows whether the section titles hold. Counts only."""
+    from automations.spectrum_order_log.run import _parse_date
+
+    c: dict = defaultdict(lambda: defaultdict(int))
+    for r in recs:
+        d = _parse_date(r.get("Install Date"))
+        t = c[str(r.get("Status") or "?")]
+        t["none" if not d else ("past" if d <= today else "future")] += 1
+        t["usage"] += has_usage(r.get("Usage"))
+    for st, t in sorted(c.items()):
+        print(f"  STATUS CHECK {st}: install date past={t['past']} future={t['future']} "
+              f"none={t['none']}; with usage={t['usage']}", flush=True)
+
+
 def sample_reps(recs: list, n: int = 4) -> list:
     """Up to n reps that between them show every kind of section (paid, to be
-    paid, waiting for usage, canceled) — Eve 12/21: a sample with 3-4 varied
+    paid, waiting for usage, pending, canceled) — Eve 12/21: a sample with 3-4 varied
     people, not all ~40. Greedy: the rep adding the most new kinds first,
     ties to the rep with more DD dates, then fewer lines (easier to read)."""
     per: dict = defaultdict(lambda: {"kinds": set(), "dds": set(), "n": 0})

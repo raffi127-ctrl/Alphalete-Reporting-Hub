@@ -184,7 +184,8 @@ def rep_files(letter_xlsx: Path, out_dir: Path,
 
 def post_threads(client, channel: str, parts: List[Tuple[str, Path]],
                  out_dir: Path, today_label: str, title_text: str = "Order Log",
-                 emoji: str = "📋", skip=NON_REP_TABS) -> List[dict]:
+                 emoji: str = "📋", skip=NON_REP_TABS,
+                 finish=None) -> List[dict]:
     """One parent post per letter. In its thread, per rep: a text reply with
     their NAME, then their one-tab file right under it. The thread's FIRST
     reply is an INDEX: every name links to that rep's name message, so the
@@ -194,6 +195,8 @@ def post_threads(client, channel: str, parts: List[Tuple[str, Path]],
     Why name messages and not file links: Slack hangs every linked FILE
     under the message as an attachment, unfurl flags or not, so a 24-name
     index turned into 24 files in a row. Message links don't do that.
+
+    finish(path), if given, runs on each rep's file before it is uploaded.
 
     Returns every message / file it created ({"ts"} or {"file"}) so a test
     post can be cleaned up afterwards; also written to out_dir/posted.json."""
@@ -255,6 +258,8 @@ def post_threads(client, channel: str, parts: List[Tuple[str, Path]],
                              path, path.name)
         links = []
         for rep, rpath in rep_files(path, out_dir / "reps" / label, skip):
+            if finish:
+                finish(rpath)
             name_ts = _with_file(ts, f"*{rep}*", rpath,
                                  f"{rep} - {title_text} {today_label}.xlsx")
             links.append((rep, _link(name_ts)))
