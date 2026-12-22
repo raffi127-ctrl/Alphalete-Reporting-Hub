@@ -19992,6 +19992,25 @@
    "verify": null,
    "timeout_minutes": 20
   },
+  "knocks_fill_days": {
+   "on_scheduler": false,
+   "_note": "HAND RUN (Eve 2026-12-22): re-reads finished days for ONE office from OwnerVille and adds the ones missing from Knocks Daily. Never touches a day already there. Dry run unless --apply. No Slack. First use: Nigel Marshall 12/07-12/21, read under AT&T while his reps were on NDS. rerun knocks_fill_days --office \"Name\" --from YYYY-MM-DD --to YYYY-MM-DD [--apply]",
+   "display_name": "Knocks Daily: fill an office's missing days",
+   "source_type": "ownerville",
+   "data_sources": [],
+   "command": [
+    "automations.icd_sales_board.knocks_fill_days"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 20
+  },
   "install_owner_knocks_hourly_agent": {
    "on_scheduler": false,
    "_off_scheduler_note": "Install/refresh com.alphalete.owner-knocks-hourly on LUCY 1 (owners' knocks board text, hourly :20). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",

@@ -603,6 +603,11 @@ CAMPAIGN_OVERRIDES: "dict[str, str]" = {
     # is ever wrong assert_campaign_grid says so loudly instead of shipping
     # another campaign's numbers under his name.
     "benjamin burden": "16",
+    # nigel marshall -> 1 (NDS). Probed 2026-12-22 on Lucy 4: 12/18 and 12/21
+    # have 14 and 17 reps under 1 and ZERO under 3; on 12/05 the office was
+    # split (11 under 1, 5 under 3), from 12/07 nobody is under 3. His boards
+    # had read "no data" since then while the reps kept selling (wireless).
+    "nigel marshall": "1",
 }
 
 

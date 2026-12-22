@@ -82,6 +82,12 @@ class CampaignForOffice(unittest.TestCase):
                          KP.CAMPAIGN_EXPECTED_SHAPE,
                          "a B2B shape check would refuse his NDS grid again")
 
+    def test_nigel_marshall_is_read_under_nds(self):
+        # 2026-12-22: zero reps under 3 since 12/07, 17 under 1 on 12/21.
+        self.assertEqual(KP.campaign_for_office("Nigel Marshall"), "1")
+        self.assertEqual(KP.campaign_for_office("Nigel Gilbert"),
+                         KP.KNOCKS_CAMPAIGN_ID)
+
     def test_everyone_else_still_gets_the_default(self):
         # The override map must not leak onto offices that never asked.
         for name in ("Rafael Hidalgo", "Chan Park", "Isaiah Jones"):
