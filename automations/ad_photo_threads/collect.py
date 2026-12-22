@@ -157,6 +157,9 @@ def source_channels() -> List[str]:
     return [ch] if isinstance(ch, str) else list(ch)
 
 
+# How many days early a thread titled with its own date may go up.
+THREAD_EARLY_DAYS = 5
+
 _EOD_TITLE = re.compile(r"^\W*eod\b", re.I)
 
 
@@ -185,10 +188,42 @@ def find_thread(cl, thread_re, day: dt.date) -> Optional[dict]:
     # "11/16" on 12/16) still counts by the day it was posted.
     dated = [m for m in today + prev if _title_day(m, day) == day]
     if dated:
-        return min(dated, key=lambda m: float(m["ts"]))
-    nxt = day + dt.timedelta(days=1)
-    hits = [m for m in today if _title_day(m, day) != nxt]
-    return min(hits, key=lambda m: float(m["ts"])) if hits else None
+        return _with_twins(min(dated, key=lambda m: float(m["ts"])), today)
+    ahead = {day + dt.timedelta(days=n) for n in range(1, THREAD_EARLY_DAYS + 1)}
+    hits = [m for m in today if _title_day(m, day) not in ahead]
+    if hits:
+        return _with_twins(min(hits, key=lambda m: float(m["ts"])), today)
+    # Jennifer 12/21 (Monday): its thread went up Friday 12/18 5 PM, so neither
+    # that day nor the evening before had it and her 10 people were read as 0.
+    # Further back only a title with exactly this day's date counts.
+    early_lo, _ = _day_bounds(day - dt.timedelta(days=THREAD_EARLY_DAYS))
+    early = []
+    for ch in source_channels():
+        resp = cl.conversations_history(channel=ch, oldest=str(early_lo),
+                                        latest=str(prev_lo), limit=200)
+        early += [dict(m, _channel=ch) for m in resp.get("messages", [])
+                  if thread_re.search(m.get("text", "") or "") and _title_day(m, day) == day]
+    return max(early, key=lambda m: float(m["ts"])) if early else None
+
+
+def _title_key(msg: dict) -> str:
+    """A thread title to compare: no emoji/markup/case, "21ST" = "21TH"."""
+    first = ((msg.get("text") or "").strip().splitlines() or [""])[0].lower()
+    first = re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", re.sub(r":[a-z_]+:", " ", first))
+    return re.sub(r"[^a-z0-9]+", "", first)
+
+
+def _with_twins(parent: dict, today: List[dict]) -> dict:
+    """Vincent 12/21: a second interviewer opened her own thread with the same
+    title at noon and her 5 people went out as "no photo". `_also` = the day's
+    other posts with that very title; day_replies reads them too. Never an EOD
+    title: Algemar's recap can carry the morning thread's words (12/15)."""
+    key = _title_key(parent)
+    if key and not _EOD_TITLE.search(parent.get("text") or ""):
+        parent["_also"] = [(m["ts"], m["_channel"]) for m in
+                           sorted(today, key=lambda m: float(m["ts"]))
+                           if m["ts"] != parent["ts"] and _title_key(m) == key]
+    return parent
 
 
 def _title_day(msg: dict, day: dt.date) -> Optional[dt.date]:
@@ -223,6 +258,14 @@ def _print_day_posts(cl, day: dt.date) -> None:
         for m in msgs[:12]:
             text = " ".join((m.get("text") or "").split())[:90]
             print(f"  !!   {m.get('reply_count', 0)} replies | {text}")
+
+
+def day_replies(cl, parent: dict) -> List[dict]:
+    """The replies of find_thread's post, and of its same-title twins."""
+    out = _replies(cl, parent["ts"], parent.get("_channel"))
+    for ts, ch in parent.get("_also") or []:
+        out = out + _replies(cl, ts, ch)
+    return out
 
 
 def _replies(cl, ts: str, channel: Optional[str] = None) -> List[dict]:
@@ -1204,7 +1247,7 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
                 _print_day_posts(cl, day)
             continue
 
-        msgs = _replies(cl, parent["ts"], parent.get("_channel"))
+        msgs = day_replies(cl, parent)
         by_name = [c for c in todays if not c.slot_ts]
         loose = first_name_matches(msgs, by_name, book)
         names_at: List[List[Candidate]] = []

@@ -64,7 +64,7 @@ def check_thread(cl, day: dt.date, todays: List["collect.Candidate"], book) -> D
     parent = collect.find_thread(cl, src["thread_re"], day)
     if not parent:
         return {"thread": False, "no_photo": [], "not_in_thread": [], "no_ad": []}
-    msgs = collect._replies(cl, parent["ts"], parent.get("_channel"))
+    msgs = collect.day_replies(cl, parent)
     loose = collect.first_name_matches(msgs, todays, book)
     seen: Dict[int, dict] = {}            # id(candidate) -> {"img": bool, "ad": bool}
     for i, msg in enumerate(msgs):

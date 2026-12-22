@@ -149,7 +149,7 @@ def _thread_counts(cl, day: dt.date) -> Dict[str, object]:
         parent = collect.find_thread(cl, src["thread_re"], day)
         if not parent:
             continue
-        msgs = collect._replies(cl, parent["ts"], parent.get("_channel"))
+        msgs = collect.day_replies(cl, parent)
         msgs = [m for m in msgs if m.get("ts") != parent["ts"]]
         out["found"] = True
         out["replies"] += len(msgs)
@@ -263,28 +263,45 @@ def paused_check(day: dt.date, cl, since: str) -> tuple:
     return PAUSED, f"since {int(since[5:7])}/{int(since[8:])}"
 
 
+def _timed_out(e: BaseException) -> bool:
+    return isinstance(e, TimeoutError) or "timed out" in str(e).lower()
+
+
 def audit_office(o: dict, day: dt.date, cl) -> Dict[str, object]:
+    """Salik 12/21: one slow answer ("The read operation timed out") went RED
+    while his day was fine. Read the office once more before saying so."""
+    try:
+        return _audit_office(o, day, cl)
+    except Exception as e:                    # noqa: BLE001 -- next office still runs
+        if _timed_out(e):
+            print(f"[{o['key']}] timed out -- reading it once more")
+            try:
+                return _audit_office(o, day, cl)
+            except Exception as again:        # noqa: BLE001
+                e = again
+        err = getattr(e, "response", None)
+        err = (err.get("error") if hasattr(err, "get") else None) or (str(e).splitlines() or [""])[0]
+        return {"key": o["key"], "owner": o["owner"], "channel": o["live_channel"],
+                "level": RED,
+                "why": f"audit couldn't read it: {type(e).__name__}: {str(err)[:120]}"}
+
+
+def _audit_office(o: dict, day: dt.date, cl) -> Dict[str, object]:
     config.use(o)
     cache: dict = {}
-    try:
-        if o["key"] in PAUSED_OFFICES:
-            level, why = paused_check(day, cl, PAUSED_OFFICES[o["key"]])
-            return {"key": o["key"], "owner": o["owner"], "channel": o["live_channel"],
-                    "level": level, "why": why}
-        today = read_day(day, cl, cache)
-        before = None
-        if today["people"] == 0 and not today["thread"]["found"]:
-            before = read_day(prev_post_day(day), cl, cache)
-        last = channel_last_update(cl, o["live_channel"])
-        level, why = judge(today, before, last)
-    except Exception as e:                    # noqa: BLE001 -- next office still runs
-        today = {}
-        err = getattr(e, "response", None)
-        err = (err.get("error") if hasattr(err, "get") else None) or str(e).splitlines()[0]
-        level, why = RED, f"audit couldn't read it: {type(e).__name__}: {str(err)[:120]}"
+    if o["key"] in PAUSED_OFFICES:
+        level, why = paused_check(day, cl, PAUSED_OFFICES[o["key"]])
+        return {"key": o["key"], "owner": o["owner"], "channel": o["live_channel"],
+                "level": level, "why": why}
+    today = read_day(day, cl, cache)
+    before = None
+    if today["people"] == 0 and not today["thread"]["found"]:
+        before = read_day(prev_post_day(day), cl, cache)
+    last = channel_last_update(cl, o["live_channel"])
+    level, why = judge(today, before, last)
     return {"key": o["key"], "owner": o["owner"], "channel": o["live_channel"],
-            "level": level, "why": why, **({k: today[k] for k in ("people", "with_photo")}
-                                            if today else {})}
+            "level": level, "why": why, "people": today["people"],
+            "with_photo": today["with_photo"]}
 
 
 def message(day: dt.date, rows: List[Dict[str, object]], again: bool = False) -> str:

@@ -1,6 +1,7 @@
 """python -m unittest automations.ad_photo_threads.test_channel_audit"""
 import datetime as dt
 import unittest
+from unittest import mock
 
 from automations.ad_photo_threads import channel_audit as ca
 from automations.ad_photo_threads import collect
@@ -280,6 +281,24 @@ class EveryDay(unittest.TestCase):
         for t in sent[:3]:
             self.assertIn("Fri 12/11", t)
         self.assertIn("Mon 12/14", sent[3])
+
+
+class SlowSlack(unittest.TestCase):
+    """Salik 12/21: one read timeout went RED though his day was fine."""
+    O = {"key": "salik", "owner": "Salik Hammad", "live_channel": "C1"}
+
+    def test_a_timeout_is_read_once_more(self):
+        good = {"key": "salik", "level": ca.OK, "why": "33/33 with photo"}
+        with mock.patch.object(ca, "_audit_office",
+                               side_effect=[TimeoutError("The read operation timed out"), good]):
+            self.assertEqual(ca.audit_office(self.O, None, None), good)
+
+    def test_twice_is_red_and_other_errors_are_not_retried(self):
+        for err, calls in ((TimeoutError("The read operation timed out"), 2), (ValueError("x"), 1)):
+            with mock.patch.object(ca, "_audit_office", side_effect=err) as m:
+                self.assertEqual(ca.audit_office(self.O, None, None)["level"],
+                                 ca.RED)
+                self.assertEqual(m.call_count, calls)
 
 
 if __name__ == "__main__":
