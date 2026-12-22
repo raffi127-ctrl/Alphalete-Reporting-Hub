@@ -10,6 +10,9 @@ READ-ONLY: downloads crosstabs, posts nothing, writes one diag tab.
     rerun att_order_log_find --number <digits> --from 2025-12-01 --to 2026-06-07
     rerun att_order_log_find --view d2d --number <order # or phone> --from 2026-12-01
 
+--view d2d-paid is the same log by ACTIVATION date with the pay columns
+(Pay Eligibility, DD date, Bonus Eligible $): has this sale paid yet?
+
 --view d2d searches the residential (D2D) order log instead: every owner's
 fiber / Internet Air / wireless sales, by SALE date, and prints every filled
 column of a matching row (owner, rep, install date, status, pay columns).
@@ -38,6 +41,13 @@ VIEWS = {
             "ATTTRACKER2_1-D2D/ORDERLOG/78466c86-905b-4553-9d55-5206170c7e56/"
             "SalesBoardOriginal?:iid=1&Start%20Date={start}&End%20Date={end}",
             "A.Order Log", None, "sp.Customer Phone"),
+    # Same log, but Start/End = ACTIVATION (install) date, and it carries the
+    # pay columns (Pay Eligibility, cl.DD Date, Bonus Eligible $): use it to
+    # see whether / when a sale paid.
+    "d2d-paid": ("https://us-east-1.online.tableau.com/#/site/sci/views/"
+                 "ATTTRACKER2_1-D2D/ORDERLOG/117748c0-9487-45e8-a5d4-c447093718d5/"
+                 "ALLREPS?:iid=1&Start%20Date={start}&End%20Date={end}",
+                 "A.Order Log", None, "sp.Customer Phone"),
 }
 
 
@@ -108,7 +118,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="att_order_log.find_number")
     ap.add_argument("--number", required=True)
     ap.add_argument("--view", choices=sorted(VIEWS), default="b2b",
-                    help="b2b (default) or d2d = the residential order log")
+                    help="b2b (default); d2d = residential order log by sale date; "
+                         "d2d-paid = same log by activation date, with pay columns")
     ap.add_argument("--from", dest="start", default=None, metavar="YYYY-MM-DD")
     ap.add_argument("--to", dest="end", default=None, metavar="YYYY-MM-DD")
     ap.add_argument("--from-file", default=None, help="search a saved export")

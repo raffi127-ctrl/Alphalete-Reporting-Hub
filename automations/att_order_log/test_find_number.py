@@ -48,6 +48,10 @@ def test_d2d_order_number_prints_every_filled_column():
                        "sp.Customer Phone": "555-010-0177", "Order Number": "99-000000000000001"}
 
 
+def test_paid_view_is_the_activation_date_log():
+    assert "117748c0" in F.VIEWS["d2d-paid"][0] and F.VIEWS["d2d-paid"][2] is None
+
+
 def test_b2b_view_still_default():
     assert F.VIEWS["b2b"][1] == "Order Log" and F.VIEWS["b2b"][2] == F.SHOW
 
