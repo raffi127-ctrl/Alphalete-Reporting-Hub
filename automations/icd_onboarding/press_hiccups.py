@@ -12,7 +12,7 @@ out only when the SAME person hiccups on the next pass too. A pass that reaches
 them cleanly forgets it. Refusals OwnerVille actually gave (box would not tick,
 save, re-open) still alert the first time -- those are real.
 
-"NO CONFIRM BOX" WAITS A PASS TOO (2026-12-22). Jey-La Linzy was posted as
+"NO CONFIRM BOX" WAITS A PASS TOO (2026-12-22). A new start was posted as
 "needs doing by hand" and minutes later OwnerVille showed Owner Submit
 COMPLETED, Approved, with a badge number. No box means nothing was pressed, so
 waiting risks nothing; if the box is really gone (2026-11-16) the next pass
