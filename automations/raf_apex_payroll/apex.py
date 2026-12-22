@@ -71,7 +71,7 @@ class Apex:
 
 
 @contextlib.contextmanager
-def session(write: bool = False, headless: bool = True, log=print) -> Iterator[Apex]:
+def session(write: bool = False, headless: bool = True, log=print, key: str = KEY) -> Iterator[Apex]:
     from patchright.sync_api import sync_playwright
     from automations.icd_alerts import apex_guard as G
     from automations.icd_alerts import apex_login as L
@@ -79,12 +79,12 @@ def session(write: bool = False, headless: bool = True, log=print) -> Iterator[A
     from automations.raf_admin_pay import pull as P
     from automations.raf_admin_pay.accounts import ALL_ACCOUNTS, load_login, use_account
 
-    acct = ALL_ACCOUNTS[KEY]
-    with use_account(KEY):
-        login = load_login(KEY)
+    acct = ALL_ACCOUNTS[key]
+    with use_account(key):
+        login = load_login(key)
         if not login:
             raise ApexError("no saved Apex login on this machine -- run "
-                            "`python -m automations.raf_admin_pay.setup payroll` on Maud's Mac")
+                            f"`python -m automations.raf_admin_pay.setup {key}` on Maud's Mac")
         AS.APEX_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
         with sync_playwright() as p:
             ctx = p.chromium.launch_persistent_context(

@@ -13090,6 +13090,27 @@
    "timeout_minutes": 20,
    "_note": "ADDED 2026-12-08 (Maud: 'send on slack to Raf and I every Saturday at 10:30am'). Refreshes the Daily Expenses tab, renders the newest week (Category | WE total | Mon..Sun) to a PNG and sends ONE group DM from Lucy to Raf + Maud with the week total, Unsorted count and a tab link. Real schedule = the raf-daily-expenses LaunchAgent's Saturday 10:30 interval (the sh sends instead of the plain run on Saturdays from 10:30; once-per-day marker). base_args empty = DRY-RUN; `lucy rerun raf_daily_expenses_slack --post` sends; add `--only <slack id>` to test to one person."
   },
+  "raf_apex_entry": {
+   "hand_run_only": true,
+   "on_scheduler": false,
+   "machine": "Lucy 4",
+   "display_name": "Raf Apex Entry - hand-typed admin / owner lines (never submits)",
+   "source_type": "apex",
+   "data_sources": [],
+   "command": [
+    "automations.raf_apex_entry.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 30,
+   "_note": "ADDED 2026-12-22 (Maud: Apex does not open from abroad, enter her admin / owner lines on Lucy). HAND-RUN ONLY. Reads a private request file on Drive, never the queue args. A plain rerun is a DRY RUN; '--write' saves. Same Apex lock as raf_apex_payroll: only 'save one line' can leave; Submit Payroll can't."
+  },
   "raf_apex_payroll": {
    "hand_run_only": true,
    "on_scheduler": false,
