@@ -94,6 +94,23 @@ class TheIcdList(unittest.TestCase):
         self.assertNotIn("Country Stats", labels)      # not a person at all
         self.assertEqual(labels, sorted(labels, key=str.lower))
 
+    def test_nds_only_offices_are_in_the_list(self):
+        # Drew runs an NDS office and is on no AT&T map; 12/21 he couldn't
+        # log his Level 1s because his name wasn't in the dropdown.
+        labels = [lbl for (lbl, _v) in I.icd_choices(force=True)]
+        self.assertIn("Drew Tepper", labels)              # "Drew Tepper - NDS"
+        self.assertIn("Khalil Mansour", labels)
+        self.assertFalse(any(l.lower().endswith("nds") for l in labels))
+        self.assertNotIn("Isaac Amissah", labels)         # NDS skip list
+
+    def test_a_roster_over_100_still_opens_the_form(self):
+        opts = [{"text": {"type": "plain_text", "text": f"Name {i:03d}"},
+                 "value": f"Name {i:03d}"} for i in range(150)]
+        field = M._icd_option_field(opts)
+        self.assertNotIn("options", field)
+        self.assertTrue(all(len(g["options"]) <= 100 for g in field["option_groups"]))
+        self.assertEqual(sum(len(g["options"]) for g in field["option_groups"]), 150)
+
     def test_rafs_icd_writes_the_owner_name_the_sheet_already_uses(self):
         picked = dict(I.icd_choices(force=True))
         self.assertEqual(picked["Raf Hidalgo"], C.OWNER)

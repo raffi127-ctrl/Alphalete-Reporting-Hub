@@ -140,6 +140,20 @@ def build_org_message(week_label, *, final_call: bool = False,
     ]
 
 
+def _icd_option_field(opts):
+    """Slack caps a static_select at 100 options — past that the whole modal
+    fails to open. Under the cap: a plain list. Over it: A-Z groups of <= 100
+    (option_groups), so a growing roster never breaks the form."""
+    if len(opts) <= 100:
+        return {"options": opts}
+    groups = [opts[i:i + 100] for i in range(0, len(opts), 100)]
+    return {"option_groups": [
+        {"label": {"type": "plain_text",
+                   "text": f"{g[0]['text']['text'][:1].upper()}–"
+                           f"{g[-1]['text']['text'][:1].upper()}"},
+         "options": g} for g in groups]}
+
+
 def manual_modal(week_label, *, channel: str = "", ts: str = "",
                  preview: bool = False):
     """The org card's form: rep name + trainer typed in, ICD + level picked.
@@ -179,7 +193,7 @@ def manual_modal(week_label, *, channel: str = "", ts: str = "",
              "label": {"type": "plain_text", "text": "Their ICD (office owner)"},
              "element": {"type": "static_select", "action_id": "v",
                          "placeholder": {"type": "plain_text", "text": "Pick the ICD…"},
-                         "options": icd_opts}},
+                         **_icd_option_field(icd_opts)}},
             {"type": "input", "block_id": C.FIELD_LEVEL,
              "label": {"type": "plain_text", "text": "Promoted to"},
              "element": {"type": "static_select", "action_id": "v",

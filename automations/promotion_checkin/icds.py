@@ -1,8 +1,11 @@
 """The ICD dropdown for the org card — every ICD office in our org.
 
-Source of truth is the recruiting report's office map
-(`automations/recruiting_report/office-mapping.json`), the same list that
-decides which ICD tabs the weekly Focus Report fills. `confirmed` +
+Source of truth is the recruiting report's office maps — the AT&T one
+(`automations/recruiting_report/office-mapping.json`) AND the NDS one
+(`office-mapping-nds-program.json`), the same lists that decide which ICD tabs
+the weekly Focus Reports fill. Both, because an NDS-only office (Drew Tepper)
+is on no AT&T map: with the AT&T map alone his office wasn't in the dropdown
+and he couldn't log his Level 1s (Drew, 2026-12-21). `confirmed` +
 `sales_only` are our live offices; `skip` is shut-down offices and the
 workbook's non-office tabs, so they never reach the dropdown. Reading the file
 (instead of a list typed here) means an office that joins or shuts down shows
@@ -26,10 +29,13 @@ from typing import List, Tuple
 
 from . import config as C
 
-_MAP = (Path(__file__).resolve().parents[1]
-        / "recruiting_report" / "office-mapping.json")
-# "(Vz)" / "(BOX)" / "(NDS)" on a tab name is the campaign, not part of a name.
-_TAG = re.compile(r"\s*\([^)]*\)\s*$")
+_MAPS_DIR = Path(__file__).resolve().parents[1] / "recruiting_report"
+_MAPS = [_MAPS_DIR / "office-mapping.json",              # AT&T Focus Report
+         _MAPS_DIR / "office-mapping-nds-program.json"]  # NDS Focus Report
+# "(Vz)" / "(BOX)" / "(NDS)" / " - NDS" on a tab name is the campaign, not part
+# of a name ("Drew Tepper - NDS" -> "Drew Tepper").
+_TAG = re.compile(r"\s*(\([^)]*\)|-\s*(NDS|B2B|BOX|Retail|JE|Frontier|Vz))\s*$",
+                  re.IGNORECASE)
 
 # Tab name -> the Owner string the recognition sheet already uses for them.
 _SHEET_OWNER = {"raf hidalgo": C.OWNER}
@@ -57,9 +63,14 @@ def icd_choices(force: bool = False) -> List[Tuple[str, str]]:
         _cache = [(n, n) for n in names]
         return _cache
 
-    data = json.loads(_MAP.read_text())
+    entries = []
+    for path in _MAPS:
+        if not path.exists():
+            continue
+        data = json.loads(path.read_text())
+        entries += list(data.get("confirmed") or []) + list(data.get("sales_only") or [])
     seen, out = set(), []
-    for entry in list(data.get("confirmed") or []) + list(data.get("sales_only") or []):
+    for entry in entries:
         label = _clean(entry.get("sheet_tab", ""))
         if not label:
             continue
