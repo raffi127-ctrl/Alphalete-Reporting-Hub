@@ -71,12 +71,27 @@ class WhatItHeals(unittest.TestCase):
         self.assertFalse(kick.called)
         self.assertEqual(got["did"], "nothing")
 
+    def test_a_box_that_runs_no_sweep_gets_no_keepalive(self):
+        """ensure() writes a real LaunchAgent, so it checks there is a sweep.
+
+        Without this, the repo's own tests installed one on Megan's Mac.
+        """
+        with mock.patch.object(K.platform, "system", return_value="Darwin"), \
+             mock.patch.object(K, "_python_for_agent") as python, \
+             mock.patch.object(K.Path, "is_file", return_value=False):
+            self.assertFalse(K.ensure(log=lambda *_a: None))
+        self.assertFalse(python.called)
+
     def test_windows_does_nothing_rather_than_raising(self):
+        # Both calls stay INSIDE the patch. ensure() writes a real plist and
+        # reloads a real agent, so a test that leaves the patch installs the
+        # keepalive on whatever Mac ran the suite -- which it did, on Megan's.
         with mock.patch.object(K.platform, "system", return_value="Windows"):
             got = K.check(log=lambda *_a: None, now=NOW)
+            installed = K.ensure(log=lambda *_a: None)
         self.assertEqual(got["did"], "nothing")
         self.assertIsNone(got["loaded"])
-        self.assertFalse(K.ensure(log=lambda *_a: None))
+        self.assertFalse(installed)
 
 
 class HowItIsWired(unittest.TestCase):
@@ -120,13 +135,74 @@ class HowItIsWired(unittest.TestCase):
         Read off the IMPORT lines, not the prose: the docstring explains
         the relay, and a word in a comment is not a dependency.
         """
-        imports = [l.strip() for l in inspect.getsource(K).splitlines()
-                   if l.strip().startswith(("import ", "from "))]
-        joined = " ".join(imports)
+        healing = (inspect.getsource(K.check)
+                   + inspect.getsource(K.ensure)
+                   + inspect.getsource(K._load)
+                   + inspect.getsource(K._kick)
+                   + inspect.getsource(K.agent_is_loaded)
+                   + inspect.getsource(K.touch_tick))
+        top = [l.strip() for l in inspect.getsource(K).splitlines()
+               if l.strip().startswith(("import ", "from "))
+               and not l.startswith(("    ", "\t"))]
+        joined = " ".join(top) + healing
         for forbidden in ("requests", "gspread", "playwright", "relay",
                           "webbrowser", "urllib", "selenium"):
-            self.assertNotIn(forbidden, joined, imports)
+            self.assertNotIn(forbidden, joined, top)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ItTellsUsWhyItIsDark(unittest.TestCase):
+    """The half that was missing: a dead sweep cannot report itself."""
+
+    def test_a_sweep_that_is_not_loaded_is_reported(self):
+        with mock.patch.object(K.platform, "system", return_value="Darwin"), \
+             mock.patch.object(K, "agent_is_loaded", return_value=False), \
+             mock.patch.object(K, "_load", return_value=True), \
+             mock.patch.object(K, "_tell_us") as told:
+            K.check(log=lambda *_a: None, now=NOW)
+        self.assertTrue(told.called)
+
+    def test_every_kick_is_reported_not_just_the_first(self):
+        """Twice means the sweep dies on startup, and a kick cannot fix it."""
+        with mock.patch.object(K.platform, "system", return_value="Darwin"), \
+             mock.patch.object(K, "agent_is_loaded", return_value=True), \
+             mock.patch.object(K, "_age_minutes", return_value=99.0), \
+             mock.patch.object(K, "_kick", return_value=True), \
+             mock.patch.object(K, "_tell_us") as told:
+            K.check(log=lambda *_a: None, now=NOW)
+            K.check(log=lambda *_a: None, now=NOW)
+        self.assertEqual(told.call_count, 2)
+
+    def test_a_healthy_box_is_never_reported(self):
+        with mock.patch.object(K.platform, "system", return_value="Darwin"), \
+             mock.patch.object(K, "agent_is_loaded", return_value=True), \
+             mock.patch.object(K, "_age_minutes", return_value=1.0), \
+             mock.patch.object(K, "_tell_us") as told:
+            K.check(log=lambda *_a: None, now=NOW)
+        self.assertFalse(told.called)
+
+    def test_the_sending_happens_in_a_detached_child(self):
+        """launchd will not run a second copy while one hangs, so a wedged
+        socket in this process would stop the healing itself."""
+        body = inspect.getsource(K._tell_us)
+        self.assertIn("start_new_session", body)
+        self.assertIn("--report", body)
+        # it never CALLS the sender -- only the child does. The docstring
+        # names report_fault to explain the channel; a call has a paren.
+        self.assertNotIn("report_fault(", body)
+
+    def test_the_child_uses_the_channel_that_already_exists(self):
+        body = inspect.getsource(K._send_report)
+        self.assertIn("report_fault", body)
+        self.assertIn("keepalive", body)
+
+    def test_the_line_carries_the_four_facts_and_no_secret(self):
+        line = K._facts({"loaded": False, "tick_age": 42.0, "did": "loaded"})
+        self.assertIn("not loaded", line)
+        self.assertIn("42 min ago", line)
+        self.assertIn("keepalive loaded", line)
+        for secret in ("ssn", "social", "password", "key"):
+            self.assertNotIn(secret, line.lower())
