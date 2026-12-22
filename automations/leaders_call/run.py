@@ -192,7 +192,10 @@ CAMPAIGNS: dict[str, Campaign] = {
         rep_hdr=("rep",),
         owner_hdr=("owner",),
         value_hdr=("product total", "grand total", "total"),
-        owners=["Khalil Mansour", "Maxamad Aden", "Isaiah Revelle"]
+        # Carlos Hidalgo added 2026-12-21: his NDS office was missing from the
+        # NDS slide (Carlos: "i dont think lucy knows im on nds" — Jacob Ortega
+        # did 34 and wasn't on it).
+        owners=["Khalil Mansour", "Maxamad Aden", "Isaiah Revelle", "Carlos Hidalgo"]
                + COLTEN_ORG,
         flag_if_empty=True,           # relative This Week — guards the week roll
     ),
