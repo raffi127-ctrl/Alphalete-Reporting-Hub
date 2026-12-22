@@ -467,7 +467,93 @@ def _load_raw(xlsx: Path, week: dt.date, *, write: bool, sheet_id: str, log=_log
     raw.update(f"J{start}:N{end}", jn_rows, value_input_option="USER_ENTERED")
     log(f"  WROTE RAW A{start}:H{end} and J{start}:N{end}")
     _stamp_transfers(sh, rules, wnum, log=log)
+    _add_line_phones(raw, headers, data, [r[5] for r in out_rows], start, log=log)
     return (start, end)
+
+
+def _add_line_phones(raw, headers, data, details, start, *, write=True, log=_log) -> int:
+    """Carlos 12/22: the line's phone in Description Detail (col F), after
+    whatever the deposit put there. `data` rows line up with RAW rows from
+    `start`. Never raises into payroll -- a miss just leaves col F as is."""
+    try:
+        from automations.vantura_payroll import line_phones as LP
+        i_pl = next((i for i, h in enumerate(headers)
+                     if str(h).strip().lower() == "cl.production lookup"), None)
+        if i_pl is None:
+            log("line phones: SKIPPED (no cl.Production Lookup column in the export)")
+            return 0
+        phones = LP.phones_for(data, i_pl, LP.pull_phone_map(log=log))
+        cells = [[LP.with_phone(d, ph)] for d, ph in zip(details, phones)]
+        n = sum(1 for ph in phones if ph)
+        log(f"line phones: {n} of {len(phones)} line(s) matched a number")
+        if n and write:
+            raw.update(range_name=f"F{start}:F{start + len(cells) - 1}", values=cells,
+                       value_input_option="RAW")
+            log(f"  WROTE RAW F{start}:F{start + len(cells) - 1} (phones)")
+        return n
+    except Exception as e:  # noqa: BLE001
+        log(f"line phones: SKIPPED ({type(e).__name__}: {str(e)[:200]})")
+        return 0
+
+
+def _backfill_line_phones(week: dt.date, xlsx: Path, *, write: bool, sheet_id: str,
+                          log=_log) -> int:
+    """`--line-phones`: add the phones to a week ALREADY in RAW, from that
+    week's DD file (the one the load used keeps the row order exactly)."""
+    from automations.recruiting_report.fill import open_by_key
+    from automations.vantura_payroll import line_phones as LP
+    headers, data = _read_export(xlsx, log=log)
+    cmap = _map_columns(headers, log=log)
+    if data:
+        first = [str(c).strip() for c in data[0]]
+        rep_val = first[cmap["B"]] if cmap["B"] < len(first) else ""
+        if not rep_val or any("total" in c.lower() for c in first):
+            data = data[1:]
+    i_pl = next((i for i, h in enumerate(headers)
+                 if str(h).strip().lower() == "cl.production lookup"), None)
+    if i_pl is None:
+        raise ValueError("export has no cl.Production Lookup column")
+    wnum = _week_num(week)
+    raw = open_by_key(sheet_id).worksheet("RAW")
+    colA = raw.get(f"A2:A{raw.row_count}", value_render_option="UNFORMATTED_VALUE")
+    wk = [i + 2 for i, r in enumerate(colA) if r and str(r[0]) == str(wnum)]
+    if not wk:
+        raise RuntimeError(f"week {wnum} not in RAW")
+    r1, r2 = min(wk), max(wk)
+
+    def money(v):
+        try:
+            return round(float(str(v).replace("$", "").replace(",", "").strip() or 0), 2)
+        except ValueError:
+            return 0.0
+
+    def key(cust, desc, prod, amt, camp):
+        return tuple(str(x).strip().lower() for x in (cust, desc, prod, camp)) + (money(amt),)
+
+    def c(r, col):
+        i = cmap.get(col)
+        return r[i] if i is not None and i < len(r) else ""
+
+    dd_keys = [key(c(r, "G"), c(r, "E"), c(r, "K"), c(r, "H"), c(r, "J")) for r in data]
+    phones = LP.phones_for(data, i_pl, LP.pull_phone_map(log=log))
+    got = raw.get(f"B{r1}:K{r2}")
+    got = [list(g) + [""] * (10 - len(g)) for g in got] + [[""] * 10] * (r2 - r1 + 1 - len(got))
+    raw_keys = [key(g[5], g[3], g[9], g[6], g[8]) for g in got]
+    assigned = LP.match_rows(dd_keys, phones, raw_keys)
+    cells = [[LP.with_phone(g[4], ph or "")] for g, ph in zip(got, assigned)]
+    changed = sum(1 for g, cell in zip(got, cells) if cell[0] != str(g[4]).strip())
+    unmatched = sum(1 for a in assigned if a is None)
+    log(f"line phones backfill: week {wnum} RAW {r1}-{r2}: {sum(1 for a in assigned if a)} "
+        f"with a number, {unmatched} row(s) not found in the file, {changed} cell(s) to change")
+    for g, cell in list(zip(got, cells))[:5]:
+        log(f"  {g[0]} | {g[3]} | {g[9]} | {g[5]} -> {cell[0]!r}")
+    if not write:
+        log("  (dry-run: nothing written)")
+        return changed
+    if changed:
+        raw.update(range_name=f"F{r1}:F{r2}", values=cells, value_input_option="RAW")
+        log(f"  WROTE RAW F{r1}:F{r2}")
+    return changed
 
 
 def _pull_raf_dd(week: dt.date, log=_log) -> Path:
@@ -2462,6 +2548,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="ONLY backfill RAW L:N (Commission Type/Category/Tier) "
                          "for an already-loaded week, then exit. Respects "
                          "--dry-run/--live; verifies row alignment first.")
+    ap.add_argument("--line-phones", action="store_true",
+                    help="ONLY add each line's phone number to RAW Description "
+                         "Detail for an already-loaded week (reuses that week's "
+                         "saved DD file), then exit. Respects --dry-run/--live.")
     ap.add_argument("--raf-test", action="store_true",
                     help="ONLY pull the Raf-owner DD slice and print what the "
                          "allowlist reps brought in. Never writes.")
@@ -3121,6 +3211,12 @@ def main(argv: list[str] | None = None) -> int:
     # (dry-run never writes). Reads always come from the resolved board.
     sheet_id = SANDBOX_SHEET_ID if sandbox else SHEET_ID
 
+    if args.line_phones:
+        saved = REPO_ROOT / "output" / "vantura_payroll" / f"ICD dd Detail {week.isoformat()}.xlsx"
+        xlsx = Path(args.file) if args.file else (saved if saved.exists() else _pull_icd_dd_detail(week))
+        _log(f"line phones from {xlsx}")
+        _backfill_line_phones(week, xlsx, write=write, sheet_id=sheet_id)
+        return 0
     try:
         xlsx = Path(args.file) if args.file else _pull_icd_dd_detail(week)
         if not args.file:
