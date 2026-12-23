@@ -64,6 +64,20 @@ class ResultsInbox(unittest.TestCase):
         self._run(imap)
         self.assertEqual(imap.fetched, [list(range(51, 81))])
 
+    def test_mail_saved_without_the_forwarder_is_read_again_once(self):
+        # icd_onboarding.bg_status saved this inbox before "xff"/"to" existed.
+        first = self._run(FakeIMAP([1, 2, 3]))
+        msgs = ES._load_cache("7", CA.RESULTS_INBOX)
+        for f in msgs.values():
+            f.pop("xff"), f.pop("to")
+        ES._save_cache("7", msgs, CA.RESULTS_INBOX)
+        imap = FakeIMAP([1, 2, 3])
+        self.assertEqual(self._run(imap), first)
+        self.assertEqual(imap.fetched, [[1, 2, 3]])
+        again = FakeIMAP([1, 2, 3])
+        self._run(again)
+        self.assertEqual(again.fetched, [])
+
     def test_does_not_share_rafs_cache_file(self):
         self.assertNotEqual(ES._cache_path(), ES._cache_path(CA.RESULTS_INBOX))
 

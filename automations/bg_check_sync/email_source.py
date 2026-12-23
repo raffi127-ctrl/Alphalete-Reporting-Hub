@@ -257,9 +257,14 @@ def _fetch_batch(M, uids: List[bytes], connect=None):
         return M, got
 
 
-def read_fields(since_days: int, *, account: str = "", connect=None):
+def read_fields(since_days: int, *, account: str = "", connect=None, need=()):
     """Every fadv email in the window, each downloaded ONCE and then answered
     from disk. Returns (uids oldest first, {uid str: fields}, how many were new).
+
+    `need`: fields the caller cannot do without. A message saved before a field
+    existed is downloaded again, once -- icd_onboarding.bg_status shares the
+    results inbox's cache file, and its older entries have no "xff", so on
+    2026-12-23 every one of Cody's results read as "from no known office".
 
     `account` + `connect` point it at another inbox (its own cache file). What
     has been read is saved after EVERY batch, so a run that is cut short leaves
@@ -292,7 +297,8 @@ def read_fields(since_days: int, *, account: str = "", connect=None):
                 _save_cache(uidvalidity, {u: f for u, f in cache.items()
                                           if _recent(f)}, account)
 
-        missing = [u for u in uids if u.decode() not in cache]
+        missing = [u for u in uids if u.decode() not in cache
+                   or any(k not in cache[u.decode()] for k in need)]
         for i in range(0, len(missing), FETCH_BATCH):
             M, got = _fetch_batch(M, missing[i:i + FETCH_BATCH], connect)
             for uid, raw in got.items():

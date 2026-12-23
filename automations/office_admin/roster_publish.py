@@ -100,7 +100,7 @@ def results_inbox_events(days: int = DAYS, log=print) -> Dict[str, list]:
         return {}
     pw = CA.RESULTS_APP_PW.read_text(encoding="utf-8-sig").strip().replace(" ", "")
     uids, msgs, n_new = ES.read_fields(
-        days, account=CA.RESULTS_INBOX,
+        days, account=CA.RESULTS_INBOX, need=("xff", "to"),
         connect=lambda: ES._connect(CA.RESULTS_INBOX, pw))
     out: Dict[str, list] = {}
     unread = strangers = 0
