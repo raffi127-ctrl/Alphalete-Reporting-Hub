@@ -929,6 +929,10 @@ RECIPIENTS: dict = {
         # NDS, primera venta 9/14). Va aca Y en el grupo vivo "Colten's
         # Captainship" — seed_groups rehace el grupo desde esta lista.
         "samuelacay0628@gmail.com",
+        # IN 2026-12-23 (Colten, por mail; Maud se lo paso a Eve): Alysa Hope
+        # recibe el reporte de la capitania de Colten. Va aca Y en el grupo vivo
+        # "Colten's Captainship" — seed_groups rehace el grupo desde esta lista.
+        "alysahope04@gmail.com",
     ],
     "jairo": [
         "coltenwrightsc@gmail.com", "drewtepp2735@gmail.com",
