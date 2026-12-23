@@ -218,6 +218,8 @@ _HUB_CARD = {
     "jamis_metrics": "b2b-metrics",
     "luke_metrics": "b2b-metrics",         # 2026-10-06, Luke Baldwin, same card
     "valeria_metrics": "b2b-metrics",      # 2026-10-08, Valeria Tristan, same card
+    "darius_metrics": "b2b-metrics",       # 2026-12-23, Darius Sessions, same card
+    "darius_knocks": "b2b-metrics",        # his knock boards (Raf's ownerville login)
     # Weekly Promotion Check-In posts BOTH its passes (Mon 6pm + 7:15pm final)
     # under report_id "promo_checkin", and that card counts them via daily_runs:2
     # (the 2-phase pill). The Mon/Final install-agent plists got scanned into their

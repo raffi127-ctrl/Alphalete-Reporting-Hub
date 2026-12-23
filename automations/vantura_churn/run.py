@@ -59,6 +59,9 @@ LUKE_SHEET_ID = "12duBXmNj-afp25DVt0nUZpE-XUCmEC0ty_Fp6-IxNkc"
 # Valeria Tristan (Altura Marketing) -- onboarded 2026-10-08, "Lucy Metrics
 # (Altura Marketing)" copied from the Master Metrics Templates ('Lucy Churn').
 VALERIA_SHEET_ID = "1KYRIovo_Ava5-7MomkdoW7XK-0yHSCjlwtBSGXTfOtc"
+# Darius Sessions (First Jump Management) -- onboarded 2026-12-23, "Darius
+# Sessions - Lucy Metrics" copied from the Master Metrics Templates.
+DARIUS_SHEET_ID = "1ZbRXI300k3XLdt3qXqfjl3Rhbe3FW9Y0NPO7a6sAz3U"
 
 OWNER_CFG = [
     # (key, owner-name prefix in the crosstab, sheet id, churn tab, has-activations)
@@ -69,6 +72,7 @@ OWNER_CFG = [
     ("eveliz", "EVELIZ WRIGHT", EVELIZ_SHEET_ID, "Lucy Churn", False),
     ("luke", "LUKE BALDWIN", LUKE_SHEET_ID, "Lucy Churn", False),
     ("valeria", "VALERIA TRISTAN", VALERIA_SHEET_ID, "Lucy Churn", False),
+    ("darius", "DARIUS SESSIONS", DARIUS_SHEET_ID, "Lucy Churn", False),
 ]
 
 # Offices NOT yet in the default `--owner both` daily run. They are fully
@@ -118,7 +122,9 @@ OWNER_CFG = [
 # `--owner valeria --dry-run` closed exit 0, computed 3/145 = 2.1% against the
 # dashboard's base=145 rate=2.1%, and RATES came in for 13 reps (0-30
 # 123/207, 31-60 94/134) with no warning.
-STAGED: set = set()
+# darius (2026-12-23): staged on arrival. Promote after `--owner darius
+# --dry-run` reconciles on Lucy 2.
+STAGED: set = {"darius"}
 
 
 # Offices whose activation rates are NOT pulled (their churn tabs still are).
@@ -243,6 +249,13 @@ def _activation_cfg():
                     "ATTTRACKER-B2B/ACTIVATIONRATES/"
                     "df549f1a-d2d8-4ed5-a719-ce5b628e2bbd/Valexp?:iid=1",
                     "Valexp", "VALERIA TRISTAN"),
+        # DARIUS (2026-12-23) -- the same all-teams view Jamis rides.
+        # UNVERIFIED until `--dump-rep-grid darius` on Lucy 2 shows his rows.
+        "darius": ("https://us-east-1.online.tableau.com/#/site/sci/views/"
+                   "ATTTRACKER-B2B/ACTIVATIONRATES/"
+                   "5e6ceb67-1211-4814-97dd-4b35af67ad5f/"
+                   "ALLTEAMSEXPANDEDB2B?:iid=1",
+                   "ALL TEAMS EXPANDED B2B", "DARIUS SESSIONS"),
     }
 
 

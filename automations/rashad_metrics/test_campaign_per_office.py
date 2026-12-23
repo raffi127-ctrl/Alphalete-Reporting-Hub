@@ -64,7 +64,7 @@ class CampaignForOffice(unittest.TestCase):
         # office's whole board. Calvin is the first observed exception —
         # invD2DClientId=40 (RES-ENERGYWELL), read off his live URL on
         # 2026-08-29 — so the rule is now "only observed entries", not "none".
-        self.assertEqual(set(KP.CAMPAIGN_OVERRIDES.values()), {"40", "1", "16"},
+        self.assertEqual(set(KP.CAMPAIGN_OVERRIDES.values()), {"40", "1", "16", "2"},
                          "every override must be an observed campaign id")
         # The CANONICAL name only. "Calvin Rivera" is the alias sheet's job —
         # every caller resolves it before this map is consulted — and listing

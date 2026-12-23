@@ -21808,6 +21808,84 @@
    "timeout_minutes": 25,
    "machine": "Lucy 2"
   },
+  "darius_metrics": {
+   "order": 7.93,
+   "machine": "Lucy 2",
+   "on_scheduler": false,
+   "display_name": "Darius's B2B Metrics (channel pending)",
+   "source_type": "tableau",
+   "data_sources": [
+    "tableau:order_log"
+   ],
+   "command": [
+    "automations.b2b_metrics.runner"
+   ],
+   "base_args": [
+    "--office",
+    "darius",
+    "--post"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "priority": "P1",
+   "freshness_target": null,
+   "depends_on": [
+    "vantura_churn"
+   ],
+   "timeout_minutes": 60,
+   "verify": {
+    "type": "manifest",
+    "report_id": "darius_metrics"
+   },
+   "_onboarded": true,
+   "_note": "B2B metrics for darius (Darius Sessions, First Jump Management, ownerville 22813, on Jamis's captainship). Wired by hand 2026-12-23, modelled on jamis_metrics. on_scheduler false until his Slack channel is known and a dry run on Lucy 2 shows data."
+  },
+  "darius_knocks": {
+   "order": 30.2,
+   "machine": "Lucy 5",
+   "on_scheduler": false,
+   "display_name": "Darius's Daily + Weekly Knocks (channel pending)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.b2b_metrics.knocks_thread"
+   ],
+   "base_args": [
+    "--office",
+    "darius",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "priority": "P1",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 30,
+   "verify": {
+    "type": "manifest",
+    "report_id": "darius_knocks"
+   },
+   "_onboarded": true,
+   "_note": "Yesterday + week-so-far knock boards for darius, in their own thread like Jamis's. Needs a Lucy signed in to ownerville as RAF (he approved Office Access for that login 2026-12-14); never Lucy 2 (Carlos). on_scheduler false until his Slack channel is known. Switch off when he gets a Lucy ECO computer."
+  },
   "valeria_metrics": {
    "order": 7.92,
    "machine": "Lucy 2",

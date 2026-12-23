@@ -642,7 +642,8 @@ _merge_onboarded()
 # atef (2026-10-27): the office sells NDS now (#domin8-nds-sales); his daily
 # thread is the NDS office-metrics one (atef_metrics on Lucy 4). The B2B
 # thread ends here. `--office atef` still works by hand for a backfill.
-HELD_FROM_ALL: set = {"luke", "carlos", "atef"}
+# darius (2026-12-23): no Slack channel yet, see his row in onboarded_offices.json.
+HELD_FROM_ALL: set = {"luke", "carlos", "atef", "darius"}
 
 ORDER = [k for k in OFFICES if k not in HELD_FROM_ALL]
 

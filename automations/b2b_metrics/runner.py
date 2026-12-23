@@ -700,7 +700,8 @@ def contents_text(o: B2BOffice) -> str:
 # Offices that get the Revenue Board WITHOUT the rest of Carlos's rep_boards
 # set (Jamis 2026-10-06, via Carlos: "jamis said he asked for the revenue
 # board"). It's first in ITEMS, so it opens their thread like Carlos's.
-REVENUE_BOARD_OFFICES = {"jamis"}
+# Darius 2026-12-23: Jamis asked for his thread to be the "same as me".
+REVENUE_BOARD_OFFICES = {"jamis", "darius"}
 
 # Offices that asked for the Fiber CRU Activation Rate section (activation
 # board filtered to NEW INTERNET + CRU). Eveliz 2026-10-06.

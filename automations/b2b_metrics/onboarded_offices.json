@@ -341,5 +341,67 @@
     "campaign": "b2b_box",
     "channel_plans": [],
     "notes": "wired by hand 2026-10-09 (Megan: wire up Ryan McSpadden's metrics and trackers). BOX-ONLY office (Service Cloud; Lucy ECO key ryan, #highline-b2b-box-sales), so no B2B AT&T metrics thread: his metrics are the per-office BOX Order Log thread (box_order_log.per_office on Lucy 1, 7:00/8:30) with order log + accepted + tier bonus + pending. owner_office is the exact Tableau 'Owner & Office' string from the ALLEXPORDERLOG probe on Lucy 1, 2026-10-09 06:58. Sheet = 'Metrics - Ryan McSpadden' (Lucy Box Order Log tab from the master template). Trackers: b2b_box only. | 2026-10-10: tier board back in: owner value IS 'Ryan McSpadden'; the blank captures were the sticky Rep Name filter on Lucy 1's Tableau login, now reset by Rep%20Name= in tier_bonus.view_url."
+  },
+  {
+    "key": "darius",
+    "report_id": "darius_metrics",
+    "label": "Darius's B2B Office",
+    "owner": "Darius Sessions",
+    "channel_id": "U04G5HJBGFN",
+    "channel_name": "held for his sales channel",
+    "sheet_id": "1ZbRXI300k3XLdt3qXqfjl3Rhbe3FW9Y0NPO7a6sAz3U",
+    "knocks_office": "Darius Sessions",
+    "ov_account": "22813",
+    "owner_office": "DARIUS SESSIONS [first jump management, inc.]",
+    "business_name": "First Jump Management, Inc.",
+    "website": "",
+    "header_label": "",
+    "thresholds": {
+      "green": 85,
+      "yellow": 75
+    },
+    "enrolled_reports": [
+      "b2b_sales",
+      "b2b_activation",
+      "b2b_churn_wireless",
+      "b2b_churn_int",
+      "b2b_churn_air",
+      "b2b_customer_churn",
+      "b2b_order_log_att"
+    ],
+    "report_order": {
+      "b2b_sales": 1,
+      "b2b_activation": 2,
+      "b2b_churn_wireless": 3,
+      "b2b_churn_int": 4,
+      "b2b_churn_air": 5,
+      "b2b_customer_churn": 6,
+      "b2b_order_log_att": 7
+    },
+    "per_office_views": {
+      "b2b_churn_wireless": "https://us-east-1.online.tableau.com/#/site/sci/views/ATTTRACKER-B2B/CHURNRATES/16d47259-17b6-4ad0-8fd7-2de5081945b0/ALLTEAMWireless?Product%20Type%20(Broken%20Out)=AIR/AWB,WIRELESS,NEW%20INTERNET",
+      "b2b_churn_int": "https://us-east-1.online.tableau.com/#/site/sci/views/ATTTRACKER-B2B/CHURNRATES/16d47259-17b6-4ad0-8fd7-2de5081945b0/ALLTEAMWireless?Product%20Type%20(Broken%20Out)=NEW%20INTERNET",
+      "b2b_churn_air": "https://us-east-1.online.tableau.com/#/site/sci/views/ATTTRACKER-B2B/CHURNRATES/16d47259-17b6-4ad0-8fd7-2de5081945b0/ALLTEAMWireless?Product%20Type%20(Broken%20Out)=AIR%2FAWB"
+    },
+    "machine": "Lucy 2",
+    "campaign": "b2b_att",
+    "notes": "wired by hand 2026-12-23 (Jamis asked for 'same as me'; Megan: morning metrics + knock reports only, he is not on Lucy ECO yet). Channel is HELD on Megan's id until his sales channel is known. knocks_off because Lucy 2 (Carlos's ownerville) has no Office Access to him; his knock boards are darius_knocks (b2b_metrics.knocks_thread) on Raf's login, which he approved 2026-12-14. No trackers.",
+    "channel_plans": [
+      {
+        "channel_id": "U04G5HJBGFN",
+        "channel_name": "held for his sales channel",
+        "report_keys": [
+          "b2b_sales",
+          "b2b_activation",
+          "b2b_churn_wireless",
+          "b2b_churn_int",
+          "b2b_churn_air",
+          "b2b_customer_churn",
+          "b2b_order_log_att"
+        ],
+        "header_label": ""
+      }
+    ],
+    "knocks_off": true
   }
 ]

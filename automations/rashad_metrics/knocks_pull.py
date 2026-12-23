@@ -608,6 +608,9 @@ CAMPAIGN_OVERRIDES: "dict[str, str]" = {
     # split (11 under 1, 5 under 3), from 12/07 nobody is under 3. His boards
     # had read "no data" since then while the reps kept selling (wireless).
     "nigel marshall": "1",
+    # darius sessions -> 2 (B2B AT&T SBS). Probed 2026-12-14: 8 reps on the B2B
+    # grid under campaign 2 (commit 553147cf).
+    "darius sessions": "2",
 }
 
 
