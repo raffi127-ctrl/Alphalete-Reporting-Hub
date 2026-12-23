@@ -340,6 +340,8 @@ READONLY_ACTIONS = {"push_appstream_fleet",
                     # a laptop on older code queues `lucy restart "Lucy 4"` as a
                     # plain `restart` row to Lucy 1, and it must still work.
                     "peer_rescue", "restart",
+                    # Same reason: the Lucy it fixes has no queue until it runs.
+                    "google_login",
                     # NOT read-only, on purpose in this lane (2026-11-11): it
                     # frees the ownerville lock from a HUNG automation job, and
                     # the main lane is exactly what sits behind that job. Bounded
@@ -467,6 +469,7 @@ _LANE_TAG_RE = r"·\s*(main|read|text)\s+lane"
 # secret actions ask the queuer to redact by hand; these don't rely on memory.
 SECRET_ACTIONS = {"set_appstream_alt_creds", "set_appstream_creds",
                   "set_cloudflare_token",
+                  "google_login",       # locked, but blank it all the same
                   "set_posted_state",   # a 30KB blob -- blank the cell on finish
                   "set_ownerville_creds",
                   "set_appstream_account",
@@ -3254,6 +3257,15 @@ def _action_peer_rescue(args: str) -> tuple[bool, str]:
     if not target:
         return False, 'usage: peer_rescue "Lucy 4" [kick|reboot|status|disk|messages30|oldpictures]'
     return PR.rescue(target, verb)
+
+
+def _action_google_login(args: str) -> tuple[bool, str]:
+    """`google_login pubkey | check "Lucy N" | send "Lucy N" <locked bundle>`:
+    from THIS Lucy, replace the DEAD Google logins on one that lost Sheets and
+    so can't read its own queue (2026-12-23). See google_login.py. In
+    SECRET_ACTIONS, so the Args cell blanks on finish."""
+    from automations.day_orchestrator import google_login as GL
+    return GL.action(args)
 
 
 def _action_peer_keys_sync(args: str) -> tuple[bool, str]:
@@ -10342,6 +10354,7 @@ ACTIONS = {
     "peer_rescue": _action_peer_rescue,
     "restart": _action_peer_rescue,
     "peer_keys_sync": _action_peer_keys_sync,
+    "google_login": _action_google_login,
     "set_autorun_cap": _action_set_autorun_cap,
     "messages_diag": _action_messages_diag,
     "restart_messages": _action_restart_messages,

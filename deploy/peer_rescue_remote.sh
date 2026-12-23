@@ -38,6 +38,11 @@
 # restarted it at 09:42 -- its whole 4am batch missed. It was on the office
 # network the whole time with :22 open, but no other Lucy had a key it would
 # accept, and the laptop was off-site. See automations/day_orchestrator/peer_rescue.py.
+#
+#   google-login        replace this Lucy's DEAD Google logins with working ones
+#           sent on stdin (Megan, 2026-12-23: the shared account was cut and
+#           five Lucys lost the queue itself). Never replaces a working one.
+#   google-login-check  read-only: which of them work. Never shows a login.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 verb="$(printf '%s' "${SSH_ORIGINAL_COMMAND:-status}" | awk '{print $1}')"
@@ -160,8 +165,18 @@ case "$verb" in
         echo "messages folder: $(du -sh "$HOME/Library/Messages" 2>/dev/null | cut -f1)"
         echo "OLDPICTURES-DONE"
         ;;
+    google-login)
+        # google_login.py writes only its four named files, only where the one
+        # here is dead, and never prints one.
+        .venv/bin/python -m automations.day_orchestrator.google_login --install-stdin 2>/dev/null \
+            || echo "GOOGLE-LOGIN-FAILED"
+        ;;
+    google-login-check)
+        .venv/bin/python -m automations.day_orchestrator.google_login --check 2>/dev/null \
+            || echo "GOOGLE-LOGIN-FAILED"
+        ;;
     *)
-        echo "refused: a peer key may only run status, kick, reboot, disk, messages30 or oldpictures (asked for: ${verb:-nothing})"
+        echo "refused: a peer key may only run status, kick, reboot, disk, messages30, oldpictures, google-login or google-login-check (asked for: ${verb:-nothing})"
         exit 2
         ;;
 esac

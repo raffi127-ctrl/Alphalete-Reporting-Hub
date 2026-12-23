@@ -18,7 +18,8 @@ HOW. Every Lucy has its own peer key (~/.ssh/lucy_peer), publishes the PUBLIC
 half to the control workbook's 'Peer Keys' tab, and trusts every other Lucy's
 public key -- but only to run deploy/peer_rescue_remote.sh, pinned with
 `command=` + `restrict` + an office-network `from=`. A stolen peer key can check,
-kick the queue, or reboot; it cannot open a shell, read a file or forward a port.
+kick the queue, reboot, or (2026-12-23) replace a DEAD Google login with a working
+one (google_login.py); it cannot open a shell, read a file or forward a port.
 
 No machine DEPENDS on another (feedback_machines_never_depend_on_each_other):
 this is a rescue path only, symmetric, and any one healthy Lucy can do it.
@@ -199,14 +200,15 @@ def pick_rescuer(target: str, last_seen: Dict[str, Optional[dt.datetime]],
 
 # --- running it ---------------------------------------------------------------
 def _ssh(user: str, host: str, remote: str, *, peer_key: bool,
-         timeout: int = 90) -> Tuple[int, str]:
+         timeout: int = 90, stdin: Optional[str] = None) -> Tuple[int, str]:
     cmd = ["ssh", "-4", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
            "-o", "StrictHostKeyChecking=accept-new"]
     if peer_key:
         cmd += ["-o", "IdentitiesOnly=yes", "-i", str(KEY)]
     cmd += ["%s@%s" % (user, host), remote]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        feed = {"input": stdin} if stdin is not None else {}
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **feed)
     except subprocess.TimeoutExpired:
         return 124, "ssh timed out after %ss" % timeout
     except Exception as e:  # noqa: BLE001
@@ -254,6 +256,24 @@ def rescue(target: str, verb: str = "kick") -> Tuple[bool, str]:
     return False, ("could not reach %s from %s.\n  %s\nIf it says Permission "
                    "denied: run `lucy peer_keys_sync` (every Lucy) and retry."
                    % (target, me or socket.gethostname(), "\n  ".join(tried)))
+
+
+def google_login(target: str, verb: str, bundle: str = "") -> Tuple[bool, str]:
+    """Check, or replace the dead ones of, `target`'s Google logins. Peer key
+    only, and the bundle travels on stdin, never on a command line."""
+    from automations.day_orchestrator import google_login as GL
+    if verb not in (GL.INSTALL_VERB, GL.CHECK_VERB):
+        return False, "not a google login verb"
+    user, hosts = SSH_USER.get(target), hosts_for(target)
+    if not user or not hosts:
+        return False, "don't know how to reach %s (no user/host on file)" % target
+    tried = []
+    for host in hosts:
+        rc, out = _ssh(user, host, verb, peer_key=True, timeout=180, stdin=bundle)
+        if GL.DONE in out or GL.FAILED in out or "refused:" in out:
+            return GL.DONE in out, "%s:\n%s" % (target, out[-900:])
+        tried.append("%s: %s" % (host, _why(rc, out)))
+    return False, "could not reach %s.\n  %s" % (target, "\n  ".join(tried))
 
 
 def _why(rc: int, out: str) -> str:
