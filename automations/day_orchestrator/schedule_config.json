@@ -14316,7 +14316,7 @@
   },
   "cody_metrics": {
    "order": 30.1,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Cody's Daily Metrics (#aeon-sales)",
    "source_type": "tableau",
@@ -17097,7 +17097,7 @@
   },
   "haytham_metrics": {
    "order": 30.07,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Haytham's Daily Metrics (horizon-edge-sales)",
    "source_type": "tableau",
@@ -21889,7 +21889,7 @@
   },
   "hasani_metrics": {
    "order": 30.02,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Hasani's Daily Metrics (office-sales-covenant)",
    "source_type": "tableau",
@@ -21928,7 +21928,7 @@
   },
   "steve_metrics": {
    "order": 30.03,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Steve's Daily Metrics (luxe-chat)",
    "source_type": "tableau",

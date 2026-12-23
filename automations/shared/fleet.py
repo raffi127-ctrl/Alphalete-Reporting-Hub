@@ -220,7 +220,7 @@ MACHINES: Tuple[Machine, ...] = (
         # can_text 2026-12-22: probe run on this box, line AND picture arrived in
         # Admin Staff (Megan's screenshot).
         holds_appstream=False, runs_appstream=False, can_text=True,
-        morning_clock_since=None, office_onboarding_choice=False,
+        morning_clock_since="2026-12-24", office_onboarding_choice=False,
         google_account="alphaletereporting@gmail.com", online_since="2026-12-22",
         note="set up 2026-12-22; Mac user `lucyreporting`. "
              "Capabilities flip at go-live, one at a time.",
@@ -231,7 +231,7 @@ MACHINES: Tuple[Machine, ...] = (
         hostnames=("ALPHALETESs-Mac-mini.local",),
         # can_text 2026-12-22: same proof as Lucy 5 (Megan's screenshot).
         holds_appstream=False, runs_appstream=False, can_text=True,
-        morning_clock_since=None, office_onboarding_choice=False,
+        morning_clock_since="2026-12-24", office_onboarding_choice=False,
         google_account="alphaletereporting@gmail.com", online_since="2026-12-22",
         note="set up 2026-12-22; Mac user `Lucy6` (capital L). NEVER erase: "
              "Activation Locked. 256 GB drive: watch free space.",
