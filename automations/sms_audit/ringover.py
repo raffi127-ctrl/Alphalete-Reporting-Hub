@@ -62,22 +62,37 @@ class RingoverError(RuntimeError):
     pass
 
 
-def api_key():
-    """The key, from the environment or the 600-mode file."""
+def key_path(slot=None):
+    """Where a key lives. No slot = this machine's own team's key; a slot
+    (e.g. "11280") is a second account's key kept beside it, so putting
+    another office's key on a machine never replaces the first one
+    (Carlos 2026-12-23: Raf's team's calls audited from Carlos's Mac)."""
+    if not slot:
+        return CREDS_PATH
+    safe = re.sub(r"[^A-Za-z0-9_-]", "", str(slot))
+    if not safe:
+        raise RingoverError("slot {!r} has no usable characters".format(slot))
+    return CREDS_PATH.with_name("ringover-key-{}.json".format(safe))
+
+
+def api_key(slot=None):
+    """The key, from the environment or the 600-mode file. A slot always
+    reads its own file -- the environment key is the default team's."""
     env = os.environ.get("RINGOVER_API_KEY")
-    if env:
+    if env and not slot:
         return env.strip()
-    if not CREDS_PATH.exists():
+    path = key_path(slot)
+    if not path.exists():
         raise RingoverError(
             "no Ringover API key at {}. Make one at Dashboard > Developer > "
             "API key with the call and recording rights, then put it on this "
-            "machine with `python -m automations.sms_audit.set_ringover_key` "
+            "machine with `python -m automations.sms_audit.set_ringover_key{}` "
             "(hidden prompt -- it never reaches shell history or a log)."
-            .format(CREDS_PATH))
-    data = json.loads(CREDS_PATH.read_text(encoding="utf-8"))
+            .format(path, " --slot " + str(slot) if slot else ""))
+    data = json.loads(path.read_text(encoding="utf-8"))
     key = (data.get("api_key") or "").strip()
     if not key:
-        raise RingoverError("{} has no 'api_key' in it".format(CREDS_PATH))
+        raise RingoverError("{} has no 'api_key' in it".format(path))
     return key
 
 
@@ -279,7 +294,7 @@ def probe(key=None, days=7, limit=25):
     return out
 
 
-def who(days=14, key=None, now=None):
+def who(days=14, key=None, now=None, slot=None):
     """Whose calls this machine's key can see -- COUNTS ONLY.
 
     Carlos 2026-12-23: one of the Lucy machines should hold Raf's Ringover
@@ -290,13 +305,13 @@ def who(days=14, key=None, now=None):
     import datetime as dt
     if key:
         src = "given"
-    elif os.environ.get("RINGOVER_API_KEY"):
+    elif os.environ.get("RINGOVER_API_KEY") and not slot:
         src = "env"
-    elif CREDS_PATH.exists():
-        src = "file"
+    elif key_path(slot).exists():
+        src = "file" + (":" + str(slot) if slot else "")
     else:
-        return {"key": "none", "path": str(CREDS_PATH)}
-    key = key or api_key()
+        return {"key": "none", "path": str(key_path(slot))}
+    key = key or api_key(slot)
     head = key.split("_", 1)[0] if "_" in key else ""
     out = {"key": src, "region": head.upper() if 0 < len(head) <= 4 else "global"}
     days = max(1, min(int(days), 15))   # /calls refuses a window over 15 days
@@ -344,10 +359,13 @@ def main(argv=None):
                     help="counts only: does this machine have a key, and "
                          "whose calls it sees (no numbers, no words)")
     ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--slot", default=None,
+                    help="read a second account's key (set_ringover_key "
+                         "--slot NAME), e.g. 11280")
     a = ap.parse_args(argv)
     if a.who:
         try:
-            got = who(days=a.days)
+            got = who(days=a.days, slot=a.slot)
         except RingoverError as e:
             print("WHO key present but Ringover refused it: {}".format(
                 str(e)[:200]))
@@ -358,7 +376,7 @@ def main(argv=None):
     if not a.probe:
         ap.error("nothing to do yet -- run with --probe or --who")
     try:
-        got = probe(days=a.days)
+        got = probe(key=api_key(a.slot), days=a.days)
     except RingoverError as e:
         print("[ringover] {}".format(e), file=sys.stderr)
         return 1

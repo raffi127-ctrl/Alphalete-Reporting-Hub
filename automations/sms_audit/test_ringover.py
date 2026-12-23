@@ -203,5 +203,77 @@ class Who(unittest.TestCase):
             self.assertNotIn(leak, str(got))
 
 
+class Slots(unittest.TestCase):
+    """A second account's key sits beside the first, never over it."""
+
+    def setUp(self):
+        import os, tempfile
+        from pathlib import Path
+        self._path = RO.CREDS_PATH
+        self._env = os.environ.pop("RINGOVER_API_KEY", None)
+        self.dir = Path(tempfile.mkdtemp())
+        RO.CREDS_PATH = self.dir / "ringover-key.json"
+
+    def tearDown(self):
+        import os, shutil
+        RO.CREDS_PATH = self._path
+        if self._env is not None:
+            os.environ["RINGOVER_API_KEY"] = self._env
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_slot_has_its_own_file(self):
+        self.assertEqual(RO.key_path(None), RO.CREDS_PATH)
+        self.assertEqual(RO.key_path("11280").name, "ringover-key-11280.json")
+        self.assertEqual(RO.key_path("../x").name, "ringover-key-x.json")
+
+    def test_each_slot_reads_its_own_key(self):
+        import json, os
+        RO.CREDS_PATH.write_text(json.dumps({"api_key": "US_mine"}))
+        RO.key_path("11280").write_text(json.dumps({"api_key": "US_his"}))
+        os.environ["RINGOVER_API_KEY"] = "US_env"
+        try:
+            self.assertEqual(RO.api_key(), "US_env")
+            self.assertEqual(RO.api_key("11280"), "US_his")
+        finally:
+            del os.environ["RINGOVER_API_KEY"]
+        self.assertEqual(RO.api_key(), "US_mine")
+
+    def test_missing_slot_names_the_command(self):
+        with self.assertRaises(RO.RingoverError) as e:
+            RO.api_key("11280")
+        self.assertIn("--slot 11280", str(e.exception))
+
+    def test_setter_refuses_this_machines_own_key_as_a_slot(self):
+        import json
+        from automations.sms_audit import set_ringover_key as SK
+        RO.CREDS_PATH.write_text(json.dumps({"api_key": "US_mine"}))
+        ask, probe = SK._ask, RO.probe
+        SK._ask = lambda prompt: "US_mine"
+        RO.probe = lambda **kw: self.fail("must not even verify")
+        try:
+            self.assertEqual(SK.main(["--slot", "11280"]), 1)
+        finally:
+            SK._ask, RO.probe = ask, probe
+        self.assertFalse(RO.key_path("11280").exists())
+
+    def test_setter_writes_the_slot_at_600_and_leaves_mine(self):
+        import json, stat
+        from automations.sms_audit import set_ringover_key as SK
+        RO.CREDS_PATH.write_text(json.dumps({"api_key": "US_mine"}))
+        ask, probe = SK._ask, RO.probe
+        SK._ask = lambda prompt: "US_his"
+        RO.probe = lambda key=None, days=7: {"window_days": days,
+                                             "calls_seen": 0, "why": "-"}
+        try:
+            self.assertEqual(SK.main(["--slot", "11280"]), 0)
+        finally:
+            SK._ask, RO.probe = ask, probe
+        p = RO.key_path("11280")
+        self.assertEqual(json.loads(p.read_text())["api_key"], "US_his")
+        self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o600)
+        self.assertEqual(json.loads(RO.CREDS_PATH.read_text())["api_key"],
+                         "US_mine")
+
+
 if __name__ == "__main__":
     unittest.main()

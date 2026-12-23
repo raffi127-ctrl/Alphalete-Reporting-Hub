@@ -53,12 +53,30 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--days", type=int, default=7,
                     help="how far back the verification probe looks")
+    ap.add_argument("--slot", default=None,
+                    help="save as a SECOND account's key beside this "
+                         "machine's own (e.g. --slot 11280), never over it")
     a = ap.parse_args(argv)
+    path = RO.key_path(a.slot)
 
-    key = (_ask("Ringover API key") or "").strip()
+    label = "Ringover API key" + (" for {}".format(a.slot) if a.slot else "")
+    key = (_ask(label) or "").strip()
     if not key:
         print("[ringover] nothing entered -- nothing written.", file=sys.stderr)
         return 1
+
+    # A slot is for ANOTHER account. The same key pasted twice would make
+    # the second team's audit quietly re-read the first team's calls.
+    if a.slot and RO.CREDS_PATH.exists():
+        try:
+            mine = (json.loads(RO.CREDS_PATH.read_text(encoding="utf-8"))
+                    .get("api_key") or "").strip()
+        except (OSError, ValueError):
+            mine = ""
+        if mine and mine == key:
+            print("[ringover] NOT SAVED. That is this machine's own key, not "
+                  "a second account's.", file=sys.stderr)
+            return 1
 
     try:
         got = RO.probe(key=key, days=a.days)
@@ -66,14 +84,17 @@ def main(argv=None):
         print("[ringover] NOT SAVED. {}".format(e), file=sys.stderr)
         return 1
 
-    RO.CREDS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    RO.CREDS_PATH.write_text(json.dumps({"api_key": key}, indent=2),
-                             encoding="utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Created at 600 rather than chmod'ed after, so the key is never on disk
+    # readable by anyone else, not even for a moment.
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps({"api_key": key}, indent=2))
     try:
-        os.chmod(RO.CREDS_PATH, 0o600)
+        os.chmod(path, 0o600)
     except OSError:
         pass  # Windows has no mode bits; the write still happened.
-    print("[ringover] saved to {} (mode 600).".format(RO.CREDS_PATH))
+    print("[ringover] saved to {} (mode 600).".format(path))
 
     # Say what it can see, so the next decision is made on fact.
     print("[ringover] calls visible in the last {} days: {}".format(
