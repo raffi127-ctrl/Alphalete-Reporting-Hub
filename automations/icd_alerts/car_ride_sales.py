@@ -75,7 +75,10 @@ def box_from_grid(cells: List[List[Tuple[str, Optional[tuple]]]]):
                  row[c][1] if c < len(row) else None) for c in cols]
         if any(n for n, _ in ride):
             rides.append(ride)
-    return labels, rides
+    # A Rep # column nobody is in today is left out (Carlos 2026-12-23: "dont
+    # include rep 3 column because its all empty"). The leader always stays.
+    keep = [0] + [c for c in range(1, len(labels)) if any(r[c][0] for r in rides)]
+    return [labels[c] for c in keep], [[r[c] for c in keep] for r in rides]
 
 
 def read_box(log=print):

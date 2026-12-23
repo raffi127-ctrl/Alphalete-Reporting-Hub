@@ -27,8 +27,10 @@ def _cells():
 class Box(unittest.TestCase):
     def test_reads_the_box_with_its_colours_and_skips_empty_rides(self):
         labels, rides = CR.box_from_grid(_cells())
-        self.assertEqual(labels, ["Territory Leader", "Rep #1", "Rep #2", "Rep #3"])
+        # Rep #3 is empty in every ride: left out (Carlos 12/23)
+        self.assertEqual(labels, ["Territory Leader", "Rep #1", "Rep #2"])
         self.assertEqual(len(rides), 2)                       # notes col + empty row out
+        self.assertEqual(len(rides[0]), 3)
         self.assertEqual(rides[1][1], ("Tacey Lynn Smith", Y))
 
     def test_no_stations_title_no_box(self):
