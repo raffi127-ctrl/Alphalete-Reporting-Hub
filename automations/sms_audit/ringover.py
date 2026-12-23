@@ -279,14 +279,84 @@ def probe(key=None, days=7, limit=25):
     return out
 
 
+def who(days=14, key=None, now=None):
+    """Whose calls this machine's key can see -- COUNTS ONLY.
+
+    Carlos 2026-12-23: one of the Lucy machines should hold Raf's Ringover
+    key, so his admins' calls can get the same audit Carlos's got. This
+    answers which machine, and whose team the key covers, without printing
+    the key, a phone number or a word anyone said -- safe for a queue
+    result cell. Per user: calls in the window and how many are recorded."""
+    import datetime as dt
+    if key:
+        src = "given"
+    elif os.environ.get("RINGOVER_API_KEY"):
+        src = "env"
+    elif CREDS_PATH.exists():
+        src = "file"
+    else:
+        return {"key": "none", "path": str(CREDS_PATH)}
+    key = key or api_key()
+    head = key.split("_", 1)[0] if "_" in key else ""
+    out = {"key": src, "region": head.upper() if 0 < len(head) <= 4 else "global"}
+    days = max(1, min(int(days), 15))   # /calls refuses a window over 15 days
+    end = now or dt.datetime.utcnow()
+    start = end - dt.timedelta(days=days)
+    fmt = "%Y-%m-%dT%H:%M:%S.000Z"
+    users, total, off = {}, 0, 0
+    while True:
+        got = _get("/calls", {"start_date": start.strftime(fmt),
+                              "end_date": end.strftime(fmt),
+                              "limit_count": 1000, "limit_offset": off},
+                   key=key) or {}
+        rows = got.get("call_list") or []
+        for c in rows:
+            d = describe(c)
+            u = users.setdefault(d["user"] or "(no user)", [0, 0])
+            u[0] += 1
+            u[1] += 1 if d["recording"] else 0
+        total += len(rows)
+        if len(rows) < 1000 or off >= 50000:
+            break
+        off += 1000
+    out["window_days"] = days
+    out["calls"] = total
+    out["users"] = {n: {"calls": a, "recorded": b} for n, (a, b) in
+                    sorted(users.items(), key=lambda kv: -kv[1][0])}
+    return out
+
+
+def who_line(got):
+    """One line for the result cell: key, then the busiest users."""
+    if got.get("key") == "none":
+        return "WHO no Ringover key on this machine ({})".format(got.get("path"))
+    top = ", ".join("{} {}/{}".format(n, v["calls"], v["recorded"])
+                    for n, v in list(got.get("users", {}).items())[:6])
+    return "WHO key={} region={} last {}d: {} calls. calls/recorded: {}".format(
+        got["key"], got["region"], got["window_days"], got["calls"], top or "-")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--probe", action="store_true",
                     help="report what this key can actually see, and stop")
+    ap.add_argument("--who", action="store_true",
+                    help="counts only: does this machine have a key, and "
+                         "whose calls it sees (no numbers, no words)")
     ap.add_argument("--days", type=int, default=7)
     a = ap.parse_args(argv)
+    if a.who:
+        try:
+            got = who(days=a.days)
+        except RingoverError as e:
+            print("WHO key present but Ringover refused it: {}".format(
+                str(e)[:200]))
+            return 1
+        print(json.dumps(got, indent=2, default=str))
+        print(who_line(got))
+        return 0
     if not a.probe:
-        ap.error("nothing to do yet -- run with --probe")
+        ap.error("nothing to do yet -- run with --probe or --who")
     try:
         got = probe(days=a.days)
     except RingoverError as e:

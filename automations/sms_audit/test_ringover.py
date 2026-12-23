@@ -156,5 +156,52 @@ class WhichSideIsUs(unittest.TestCase):
         self.assertIsNone(got["us"])
 
 
+class Who(unittest.TestCase):
+    """--who goes in a queue result cell: counts per user, nothing else."""
+
+    def setUp(self):
+        import os
+        self._path, self._get = RO.CREDS_PATH, RO._get
+        self._env = os.environ.pop("RINGOVER_API_KEY", None)
+
+    def tearDown(self):
+        import os
+        RO.CREDS_PATH, RO._get = self._path, self._get
+        if self._env is not None:
+            os.environ["RINGOVER_API_KEY"] = self._env
+
+    def test_no_key_says_so(self):
+        from pathlib import Path
+        RO.CREDS_PATH = Path("/nonexistent/ringover-key.json")
+        got = RO.who()
+        self.assertEqual(got["key"], "none")
+        self.assertIn("no Ringover key", RO.who_line(got))
+
+    def test_pages_and_counts_without_numbers_or_key(self):
+        def row(i, user, rec):
+            return {"call_id": i, "user": {"concat_name": user},
+                    "to_number": "+12148456450",
+                    "record": "https://x/rec.mp3" if rec else None}
+        pages = [[row(i, "Ann A", i % 2 == 0) for i in range(1000)],
+                 [row(1000, "Bo B", True), row(1001, None, False)]]
+        seen = []
+
+        def fake(path, params=None, key=None):
+            seen.append(params["limit_offset"])
+            return {"call_list": pages[len(seen) - 1]}
+        RO._get = fake
+        got = RO.who(days=40, key="US_secretpart")
+        self.assertEqual(seen, [0, 1000])
+        self.assertEqual(got["window_days"], 15)
+        self.assertEqual(got["calls"], 1002)
+        self.assertEqual(got["users"]["Ann A"], {"calls": 1000, "recorded": 500})
+        self.assertEqual(got["users"]["(no user)"]["recorded"], 0)
+        line = RO.who_line(got)
+        self.assertIn("region=US", line)
+        for leak in ("secretpart", "2148456450", "rec.mp3"):
+            self.assertNotIn(leak, line)
+            self.assertNotIn(leak, str(got))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1691,6 +1691,30 @@
    "timeout_minutes": 20,
    "machine": "Lucy 2"
   },
+  "ringover_who": {
+   "on_scheduler": false,
+   "_note": "MANUAL, READ-ONLY (Carlos 2026-12-23): does THIS machine hold a Ringover API key, and whose team's calls can it see? Prints counts per Ringover user only -- never the key, a phone number or a transcript -- so the result cell is safe. Queue it on each Lucy to find the one with Raf's key. Args: --days N (max 15).",
+   "display_name": "Ringover: whose calls this machine's key sees",
+   "source_type": "api",
+   "data_sources": [],
+   "command": [
+    "automations.sms_audit.ringover"
+   ],
+   "base_args": [
+    "--who",
+    "--days",
+    "14"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 10,
+   "machine": "Lucy 2"
+  },
   "sms_activity": {
    "on_scheduler": false,
    "_note": "MANUAL (Megan 2026-09-26): pull the AppStream Activity Report (p=704) — every recorded action on an applicant with its TIME and who did it. This is the only page that timestamps individual actions, which is what makes a call-answer-rate BY HOUR possible; p=336 is texts only, p=701 is per-day totals, p=1520 Phone Burner returns nothing, and p=1530 AI Live Calls is broken server-side. The page renders empty until submitted and carries the date TWICE (activityDate MM-DD-YYYY + activityDate2 MM/DD/YYYY); it takes ONE day at a time, so a week is seven submissions. Writes tab 'Activity <office>' + output/activity_<office>.json. READ-ONLY. Args: --office, --dates FROM,TO, --week N, --dry-run.",
