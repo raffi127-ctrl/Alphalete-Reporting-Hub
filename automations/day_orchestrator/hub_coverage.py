@@ -248,6 +248,9 @@ _NOT_A_REPORT = frozenset({
 # A name here is a promise that the report DOES NOT RUN — keep it in step with
 # on_scheduler:false + cadence weekdays [] in schedule_config, both doors.
 _RETIRED: frozenset = frozenset({
+    # 6+ Days Out by Rep. Eve 2026-12-23: paused, tabs hidden. Revive = delete
+    # these lines + on_scheduler true + weekdays + unhide the tabs.
+    "six_days_by_rep", "six-days-by-rep",
     # Promo Watch (Trang's team churn + cancel DM). Raf 2026-12-14: "we can stop
     # this automation. we have hit the goal we wanted". Module stays on disk.
     # Revive = delete these lines + on_scheduler true + weekdays + the Hub card.

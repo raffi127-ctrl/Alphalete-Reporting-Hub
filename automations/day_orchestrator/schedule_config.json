@@ -11904,23 +11904,15 @@
    "close_on": "exit_zero",
    "order": 37.71,
    "machine": "Lucy 4",
-   "on_scheduler": true,
+   "on_scheduler": false,
    "display_name": "6+ Days Out by Rep (Fiber captainships)",
-   "_note": "Eve 2026-12-23: 6+ days out split by who caused the wait (rep vs AT&T's First Available Date), every owner of each Fiber captainship with their reps. One org-wide Order Log pull (SalesBoardOriginal, sales since 12/22/2026, last 28 days) -> '6+ Days by REP (daily log)' + '6+ Days by Rep - <captain> (ATT Fiber)' tabs in the 'Captainship Metrics Report - ABP and 6 days out' workbook. Lucy 4, after its office metrics threads: a big pull that nothing waits for. Reads the captainships from fiber_activation_rate's log (26.05, same machine). Exit 75 = Tableau's Order Log is behind, nothing written.",
+   "_note": "PAUSED 2026-12-23 (Eve): off and its tabs hidden for now; Raf and Dylan wanted the date on the daily 6+ days out post and the Order Log instead. Revive = on_scheduler true + weekdays 0-6 + its lines in hub_coverage._RETIRED + unhide the tabs. Eve 2026-12-23: 6+ days out split by who caused the wait (rep vs AT&T's First Available Date), every owner of each Fiber captainship with their reps. One org-wide Order Log pull (SalesBoardOriginal, sales since 12/22/2026, last 28 days) -> '6+ Days by REP (daily log)' + '6+ Days by Rep - <captain> (ATT Fiber)' tabs in the 'Captainship Metrics Report - ABP and 6 days out' workbook. Lucy 4, after its office metrics threads: a big pull that nothing waits for. Reads the captainships from fiber_activation_rate's log (26.05, same machine). Exit 75 = Tableau's Order Log is behind, nothing written.",
    "command": [
     "automations.six_days_by_rep.run"
    ],
    "base_args": [],
    "cadence": {
-    "weekdays": [
-     0,
-     1,
-     2,
-     3,
-     4,
-     5,
-     6
-    ]
+    "weekdays": []
    },
    "data_sources": [],
    "depends_on": [],
