@@ -43,15 +43,21 @@ class Split(unittest.TestCase):
         for o, rep, n, a in (("BIG", "Total", 9, 0), ("BIG", "x", 9, 0),
                              ("Small", "Total", 1, 1), ("Small", "y", 1, 1)):
             g.append(["2026-12-24", "Raf's Team", o, rep, str(n), str(a), "0", "0"])
+        g.append(["2026-12-23", "Raf's Team", "BIG", "Total", "4", "2", "1", "1"])
         rows, kinds, days = S.render("Raf's Team", g)
-        avg = next(r for r in rows if r and r[0] == "Captainship Avg")
-        self.assertEqual((avg[1], avg[2], days), ("10 sales", "10.0%", 1))
-        self.assertEqual([k[1] for k in kinds].count("box"), 3)
+        self.assertEqual(rows[4], ["Captainship Total", "", 10, 0.1, 0.1, 0.0, 0.0,
+                                   4, 1.0, 0.5, 0.25, 0.25])
+        self.assertEqual(rows[3][2:], list(S.COLS) * 2)
+        # most "Rep" first, each owner followed by their own reps
+        self.assertEqual([(r[0], r[1].strip()) for r in rows[5:]],
+                         [("Small", "Office total"), ("", "Y"),
+                          ("Big", "Office total"), ("", "X")])
+        self.assertEqual((days, [k[1] for k in kinds].count("owner")), (2, 2))
 
     def test_rerun_with_no_sales_owner_is_blank_not_zero(self):
         rows = R.log_rows(D(2026, 12, 24), [("Raf's Team", "Ann")], {})
         self.assertEqual(rows, [["2026-12-24", "Raf's Team", "Ann", "Total", 0, 0, 0, 0]])
-        self.assertEqual(S._pct([0, 0, 0, 0], "all"), "")
+        self.assertEqual(S._cells([0, 0, 0, 0]), [""] * 5)
 
 
 if __name__ == "__main__":
