@@ -80,7 +80,7 @@ def _results_office_map() -> Dict[str, str]:
             if len(r) > 1 and r[0].strip() and "@" in r[1]}
 
 
-def results_inbox_events(days: int = DAYS) -> Dict[str, list]:
+def results_inbox_events(days: int = DAYS, log=print) -> Dict[str, list]:
     """office -> [BGEvent] from the results inbox, by X-Forwarded-For.
 
     Reads each email ONCE (email_source.read_fields), like Raf's inbox does.
@@ -92,29 +92,41 @@ def results_inbox_events(days: int = DAYS) -> Dict[str, list]:
     from automations.bg_check_sync import email_source as ES, parse
     from automations.icd_alerts import code_answer as CA
     if not CA.RESULTS_APP_PW.exists():
+        log("bg status: results inbox skipped -- no app password on this machine")
         return {}
     who = _results_office_map()
     if not who:
+        log("bg status: results inbox skipped -- no office on the results tab")
         return {}
     pw = CA.RESULTS_APP_PW.read_text(encoding="utf-8-sig").strip().replace(" ", "")
-    uids, msgs, _new = ES.read_fields(
+    uids, msgs, n_new = ES.read_fields(
         days, account=CA.RESULTS_INBOX,
         connect=lambda: ES._connect(CA.RESULTS_INBOX, pw))
     out: Dict[str, list] = {}
+    unread = strangers = 0
     for uid in uids:
         f = msgs.get(uid.decode())
         if f is None:
+            unread += 1
             continue
         # The forwarding Gmail first, then the Sterling-login email it was
         # sent to -- an ICD may have given either during setup.
         fwd = re.findall(r"[\w.+-]+@[\w.-]+\w", f.get("xff", "") + " " + f.get("to", ""))
         office = next((who[a.lower()] for a in fwd if a.lower() in who), "")
         if not office:
+            strangers += 1
             continue
         ev = parse.classify(f["sender"], f["subject"], f["body"],
                             date=ES._to_iso(f["date"]), source_id=uid.decode())
         if ev:
             out.setdefault(office, []).append(ev)
+    # Counts only, never an address: this log line is how an office that
+    # quietly stopped updating gets explained.
+    log("bg status: results inbox -- %d emails in %d days (%d new, %d unreadable, "
+        "%d from no known office), %s"
+        % (len(uids), days, n_new, unread, strangers,
+           ", ".join("%s %d results" % (k, len(v)) for k, v in sorted(out.items()))
+           or "no results for any office"))
     return out
 
 
@@ -122,7 +134,7 @@ def publish(*, dry_run: bool = False, log=print) -> int:
     from automations.bg_check_sync import email_source
     by_office = {OFFICE: latest_by_person(email_source.fetch_events(since_days=DAYS, verbose=False))}
     try:
-        for office, events in results_inbox_events().items():
+        for office, events in results_inbox_events(log=log).items():
             if office != OFFICE:           # Raf: his own inbox is the full record
                 by_office[office] = latest_by_person(events)
     except Exception as e:  # noqa: BLE001 -- Raf's still publishes
