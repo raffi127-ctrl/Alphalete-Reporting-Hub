@@ -101,7 +101,7 @@ def render(team: str, grid):
                 v = pct(c[0]) if c else None
                 return (v is None, -(v or 0), rep.lower())
             for rep in sorted(reps, key=rkey):
-                rows.append(["", "   " + rep] + cells((owner, rep), win))
+                rows.append(["", "   " + _nds.tidy_name(rep)] + cells((owner, rep), win))
                 kinds.append((len(rows), "rep", win, i))
     return rows, kinds, len(days)
 

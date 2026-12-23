@@ -224,9 +224,18 @@ def render(captain: str, captain_full: str, grid, today_owners: List[str]):
                 except ValueError:
                     return (1.0, rep)
             for rep in sorted(reps, key=_key):
-                rows.append(["", "   " + rep] + cells((owner, rep), win))
+                rows.append(["", "   " + tidy_name(rep)] + cells((owner, rep), win))
                 kinds.append((len(rows), "rep", win, i))
     return rows, kinds, len(days)
+
+
+def tidy_name(name: str) -> str:
+    """'DAVON BURNETT' / 'cheyanne allen' -> normal capitals; anything already
+    mixed ('McKinley', 'De La Cruz') stays as Tableau spells it."""
+    if name.isupper() or name.islower():
+        from automations.captainship_churn.pull import _smart_title
+        return _smart_title(name)
+    return name
 
 
 def write_tab(book, captain: str, rows, kinds, n_days: int, *, logfn=print,
@@ -286,6 +295,9 @@ def write_tab(book, captain: str, rows, kinds, n_days: int, *, logfn=print,
             "fields": "gridProperties.frozenColumnCount,"
                       "gridProperties.rowGroupControlAfter"}},
     ]
+    # Thin grid inside every box: these tabs are read in the Sheet itself, not
+    # only as pictures (Eve 2026-12-23).
+    grid = {"style": "SOLID", "color": _hex("#9E9E9E")}
     edge = {"style": "SOLID_MEDIUM", "color": {"red": 0.2, "green": 0.2, "blue": 0.2}}
     # Clear what a redraw would otherwise stack up: old row groups and old
     # conditional-format rules (updateCells above wipes neither).
@@ -332,14 +344,26 @@ def write_tab(book, captain: str, rows, kinds, n_days: int, *, logfn=print,
                 "booleanRule": {
                     "condition": {"type": "CUSTOM_FORMULA", "values": [
                         {"userEnteredValue": "=AND(" + ",".join(cond) + ")"}]},
-                    "format": {"backgroundColor": color}}}}})
+                    # Black text: the avg/owner rows are white, unreadable
+                    # on the light grey and green fills.
+                    "format": {"backgroundColor": color,
+                               "textFormat": {"foregroundColor": {
+                                   "red": 0, "green": 0, "blue": 0}}}}}}})
 
+    # Before the owner rows, so their darker edges land on top of the grid.
+    # The header row is directly above the first avg/owner row.
+    for lo, hi in box_rows.values():
+        reqs.append({"updateBorders": {"range": {
+            "sheetId": sid, "startRowIndex": lo - 2, "endRowIndex": hi,
+            "startColumnIndex": 0, "endColumnIndex": width},
+            "innerHorizontal": grid, "innerVertical": grid,
+            "top": edge, "bottom": edge, "left": edge, "right": edge}})
     for r, kind, win, idx in kinds:
         pal = palette.get(win, {})
         if kind == "title":
             reqs.append(fmt(r, bold=True, size=14, c1=1))
         elif kind == "box":
-            reqs.append(fmt(r, bg=pal["header"], bold=True, size=13, fg=WHITE))
+            reqs.append(fmt(r, bg=pal["header"], bold=True, size=11, fg=WHITE))
             # The day labels parse as dates — show them as dates, not as the
             # 0.0% the day columns carry (11/10 first draw read '4633600.0%').
             reqs.append({"repeatCell": {"range": rng(r, 2, width), "cell": {
@@ -372,7 +396,7 @@ def write_tab(book, captain: str, rows, kinds, n_days: int, *, logfn=print,
         "startColumnIndex": 0, "endColumnIndex": 2},
         "cell": {"userEnteredFormat": {"horizontalAlignment": "LEFT"}},
         "fields": "userEnteredFormat.horizontalAlignment"}})
-    for c0, px in ((0, 215), (1, 250), (2, 110)):
+    for c0, px in ((0, 330), (1, 250), (2, 110)):
         reqs.append({"updateDimensionProperties": {"range": {
             "sheetId": sid, "dimension": "COLUMNS", "startIndex": c0,
             "endIndex": c0 + 1 if c0 < 2 else width},

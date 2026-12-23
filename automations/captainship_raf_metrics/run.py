@@ -150,6 +150,10 @@ def _fill_tab(tab: str, all_parsed: dict, today: dt.date, args) -> dict:
                                dry_run=args.dry_run, logfn=print)
     fill.merge_headers(ws, boxes, dry_run=args.dry_run)
     fill.format_pair(ws, boxes, dry_run=args.dry_run, logfn=print)
+    if not args.dry_run:
+        # An owner added today sits on a row with no borders (Eve 2026-12-23).
+        from automations.shared import box_borders
+        box_borders.tidy_safe(ws, logfn=print)
 
     for box, s in summary.items():
         extra = ""

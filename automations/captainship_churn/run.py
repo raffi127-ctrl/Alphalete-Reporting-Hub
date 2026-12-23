@@ -195,6 +195,10 @@ def _run_fill_phase(label: str, open_ws_fn, parsed: dict,
                                       dry_run=args.dry_run, logfn=print)
     fill.apply_rep_row_borders(ws, sections,
                                dry_run=args.dry_run, logfn=print)
+    if not args.dry_run:
+        # An owner added today sits on a row with no borders (Eve 2026-12-23).
+        from automations.shared import box_borders
+        box_borders.tidy_safe(ws, logfn=print)
     return went_dark, dups
 
 

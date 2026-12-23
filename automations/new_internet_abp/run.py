@@ -159,6 +159,11 @@ def main(argv=None) -> int:
     fill.fill_office(ws, today, parsed, force_insert=args.force_insert,
                      dry_run=args.dry_run, logfn=print)
 
+    if not args.dry_run:
+        # A rep added today sits on a row with no borders (Eve 2026-12-23).
+        from automations.shared import box_borders
+        box_borders.tidy_safe(ws, logfn=print)
+
     # --- Standing terminated-rep check (advisory, never fails the run) ---
     try:
         from automations.shared import terminated_icds as ti

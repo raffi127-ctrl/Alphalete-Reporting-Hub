@@ -112,6 +112,10 @@ def _fill_one(cap, parsed: dict, today: dt.date, args) -> dict:
     print(f"  Write {fill._date_label(today)}...")
     summary = fill.write_today(ws, sections, today, data,
                                dry_run=args.dry_run, logfn=print)
+    if not args.dry_run:
+        # An owner added today sits on a row with no borders (Eve 2026-12-23).
+        from automations.shared import box_borders
+        box_borders.tidy_safe(ws, logfn=print)
 
     # An owner MISSING FROM THE PULL who has recent history stopped filling —
     # a dropped view filter or a rename past the alias. Never a silent pass.

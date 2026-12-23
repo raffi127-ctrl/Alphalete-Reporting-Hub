@@ -134,6 +134,10 @@ def _run_fill_phase(label: str, slug: str, parsed: dict, today: dt.date,
     print(f"  Write today ({fill._date_label(today)})...")
     summary = fill.write_today(ws, boxes, today, parsed,
                                dry_run=args.dry_run, logfn=print)
+    if not args.dry_run:
+        # An owner added today sits on a row with no borders (Eve 2026-12-23).
+        from automations.shared import box_borders
+        box_borders.tidy_safe(ws, logfn=print)
     unmatched: list = []
     for b, s in summary.items():
         extra = f", {len(s['unmatched'])} unmatched" if s["unmatched"] else ""
