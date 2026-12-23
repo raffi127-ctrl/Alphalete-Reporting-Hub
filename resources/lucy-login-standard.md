@@ -51,6 +51,8 @@ Lucy 3, is what made that machine's first week expensive.
 | Lucy 2 | `Lucy Reports` + `Lucy Resume Pushing` | `chidalgo` (Carlos) |
 | Lucy 3 | `Lucy Reports` | `rhidalgo` (Raf) |
 | Lucy 4 | `Lucy Reports` + `Lucy Resume Pushing` | `rhidalgo` (Raf) |
+| Lucy 5 | none yet (off until her first AppStream report) | `rhidalgo` (Raf) |
+| Lucy 6 | none yet (off until her first AppStream report) | `rhidalgo` (Raf) |
 
 ---
 
