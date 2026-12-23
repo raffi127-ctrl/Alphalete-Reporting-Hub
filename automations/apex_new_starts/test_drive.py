@@ -2776,3 +2776,27 @@ def test_an_unfound_status_does_not_stop_the_record_saving():
     assert 'miss.append("Status")' not in src, (
         "one unfound button stopped the profile and tax tabs saving too")
     assert '"status": status' in src, "it travels on its own key instead"
+
+
+def test_an_id_field_is_never_given_the_label():
+    """MaritalStatus is an <input> bound to ...MaritalStatusID, not a select.
+
+    The step was written for a <select>, where picking the option by its text
+    yields the ID. On an input it typed "Head of household" into the field
+    that holds a number, undoing the ID the display half had resolved -- and
+    the save then posted nothing at all.
+    """
+    import inspect
+    src = inspect.getsource(drive._set_through_ng_model)
+    assert "/id$/i.test(tail(model))" in src, (
+        "an ID-bound input must keep the ID Apex resolved, not the label")
+
+
+def test_a_read_only_record_is_named_not_waited_on():
+    """A rep terminated in OwnerVille has no Status buttons to find."""
+    import inspect
+    src = inspect.getsource(drive.set_status_active)
+    assert "TeleMapper" in src, (
+        "say why there are no buttons instead of 'never appeared'")
+    assert src.index("TeleMapper") < src.index("for _ in range("), (
+        "check before spending ten seconds waiting for buttons")

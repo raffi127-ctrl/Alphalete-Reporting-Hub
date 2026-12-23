@@ -2466,6 +2466,21 @@ def set_status_active(page, log=print) -> str:
     a container, so a restyle does not silently stop it, and it REPORTS what
     it found either way.
     """
+    # SOME RECORDS HAVE NO BUTTONS AT ALL, AND NO WAITING WILL DRAW THEM.
+    # A rep terminated in OwnerVille comes back read-only: the status is
+    # plain text and Apex says so itself -- "temporarily maintained through
+    # TeleMapper ... change must be performed using your TeleMapper account".
+    # Waiting ten seconds and reporting "never appeared" sends somebody
+    # looking for a bug on a page that is working as Apex intends.
+    held = page.evaluate(r"""() => {
+      const t = String(document.body.innerText || '');
+      const m = t.match(/[^.]*TeleMapper[^.]*\./);
+      return m ? m[0].trim().slice(0, 200) : '';
+    }""") or ""
+    if held:
+        log("    STATUS IS NOT APEX'S TO SET -- this record is read-only. "
+            "Apex says: %s" % held)
+        return "read-only (TeleMapper)"
     out = {}
     for _ in range(20):
         out = page.evaluate(r"""() => {
@@ -3074,6 +3089,21 @@ def _set_through_ng_model(page, wanted: dict, log=print) -> bool:
                      + (el.tagName === 'SELECT'
                         ? ' ' + el.options.length + ' options' : '')
                      + '> ' + model);
+                   /* AN ID FIELD TAKES THE ID, NEVER THE LABEL. This step
+                      was written for a <select>, where picking the option by
+                      its text yields the ID Apex stores. MaritalStatus is an
+                      <input> bound to ...MaritalStatusID, so the same code
+                      typed "Head of household" into the field that holds a
+                      number -- undoing the ID the display half had already
+                      resolved, and the save posted nothing at all. The
+                      display half (MaritalStatus_input) is filled earlier and
+                      Apex's own widget writes the ID; leave it alone. */
+                   if (el.tagName === 'INPUT'
+                       && /id$/i.test(tail(model))
+                       && !/^[0-9]+$/.test(want_s)) {
+                     set.push(k + ':left as Apex set it (an ID field)');
+                     continue;
+                   }
                    if (el.tagName === 'SELECT') {
                      const opt = [...el.options].find(o =>
                        (o.text || '').trim().toLowerCase()
