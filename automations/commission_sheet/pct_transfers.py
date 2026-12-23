@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from automations.commission_sheet import config as C
-from automations.commission_sheet.names import customer_keys, match_person, nrm
+from automations.commission_sheet.names import customer_keys, match_person, nrm, similar
 
 PAID, CANCELLED = "PAID", "CANCELLED"
 DONE = {"PAID", "CANCELLED", "QUIT"}
@@ -172,6 +172,9 @@ def _col(header, label) -> int:
 #: The form's sale date can be a few days off the DD's; an account match isn't
 #: held to it.
 SPECTRUM_DAYS = 7
+#: "Eric" / "Erick": how alike a customer's two spellings must be (same rep, same
+#: sale date) to go to Transfers to Check instead of being skipped silently.
+NEAR_NAME = 0.85
 
 
 def spectrum_hits(cust, acct, sale, reps, edited):
@@ -290,6 +293,16 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
         elif not hits:                            # there, but under someone else?
             hits = [i for i in spectrum_hits(cust, "", sale, None, edited)
                     if _date(edited[i].get("Sale Date")) == sale]
+        if not hits:                              # one letter off is worth a look
+            near = sorted({edited[i]["Customer Name"] for i in range(len(edited))
+                           if edited[i].get("_src") != "Spectrum"
+                           and sale and _date(edited[i].get("Sale Date")) == sale
+                           and similar(cust, edited[i].get("Customer Name", "")) >= NEAR_NAME
+                           and match_person(frm, [edited[i]["Rep Full Name"]])[0]})
+            if near:
+                check(f"DD spells this customer {', '.join(map(repr, near))} — same sale date and "
+                      "rep; fix the name on the form if it's the same person")
+                continue
         if hits:
             under = [i for i in hits
                      if match_person(frm, [edited[i]["Rep Full Name"]])[0]

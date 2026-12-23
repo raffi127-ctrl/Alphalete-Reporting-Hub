@@ -51,8 +51,10 @@ PLACE = {"ximena lazcano lopez": "Algemar-Alphaletes PNL",
          "elizabeth palacios": ("MJ-Alphaletes PNL", "Alphaletes"),
          # 2026-12-22: left; his trainer Jordan Ruiz is on Bas
          "charlie cabrera": ("Bas-Alphaletes PNL", "Ceaseless"),
-         # 2026-12-23: left; her trainer Aric Dale is on OG
-         "caitlyn lee": ("OG-Alphaletes PNL", "Alphaletes")}
+         # 2026-12-23: left; their trainer Aric Dale is on OG
+         "caitlyn lee": ("OG-Alphaletes PNL", "Alphaletes"),
+         # 2026-12-23: left; their trainer Safiya Mahmoud is on Bas
+         "madysen drew": ("Bas-Alphaletes PNL", "Mindset Engine")}
 #: trainer -> tab, for trainers who aren't on a PNL tab themselves (Maud 2026-11-25:
 #: Jay Turnage and the reps he trains go on OG)
 #: Maud 2026-12-09: Andrew Sanborn's team goes on Bas
@@ -109,6 +111,16 @@ def load(sh):
     return out
 
 
+def same_person(a, b):
+    """First AND last name both match (a letter off is fine) — Maud 2026-12-23,
+    after Daniela Gonzalez's pay landed on Angel Gonzalez's row."""
+    from automations.commission_sheet.names import nrm, similar
+    x, y = nrm(a).split(), nrm(b).split()
+    if len(x) < 2 or len(y) < 2:
+        return x == y
+    return similar(x[0], y[0]) >= 0.8 and similar(x[-1], y[-1]) >= 0.8
+
+
 def find(tabs, name, col):
     """(tab, row) for a rep: their Y row; else a named EXTRA row (Algemar's
     own); else the row that has the latest week filled in; None if nowhere."""
@@ -116,7 +128,7 @@ def find(tabs, name, col):
     everyone = sorted({n for t in tabs for _i, _f, n in t.rows})
     want = ALIASES.get(name.strip().lower(), name)
     m = want if want in everyone else match_person(want, everyone)[0]
-    if not m:
+    if not m or not same_person(want, m):
         return None
     hits = [(t, i, f) for t in tabs for i, f, n in t.rows if n == m]
 
