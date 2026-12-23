@@ -134,7 +134,8 @@ AppStream console before calling it done.
 
 ## 5. Go-live, when the box gets its first report
 
-Move one report at a time, turning on only what that report needs:
+Move one report at a time. The box itself should already match the others
+(step 6); this is about which reports it takes:
 
 - `runs_appstream` / `holds_appstream`: **all Lucys share one AppStream
   account.** Watch the other machines the next morning.
@@ -148,6 +149,22 @@ Move one report at a time, turning on only what that report needs:
 - `morning_clock_since` = tomorrow's date, if it joins the 4am batch. That date
   also arms its heartbeat watchdog.
 - Delete the "not yet live" pin tests for that machine as each flag turns on.
+
+## 6. Same as the others: check every line before calling it done
+
+Megan, 2026-12-23: "anytime we add a new lucy it should be the exact same."
+Don't leave a piece off because no report needs it yet. Lucys 5 and 6 were set
+up that way and were missing five of these a day later.
+
+| Piece | How to check |
+|---|---|
+| Same background jobs | `launchctl list \| grep alphalete` against Lucys 1-4. Every job all four have must be there: mini-control, -read and -text, session-holder, keep-awake, wifi-selfheal, day-orchestrator, orchestrator-heartbeat, orchestrator-schedule-guard, lucy-screens |
+| On the 4am run | `morning_clock_since` in fleet.py, plus `install_orchestrator_agent`, `install_orchestrator_heartbeat_agent` and `install_orchestrator_guard_agent` |
+| Texting | its own text queue is running, a real line and picture arrived, `can_text=True` |
+| Google logins | Sheets, plus `drive-token.json` and `drive-full-reporting-token.json`: refresh each one, don't just look for the file |
+| Rescue | the "Other Lucys can rescue it" row in step 3, both directions |
+| AppStream | sign in on the box as `Lucy Reports` and see the office console open. **On 5 and 6 (2026-12-23) a person signs in and it lasts about 2 hours; they don't stay signed in like 1-3 yet.** Say so; don't report the box as identical |
+| First reports | run them with no posting, match the numbers with the Lucy they come from, and bring its `output/{canceled_orders,disconnects}/_posted` across, or old cancels post again |
 
 ## Traps it has already cost us
 
