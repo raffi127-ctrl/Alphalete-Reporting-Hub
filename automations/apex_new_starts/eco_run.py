@@ -1324,6 +1324,15 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
         # reported added, twice, while their tax tab held nothing -- and why
         # "did it work?" could not be answered from the answer (2026-12-22).
         # supervised.py has always checked `saved`; this now matches it.
+        # ACTIVE IS THE POINT OF THE RUN. A record can save every tab and
+        # still read Terminated, which is not payable -- so a person whose
+        # status did not end Active is held back and named, never counted.
+        emp = walked.get("employment record") or {}
+        if emp and "active" not in str(emp.get("status") or "").lower():
+            stuck.append({"name": name,
+                          "why": "saved, but the status is %s, not Active"
+                                 % (emp.get("status") or "unchanged")})
+            continue
         short = [t for t, _p, _v in drive.TABS
                  if not (walked.get(t) or {}).get("saved")]
         if short:

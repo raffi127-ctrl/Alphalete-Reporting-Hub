@@ -2755,3 +2755,24 @@ def test_a_status_that_did_not_take_is_reported_not_swallowed():
         "a run that cannot set the status has to say so")
     # Found by its own words, not by a class that a restyle would change.
     assert "'terminated'" in src and "'pending'" in src
+
+
+def test_the_status_buttons_are_waited_for_not_assumed_drawn():
+    """The employment record is the one tab with no readiness box in TABS.
+
+    The first live run pressed nothing and said "no Active/Terminated/Pending
+    group" for every person, because the walk arrives before Apex draws it.
+    """
+    import inspect
+    src = inspect.getsource(drive.set_status_active)
+    assert "wait_for_timeout" in src and "range(" in src, (
+        "the three buttons are the readiness box; wait for them")
+
+
+def test_an_unfound_status_does_not_stop_the_record_saving():
+    """`missed` is what save_tab refuses on, so Status must not go in it."""
+    import inspect
+    src = inspect.getsource(drive.fill_employment)
+    assert 'miss.append("Status")' not in src, (
+        "one unfound button stopped the profile and tax tabs saving too")
+    assert '"status": status' in src, "it travels on its own key instead"
