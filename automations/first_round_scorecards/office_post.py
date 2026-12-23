@@ -73,7 +73,7 @@ CHANNELS: Dict[str, str] = {
     "Rafael Hidalgo": "C0AUAS88FGW",          # #rafs-office-recruiting-11280 (all 3 funnels)
     "Raf Hidalgo 2nd funnel": "C0AUAS88FGW",
     "Raf Hidalgo 3rd funnel": "C0AUAS88FGW",
-    "Rashad Reed": "C0APEHLHDD2",             # #rashad-reed-office-recruiting-23411
+    "Rashad Reed": "C0BEWHY5KQ9",             # #23411-elevate-specialized-acquisitions-inc-rashad-reed (Camila 12/23; was C0APEHLHDD2)
     "Roshan Ahmad": "C0AUUT7JH33",            # #roshan-amin-ahmads-office-recruiting-19833
     "Ryan McSpadden": "C0794R5TLG5",          # #ryan-mcspaddens-office-recruiting-22820
     "Salik Mallick": "C0C1VT19BEX",           # #salik-haque-office-recruiting-21328 (old C05BPNNJGE7 = "dont use", 10/28)
