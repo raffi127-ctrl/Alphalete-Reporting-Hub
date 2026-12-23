@@ -641,6 +641,32 @@ def _normalize_sizes(built, *, logfn=print) -> None:
                     [b[key][i][1] for b in bundles if len(b.get(key) or []) > i])
 
 
+def record_build(selected, failed_names, *, dry_run: bool) -> bool:
+    """Leave today's manifest for a FULL build, so the review gate can tell a
+    clean re-run from a failed morning.
+
+    2026-12-23: the 4am build failed, the re-run finished clean, and the gate
+    still held all sixteen captains ("captainship_drafts failed or left no
+    trace"): day_state keeps saying FAILED after a `lucy rerun`, and only a
+    manifest clears it (scope.held_captains). Names in `failed` hold just those
+    captains.
+
+    A build of SOME captains (--only / --block) writes nothing: it says nothing
+    about the others. alert=False: the orchestrator already alerts on exit 1."""
+    if not dry_run:
+        return False
+    if {c.key for c in config.CAPTAINS} - {c.key for c in selected}:
+        return False
+    try:
+        from automations.shared import run_manifest
+        run_manifest.write_manifest("captainship_drafts", failed=failed_names,
+                                    kind="captain", alert=False)
+        return True
+    except Exception as e:  # noqa: BLE001 - bookkeeping never fails the build
+        print(f"  ⚠ build manifest not written ({type(e).__name__}: {e})")
+        return False
+
+
 def main(argv=None) -> int:
     # Flush every line as it is printed. Under the orchestrator stdout is a pipe,
     # so Python block-buffers it and a run killed by its timeout takes the whole
@@ -853,6 +879,7 @@ def main(argv=None) -> int:
     # Pass 1: capture every captain's images. Pass 2 (below) assembles + emits,
     # with a size-normalization step in between so same-flavor sections match.
     built = []
+    failed_names: list = []
     for captain in selected:
         try:
             bundle = _capture_one(captain, today, render_dir,
@@ -862,10 +889,12 @@ def main(argv=None) -> int:
                                   drop_owners=args.drop_owner)
         except Exception as e:
             failures += 1
+            failed_names.append(captain.display_name)
             print(f"  ✗ {captain.key}: capture failed: {e}")
             continue
         if bundle is None:
             failures += 1
+            failed_names.append(captain.display_name)
             continue
         built.append((captain, bundle))
 
@@ -897,6 +926,7 @@ def main(argv=None) -> int:
             if args.send and not args.dry_run:
                 if not recipient.strip():
                     failures += 1
+                    failed_names.append(captain.display_name)
                     print(f"  ✗ {captain.key}: --send but no recipient — "
                           f"{distro.group_name(captain.key)!r} is empty/missing "
                           f"and the config.py fallback is blank — skipped")
@@ -938,6 +968,7 @@ def main(argv=None) -> int:
                 print(f"  ✓ draft created: {res}")
         except Exception as e:
             failures += 1
+            failed_names.append(captain.display_name)
             import traceback
             print(f"  ✗ {captain.key}: draft not created: "
                   f"{type(e).__name__}: {e}")
@@ -967,6 +998,9 @@ def main(argv=None) -> int:
         except Exception as e:
             print(f"  ⚠ review PDFs not re-sealed ({type(e).__name__}: {e}) — "
                   f"run `review_gate.py --refresh` by hand before approving")
+
+    if not (args.skip_sheets or args.skip_tableau):
+        record_build(selected, failed_names, dry_run=args.dry_run)
 
     if failures:
         print(f"\n✗ {failures} captain(s) failed.")
