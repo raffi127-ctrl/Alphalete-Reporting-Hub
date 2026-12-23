@@ -97,6 +97,16 @@ Aptel requests live separately (`resources/aptel/`).
    `output/appstream-2nd-round-columns/mockup.html` (also the last step
    of `how-it-pops-up.gif`).
 
+8. **An approved way for the Lucys to sign in** (2026-12-23)
+   Our report computers pull recruiting numbers from ApplicantStream, but
+   the sign-in page asks "Verify you are human", so a new one can't get in
+   on its own. Two new Lucys (5 and 6) are stuck there. Ask for a sign-in
+   meant for automated reports: an API key, a report login that skips that
+   check, or our office's internet address approved. Also ask how long
+   that sign-in lasts, because today's runs out after about 2 hours. Why
+   it matters: AppStream reports can only run on three of the six Lucys,
+   so the morning load can't be spread evenly.
+
 ## For Blue Ink (not ApplicantStream)
 
 **The I-9's date-of-birth field keeps the current year.** Measured
