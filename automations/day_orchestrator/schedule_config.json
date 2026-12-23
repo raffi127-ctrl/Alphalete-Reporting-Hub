@@ -18052,6 +18052,30 @@
     "type": "not_configured"
    }
   },
+  "car_ride_sales": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false -- a one-off a PERSON asks for. The car rides picture (Stations box, sellers green, each car ride's sales) normally goes by itself right after every AT&T sales text (icd_alerts_poster, Carlos 2026-12-23). `lucy rerun car_ride_sales --machine \"Lucy 1\"` texts one NOW off today's real sales to NEW A Players + ATT B2B Leaders. Drop --send from base_args to preview.",
+   "machine": "Lucy 1",
+   "display_name": "Car rides sales picture (one-off send)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.icd_alerts.car_ride_sales"
+   ],
+   "base_args": [
+    "--now",
+    "--send"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "icd_alerts_announce": {
    "on_scheduler": false,
    "_off_scheduler_note": "on_scheduler:false — a one-off a PERSON decides to send, never a scheduled job. `lucy rerun icd_alerts_announce --machine \"Lucy 3\" --office kash` posts the 'Lucy is now watching this office's numbers' note into that office's APPROVED channels. It can only reach a room a human already approved, and it refuses to claim a knocks board unless that office's laptop has actually handed a knocks read over — approval is not evidence the OwnerVille login works, which is exactly where Kash was on 2026-09-12. Must run on a box holding Lucy Reporting's Slack USER token: from Megan's laptop it would announce Lucy under her own name. Drop --send from base_args to preview.",

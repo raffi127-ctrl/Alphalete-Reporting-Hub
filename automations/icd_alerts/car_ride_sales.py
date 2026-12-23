@@ -19,6 +19,8 @@ names meet car-ride names the way the NDS Sales Board fill matches them
 Fail-soft: any problem = no picture, the sales text still goes.
 
     python -m automations.icd_alerts.car_ride_sales            # draw from a sample, print the path
+    python -m automations.icd_alerts.car_ride_sales --now      # today's real sales, dry run
+    python -m automations.icd_alerts.car_ride_sales --now --send   # ...and text it (Lucy 1)
 """
 from __future__ import annotations
 
@@ -199,9 +201,50 @@ def picture_for(key: str, day: dt.date, sales: Dict, log=print) -> Optional[Path
         return None
 
 
+def todays_sales(key: str, day: dt.date) -> Dict:
+    """The day's sales the last text showed (the relay row's high-water)."""
+    from automations.icd_alerts import post as P
+    from automations.icd_alerts import offices as O
+    tab = P._relay_tab()
+    for _rownum, row in P._rows_for(day, tab):
+        if (row[P.COL_OFFICE] or "").strip().lower() != key:
+            continue
+        sales = P._loads(row[P.COL_SALES] if len(row) > P.COL_SALES else "") or {}
+        last = P._loads(row[P.COL_LAST_POSTED_SALES]
+                        if len(row) > P.COL_LAST_POSTED_SALES else "")
+        return P.decide_sales(sales, last, O.get(key).campaign)[1]
+    return {}
+
+
+def send_now(key: str = "carlos-b2batt", *, send: bool = False, log=print) -> int:
+    """One picture off today's real sales to the chats the sales text goes to,
+    right now (a person asked; `rerun car_ride_sales` on Lucy 1)."""
+    from automations.b2b_dispositions import text_post as tp
+    from automations.icd_alerts import post as P
+    day = dt.date.today()
+    sales = todays_sales(key, day)
+    log("%s: %d login(s) with sales today" % (key, len(units_by_login(sales))))
+    png = picture_for(key, day, sales, log=log)
+    if not png:
+        return 1
+    groups = [t for t in (P.approved_texts(P._relay_tab().spreadsheet).get(key) or [])
+              if wanted(key, t.get("channel_name") or "")]
+    if not groups:
+        log("no NEW A Players / ATT B2B Leaders text group approved for %s" % key)
+        return 1
+    for t in groups:
+        g = t.get("channel_name") or ""
+        res = tp.send_to_group(g, "", [png], dry_run=not send, dest=t, sale_post=True)
+        log("car rides picture -> %r%s (%s)" % (g, "" if send else "  (dry run)",
+                                                res.get("resolved_name")))
+    return 0
+
+
 if __name__ == "__main__":
     import sys
     day = dt.date.today()
+    if "--now" in sys.argv:
+        sys.exit(send_now(send="--send" in sys.argv))
     if "--live" in sys.argv:
         labels, rides = read_box()
     else:
