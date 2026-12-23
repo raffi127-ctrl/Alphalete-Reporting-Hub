@@ -124,14 +124,18 @@ def campaign() -> str:
 # The OwnerVille campaign ids, matching disposition_signup.CAMPAIGNS. These
 # are what `invD2DClientId` takes; the campaign KEY is ours, the id is theirs.
 CAMPAIGN_IDS = {"att": "3", "energy": "40", "nds": "1",
-                "b2b_att": "2", "b2b_box": "16", "nds_oof": "1"}
+                "b2b_att": "2", "b2b_box": "16", "nds_oof": "1",
+                "quantum": "7"}
 
 # KNOCKS ONLY: offices whose reps knock a different campaign than the one the
 # office is enrolled as. Sales, credit checks, alerts and texts keep the
 # enrolled campaign; only the OwnerVille knocks read changes.
 #   nigel -- enrolled AT&T, his reps moved to NDS. From 12/07 his AT&T grid is
-#            empty and NDS had 17 reps on 12/21 (Eve, 2026-12-22).
-KNOCKS_CAMPAIGN = {"nigel": "nds_oof"}
+#            empty and NDS had 17 reps on 12/21 (Eve, 2026-12-22). His OWN
+#            login is not offered NDS, only "RES AT&T" and "RES-ATT-Quantum
+#            Fiber": pinned to NDS his page drew no grid all of 12/23. Quantum
+#            (7) returns the same reps as NDS (probed 12/23), and he has it.
+KNOCKS_CAMPAIGN = {"nigel": "quantum"}
 
 
 def knocks_campaign(rec: Optional[Dict]) -> str:

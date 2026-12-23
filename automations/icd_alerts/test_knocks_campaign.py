@@ -9,8 +9,9 @@ from automations.icd_alerts import config as C, ov_read, run
 
 
 class KnocksCampaign(unittest.TestCase):
-    def test_only_nigel_is_read_under_nds(self):
-        self.assertEqual(C.knocks_campaign({"office_key": "nigel", "campaign": "att"}), "nds_oof")
+    def test_only_nigel_is_read_under_quantum(self):
+        self.assertEqual(C.knocks_campaign({"office_key": "nigel", "campaign": "att"}), "quantum")
+        self.assertEqual(C.CAMPAIGN_IDS["quantum"], "7")
         self.assertEqual(C.CAMPAIGN_IDS["nds_oof"], C.CAMPAIGN_IDS["nds"])
         for camp in ("att", "nds", "b2b_att", "b2b_box"):
             self.assertEqual(C.knocks_campaign({"office_key": "kash", "campaign": camp}), camp)
@@ -25,6 +26,12 @@ class KnocksCampaign(unittest.TestCase):
         words = ov_read._CLIENT_WORDS["nds_oof"]
         self.assertFalse(any(w in "res at&t" for w in words))
         self.assertTrue(any(w in "res at&t oof" for w in words))
+
+    def test_quantum_never_picks_plain_att(self):
+        words = ov_read._CLIENT_WORDS["quantum"]
+        self.assertFalse(any(w in "res at&t" for w in words))
+        self.assertTrue(any(w in "res-att-quantum fiber" for w in words))
+        self.assertIn("res-att-quantum fiber", ov_read._CLIENT_NAMES["quantum"])
 
 
 if __name__ == "__main__":
