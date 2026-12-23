@@ -494,8 +494,7 @@ sheets_auth() {
     "Lucy will fill in your All in One for you." "Google Sheets" || return 1
   STOKEN="$C_TOKEN"; SREFRESH="$C_REFRESH"; S_CID="$C_CID"; S_SEC="$C_SEC"; return 0
 }
-sheets_done() {
-  [ -n "$STOKEN" ] && curl -fsS -d "token=${SREFRESH:-$STOKEN}" https://oauth2.googleapis.com/revoke >/dev/null 2>&1
+sheets_done() {   # forget it; NEVER revoke (see _google_consent)
   STOKEN=""; SREFRESH=""
 }
 _s_api() {   # METHOD  url-tail  json-body|""  out-file   -> HTTP code (refreshes once on 401)
@@ -868,7 +867,7 @@ chk_magnet() {
 # check that the forwarding addresses were confirmed and that the correct
 # filters were set up" -> option B). Gmail keeps these on Google's servers,
 # so the person grants ONE read-only permission (gmail.settings.basic + their
-# email address) on a Google page; Lucy reads, checks, then REVOKES it. No
+# email address) on a Google page; Lucy reads, checks, then FORGETS it. No
 # token is ever written to disk. Built-in tools only (a new Mac has no Python):
 #   nc     -> catches Google's redirect on 127.0.0.1
 #   curl   -> token exchange + Gmail API
@@ -914,7 +913,10 @@ _google_consent() {
   [ -n "$C_CID" ] || { rm -rf "$t"; return 1; }
   port=$(( 49200 + RANDOM % 600 )); state="lucy$RANDOM$RANDOM"
   # offline = a refresh token too, so a long call doesn't outlive the 1-hour
-  # access token. It lives in memory only and is revoked at the end.
+  # access token. It lives in memory only and is forgotten at the end.
+  # NEVER tell Google to revoke it: Google drops EVERY login that account has
+  # with this app, on every machine (2026-12-23: all of alphaletereporting@'s
+  # went at once and Lucys 2-6 stopped). test_no_google_revoke pins this.
   # select_account: always show the account picker -- with the owner's own
   # Gmail now signed in to Chrome, Google would otherwise hand over THAT
   # account, not the Sara+ one (Kareem 2026-12-10).
@@ -953,7 +955,6 @@ That's OK. It's ours.
   # Google's page lets them untick the box; then the token can't do the job
   # (tested 2026-11-11: HTTP 403 "insufficient authentication scopes").
   if ! _json "$t/tok.json" scope | grep -q "$word"; then
-    curl -fsS -d "token=${C_REFRESH:-$C_TOKEN}" https://oauth2.googleapis.com/revoke >/dev/null 2>&1
     C_TOKEN=""; C_REFRESH=""; rm -rf "$t"; return 2
   fi
   curl -fsS -H "Authorization: Bearer $C_TOKEN" https://openidconnect.googleapis.com/v1/userinfo -o "$t/me.json" 2>/dev/null
@@ -1012,8 +1013,7 @@ Is that the Gmail where you set up the forwarding?
   return 0
 }
 
-gmail_done() {   # throw the permission away
-  [ -n "$GTOKEN" ] && curl -fsS -d "token=${GREFRESH:-$GTOKEN}" https://oauth2.googleapis.com/revoke >/dev/null 2>&1
+gmail_done() {   # forget the permission; NEVER revoke (see _google_consent)
   GTOKEN=""; GREFRESH=""; GMAIL_AS=""
 }
 _gmail_get() {   # settings-path  out-file  -> 0 on HTTP 200/204 (GMAIL_HTTP keeps the code)

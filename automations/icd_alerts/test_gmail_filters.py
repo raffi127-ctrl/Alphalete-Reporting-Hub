@@ -54,7 +54,7 @@ class FakeGmail(G.Grant):
             {"forwardingEmail": "alphaletereporting@gmail.com",
              "verificationStatus": "accepted"}]
         self.filter_list = list(filters or [])
-        self.posted, self.post_code, self.revoked = [], post_code, False
+        self.posted, self.post_code, self.forgotten = [], post_code, False
 
     def get(self, path):
         if path == "forwardingAddresses":
@@ -69,8 +69,8 @@ class FakeGmail(G.Grant):
             self.filter_list.append(dict(body, id="f%d" % len(self.posted)))
         return self.post_code, {}
 
-    def revoke(self):
-        self.revoked = True
+    def forget(self):
+        self.forgotten = True
         self.token = ""
 
 
@@ -145,7 +145,7 @@ class TheAllow(unittest.TestCase):
         for g in (FakeGmail(), FakeGmail(post_code=500)):
             with mock.patch.object(G, "allow", return_value=g):
                 G.set_up(FakeAsk(), "owner@gmail.com", [SARA], say=lambda *_: None)
-            self.assertTrue(g.revoked)
+            self.assertTrue(g.forgotten)
 
     def test_no_allow_is_declined(self):
         with mock.patch.object(G, "allow", return_value=None):
@@ -166,12 +166,12 @@ class TheAllow(unittest.TestCase):
         self.assertEqual(once.call_count, 2)
         self.assertIn(G.UNTICKED, ask.shown)
 
-    def test_the_wrong_account_is_revoked_and_asked_again(self):
+    def test_the_wrong_account_is_forgotten_and_asked_again(self):
         wrong, right = FakeGmail(email="other@gmail.com"), FakeGmail()
         ask = FakeAsk()
         with mock.patch.object(G, "_ask_once", side_effect=[("ok", wrong), ("ok", right)]):
             self.assertIs(G.allow(ask, "Owner@gmail.com"), right)
-        self.assertTrue(wrong.revoked)
+        self.assertTrue(wrong.forgotten)
         self.assertTrue(any("other@gmail.com" in m and "owner@gmail.com" in m
                             for m in ask.shown))
 
@@ -235,10 +235,10 @@ class GooglesPage(unittest.TestCase):
         self.assertEqual(word, "ok")
         self.assertEqual((grant.token, grant.email), ("tok", "owner@gmail.com"))
 
-    def test_gmail_unticked_is_revoked_on_the_spot(self):
+    def test_gmail_unticked_is_no_grant(self):
         word, grant, calls = self._run("https://www.googleapis.com/auth/userinfo.email")
         self.assertEqual((word, grant), ("unticked", None))
-        self.assertIn(G.REVOKE_URL, calls)
+        self.assertFalse([u for u in calls if "revoke" in u])
 
     def test_a_wrong_state_is_no_allow(self):
         word, _, calls = self._run(G.SETTINGS_SCOPE, {"state": "forged"})

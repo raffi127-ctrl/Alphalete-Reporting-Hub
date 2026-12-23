@@ -143,8 +143,7 @@ def _ask_once(ask, say=print, wait_s: int = WAIT_S) -> Tuple[str, Dict]:
     if not tok.get("refresh_token"):
         return "failed", {}
     if SCOPE not in str(tok.get("scope") or "").split():
-        GF._call(GF.REVOKE_URL, data=urllib.parse.urlencode(
-            {"token": tok["refresh_token"]}).encode("ascii"))
+        # Just not kept. Never revoked: see gmail_filters.Grant.
         return "unticked", {}
     return "ok", tok
 

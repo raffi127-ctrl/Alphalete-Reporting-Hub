@@ -6,7 +6,7 @@ forwarding and filters for them?"). Every code forward ended on Gmail's
 can create that filter, with the owner's permission, so now:
 
   owner clicks Allow once -> Lucy makes the exact filter -> Lucy reads Gmail's
-  filters back to check it is there -> the permission is thrown away (revoked).
+  filters back to check it is there -> the permission is forgotten (never revoked).
 
 If they don't allow it, or anything on Google's side says no, the caller shows
 the old hand-built steps. Nothing here ever raises into a setup.
@@ -53,7 +53,6 @@ CLIENT_URL = ("https://raw.githubusercontent.com/raffi127-ctrl/"
               "Alphalete-Reporting-Hub/main/oauth-client.json")
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
-REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me/settings/"
 SETTINGS_SCOPE = "https://www.googleapis.com/auth/gmail.settings.basic"
@@ -190,7 +189,11 @@ class _Catch(http.server.BaseHTTPRequestHandler):
 
 
 class Grant:
-    """A short-lived Gmail-settings permission. revoke() throws it away."""
+    """A short-lived Gmail-settings permission (one hour, never saved).
+
+    forget() drops it. It must NEVER ask Google to revoke: Google then drops
+    every login that account has with this app, on every machine. 2026-12-23:
+    all of alphaletereporting@'s went at once and Lucys 2-6 stopped."""
 
     def __init__(self, token: str, email: str):
         self.token, self.email = token, email.strip().lower()
@@ -201,10 +204,7 @@ class Grant:
     def post(self, path: str, body: Dict) -> Tuple[int, Dict]:
         return _call(GMAIL + path, token=self.token, json_body=body)
 
-    def revoke(self) -> None:
-        if self.token:
-            _call(REVOKE_URL, data=urllib.parse.urlencode(
-                {"token": self.token}).encode("ascii"))
+    def forget(self) -> None:
         self.token = ""
 
 
@@ -269,7 +269,7 @@ def _ask_once(ask, account: str, say=print, wait_s: int = WAIT_AFTER_OK_S
         return "failed", None
     grant = Grant(token, "")
     if SETTINGS_SCOPE not in str(tok.get("scope") or "").split():
-        grant.revoke()
+        grant.forget()
         return "unticked", None
     _c, me = _call(USERINFO_URL, token=token)
     grant.email = str(me.get("email") or "").strip().lower()
@@ -289,7 +289,7 @@ def allow(ask, account: str, say=print) -> Optional[Grant]:
             return None
         if grant.email and account and grant.email != account:
             other = grant.email
-            grant.revoke()
+            grant.forget()
             ask.message(WRONG_ACCOUNT % (other, account, account))
             continue
         return grant
@@ -343,7 +343,7 @@ def make(g: Grant, wants: Sequence[Want], say=print) -> str:
 
 
 def set_up(ask, account: str, wants: Sequence[Want], say=print) -> str:
-    """The whole thing: Allow, make, read back, revoke. Returns MADE, DECLINED,
+    """The whole thing: Allow, make, read back, forget. Returns MADE, DECLINED,
     NOT_ACCEPTED or FAILED; anything but MADE means "show the hand steps".
     Never raises."""
     grant = None
@@ -358,6 +358,6 @@ def set_up(ask, account: str, wants: Sequence[Want], say=print) -> str:
     finally:
         if grant is not None:
             try:
-                grant.revoke()
+                grant.forget()
             except Exception:  # noqa: BLE001
                 pass
