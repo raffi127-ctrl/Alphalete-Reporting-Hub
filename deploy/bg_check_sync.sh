@@ -26,6 +26,9 @@ export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
 export NO_PROXY='*'
 export _PYTHON_DEFAULT_USE_POSIX_SPAWN=1
 export NO_COLOR=1
+# Write the log as it goes: a run ended at the cap below used to lose every line
+# Python was still holding, so the log never said which step it was stuck on.
+export PYTHONUNBUFFERED=1
 export PYTHONPATH="$(pwd)"
 
 # No args = go live (writes + posts). Any args (e.g. --dry-run) pass straight through.

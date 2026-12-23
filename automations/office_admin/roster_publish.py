@@ -81,9 +81,13 @@ def _results_office_map() -> Dict[str, str]:
 
 
 def results_inbox_events(days: int = DAYS) -> Dict[str, list]:
-    """office -> [BGEvent] from the results inbox, by X-Forwarded-For."""
-    import email
-    import imaplib
+    """office -> [BGEvent] from the results inbox, by X-Forwarded-For.
+
+    Reads each email ONCE (email_source.read_fields), like Raf's inbox does.
+    Until 2026-12-23 this downloaded all 45 days one message at a time, with no
+    timeout, at the end of every hourly bg_check_sync: the sheet and the Slack
+    thread were done in 30 seconds and the run then sat here until its
+    45-minute cap ended it, so it never closed its Hub row."""
     import re
     from automations.bg_check_sync import email_source as ES, parse
     from automations.icd_alerts import code_answer as CA
@@ -92,34 +96,25 @@ def results_inbox_events(days: int = DAYS) -> Dict[str, list]:
     who = _results_office_map()
     if not who:
         return {}
-    M = imaplib.IMAP4_SSL(ES.IMAP_HOST)
-    M.login(CA.RESULTS_INBOX, CA.RESULTS_APP_PW.read_text(encoding="utf-8-sig").strip().replace(" ", ""))
+    pw = CA.RESULTS_APP_PW.read_text(encoding="utf-8-sig").strip().replace(" ", "")
+    uids, msgs, _new = ES.read_fields(
+        days, account=CA.RESULTS_INBOX,
+        connect=lambda: ES._connect(CA.RESULTS_INBOX, pw))
     out: Dict[str, list] = {}
-    try:
-        M.select('"[Gmail]/All Mail"', readonly=True)
-        since = (dt.date.today() - dt.timedelta(days=days)).strftime("%d-%b-%Y")
-        typ, data = M.search(None, '(FROM "%s" SINCE %s)' % (ES.FADV_SENDER, since))
-        for mid in (data[0] or b"").split() if typ == "OK" else []:
-            typ, got = M.fetch(mid, "(RFC822)")
-            if typ != "OK" or not got or not got[0]:
-                continue
-            msg = email.message_from_bytes(got[0][1])
-            # The forwarding Gmail first, then the Sterling-login email it was
-            # sent to -- an ICD may have given either during setup.
-            fwd = re.findall(r"[\w.+-]+@[\w.-]+\w", (msg.get("X-Forwarded-For", "") or "") + " " + (msg.get("To", "") or ""))
-            office = next((who[a.lower()] for a in fwd if a.lower() in who), "")
-            if not office:
-                continue
-            ev = parse.classify(ES._decode(msg.get("From", "")), ES._decode(msg.get("Subject", "")),
-                                ES._best_text(msg), date=ES._to_iso(msg.get("Date", "")),
-                                source_id=mid.decode())
-            if ev:
-                out.setdefault(office, []).append(ev)
-    finally:
-        try:
-            M.logout()
-        except Exception:  # noqa: BLE001
-            pass
+    for uid in uids:
+        f = msgs.get(uid.decode())
+        if f is None:
+            continue
+        # The forwarding Gmail first, then the Sterling-login email it was
+        # sent to -- an ICD may have given either during setup.
+        fwd = re.findall(r"[\w.+-]+@[\w.-]+\w", f.get("xff", "") + " " + f.get("to", ""))
+        office = next((who[a.lower()] for a in fwd if a.lower() in who), "")
+        if not office:
+            continue
+        ev = parse.classify(f["sender"], f["subject"], f["body"],
+                            date=ES._to_iso(f["date"]), source_id=uid.decode())
+        if ev:
+            out.setdefault(office, []).append(ev)
     return out
 
 

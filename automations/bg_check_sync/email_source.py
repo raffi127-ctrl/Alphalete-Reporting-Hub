@@ -93,9 +93,9 @@ def _best_text(msg) -> str:
 IMAP_TIMEOUT_S = 60
 
 
-def _connect() -> imaplib.IMAP4_SSL:
+def _connect(account: str = "", password: str = "") -> imaplib.IMAP4_SSL:
     M = imaplib.IMAP4_SSL(IMAP_HOST, timeout=IMAP_TIMEOUT_S)
-    M.login(ACCOUNT, _app_password())
+    M.login(account or ACCOUNT, password or _app_password())
     M.select('"[Gmail]/All Mail"', readonly=True)
     return M
 
@@ -109,7 +109,8 @@ def _connect() -> imaplib.IMAP4_SSL:
 FETCH_ATTEMPTS = 3
 
 
-def _fetch_one(M, mid, attempts: int = FETCH_ATTEMPTS, uid_mode: bool = False):
+def _fetch_one(M, mid, attempts: int = FETCH_ATTEMPTS, uid_mode: bool = False,
+               connect=None):
     """FETCH one message, reconnecting on a transient IMAP abort. Returns
     (connection, payload) — the connection may be a NEW one, so callers must
     keep the returned handle. payload is None if the message stays unreadable.
@@ -132,7 +133,7 @@ def _fetch_one(M, mid, attempts: int = FETCH_ATTEMPTS, uid_mode: bool = False):
                 M.logout()
             except Exception:  # noqa: BLE001 — the socket is already gone
                 pass
-            M = _connect()
+            M = (connect or _connect)()
     return M, None
 
 
@@ -183,15 +184,15 @@ CACHE_DIR = (Path(__file__).resolve().parents[2] / "output" / "cache"
 FETCH_BATCH = 50
 
 
-def _cache_path() -> Path:
-    safe = re.sub(r"[^\w.@-]", "_", (ACCOUNT or "unknown").lower())
+def _cache_path(account: str = "") -> Path:
+    safe = re.sub(r"[^\w.@-]", "_", (account or ACCOUNT or "unknown").lower())
     return CACHE_DIR / f"{safe}.json"
 
 
-def _load_cache(uidvalidity: str) -> dict:
+def _load_cache(uidvalidity: str, account: str = "") -> dict:
     import json
     try:
-        data = json.loads(_cache_path().read_text(encoding="utf-8"))
+        data = json.loads(_cache_path(account).read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001 — missing or torn: start over
         return {}
     if str(data.get("uidvalidity")) != str(uidvalidity):
@@ -199,10 +200,10 @@ def _load_cache(uidvalidity: str) -> dict:
     return data.get("msgs") or {}
 
 
-def _save_cache(uidvalidity: str, msgs: dict) -> None:
+def _save_cache(uidvalidity: str, msgs: dict, account: str = "") -> None:
     import json
     try:
-        p = _cache_path()
+        p = _cache_path(account)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps({"uidvalidity": str(uidvalidity),
@@ -219,13 +220,15 @@ def _fields(raw: bytes) -> dict:
             "subject": _decode(msg.get("Subject", "")),
             "date": msg.get("Date", ""),
             "body": _best_text(msg),
+            "to": str(msg.get("To", "") or ""),
+            "xff": str(msg.get("X-Forwarded-For", "") or ""),
             "fwd": _forwarded_from(msg)}
 
 
 _UID_RE = re.compile(rb"UID (\d+)")
 
 
-def _fetch_batch(M, uids: List[bytes]):
+def _fetch_batch(M, uids: List[bytes], connect=None):
     """UID FETCH several messages in ONE round trip. Returns (connection,
     {uid str: raw bytes}). On a transient abort it reconnects and falls back to
     one-at-a-time for this batch, so one bad message still costs only itself."""
@@ -245,20 +248,23 @@ def _fetch_batch(M, uids: List[bytes]):
             M.logout()
         except Exception:  # noqa: BLE001
             pass
-        M = _connect()
+        M = (connect or _connect)()
         got = {}
         for uid in uids:
-            M, raw = _fetch_one(M, uid, uid_mode=True)
+            M, raw = _fetch_one(M, uid, uid_mode=True, connect=connect)
             if raw is not None:
                 got[uid.decode()] = raw
         return M, got
 
 
-def fetch_events(since_days: int = 30, verbose: bool = True) -> List[BGEvent]:
-    """Fetch + parse every fadv background-check email in the window. Returns the
-    BGEvents that classify to a real per-candidate status (bulk-invite / auth-code
-    emails classify to None and are dropped)."""
-    M = _connect()
+def read_fields(since_days: int, *, account: str = "", connect=None):
+    """Every fadv email in the window, each downloaded ONCE and then answered
+    from disk. Returns (uids oldest first, {uid str: fields}, how many were new).
+
+    `account` + `connect` point it at another inbox (its own cache file). What
+    has been read is saved after EVERY batch, so a run that is cut short leaves
+    the next one less to do instead of starting over."""
+    M = (connect or _connect)()
     try:
         since = (dt.date.today() - dt.timedelta(days=since_days)).strftime("%d-%b-%Y")
         try:
@@ -269,50 +275,63 @@ def fetch_events(since_days: int = 30, verbose: bool = True) -> List[BGEvent]:
             uidvalidity = ""
         typ, data = M.uid("SEARCH", None, f'(FROM "{FADV_SENDER}" SINCE {since})')
         uids = sorted((data[0] or b"").split(), key=int)
-        cache = _load_cache(uidvalidity) if uidvalidity else {}
+        cache = _load_cache(uidvalidity, account) if uidvalidity else {}
+        # Keep 120 days of what we have read, whatever window THIS caller
+        # asked for: the 30- and 45-day readers share one file.
+        keep_from = dt.date.today() - dt.timedelta(days=max(since_days, 120))
+
+        def _recent(f):
+            try:
+                return email.utils.parsedate_to_datetime(
+                    f.get("date", "")).date() >= keep_from
+            except Exception:  # noqa: BLE001 — undated: keep it
+                return True
+
+        def _save():
+            if uidvalidity:
+                _save_cache(uidvalidity, {u: f for u, f in cache.items()
+                                          if _recent(f)}, account)
+
         missing = [u for u in uids if u.decode() not in cache]
         for i in range(0, len(missing), FETCH_BATCH):
-            M, got = _fetch_batch(M, missing[i:i + FETCH_BATCH])
+            M, got = _fetch_batch(M, missing[i:i + FETCH_BATCH], connect)
             for uid, raw in got.items():
                 try:
                     cache[uid] = _fields(raw)
                 except Exception as e:  # noqa: BLE001
                     print(f"[email_source] uid {uid} unparseable ({type(e).__name__})")
-        if uidvalidity:
-            # Keep 120 days of what we have read, whatever window THIS caller
-            # asked for: the 30- and 45-day readers share one file.
-            keep_from = dt.date.today() - dt.timedelta(days=max(since_days, 120))
-            def _recent(f):
-                try:
-                    return email.utils.parsedate_to_datetime(
-                        f.get("date", "")).date() >= keep_from
-                except Exception:  # noqa: BLE001 — undated: keep it
-                    return True
-            _save_cache(uidvalidity, {u: f for u, f in cache.items()
-                                      if _recent(f)})
-        events: List[BGEvent] = []
-        skipped = 0
-        for uid in uids:
-            f = cache.get(uid.decode())
-            if f is None:
-                skipped += 1
-                continue
-            ev = parse.classify(f["sender"], f["subject"], f["body"],
-                                date=_to_iso(f["date"]), source_id=uid.decode())
-            if ev:
-                ev.forwarded_to = f["fwd"]
-                events.append(ev)
-        if verbose:
-            print(f"[email_source] {ACCOUNT}: {len(uids)} fadv emails since {since} "
-                  f"({len(missing)} new, {len(uids) - len(missing)} from cache), "
-                  f"{len(events)} status events parsed"
-                  + (f", {skipped} unreadable" if skipped else ""))
-        return events
+            _save()
+        return uids, cache, len(missing)
     finally:
         try:
             M.logout()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
+
+
+def fetch_events(since_days: int = 30, verbose: bool = True) -> List[BGEvent]:
+    """Fetch + parse every fadv background-check email in the window. Returns the
+    BGEvents that classify to a real per-candidate status (bulk-invite / auth-code
+    emails classify to None and are dropped)."""
+    uids, cache, n_new = read_fields(since_days)
+    events: List[BGEvent] = []
+    skipped = 0
+    for uid in uids:
+        f = cache.get(uid.decode())
+        if f is None:
+            skipped += 1
+            continue
+        ev = parse.classify(f["sender"], f["subject"], f["body"],
+                            date=_to_iso(f["date"]), source_id=uid.decode())
+        if ev:
+            ev.forwarded_to = f["fwd"]
+            events.append(ev)
+    if verbose:
+        print(f"[email_source] {ACCOUNT}: {len(uids)} fadv emails in {since_days} days "
+              f"({n_new} new, {len(uids) - n_new} from cache), "
+              f"{len(events)} status events parsed"
+              + (f", {skipped} unreadable" if skipped else ""))
+    return events
 
 
 def _to_iso(date_hdr: str) -> str:
