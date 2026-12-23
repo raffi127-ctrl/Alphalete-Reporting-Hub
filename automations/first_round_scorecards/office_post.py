@@ -62,8 +62,8 @@ CHANNELS: Dict[str, str] = {
     "Cyrus Wade": "C0AUC4PAF2A",              # #cyrus-wade-office-recruiting-22815
     "Drew Tepper": "C0C532LA6JY",             # #drew-tepper-recruiting-22583
     "Eveliz Wright": "C0C8MSC33S6",           # #18404-south-shore-consulting-group-inc-eveliz-wright (Camila 10/29)
-    "Geoge Delgado": "C0C81LUN0KS",           # #george-delgado-recruiting (ZOOMS INFO spells it Geoge)
-    "George Delgado": "C0C81LUN0KS",
+    "Geoge Delgado": "C0CBZ93BHE0",           # #22477-skyline-elite-inc-george-delgado (Camila 12/23; was C0C81LUN0KS; ZOOMS INFO spells it Geoge)
+    "George Delgado": "C0CBZ93BHE0",
     "Haytham Nagi": "C0AUUSCSEV7",            # #haytham-nagi-office-recruiting-22524
     "Isaiah Revelle": "C0AU0G0K2DD",          # #isaiah-revelle-office-recruiting-19717
     "Jacob Dover": "C0B9N1WDBB8",             # #jacob-dover-office-recruiting-23607
@@ -166,7 +166,7 @@ FATHOM_LINKS: Dict[str, str] = {
     "Cyrus Wade": "U06A1QA642X",
     "Drew Tepper": "U089H518M40",
     "Eveliz Wright": "U048WU3EUFJ",
-    "George Delgado": "U0C93NP6WJC",
+    "George Delgado": "U067396TM18",          # the account he uses in C0CBZ93BHE0 (Eve 12/23); U0C93NP6WJC isn't in it
     "Haytham Nagi": "U0740MXJFFC",
     "Jacob Dover": "U08M5S3BVMF",
     "Jairo Ruiz": "U0BVCKR63CK",
