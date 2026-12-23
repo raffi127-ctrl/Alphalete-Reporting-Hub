@@ -346,5 +346,49 @@ class PacketsOut(unittest.TestCase):
                 completed.packets_out([person("Ann", "Lee", "ann@x.com")], today=TODAY)
 
 
+class TwoWordLastNames(unittest.TestCase):
+    """The sheet splits the name for us; Blue Ink's one line does not. Signed
+    from a different address than the sheet's, the name is all there is to
+    match on -- and a miss there CLEARED a right tick, every sweep."""
+
+    ROWS = [bundle([packet("Edda Rivera Stone", "edda.other@x.com", status="co",
+                           completed_at="2026-09-07T10:00:00Z")],
+                   status="co", created="2026-09-05T10:00:00Z"),
+            bundle([packet("Ann Lee", "ann@x.com", status="co",
+                           completed_at="2026-09-07T10:00:00Z")],
+                   status="co", created="2026-09-05T10:00:00Z")]
+
+    def setUp(self):
+        for patch in (
+                mock.patch.object(completed.config, "api_key", return_value="k"),
+                mock.patch.object(completed.blueink, "_request",
+                                  side_effect=lambda m, p, params=None, **k:
+                                  self.ROWS if params["page"] == 1 else [])):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.edda = person("Edda", "Rivera Stone", "edda@x.com", "TRUE", row=11)
+        self.ann = person("Ann", "Lee", "ann@x.com", "TRUE", row=12)
+
+    def test_the_tick_is_left_alone(self):
+        people = [self.edda, self.ann]
+        signed = completed.signed_recently(people, today=TODAY)
+        self.assertEqual(completed.wrongly_ticked(people, signed), [])
+
+    def test_the_sweep_finds_the_signature(self):
+        got = completed.find_completed_api([self.edda], today=TODAY)
+        self.assertEqual(got, {"rivera stone|edda": "9/7/26"})
+
+    def test_sent_and_signed_both_see_them(self):
+        out, signed = completed.packet_state([self.edda], today=TODAY)
+        self.assertEqual(set(out), {"rivera stone|edda"})
+        self.assertEqual(set(signed), {"rivera stone|edda"})
+
+    def test_a_different_person_with_one_of_the_words_is_not_them(self):
+        for first, last in (("Edda", "Rivera"), ("Edda", "Stone"),
+                            ("Ned", "Rivera Stone")):
+            p = person(first, last, "someone@x.com")
+            self.assertEqual(completed.find_completed_api([p], today=TODAY), {})
+
+
 if __name__ == "__main__":
     unittest.main()

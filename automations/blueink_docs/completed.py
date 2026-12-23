@@ -135,6 +135,21 @@ def _norm_name(s: str) -> str:
     return _norm(parts[-1]) + "|" + _norm(" ".join(parts[:-1]))
 
 
+def _by_name(by_name: Dict[str, str], p: NewStart) -> str:
+    """This person's date out of a `_norm_name`-keyed map, or "".
+
+    THE SHEET KNOWS WHERE THE LAST NAME STARTS AND BLUE INK DOES NOT. The
+    sheet keeps "Edda" and "Rivera Stone" in two columns; Blue Ink has one
+    line, and `_norm_name` can only call its last word the surname. So a
+    two-word last name never matched by name -- harmless while the emails
+    agreed, but someone who signed from a different address than the sheet's
+    had a RIGHT tick cleared every sweep (2026-12-23). The second look splits
+    the sheet's name the way Blue Ink's was split: same words, same order.
+    """
+    return (by_name.get(p.key)
+            or by_name.get(_norm_name("%s %s" % (p.first, p.last))) or "")
+
+
 # --- Route 1: the API ------------------------------------------------------
 # Added 2026-09-08, after the web session on Lucy 2 expired and the every-2h
 # sweep sat dead all day while the sheet went stale.
@@ -272,7 +287,7 @@ def find_completed_api(people: List[NewStart], today: dt.date = None):
     out = {}
     for p in people:
         em = (p.email or "").strip().lower()
-        stamp = (by_email.get(em) if em else None) or by_name.get(p.key)
+        stamp = (by_email.get(em) if em else None) or _by_name(by_name, p)
         if stamp:
             out[p.key] = stamp
     return out
@@ -354,7 +369,8 @@ def find_completed_ui(people: List[NewStart],
             signed = scan_completed(page)
         finally:
             browser.close()
-    return {p.key: signed[p.key] for p in todo if p.key in signed}
+    found = {p.key: _by_name(signed, p) for p in todo}
+    return {k: stamp for k, stamp in found.items() if stamp}
 
 
 def tick(worksheet, people: List[NewStart], done_keys: Dict[str, str]) -> int:
@@ -399,7 +415,7 @@ def signed_recently(people: List[NewStart], today: dt.date = None) -> Dict[str, 
     out = {}
     for p in people:
         em = (p.email or "").strip().lower()
-        stamp = (by_email.get(em) if em else None) or by_name.get(p.key)
+        stamp = (by_email.get(em) if em else None) or _by_name(by_name, p)
         if stamp:
             out[p.key] = stamp
     return out
@@ -509,7 +525,7 @@ def packet_state(people: List[NewStart], today: dt.date = None):
         found = {}
         for p in people:
             em = (p.email or "").strip().lower()
-            stamp = (by_email.get(em) if em else None) or by_name.get(p.key)
+            stamp = (by_email.get(em) if em else None) or _by_name(by_name, p)
             if stamp:
                 found[p.key] = stamp
         return found
