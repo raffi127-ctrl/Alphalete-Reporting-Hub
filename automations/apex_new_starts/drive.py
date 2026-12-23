@@ -2447,6 +2447,68 @@ def wait_for_save(page, apex_id, *, seconds: int = 2700, log=print) -> bool:
     return False
 
 
+def set_status_active(page, log=print) -> str:
+    """Press Active in the Employment Record's Status group. Returns what it
+    now reads, or "" if the group was not found.
+
+    WHY THIS EXISTS. Nothing in this module ever set a person's status. The
+    walk filled and saved all three tabs and the record still read Terminated
+    or Pending, so week after week people were "added" to Apex and still were
+    not payable -- the one thing the whole run is for (Megan, 2026-12-22:
+    "I need everyone on the list that I sent you to be ACTIVE").
+
+    The group is three buttons, Active / Terminated / Pending. It is found by
+    its own three words rather than by a class or a position, so a restyle
+    does not silently stop it, and it REPORTS what it found either way: a run
+    that cannot set the status has to say so, not pass quietly.
+    """
+    out = page.evaluate(r"""() => {
+      const words = ['active', 'terminated', 'pending'];
+      const txt = (e) => String(e.innerText || e.value || '').trim();
+      // The group is whatever element holds all three, lowest in the tree.
+      const all = [...document.querySelectorAll('div, span, fieldset, ul')];
+      let group = null;
+      for (const g of all) {
+        const t = txt(g).toLowerCase();
+        if (words.every(w => t.includes(w)) && t.length < 120) group = g;
+      }
+      if (!group) return {found: false, why: 'no Active/Terminated/Pending group'};
+      const parts = [...group.querySelectorAll('button, label, a, input')]
+        .filter(e => words.includes(txt(e).toLowerCase())
+                     || words.includes(String(e.value || '').toLowerCase()));
+      const shape = parts.map(e => e.tagName.toLowerCase()
+        + '[' + (e.type || '-') + '] "' + txt(e) + '"'
+        + ' {' + (e.className || '') + '}').join(' ; ');
+      const picked = (e) => {
+        const c = (e.className || '') + ' ' + (e.getAttribute('aria-pressed') || '');
+        return /\bactive\b|\bselected\b|\bchecked\b|true/i.test(c)
+               || (e.tagName === 'INPUT' && e.checked);
+      };
+      const before = parts.filter(picked).map(txt).join(',');
+      const want = parts.find(e => txt(e).toLowerCase() === 'active'
+                                   || String(e.value || '').toLowerCase() === 'active');
+      if (!want) return {found: false, why: 'no Active control', shape: shape};
+      const radio = want.tagName === 'INPUT' ? want
+        : want.querySelector('input[type=radio], input[type=checkbox]');
+      if (radio) { radio.checked = true;
+        radio.dispatchEvent(new Event('change', {bubbles: true})); }
+      want.click();
+      const after = parts.filter(picked).map(txt).join(',');
+      return {found: true, shape: shape, before: before, after: after};
+    }""") or {}
+    if not out.get("found"):
+        log("    STATUS NOT SET -- %s%s" % (
+            out.get("why") or "the Status group was not found",
+            (" | on the page: " + out["shape"]) if out.get("shape") else ""))
+        return ""
+    log("    Status: was %r, now %r" % (out.get("before") or "(none)",
+                                        out.get("after") or "(none)"))
+    if "active" not in str(out.get("after") or "").lower():
+        log("    STATUS DID NOT TAKE -- the group reads %r. On the page: %s"
+            % (out.get("after"), out.get("shape")))
+    return str(out.get("after") or "")
+
+
 def fill_employment(page, who, log=print) -> dict:
     """The employment record. Never presses Save.
 
@@ -2456,6 +2518,8 @@ def fill_employment(page, who, log=print) -> dict:
     """
     pages = who.get("pages") or {}
     labels = pages.get("employment") or {}
+    # FIRST, so this tab's own Save carries it out with everything else.
+    status = set_status_active(page, log=log)
     picks = {k: v for k, v in labels.items()
              if k in ("Position", "Basis of Pay", "Pay Frequency",
                       "State Working In", "Department")}
@@ -2507,6 +2571,10 @@ def fill_employment(page, who, log=print) -> dict:
                 set_.remove("Rate of Pay")
             if "Rate of Pay" not in miss:
                 miss.append("Rate of Pay")
+    if "active" in status.lower():
+        set_.append("Status=Active")
+    else:
+        miss.append("Status")
     return {"set": set_, "missed": miss, "absent": []}
 
 

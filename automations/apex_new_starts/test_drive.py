@@ -2731,3 +2731,27 @@ def test_the_socials_are_checked_too_before_save():
     body = inspect.getsource(drive.fill_tax)
     assert "_did_angular_see_it" in body
     assert "ConfirmSSN" in body.split("_did_angular_see_it")[1][:200]
+
+
+def test_the_employment_record_sets_the_status_to_active():
+    """Nothing used to set it, so people were "added" and still not payable.
+
+    Megan, 2026-12-22: "I need everyone on the list that I sent you to be
+    ACTIVE". All three tabs filled and saved and the record still read
+    Terminated, because no code ever pressed the Status group.
+    """
+    import inspect
+    src = inspect.getsource(drive.fill_employment)
+    assert "set_status_active" in src, (
+        "the employment record has to set the status, not just the dropdowns")
+    # Before the dropdowns, so this tab's own Save carries it.
+    assert src.index("set_status_active") < src.index("set_dropdowns")
+
+
+def test_a_status_that_did_not_take_is_reported_not_swallowed():
+    import inspect
+    src = inspect.getsource(drive.set_status_active)
+    assert "STATUS NOT SET" in src and "STATUS DID NOT TAKE" in src, (
+        "a run that cannot set the status has to say so")
+    # Found by its own words, not by a class that a restyle would change.
+    assert "'terminated'" in src and "'pending'" in src
