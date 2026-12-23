@@ -12,7 +12,7 @@ WHAT IT DOES (daily):
      Raf + Maud from Lucy: "Override by ICD updated · newest P12 · wk 11/29 = $5,975".
 
 WHY IT MUST RUN ON A RAF BOX: "MY Override Summary" is whoever Tableau is signed in as. Lucy 2 is
-Carlos (chidalgo); Lucy 1/3/4 are Raf (rhidalgo). The run refuses to pull anywhere else so Carlos's
+Carlos (chidalgo); every other Lucy is Raf (rhidalgo). The run refuses to pull anywhere else so Carlos's
 overrides can never land on Raf's sheet.
 
 FIRST RUN: if the tab is missing it is copied from Carlos's tab (keeps the grid formula + the
@@ -103,7 +103,7 @@ def _check_login() -> None:
     acct = getattr(m, "ownerville_account", None)
     if acct != RAF_LOGIN:
         raise SystemExit("refusing to pull: %s is signed in to Tableau as %s, not Raf (%s). "
-                         "Run on Lucy 1, 3 or 4." % (name, acct or "unknown", RAF_LOGIN))
+                         "Run on any Lucy but 2." % (name, acct or "unknown", RAF_LOGIN))
 
 
 def ensure_tab(svc) -> str:

@@ -803,7 +803,8 @@
   },
   "raf_override_by_icd": {
    "on_scheduler": true,
-   "machine": "Lucy 3",
+   "machine": "Lucy 5",
+   "_machine_note": "Lucy 3 -> Lucy 5 2026-12-23 (Megan: move what is safe to move): 26 min off Lucy 3. Tested on Lucy 5 with writes blocked. Its state.json (last picture sent) was copied over so the same week is not sent twice.",
    "display_name": "Raf P&L - Override by ICD (Tableau) + picture to Raf & Maud (Slack DM)",
    "source_type": "tableau",
    "data_sources": [],
@@ -828,7 +829,7 @@
    "depends_on": [],
    "timeout_minutes": 90,
    "verify": null,
-   "_note": "Maud 2026-12-07: same as Carlos's 'Override by ICD updated' (carlos_security_ledger + carlos_pnl_snapshots) for Raf. 2026-12-11: + Credico, Special Override (RafOverrideBonus) and Profit Sharing (Running TOTALS 2026) rows under the grid; 90 min because it pulls three Tableau views. Tableau MY OVERRIDE SUMMARY -> tab 'Override by ICD (Tableau)' on Monthly PNL - Raf's Accounts (1M2Vy2...); when the newest week changes, a picture of the I1 grid goes to a group DM of Raf + Maud from Lucy. MUST run on a rhidalgo box (Lucy 1/3/4) - the module refuses elsewhere. State: ~/.config/recruiting-report/raf_override_by_icd/state.json."
+   "_note": "Maud 2026-12-07: same as Carlos's 'Override by ICD updated' (carlos_security_ledger + carlos_pnl_snapshots) for Raf. 2026-12-11: + Credico, Special Override (RafOverrideBonus) and Profit Sharing (Running TOTALS 2026) rows under the grid; 90 min because it pulls three Tableau views. Tableau MY OVERRIDE SUMMARY -> tab 'Override by ICD (Tableau)' on Monthly PNL - Raf's Accounts (1M2Vy2...); when the newest week changes, a picture of the I1 grid goes to a group DM of Raf + Maud from Lucy. MUST run on a rhidalgo box (any Lucy but 2) - the module refuses elsewhere. State: ~/.config/recruiting-report/raf_override_by_icd/state.json."
  },
   "promo_watch": {
    "on_scheduler": false,
