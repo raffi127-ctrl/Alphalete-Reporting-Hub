@@ -38,7 +38,9 @@ CONFIG = Path.home() / ".config" / "recruiting-report"
 #: The only files this may ever write: Sheets, Contacts, Drive, Gmail drafts.
 FILES = ("oauth-token.json", "contacts-token.json", "drive-token.json",
          "gmail-token.json")
-RSA = Path.home() / ".ssh" / "google_login_rsa.pem"
+#: 2048 bits: its public half (451 characters) has to fit in a queue result,
+#: which is clipped around 500 -- 3072 came back cut short (2026-12-23).
+RSA = Path.home() / ".ssh" / "google_login_rsa2048.pem"
 OPENSSL = "/usr/bin/openssl"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 INSTALL_VERB = "google-login"
@@ -143,7 +145,7 @@ def pubkey(key: Path = RSA) -> str:
     """This box's public lock (its private half is made once, never leaves)."""
     if not key.exists():
         key.parent.mkdir(mode=0o700, exist_ok=True)
-        _write_private(key, _openssl("genrsa", "3072"))
+        _write_private(key, _openssl("genrsa", "2048"))
     return _openssl("rsa", "-in", str(key), "-pubout").decode("ascii")
 
 

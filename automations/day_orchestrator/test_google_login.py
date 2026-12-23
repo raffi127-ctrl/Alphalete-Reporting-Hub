@@ -80,6 +80,7 @@ class Lock(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             k, other = Path(d) / "a.pem", Path(d) / "b.pem"
             b = {"oauth-token.json": tok("good-secret" * 90)}
+            self.assertLess(len(GL.pubkey(k)), 480)   # fits a queue result
             blob = GL.lock(b, GL.pubkey(k))
             GL.pubkey(other)
             self.assertEqual(GL.unlock(blob, k), b)
