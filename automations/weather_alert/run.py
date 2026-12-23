@@ -100,6 +100,9 @@ CITIES = {
     # valeria / Altura Marketing: Tampa, FL -- the company's own site
     # (alturamarketinginc.com, 410 S Ware Blvd), 2026-10-08.
     "tampa": ("Tampa, FL", 27.9506, -82.4572, "America/New_York"),
+    # darius / First Jump Management: West Allis, WI office, Milwaukee leads
+    # (Tableau lead-penetration crosstab), 2026-12-23.
+    "milwaukee": ("Milwaukee, WI", 43.0389, -87.9065, "America/Chicago"),
     "deerfield_beach": ("Deerfield Beach, FL", 26.3184, -80.0998, "America/New_York"),
     # joseph-delgado / Golden View Solutions: Fort Myers / Cape Coral -- 13 of
     # his 20 NDS sale zips in Tableau's lead-penetration crosstab are 339xx,
@@ -138,6 +141,15 @@ OFFICE_CITY = {
     # Valeria Tristan / Altura Marketing, Tampa (2026-10-08). Her ECO key;
     # her metrics office is B2B, which the metrics fan-out does not cover.
     "valeria": "tampa",
+}
+
+# B2B METRICS OFFICES NOT ON LUCY ECO (Megan 2026-12-23, Darius). The ECO list
+# above needs an approved alert room and the metrics map below reads only
+# office_metrics, so a B2B office without its own computer is in neither. Room
+# comes from b2b_metrics.offices. When he enrolls in ECO, move his key up to
+# OFFICE_CITY (one forecast per room either way).
+B2B_CITY = {
+    "darius": "milwaukee",      # First Jump Management, West Allis WI; Central
 }
 
 # EVERY METRICS CHANNEL GETS IT TOO (Megan 2026-09-29: "all metrics channels
@@ -341,7 +353,21 @@ def office_posts() -> list:
         chans = [c.id for c in (approved.get(key) or [])]
         if chans:
             out.append((key, city, chans))
-    return out + metrics_posts()
+    return out + metrics_posts() + b2b_posts()
+
+
+def b2b_posts() -> list:
+    """The same rows for B2B_CITY's offices. One still held to a person (no
+    room yet) is skipped and starts by itself once its row has the channel."""
+    from automations.b2b_metrics import offices as B
+    out = []
+    for key, city in B2B_CITY.items():
+        o = B.OFFICES.get(key)
+        if o and str(o.channel_id).startswith("C"):
+            out.append((key, city, [o.channel_id]))
+        else:
+            print(f"[weather] {key}: no channel yet -- skipped", flush=True)
+    return out
 
 
 def metrics_posts() -> list:

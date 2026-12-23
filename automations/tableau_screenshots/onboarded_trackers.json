@@ -804,5 +804,22 @@
       "vzftr"
     ],
     "notes": "wired by hand 2026-12-10 (Megan: metrics / weather / tableau posts for Vincent Dodson, not on Lucy ECO); all 9 trackers like hasan, to #rsc-sales."
+  },
+  {
+    "key": "darius",
+    "label": "held for his sales channel",
+    "owner": "Darius Sessions",
+    "channel_ids": [],
+    "trackers": [
+      "att_country",
+      "att_country_internet_only",
+      "nds",
+      "b2b_att_country",
+      "b2b_att_country_cru",
+      "b2b_d2d_consolidated",
+      "quantum_fiber",
+      "vzftr"
+    ],
+    "notes": "wired by hand 2026-12-23 (Megan: add trackers for Darius); the same 8 boards as jamis; not on Lucy ECO. Posts nothing until channel_ids is filled."
   }
 ]

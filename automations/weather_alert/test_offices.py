@@ -72,6 +72,14 @@ class OfficeWeatherTest(unittest.TestCase):
             if o.channel_id and str(o.channel_id).startswith("C"):
                 self.assertIn(o.channel_id, rooms, key)
 
+    def test_b2b_office_waits_for_its_room(self):
+        from automations.b2b_metrics import offices as B
+        for cid, want in (("U1", []), ("C1", [("darius", "milwaukee", ["C1"])])):
+            with mock.patch.dict(B.OFFICES, {"darius": mock.Mock(channel_id=cid)}):
+                self.assertEqual(want, W.b2b_posts())
+        for city in W.B2B_CITY.values():
+            self.assertIn(city, W.CITIES)
+
     def test_other_workspace_room_uses_its_own_token(self):
         posts = []
         default = mock.Mock(); default.chat_postMessage.side_effect = lambda **k: posts.append(("ao", k["channel"]))
