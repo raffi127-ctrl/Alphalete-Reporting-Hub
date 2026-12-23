@@ -267,12 +267,14 @@ _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday",
 
 
 def short_sections(g: Sequence[Sequence[str]], numbers_day: dt.date,
-                   skip: Sequence[str] = ()) -> List[str]:
+                   skip: Sequence[str] = (), *, slow_day=None) -> List[str]:
     """Daily sections whose `numbers_day` total is under SHORT_RATIO of the
     same weekday last week ('Totals' vs 'Last Week' row, the day's column found
     by its header — never by index). `skip`: section-name prefixes to leave out
     (the day-behind ones)."""
+    from automations.board_emails import slow_day as SD
     from automations.org_sales_board import screenshot_email as se
+    slow_day = slow_day or SD.is_slow_day
     want = _WEEKDAYS[numbers_day.weekday()]
     skip = tuple(s.lower() for s in skip)
     out: List[str] = []
@@ -300,6 +302,9 @@ def short_sections(g: Sequence[Sequence[str]], numbers_day: dt.date,
         if tot is None or last is None or last < SHORT_MIN_LAST_WEEK:
             continue
         if tot < last * SHORT_RATIO:
+            # A slow day SaraPlus confirms is not a half-loaded one (12/23).
+            if slow_day(name, SD.section_owners(g, hr, end), tot, numbers_day):
+                continue
             out.append(f"{name} looks half-loaded: {tot} on "
                        f"{want.title()} vs {last} the {want.title()} before")
     return out
