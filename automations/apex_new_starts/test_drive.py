@@ -2800,3 +2800,18 @@ def test_a_read_only_record_is_named_not_waited_on():
         "say why there are no buttons instead of 'never appeared'")
     assert src.index("TeleMapper") < src.index("for _ in range("), (
         "check before spending ten seconds waiting for buttons")
+
+
+def test_a_locked_record_explains_itself():
+    """"0 controls seen" is not a reason, and the reason decides what to do.
+
+    Un-terminating somebody in OwnerVille is an HR change; it is only worth
+    making if the lock actually follows from it.
+    """
+    import inspect
+    src = inspect.getsource(drive.why_read_only)
+    for word in ("telemapper", "maintained", "status_row"):
+        assert word in src.lower(), "report what the page actually says"
+    assert "page.evaluate" in src and "click()" not in src, (
+        "this one only reads")
+    assert "why_read_only" in inspect.getsource(drive.set_status_active)

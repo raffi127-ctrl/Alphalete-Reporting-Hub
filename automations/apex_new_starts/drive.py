@@ -2447,6 +2447,53 @@ def wait_for_save(page, apex_id, *, seconds: int = 2700, log=print) -> bool:
     return False
 
 
+def why_read_only(page, log=print) -> dict:
+    """Report WHY an employment record has no Status buttons. Reads only.
+
+    Our run says "0 controls seen"; a parallel session reading the same page
+    saw $ctrl.isReadOnly and a banner naming TeleMapper. Both cannot be the
+    whole story, and the difference decides whether un-terminating somebody
+    in OwnerVille would release the record or change an HR status for
+    nothing. So this reads the page and says what is actually there.
+    """
+    out = page.evaluate(r"""() => {
+      const body = String(document.body.innerText || '');
+      const near = (word) => {
+        const i = body.toLowerCase().indexOf(word);
+        return i < 0 ? '' : body.slice(Math.max(0, i - 120), i + 240).trim();
+      };
+      const words = ['active', 'terminated', 'pending'];
+      const txt = (e) => String(e.innerText || e.value || '').trim();
+      const controls = [...document.querySelectorAll(
+          'button, label, a, input, select')]
+        .filter(e => words.includes(txt(e).toLowerCase()))
+        .map(e => e.tagName.toLowerCase() + ' "' + txt(e) + '"');
+      // The Status row as the page renders it, buttons or plain text.
+      let statusRow = '';
+      for (const e of document.querySelectorAll('div, tr, li, p, span')) {
+        const t = txt(e);
+        if (/^status\b/i.test(t) && t.length < 200) statusRow = t;
+      }
+      return {
+        status_row: statusRow,
+        controls: controls,
+        telemapper: near('telemapper'),
+        read_only_word: near('read-only') || near('read only'),
+        maintained: near('maintained'),
+      };
+    }""") or {}
+    log("    why read-only: Status row reads %r" % (out.get("status_row") or ""))
+    log("      status controls on the page: %s"
+        % (", ".join(out.get("controls") or []) or "(none)"))
+    for k in ("telemapper", "read_only_word", "maintained"):
+        if out.get(k):
+            log("      %s -> %s" % (k, str(out[k])[:240].replace("\n", " / ")))
+    if not any(out.get(k) for k in ("telemapper", "read_only_word", "maintained")):
+        log("      the page says nothing about TeleMapper, read-only or "
+            "being maintained elsewhere")
+    return out
+
+
 def set_status_active(page, log=print) -> str:
     """Press Active in the Employment Record's Status group. Returns what it
     now reads, or "" if the group was never found.
@@ -2517,6 +2564,7 @@ def set_status_active(page, log=print) -> str:
             break
         page.wait_for_timeout(500)
     if not out.get("found"):
+        why_read_only(page, log=log)
         log("    STATUS NOT SET -- the Active/Terminated/Pending buttons "
             "never appeared (%s control(s) seen in 10s)%s"
             % (out.get("seen", 0),
