@@ -1223,6 +1223,7 @@ COLUMNS_TO_KEEP = [
     "spe.Phone",                    # the DEVICE sold on the line (wireless)
     "spe.Status",
     "spe.Install Date",
+    "First Available Date",         # see _resolve_fad_column
     "Activatoin Date (order log)",  # typo matches source data
     "Tech Install",
     # Raf's Loom 2026-08-22 (payout clarity): both drive what a rep is paid.
@@ -1244,6 +1245,7 @@ FRIENDLY_HEADERS = [
     "Device",
     "Status",
     "Install Date",
+    "First Available Date",
     "Activation Date",
     "Tech Install",
     "Auto Bill Pay",
@@ -1257,7 +1259,7 @@ FRIENDLY_HEADERS = [
 # doesn't carry it (e.g. if Raf's custom view differs from ALLREPS); Auto Bill
 # Pay / Next Up ride the same guard.
 OPTIONAL_RAW_COLUMNS = {"spe.Phone", "Auto Bill Pay", "Next Up",
-                        "Rep Tier Bonus Amount"}
+                        "Rep Tier Bonus Amount", "First Available Date"}
 
 STATUS_ORDER = [
     # NDS lines the rep must act on go FIRST in each rep's block, so they
@@ -1305,7 +1307,8 @@ STATUS_TEXT_COLORS = {
 
 # Derived from FRIENDLY_HEADERS by label (1-based) so inserting/moving a column
 # can't silently shift date formatting onto the wrong column.
-DATE_COLUMN_NAMES = ("Order Date", "Install Date", "Activation Date")
+DATE_COLUMN_NAMES = ("Order Date", "Install Date", "First Available Date",
+                     "Activation Date")
 DATE_COLUMN_INDEXES = tuple(
     FRIENDLY_HEADERS.index(name) + 1 for name in DATE_COLUMN_NAMES
 )
@@ -1424,6 +1427,32 @@ def _resolve_tier_bonus_column(df: pd.DataFrame) -> None:
         ~col.astype(str).str.strip().str.lower().isin({"null", "nan", ""}), "")
 
 
+# First Available Date (Raf 2026-12-23): the first install date AT&T had open.
+# SCI only keeps the FIRST value for sales from 12/22/2026 on; before that it
+# was overwritten every time the order changed, so older sales stay blank.
+_FAD_RAW = "First Available Date"
+_FAD_FROM = date(2026, 12, 22)
+_FAD_NO_DATES = "No open dates"     # AT&T's 12/31/2036 placeholder
+
+
+def _resolve_fad_column(df: pd.DataFrame) -> None:
+    """Point whatever the export calls it ('First available date', before 12/22
+    'spe.dtr First Available Date') at _FAD_RAW, cleaned for display."""
+    if "Rep" not in df.columns or "sp.Order Date (copy)" not in df.columns:
+        return
+    hit = next((c for c in df.columns if "first available" in c.lower()), None)
+    if hit is None:
+        print("  ⚠ no First Available Date column in this export — blank")
+        return
+    seen = pd.to_datetime(df[hit], errors="coerce")
+    sold = pd.to_datetime(df["sp.Order Date (copy)"], errors="coerce")
+    out = [None if pd.isna(f) or pd.isna(s) or s.date() < _FAD_FROM
+           else _FAD_NO_DATES if f.year == 2036 else f
+           for f, s in zip(seen, sold)]
+    df.drop(columns=[hit], inplace=True)
+    df[_FAD_RAW] = pd.Series(out, index=df.index, dtype=object)
+
+
 # What the last _load_and_clean did with blank packages.
 _LAST_PKG = {"filled": 0, "missing": 0, "internet": 0}
 
@@ -1459,6 +1488,7 @@ def _load_and_clean(csv_path: Path) -> pd.DataFrame:
     # live ORDER LOG export) — normalize so name-based selection can't miss.
     df.columns = [str(c).strip() for c in df.columns]
     _resolve_tier_bonus_column(df)
+    _resolve_fad_column(df)
 
     rep_blank = df["Rep"].isna() | (df["Rep"].astype(str).str.strip() == "")
     df = df.loc[~rep_blank].copy()
@@ -1588,7 +1618,8 @@ def _owner_file_suffix(owner_name: str) -> str:
 # colors already say it (Raf: "if it's nothing related to us, remove it").
 _REP_TAB_COLUMNS = [
     "Order Date", "Customer Name", "Package", "Customer Phone",
-    "Install Date", "Activation Date", "Status", "Tech Install",
+    "Install Date", "First Available Date", "Activation Date", "Status",
+    "Tech Install",
     "Auto Bill Pay", "Next Up", "Product Type", "Device", "SPM Number",
     "Tier Bonus $",
 ]
@@ -1596,7 +1627,8 @@ _REP_TAB_COLUMNS = [
 _REP_TAB_DISPLAY = {"Customer Phone": "Customer Number"}
 _REP_FULL_HEADER = list(_REP_TAB_COLUMNS)
 _REP_NCOL = len(_REP_FULL_HEADER)
-_REP_TAB_DATE_COLS = {"Order Date", "Install Date", "Activation Date"}
+_REP_TAB_DATE_COLS = {"Order Date", "Install Date", "First Available Date",
+                      "Activation Date"}
 _INVALID_SHEET_CHARS = str.maketrans({c: " " for c in r":\/?*[]"})
 
 # House formatting for the whole order-log workbook (Megan 2026-07-17):

@@ -76,6 +76,29 @@ COL_MAP = [
 ]
 SHEET_COLUMNS = [sheet_col for sheet_col, _ in COL_MAP]
 
+# First Available Date (Raf + Dylan 2026-12-23): the first install date AT&T
+# had open. Image only, never required: SCI renamed the column once already
+# ('spe.dtr First Available Date' -> 'First available date', 12/22), so it is
+# matched by meaning, and an export without it still posts.
+FAD = "First Available Date"
+# AT&T's "no open date at all" placeholder, kept on purpose by SCI (12/22).
+FAD_NONE_YEAR = 2036
+FAD_NO_DATES = "No open dates"
+
+
+def fad_index(header: list[str]) -> Optional[int]:
+    return next((i for i, h in enumerate(header)
+                 if "first available" in h.lower()), None)
+
+
+def show_fad(raw: str) -> str:
+    """'12/26/2026' -> '12/26/2026'; the 2036 placeholder -> 'No open dates';
+    blank / Null -> ''."""
+    s = (raw or "").strip()
+    if s.lower() in ("", "null", "nan"):
+        return ""
+    return FAD_NO_DATES if str(FAD_NONE_YEAR) in s else s.split(" ")[0]
+
 
 def load_view_url(team: str) -> str:
     """team is 'raf' or 'starr'. Returns the saved custom-view base URL."""
@@ -184,6 +207,10 @@ def parse_and_filter(csv_path: Path, owner: Optional[str] = None) -> list[dict]:
         "Product Type (Broken Out)" in header else None
     mapped_idx = [(sheet_col, col(tab_col)) for sheet_col, tab_col in COL_MAP]
 
+    fad_i = fad_index(header)
+    if fad_i is None:
+        print("  ⚠ no First Available Date column in this export — blank")
+
     out: list[dict] = []
     for r in rows[1:]:
         if len(r) <= days_i:
@@ -199,6 +226,7 @@ def parse_and_filter(csv_path: Path, owner: Optional[str] = None) -> list[dict]:
             continue
         row = {sheet_col: (r[ti].strip() if ti < len(r) else "")
                for sheet_col, ti in mapped_idx}
+        row[FAD] = show_fad(r[fad_i]) if fad_i is not None and fad_i < len(r) else ""
         out.append(row)
 
     # Sort by Owner Name (primary) so each captainship's owners form contiguous,

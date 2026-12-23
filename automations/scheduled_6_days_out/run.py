@@ -124,6 +124,32 @@ def _post_none_or_refuse(csv_path: Path, who: str, *, do_post: bool) -> int:
     return 0
 
 
+def _md(day: dt.date) -> str:
+    return f"{day.month}/{day.day}"
+
+
+def _day_label(day: dt.date, *, fad_ready: bool) -> str:
+    base = f"Sales from {day:%A} {_md(day)}"
+    return base if fad_ready else (
+        base + "  (AT&T loads the first available date the day after the sale)")
+
+
+def _previous_day(day: dt.date, fetch, owner=None):
+    """(label, rows) for the day before `day`, whose First Available Date AT&T
+    has loaded by now. An extra: any problem pulling it is printed and the post
+    goes out with yesterday only, exactly as before."""
+    prev = day - dt.timedelta(days=1)
+    try:
+        rows = pull.parse_and_filter(fetch(prev), owner=owner)
+    except Exception as e:  # noqa: BLE001 — never costs the post
+        print(f"  ⚠ {prev} (first available dates) skipped: "
+              f"{type(e).__name__}: {str(e)[:160]}")
+        return None
+    print(f"  ✓ day before ({prev}): {len(rows)} rows, "
+          f"{sum(1 for r in rows if r.get(pull.FAD))} with a first available date")
+    return _day_label(prev, fad_ready=True), rows
+
+
 def _run_single_owner(owner: str, day: dt.date, *,
                       post_slack: bool, dry_run: bool) -> int:
     """One-office cut: pull the org-wide ALLREPS Order Log, filter to a SINGLE
@@ -156,14 +182,24 @@ def _run_single_owner(owner: str, day: dt.date, *,
     rows = pull.parse_and_filter(csv_path, owner=owner)
     print(f"  ✓ {owner}: {len(rows)} rows")
 
-    if not rows:
+    # Read yesterday's export BEFORE the second pull: both save to one temp name.
+    loaded = pull.orders_in_export(csv_path)
+    previous = None
+    if rows or loaded:
+        previous = _previous_day(
+            day, lambda d: pull.fetch_crosstab_allreps(
+                d, out_path=Path(tempfile.gettempdir())
+                / "scheduled_6days_allreps_prev.csv", verbose=True), owner=owner)
+    # Nothing in either day → the one-line 'none' (or the hold), as always.
+    if not rows and not (previous and previous[1]):
         return _post_none_or_refuse(csv_path, owner, do_post=do_post)
 
     print("Step 3: Render PNG…")
     img = Path(tempfile.gettempdir()) / f"scheduled_6days_single_{tag}.png"
     render.render(rows, img,
                   title=f"Scheduled 6 days out — {owner} ({tag})",
-                  color_by="Rep")
+                  color_by="Rep", previous=previous,
+                  label=_day_label(day, fad_ready=False))
     print(f"  ✓ {img}")
 
     print("Step 4: Slack post to today's Metrics thread…")
@@ -232,6 +268,12 @@ def main(argv=None) -> int:
     with tableau_session(verbose=True) as page:
         raf_csv = pull.fetch_crosstab("raf", day, page=page, verbose=True)
         starr_csv = pull.fetch_crosstab("starr", day, page=page, verbose=True)
+        tmp = Path(tempfile.gettempdir())
+        raf_prev, starr_prev = (
+            _previous_day(day, lambda d, t=team: pull.fetch_crosstab(
+                t, d, out_path=tmp / f"scheduled_6days_{t}_prev.csv",
+                page=page, verbose=True))
+            for team in ("raf", "starr"))
     print(f"  ✓ {raf_csv}\n  ✓ {starr_csv}")
 
     print("Step 2: Parse + filter (Days to Appointment >= 6, sort by Owner)…")
@@ -250,31 +292,41 @@ def main(argv=None) -> int:
     raf_png = dl / f"Scheduled 6 days out - Raf - {tag}.png"
     starr_png = dl / f"Scheduled 6 days out - Starr - {tag}.png"
     render.render(raf_rows, raf_png,
-                  title=f"Scheduled 6 days out — Raf's Captainship ({tag})")
+                  title=f"Scheduled 6 days out — Raf's Captainship ({tag})",
+                  label=_day_label(day, fad_ready=False), previous=raf_prev)
     render.render(starr_rows, starr_png,
-                  title=f"Scheduled 6 days out — Starr's Captainship ({tag})")
+                  title=f"Scheduled 6 days out — Starr's Captainship ({tag})",
+                  label=_day_label(day, fad_ready=False), previous=starr_prev)
     print(f"  ✓ {raf_png}\n  ✓ {starr_png}")
 
     print("Step 5: Raf Local Office (Owner = Rafael Hidalgo) → Metrics thread…")
     local_rows = [r for r in raf_rows
                   if r.get("Owner Name", "").strip().casefold()
                   == LOCAL_OFFICE_OWNER.casefold()]
+    local_prev = raf_prev and (raf_prev[0], [
+        r for r in raf_prev[1] if r.get("Owner Name", "").strip().casefold()
+        == LOCAL_OFFICE_OWNER.casefold()])
+    # Yesterday's zero only counts when yesterday loaded (see the refuse rule).
+    local_any = bool(local_rows) or bool(
+        local_prev and local_prev[1] and pull.orders_in_export(raf_csv))
     local_png = Path(tempfile.gettempdir()) / f"scheduled_6days_local_{tag}.png"
     render.render(local_rows, local_png,
                   title=f"Scheduled 6 days out — Rafael Hidalgo (Local Office) "
                         f"({tag})",
-                  color_by="Rep")
+                  color_by="Rep", previous=local_prev,
+                  label=_day_label(day, fad_ready=False))
     # Also keep a copy in Downloads for the record.
     render.render(local_rows, dl / f"Scheduled 6 days out - Local Office - "
                                    f"{tag}.png",
                   title=f"Scheduled 6 days out — Rafael Hidalgo (Local Office) "
                         f"({tag})",
-                  color_by="Rep")
+                  color_by="Rep", previous=local_prev,
+                  label=_day_label(day, fad_ready=False))
     # An empty Local Office cut never goes out as an empty table: the 'none'
     # line when the export proves the day loaded, nothing (and exit 1 after the
     # emails) when it can't — see _post_none_or_refuse.
     rc = 0
-    if not local_rows:
+    if not local_any:
         rc = _post_none_or_refuse(raf_csv, "Rafael Hidalgo (Local Office)",
                                   do_post=not slack_dry)
     else:
