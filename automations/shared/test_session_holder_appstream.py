@@ -71,5 +71,26 @@ class HoldMachines(unittest.TestCase):
         self.assertIn(sh.APPSTREAM_HOLD_MACHINE, sh.APPSTREAM_HOLD_MACHINES)
 
 
+class WhyNothingWasExported(unittest.TestCase):
+    """2026-12-23: standing aside for a fresher saved session logged "NO rqst
+    token ... reports will fail" on a healthy Lucy 1, ~17 times a day."""
+
+    class _Ctx:
+        def __init__(self, *names):
+            self.cookies = [{"name": n, "domain": ".applicantstream.com"}
+                            for n in names]
+
+        def storage_state(self):
+            return {"cookies": self.cookies}
+
+    def test_a_fresher_saved_session_is_not_a_fault(self):
+        note = sh._nothing_exported_note(self._Ctx("CFID", "rqst_ABC"))
+        self.assertIn("✓", note)
+        self.assertNotIn("NO rqst", note)
+
+    def test_a_missing_token_still_warns(self):
+        self.assertIn("NO rqst token", sh._nothing_exported_note(self._Ctx("CFID")))
+
+
 if __name__ == "__main__":
     unittest.main()

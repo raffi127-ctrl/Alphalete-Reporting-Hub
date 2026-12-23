@@ -550,6 +550,24 @@ def _ctx_rqst_count(ctx) -> int:
         return 0
 
 
+def _nothing_exported_note(ctx) -> str:
+    """What to log when _export_appstream returned 0. It does that for TWO
+    reasons, and only one is a fault (2026-12-23):
+
+      * the live context carries no rqst token: reports will die on this;
+      * a report on this box already saved a FRESHER session and the export
+        stood aside for it. That box is fine.
+
+    Both used to print "NO rqst token ... reports will fail", ~17 times a day on
+    Lucy 1, right under a "the saved session has 119m left" line. It read as
+    Lucy 1 losing AppStream 235 times in two weeks. She never had."""
+    if _ctx_rqst_count(ctx):
+        return ("AppStream ✓ — a report on this machine saved a fresher "
+                "session; kept that one")
+    return (" ⚠️ AppStream console warm but NO rqst token — nothing exported; "
+            "reports will fail until a re-seed lands")
+
+
 # WHOSE ✓ IS IT? (Megan 2026-08-27: "we've built the fix like 10 times").
 # The holder printed `AppStream ✓ — 9 cookies` every six minutes whether it had
 # just obtained a NEW login or was riding the same one down to its expiry. Both
@@ -1364,8 +1382,8 @@ def main() -> int:
                         print(f"[{_stamp()}] AppStream ✓ — console restored "
                               f"({apn} cookies){_rqst_note(ctx)}.", flush=True)
                     else:
-                        print(f"[{_stamp()}]  ⚠️ AppStream console warm but NO rqst "
-                              f"token — nothing exported", flush=True)
+                        print(f"[{_stamp()}] {_nothing_exported_note(ctx)}",
+                              flush=True)
                 else:
                     # NOT a re-seed request. The typed login mints this session
                     # unattended every day ("TYPED LOGIN minted … — no human, no
@@ -1541,9 +1559,9 @@ def main() -> int:
                         try:
                             if _warm_appstream(ctx, appstream_page, verbose=False):
                                 apn = _export_appstream(ctx)
-                                # A 0-cookie export is NOT a success. _export_appstream
-                                # returns 0 only when the context carries no rqst token,
-                                # and that is precisely the state reports die on — so
+                                # A 0-cookie export is NOT a success. Usually the
+                                # context carries no rqst token (_nothing_exported_note
+                                # says which), the state reports die on — so
                                 # printing ✓ here is the line that hid this for days
                                 # (Lucy 1, every 6 min, all of 8/25).
                                 if apn:
@@ -1567,9 +1585,8 @@ def main() -> int:
                                     # holder cannot renew on its own.
                                     _push_token_to_fleet()
                                 else:
-                                    print(f"[{_stamp()}]  ⚠️ AppStream console warm but "
-                                          f"NO rqst token — nothing exported; reports "
-                                          f"will fail until a re-seed lands", flush=True)
+                                    print(f"[{_stamp()}] {_nothing_exported_note(ctx)}",
+                                          flush=True)
                             else:
                                 print(f"[{_stamp()}]  ⚠️ AppStream stale — re-seed:  "
                                       f"--appstream-login", flush=True)
