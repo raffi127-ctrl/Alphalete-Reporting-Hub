@@ -48,6 +48,7 @@ class Split(unittest.TestCase):
         self.assertEqual(rows[4], ["Captainship Total", "", 10, 0.1, 0.1, 0.0, 0.0,
                                    4, 1.0, 0.5, 0.25, 0.25])
         self.assertEqual(rows[3][2:], list(S.COLS) * 2)
+        self.assertEqual(rows[2][:3], ["Status by", "", "Thu 12/24/26"])
         # most "Rep" first, each owner followed by their own reps
         self.assertEqual([(r[0], r[1].strip()) for r in rows[5:]],
                          [("Small", "Office total"), ("", "Y"),

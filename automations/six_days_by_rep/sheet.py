@@ -71,7 +71,7 @@ def render(team: str, grid, note: Optional[str] = None):
                 "No FAD = AT&T gave no date.")
     rows: List[List] = [
         [f"{short(team).upper()}'S CAPTAINSHIP - 6+ DAYS OUT BY REP"], [note],
-        ["", ""] + [x for d in days for x in [_nds._label(d)] + [""] * (STEP - 1)],
+        ["Status by", ""] + [x for d in days for x in [_nds._label(d)] + [""] * (STEP - 1)],
         ["Owner", "Rep name"] + list(COLS) * len(days),
         ["Captainship Total", ""] + line(("", ""))]
     kinds: List = [(1, "title", -1), (2, "note", -1), (3, "date", -1),
@@ -133,6 +133,10 @@ def requests(sid: int, rows, kinds, n_days: int) -> List[dict]:
     for r, kind, _i in kinds:
         if kind in ("head", "avg", "owner"):
             reqs.append({"updateBorders": {"range": rng(r, r), "top": edge, "bottom": edge}})
+    # 'Status by' reads into the date beside it: a block is dated by the day the
+    # numbers were taken, not the sale day (Eve's own edit, 2026-12-23).
+    reqs += [{"mergeCells": {"range": rng(3, 3, 0, FIRST), "mergeType": "MERGE_ALL"}},
+             fmt(3, 3, 0, FIRST, horizontalAlignment="RIGHT")]
     for d in range(n_days):
         c = FIRST + d * STEP
         reqs += [{"mergeCells": {"range": rng(3, 3, c, c + STEP), "mergeType": "MERGE_ALL"}},
