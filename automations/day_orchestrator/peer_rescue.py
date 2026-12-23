@@ -49,9 +49,10 @@ MARK = "lucy-peer:"
 VERBS = ("status", "kick", "reboot", "disk", "messages30", "oldpictures")
 KEYS_TAB = "Peer Keys"
 #: The Mac account each Lucy runs as (the repo lives in its ~/recruiting-report).
-#: Not in fleet.py because nothing else needs it; a Lucy 5 adds a line here.
+#: Not in fleet.py because nothing else needs it; a new Lucy adds a line here
+#: (test_peer_rescue fails until it does).
 SSH_USER = {"Lucy 1": "alphalete", "Lucy 2": "lucy2", "Lucy 3": "lucy3",
-            "Lucy 4": "lucy4"}
+            "Lucy 4": "lucy4", "Lucy 5": "lucyreporting", "Lucy 6": "Lucy6"}
 #: Office-network sources only. A peer key used from anywhere else is refused
 #: by sshd before the script runs.
 FROM = "192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,fe80::/10,127.0.0.1,::1"
@@ -65,9 +66,9 @@ SELF_VERB = "oldpictures"
 SELF_FROM = "127.0.0.1,::1"
 #: Who to ask, in order, among the peers whose queue is answering. The rescuer
 #: has to be on the SAME network as the frozen box, so the office minis come
-#: first: Lucy 3 (least loaded in the mornings), Lucy 1, Lucy 4. Lucy 2 is a
-#: MacBook and last.
-PREFER = ("Lucy 3", "Lucy 1", "Lucy 4", "Lucy 2")
+#: first: Lucy 3 (least loaded in the mornings), Lucy 1, Lucy 4, then 5 and 6.
+#: Lucy 2 is a MacBook and last.
+PREFER = ("Lucy 3", "Lucy 1", "Lucy 4", "Lucy 5", "Lucy 6", "Lucy 2")
 #: A peer whose queue finished a row this recently is alive enough to send it.
 FRESH_MIN = 30
 

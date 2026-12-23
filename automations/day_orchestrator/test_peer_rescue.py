@@ -29,6 +29,17 @@ SCRIPT = "/Users/lucy4/recruiting-report/deploy/peer_rescue_remote.sh"
 REMOTE = Path(PR.REPO_ROOT) / PR.REMOTE_SCRIPT
 
 
+class EveryLucyCanBeReached(unittest.TestCase):
+    """2026-12-23: Lucy 5 and 6 lost their Google login a day after they joined
+    and no other Lucy could help -- they had never been added here."""
+
+    def test_each_runner_has_a_mac_account_a_host_and_a_turn(self):
+        for m in PR.runners():
+            self.assertTrue(PR.SSH_USER.get(m), m)
+            self.assertTrue(PR.hosts_for(m), m)
+            self.assertIn(m, PR.PREFER)
+
+
 class Names(unittest.TestCase):
     def test_canon(self):
         for raw in ("Lucy 4", "lucy4", "LUCY-4", "'Lucy 4'", "4"):
