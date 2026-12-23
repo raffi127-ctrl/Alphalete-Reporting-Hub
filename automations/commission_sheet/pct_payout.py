@@ -186,6 +186,12 @@ SET_PCT = {"Lance Brogdon": 0.35, "Thomas Crenshaw": 0.35}
 #: (Maud 2026-12-09: MJ bonus to $1,000 whenever he's under it).
 MIN_PAY = {"Amjad Malhas": 1000.0,
            "Jay Turnage": 600.0}          # Maud 2026-12-10: bonus to $600 every week
+#: On the sheet every week, sales or not, so MIN_PAY always applies (Maud
+#: 2026-12-23: "Amjad always bonus to $1,000").
+ALWAYS_ON = ("Amjad Malhas",)
+#: Never shown as an orange no-pay row (Maud 2026-12-23); a week with sales
+#: still shows.
+NEVER_ORANGE = ("Andrew Sanborn",)
 #: Spectrum lines sold under Raf's own code belong to the rep named on the
 #: sales board's "Spectrum Sales" form (matched by account number, else
 #: customer name) — Maud 2026-12-09, every week; unmatched ones are flagged.
@@ -230,6 +236,10 @@ NO_SUNDAY_BONUS = {("Ian Rodriguez", dt.date(2026, 11, 29))}
 #: on ATT Sales Transfers: a transfer always wins.
 SALES_BELONG_TO = {"Joshua Mascorro": "Amjad Malhas"}
 SOLD_UNDER_NOTE = "Sold under "
+#: Left before a sale they share was paid, so they're on neither of the last 2
+#: boards: a transfer form can still name them (Maud 2026-12-23: Caitlyn Lee,
+#: Aric Dale's new start). Their pay is typed in by hand.
+FORMER_REPS = ("Caitlyn Lee",)
 #: Like DATE_RATES, for one source's lines only, over a sale-date range:
 #: (source, first day, last day, %, note). Maud 2026-12-02: every Spectrum /
 #: Charter sale 11/16-11/21 pays 70% (or the rep's own % if higher).
@@ -796,6 +806,39 @@ def _training_bonus(b, sh, title, by_date, dd_sunday):
             continue
         if apps >= TRAINING_APPS:
             b.training[key] = (TRAINING_AMOUNT, f"week {week}, {apps:g} apps")
+
+
+def last_week_pay(sheet_id):
+    """({name: Final Pay} of everyone paid, sheet title) from last week's RH sheet."""
+    from automations.recruiting_report.fill import open_by_key
+    sh = open_by_key(sheet_id)
+    pay = _payout_ws(sh).get_values(value_render_option="UNFORMATTED_VALUE")
+    c = _hcol(pay[0], "Final Pay") if pay else 0
+    return {str(r[0]).strip(): float(r[c]) for r in pay[1:]
+            if len(r) > c and str(r[0]).strip() not in ("", "TOTAL")
+            and isinstance(r[c], (int, float)) and r[c] > 0}, sh.title
+
+
+def zero_pay_reps(board, have, last_paid):
+    """{name: last week's pay or None} — reps with nothing this week that Maud
+    wants to see in orange, to decide on a bonus (2026-12-23): leaders with no
+    T on the board, and anyone paid last week. have: name keys already on the
+    sheet. Held new starts have their own (purple) row."""
+    canon = lambda k: BOARD_NICKNAMES.get(k, k)
+    seen = {canon(k) for k in have} | {_name_key(n) for n in SALES_BELONG_TO}
+    seen |= {canon(_name_key(n)) for n in NEVER_ORANGE}
+    out = {}
+    for name, amt in last_paid.items():
+        k = canon(_name_key(name))
+        if k not in seen and _name_key(name) not in board.held:
+            seen.add(k)
+            out[name] = amt
+    for key, (level, _tab) in board.levels.items():
+        if (level in LEADER_LEVELS or level == "mastermind") and canon(key) not in seen \
+                and key not in board.t_marked and key not in board.off and key not in board.held:
+            seen.add(canon(key))
+            out[re.sub(r"\s*\([^)]*\)", "", board.names.get(key, key.title())).strip()] = None
+    return out
 
 
 def guarantee_for(key, board):
@@ -1366,8 +1409,8 @@ def style_workbook(wb):
               and wr.cell(r, PC["Guarantee"]).value not in (None, "", 0)
               and not e.startswith("LinkedIn")):
             row_fill = GUARANTEE_FILL           # has a guarantee (even with no %, Troy 12/10)
-        elif wr.cell(r, PC["Commission %"]).value in (None, ""):
-            row_fill = MISSING_FILL             # no % yet — make it obvious
+        elif pcols < PC["Level / Note"] and wr.cell(r, PC["Commission %"]).value in (None, ""):
+            row_fill = MISSING_FILL             # no % yet (orange is a rule below)
         if row_fill:
             for c in range(1, pcols + 1):
                 wr.cell(r, c).fill = row_fill
@@ -1397,6 +1440,15 @@ def style_workbook(wb):
                                                       fill=PROFIT_UP, stopIfTrue=True))
         wr.conditional_formatting.add(rng, CellIsRule(operator="lessThan", formula=["0"],
                                                       fill=PROFIT_DOWN, stopIfTrue=True))
+    if pcols >= PC["Level / Note"]:
+        # Orange = nothing paid this week; clears by itself once a % or a bonus
+        # is typed in (Maud 2026-12-23)
+        nt = f'${PL["Level / Note"]}2'
+        wr.conditional_formatting.add(
+            f"A2:{get_column_letter(pcols)}{last}",
+            FormulaRule(formula=[f'AND($A2<>"",$A2<>"TOTAL",N(${PL["Final Pay"]}2)=0,'
+                                 f'LEFT({nt},9)<>"New start",{nt}<>"{NOTE_EXTRA}")'],
+                        fill=MISSING_FILL, stopIfTrue=True))
     if pcols >= PC["Lost Leadership Pay"]:
         # Lost leadership pay — auto-filled or typed in — turns the row pink.
         wr.conditional_formatting.add(
@@ -1830,7 +1882,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             # one spelling per person — the DD's wins over the board's "(DJ)" form
             by_key = {}
             for nm in (list(board.names.values()) + list(BASE_PAY) + list(SPECIAL_PCT)
-                       + [d["Rep Full Name"] for d in edited
+                       + list(FORMER_REPS) + [d["Rep Full Name"] for d in edited
                           if d["Rep Full Name"] not in extra_labels]):
                 by_key[_name_key(nm)] = re.sub(r"\s*\([^)]*\)", "", nm).strip()
             roster = sorted(by_key.values())
@@ -1980,7 +2032,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     # or a guarantee ("if they don't have commission they still get it").
     names = {d["Rep Full Name"] for d in edited} - set(extras)
     have = {_name_key(n) for n in names}
-    for n in list(BASE_PAY) + list(BONUS_ROWS):
+    for n in list(BASE_PAY) + list(BONUS_ROWS) + (list(ALWAYS_ON) if use_board else []):
         if _name_key(n) not in have:
             names.add(n)
             have.add(_name_key(n))
@@ -1997,6 +2049,17 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         if key not in have:
             names.add(names_by_key.get(key) or key.title())
             have.add(key)
+    zero = {}                                     # nothing this week: orange rows
+    if use_board and board.levels:
+        last_paid, last_title = {}, ""
+        if carry_from:
+            try:
+                last_paid, last_title = last_week_pay(carry_from)
+            except Exception as e:                  # noqa: BLE001
+                print(f"!! could not read last week's pay ({type(e).__name__}: {e})")
+        zero = zero_pay_reps(board, have, last_paid)
+        names |= set(zero)
+        print(f"   no pay this week, shown in orange {len(zero)}: {sorted(zero)}")
     reps = sorted(names, key=str.lower)
     base_by_key = {_name_key(n): v for n, v in BASE_PAY.items()}
     bonus_by_key = {_name_key(n): v for n, v in bonuses.items()}
@@ -2037,6 +2100,9 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         if name == RAF_NO_REP and RAF_UNCLAIMED:
             from openpyxl.comments import Comment
             wr.cell(i, 1).comment = Comment("Find who these belong to:\n" + raf_unclaimed_text("\n"), "Lucy")
+        if zero.get(name):
+            from openpyxl.comments import Comment
+            wr.cell(i, 1).comment = Comment(f"Paid ${zero[name]:,.2f} last week ({last_title})", "Lucy")
         if name in extras:
             pct, kind, note, lost, lvl = None, KIND_EXTRA, NOTE_EXTRA, "", None
         else:
@@ -2137,7 +2203,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         wr.cell(i, PC[PCT_BONUS]).number_format = "0%"          # typed in
         wr.cell(i, PC["Extra Bonus"]).number_format = MONEY      # typed in / % Bonus
         mp = {_name_key(k): v for k, v in MIN_PAY.items()}.get(key)
-        if mp:                                   # bonus to $X, every week
+        if mp and name not in zero:              # (orange: Maud decides) bonus to $X, every week
             wr.cell(i, PC["Extra Bonus"],
                     f'=IF(N({L_["Total Payout"]})>={mp:g},"",{mp:g}-N({L_["Total Payout"]}))')
         # Final Pay leaves NPA / Clawback out (Maud 2026-11-24)
@@ -2145,7 +2211,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         wr.cell(i, PC["Final Pay"], final_pay_formula(i)).number_format = MONEY
         results[name] = (pct if not lost else lpct, kind, note, lost, g_amt, base,
                          bonus[0] if bonus else None, gas, cb)
-        if pay and kind != KIND_HELD and not note.startswith(NOTE_NOT_ON):
+        if pay and kind != KIND_HELD and not note.startswith(NOTE_NOT_ON) and name not in zero:
             tabbed.append(name)
     n = len(reps) + len(extras) + 1
     t = n + 1
@@ -2172,7 +2238,8 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                 "(NPA / Clawback come from the Extra Payouts tab). "
                 "Apps = board Apps that week (Level 1-3: what their % used; '(DD)' = not on that "
                 "board, counted from their DD customers). Light yellow = type in. "
-                "Orange = no level, type a %. Purple = new start, paid next week. "
+                "Orange = no pay this week (type a % or an Extra Bonus and it clears): not on the "
+                "boards, a leader with no T, or someone paid last week. Purple = new start, paid next week. "
                 "Green = guarantee (not LinkedIn). Grey = DD line with no rep. Pink = lost leadership pay.")
     wr[note_cell].font = Font(italic=True)
     # level % reference, always there (Maud 2026-12-03), from the rules above
@@ -2207,7 +2274,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     wx.add_data_validation(dv_typ)
     dv_rep.add(f"A2:A{EXTRA_ROWS + 1}")
     dv_typ.add(f"B2:B{EXTRA_ROWS + 1}")
-    _carry_extras(wx, reps, sunday)
+    _carry_extras(wx, [r for r in reps if r not in zero], sunday)
     wx["F1"] = ("Pick the rep and the type (NPA or Clawback). A Clawback shows as a "
                 "negative on the payout tab and rep tab, whichever sign you type. Neither "
                 "is part of Final Pay or the PNL; each shows as its own line with its "
@@ -2276,7 +2343,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     # --- reps with no pay this week but sales on the Order Log: a tab with
     # just their upcoming sales, so they can see them (Maud 2026-12-03).
     # Not for orange (no level / not on the boards), held or T-all-week reps.
-    have = {_name_key(r) for r in tabbed} | {_name_key(r) for r in results}
+    have = {_name_key(r) for r in tabbed} | {_name_key(r) for r in results if r not in zero}
     order_only = []
     for key, lines in (pending.items() if pending_label else []):
         name = board.names.get(key)
@@ -2870,6 +2937,48 @@ def sync_from_board(sheet_id, log=print):
     return changed
 
 
+def _add_paid_tabs(sh, pv, tabs, got, log=print):
+    """A rep tab (with their sales) for anyone now paid who has none — an
+    orange row that got a % or a bonus typed in (Maud 2026-12-23)."""
+    have = {str(vr["values"][0][1]).strip().lower() for vr in got
+            if vr.get("values") and len(vr["values"][0]) > 1}
+    need = []
+    for r in pv[1:]:
+        r = list(r) + [""] * len(PAYOUT_HEADERS)
+        nm, note = str(r[0]).strip(), str(r[PC["Level / Note"] - 1])
+        if (nm and nm != "TOTAL" and note != NOTE_EXTRA and not note.startswith("New start")
+                and _nz(r[PC["Final Pay"] - 1]) and nm.lower() not in have):
+            need.append(nm)
+    if not need:
+        return False
+    ed = sh.worksheet(TAB_EDITED).get_values(value_render_option="UNFORMATTED_VALUE",
+                                             date_time_render_option="FORMATTED_STRING")
+    used = {w.title.lower() for w in sh.worksheets()}
+    money_fmt = {"numberFormat": {"type": "CURRENCY", "pattern": MONEY}}
+    for nm in need:
+        title = safe_title(nm, used)
+        order = sh.worksheets()
+        after = [w for w in order if w.title not in NOT_REP_TABS and w.title.lower() < title.lower()]
+        first = next((w.index for w in order if w.title not in NOT_REP_TABS), len(order))
+        mine = [(list(r) + [""] * len(EDITED_COLS))[1:len(EDITED_COLS)] for r in ed[1:]
+                if r and str(r[0]).strip() == nm]
+        wt = sh.add_worksheet(title=title, rows=max(60, len(mine) + 30), cols=12,
+                              index=(after[-1].index + 1) if after else first)
+        rows = [["Rep", nm]]
+        if mine:
+            end = 3 + len(mine)
+            rows += [[], [c for c, _ in EDITED_COLS[1:]]] + mine
+            rows.append([""] * 7 + [LINES_TOTAL, f"=SUM(I4:I{end})"])
+        wt.update(values=rows, range_name="A1", value_input_option="USER_ENTERED", raw=False)
+        if mine:
+            wt.format("A3:I3", {"textFormat": {"bold": True}, "horizontalAlignment": "CENTER"})
+            wt.format(f"A4:I{end + 1}", {"horizontalAlignment": "CENTER"})
+            wt.format(f"H{end + 1}:I{end + 1}", {"textFormat": {"bold": True}})
+            wt.format(f"I4:I{end + 1}", money_fmt)
+        log(f"   new rep tab: {nm} ({len(mine)} sale line(s))")
+    return True
+
+
 def refresh_rep_tabs(sheet_id, log=print, force=False):
     """Google Sheets: re-lay every rep tab's top block from what's on the sheet
     now — rows back to back, only what applies, one row per Extra Payouts entry
@@ -2901,6 +3010,10 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
         return []
     got = sh.values_batch_get([f"'{w.title}'!A1:C60" for w in tabs],
                               params={"valueRenderOption": "FORMULA"})["valueRanges"]
+    if _add_paid_tabs(sh, pv, tabs, got, log):
+        tabs = [w for w in sh.worksheets() if w.title not in skip]
+        got = sh.values_batch_get([f"'{w.title}'!A1:C60" for w in tabs],
+                                  params={"valueRenderOption": "FORMULA"})["valueRanges"]
     reqs, changed = [], []
     # Sheets made before 11/24 had label-fill conditional rules on the rep
     # tabs' top rows; they'd paint over the cyan / grey -> drop them.

@@ -168,6 +168,41 @@ def _col(header, label) -> int:
     raise KeyError(f"{C.TAB_TRANSFERS!r} has no {label!r} column")
 
 
+#: Spectrum's file has the customer as first initial + last name ("D MARTIN").
+#: The form's sale date can be a few days off the DD's; an account match isn't
+#: held to it.
+SPECTRUM_DAYS = 7
+
+
+def spectrum_hits(cust, acct, sale, reps, edited):
+    """Edited indexes of the Spectrum lines a form row is about: same first
+    initial + last name, under one of `reps`, and the same account or a sale
+    date within SPECTRUM_DAYS (Maud 2026-12-23: Spectrum transfers were missed).
+    reps None = under anyone, to spot a sale the DD has under someone else."""
+    want = nrm(cust).split()
+    if len(want) < 2:
+        return []
+    acct = re.sub(r"\D", "", str(acct or ""))
+    out = []
+    for i, d in enumerate(edited):
+        if d.get("_src") != "Spectrum":
+            continue
+        have = nrm(d.get("Customer Name", "")).split()
+        # "C RUVALCABA SANTANA" = Carlos Ruvalcaba Santana; a middle name on
+        # the form is fine as long as the whole DD surname is its ending
+        if len(have) < 2 or len(have[0]) != 1 or have[0] != want[0][0] \
+                or want[1:][-len(have[1:]):] != have[1:]:
+            continue
+        rep = d["Rep Full Name"]
+        if reps is not None and not any(match_person(r, [rep])[0] or nrm(r) == nrm(rep) for r in reps):
+            continue
+        dd = _date(d.get("Sale Date"))
+        same_acct = len(acct) >= 10 and acct == str(d.get("_acct") or "")
+        if same_acct or (sale and dd and abs((dd - sale).days) <= SPECTRUM_DAYS):
+            out.append(i)
+    return out
+
+
 def plan(values, edited, roster, week_label: str, run_date: dt.date,
          held=frozenset()) -> Plan:
     """Work out what to apply this week. edited: the Edited records (with
@@ -248,6 +283,13 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
         # date -> Transfers to Check; on another date -> a sale for another
         # week (not checked, waits like any sale not on the DD yet).
         sale = _date(cells[c_date])
+        # an ATT customer under the wrong rep never hides the Spectrum sale
+        sp = spectrum_hits(cust, cells[_col(header, C.TR_SPM)], sale, (frm, to_rep), edited)
+        if sp:
+            hits = sp
+        elif not hits:                            # there, but under someone else?
+            hits = [i for i in spectrum_hits(cust, "", sale, None, edited)
+                    if _date(edited[i].get("Sale Date")) == sale]
         if hits:
             under = [i for i in hits
                      if match_person(frm, [edited[i]["Rep Full Name"]])[0]

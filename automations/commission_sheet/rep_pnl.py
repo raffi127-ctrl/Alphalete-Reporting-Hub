@@ -50,7 +50,9 @@ PLACE = {"ximena lazcano lopez": "Algemar-Alphaletes PNL",
          # 2026-12-22: left; her trainer Ana Griffin is on MJ
          "elizabeth palacios": ("MJ-Alphaletes PNL", "Alphaletes"),
          # 2026-12-22: left; his trainer Jordan Ruiz is on Bas
-         "charlie cabrera": ("Bas-Alphaletes PNL", "Ceaseless")}
+         "charlie cabrera": ("Bas-Alphaletes PNL", "Ceaseless"),
+         # 2026-12-23: left; her trainer Aric Dale is on OG
+         "caitlyn lee": ("OG-Alphaletes PNL", "Alphaletes")}
 #: trainer -> tab, for trainers who aren't on a PNL tab themselves (Maud 2026-11-25:
 #: Jay Turnage and the reps he trains go on OG)
 #: Maud 2026-12-09: Andrew Sanborn's team goes on Bas
@@ -212,6 +214,8 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
     prev_off = _prev_off(dds, log)
     seen = set()
     for name, brought, got, rule in reps:
+        if not brought and not got and OFF not in rule:
+            continue            # orange row, nothing this week: no PNL row for it
         hit = find(tabs, name, col)
         if not hit:                                 # new: their trainer's tab
             info = trainers.get(P._name_key(name))
