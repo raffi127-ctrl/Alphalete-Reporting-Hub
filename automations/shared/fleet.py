@@ -207,30 +207,34 @@ MACHINES: Tuple[Machine, ...] = (
     ),
     # Lucy 5 & 6 — added 2026-12-16, before setup (Megan: "I'm going to launch 2
     # of them - 5 & 6"). Both are 2020 M1 Mac minis (model A2348), spare
-    # capacity: Lucy 5 = the one with no sticker on the bottom, Lucy 6 = the one
-    # with the "256GB SSD" sticker; the third (bottom cover missing) is the
-    # spare. Raf's OwnerVille like
-    # Lucy 3 and 4. EVERYTHING OFF, including `online_since` — set it, and
-    # `hostnames` from the box's own `ping`, once workflows/new-lucy-setup.md
-    # step 3 passes.
+    # capacity. Raf's OwnerVille like Lucy 3 and 4. EVERYTHING OFF, including
+    # `online_since` — set it, and `hostnames` from the box's own `ping`, once
+    # workflows/new-lucy-setup.md step 3 passes.
+    # Lucy 6 = the one with NO sticker on the bottom. NEVER ERASE IT: Activation
+    # Lock is on, tied to an old Apple account nobody can open, so an erased box
+    # is unusable until Apple releases it (2026-12-22).
     Machine(
         name="Lucy 5", badge="5",
         ownerville_account="rhidalgo", owner_display_name="Rafael Hidalgo",
-        hostnames=(),
-        holds_appstream=False, runs_appstream=False, can_text=False,
+        hostnames=("Lucys-Mac-mini-3.local",),
+        # can_text 2026-12-22: probe run on this box, line AND picture arrived in
+        # Admin Staff (Megan's screenshot).
+        holds_appstream=False, runs_appstream=False, can_text=True,
         morning_clock_since=None, office_onboarding_choice=False,
-        google_account="alphaletereporting@gmail.com", online_since=None,
-        note="added 2026-12-16, not set up yet; workflows/new-lucy-setup.md.",
+        google_account="alphaletereporting@gmail.com", online_since="2026-12-22",
+        note="set up 2026-12-22; Mac user `lucyreporting`. "
+             "Capabilities flip at go-live, one at a time.",
     ),
     Machine(
         name="Lucy 6", badge="6",
         ownerville_account="rhidalgo", owner_display_name="Rafael Hidalgo",
-        hostnames=(),
-        holds_appstream=False, runs_appstream=False, can_text=False,
+        hostnames=("ALPHALETESs-Mac-mini.local",),
+        # can_text 2026-12-22: same proof as Lucy 5 (Megan's screenshot).
+        holds_appstream=False, runs_appstream=False, can_text=True,
         morning_clock_since=None, office_onboarding_choice=False,
-        google_account="alphaletereporting@gmail.com", online_since=None,
-        note="added 2026-12-16, not set up yet; workflows/new-lucy-setup.md. "
-             "256 GB drive: watch free space.",
+        google_account="alphaletereporting@gmail.com", online_since="2026-12-22",
+        note="set up 2026-12-22; Mac user `Lucy6` (capital L). NEVER erase: "
+             "Activation Locked. 256 GB drive: watch free space.",
     ),
 )
 

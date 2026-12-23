@@ -1,5 +1,5 @@
 #!/bin/bash
-# ONE MINUTE AT THE MACHINE. Run this on Lucy 3, click Allow, read the verdict.
+# ONE MINUTE AT THE MACHINE. Run this on the new Lucy, click Allow, read the verdict.
 #
 #   bash deploy/grant_orchestrator_messages.sh
 #
@@ -25,6 +25,12 @@ REPO="$HOME/recruiting-report"
 LABEL="com.alphalete.mini-control"
 cd "$REPO" 2>/dev/null || { echo "No repo at $REPO — wrong machine?"; exit 1; }
 
+# NAME THIS MACHINE. The probe's home in schedule_config is Lucy 3, so a rerun
+# with no --machine ran THERE: Lucy 5's own setup texted Admin Staff from Lucy 3,
+# raised no dialog here, and timed out (2026-12-22).
+ME="$(cat .machine-profile 2>/dev/null)"
+[ -n "$ME" ] || { echo "This Mac has no Lucy name yet — finish the install first."; exit 1; }
+
 echo ""
 echo "=============================================================="
 echo "  Granting the ORCHESTRATOR permission to send iMessage"
@@ -32,7 +38,8 @@ echo "=============================================================="
 echo ""
 echo "  1. Queueing the probe..."
 PYTHONPATH=. .venv/bin/python -m automations.day_orchestrator.mini_control \
-  --by Megan --enqueue rerun imessage_identity_probe 2>&1 | sed 's/^/     /'
+  --by "$ME setup" --enqueue rerun imessage_identity_probe \
+  --machine "$ME" 2>&1 | sed 's/^/     /'
 
 echo ""
 echo "  2. Waking the poller so it runs NOW..."
@@ -64,7 +71,8 @@ echo ""
 seen_queued=0
 for i in $(seq 1 36); do
   out="$(PYTHONPATH=. .venv/bin/python \
-        -m automations.day_orchestrator.mini_control --status 2 2>&1)"
+        -m automations.day_orchestrator.mini_control --status 2 \
+        --machine "$ME" 2>&1)"
   if printf '%s' "$out" | grep -q "queued  rerun imessage_identity_probe"; then
     seen_queued=1
     sleep 5
@@ -82,7 +90,7 @@ for i in $(seq 1 36); do
       echo "    then run this script again."
     else
       echo "  Check the Admin Staff chat for a line AND a picture."
-      echo "  If both are there, tell Claude and Lucy 3 goes live for texts."
+      echo "  If both are there, tell Claude: $ME can text."
     fi
     exit 0
   fi
@@ -90,4 +98,4 @@ for i in $(seq 1 36); do
 done
 
 echo "  Timed out waiting. Read it later with:"
-echo "    lucy logtail rerun imessage_identity_probe 40"
+echo "    lucy logtail rerun imessage_identity_probe 40 --machine \"$ME\""

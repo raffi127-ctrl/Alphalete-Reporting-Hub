@@ -176,7 +176,7 @@ class Eligibility(unittest.TestCase):
     def test_unpinned_build_job_can_go_to_any_box_with_the_logins(self):
         """No machine key = it only defaulted to Lucy 1 because nobody chose."""
         self.assertEqual(self._c({"source_type": "tableau"}),
-                         ["Lucy 1", "Lucy 3", "Lucy 4"])
+                         ["Lucy 1", "Lucy 3", "Lucy 4", "Lucy 5", "Lucy 6"])
 
     def test_pinned_needs_same_google_or_proof(self):
         raw = {"machine": "Lucy 1", "source_type": "tableau"}
@@ -184,7 +184,7 @@ class Eligibility(unittest.TestCase):
         self.assertEqual(self._c(raw, history={"Lucy 4": _rows(0, 1, "r")}),
                          ["Lucy 1", "Lucy 4"])
         self.assertEqual(self._c({"machine": "Lucy 3", "source_type": "tableau"}),
-                         ["Lucy 3", "Lucy 4"])               # same Google
+                         ["Lucy 3", "Lucy 4", "Lucy 5", "Lucy 6"])   # same Google
 
     def test_proof_must_be_a_clean_recent_hand_run_of_this_report(self):
         raw = {"machine": "Lucy 1", "source_type": "tableau"}
