@@ -30,7 +30,7 @@ import re
 import sys
 import threading
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from automations.icd_alerts import offices as O
 from automations.shared.credit_check_line import (credit_line, passed_line,
@@ -2225,21 +2225,25 @@ class _TextSender:
         self.failed = 0
 
     def add(self, key: str, what: str, group: str, text: str,
-            dest: Optional[Dict] = None) -> None:
-        self._q.put((key, what, group, text, dest))
+            dest: Optional[Dict] = None, images: Sequence = ()) -> None:
+        self._q.put((key, what, group, text, dest, tuple(images or ())))
         if self._thread is None:
             self._thread = threading.Thread(target=self._drain,
                                             name="icd-alert-texts", daemon=True)
             self._thread.start()
 
     def _one(self, item) -> None:
-        key, what, group, text, dest = item
+        key, what, group, text, dest, images = item
         send = self._sender
         extra = {}
         if send is None:
             from automations.b2b_dispositions import text_post as tp
             send = tp.send_text_to_group
             extra = {"sale_post": True}     # live sales: never muted
+            if images:                      # a picture (car rides, 2026-12-23)
+                send = lambda g, t, **kw: tp.send_to_group(g, t, images, **kw)
+        elif images:
+            extra = {"images": images}
         try:
             send(group, text, dry_run=not self._send, dest=dest, **extra)
             self.sent += 1
@@ -2503,11 +2507,20 @@ def _run(day: Optional[dt.date], *, send: bool, only: Optional[str], log,
                 log("%-10s standings text skipped -- this machine cannot "
                     "send iMessage" % key)
             elif board:
+                # CAR RIDES PICTURE right after the text (Carlos 2026-12-23):
+                # who's green + each car ride's sales. Drawn once a pass.
+                from automations.icd_alerts import car_ride_sales as _CR
+                car_png = (_CR.picture_for(key, day, board_sales, log=log)
+                           if key in _CR.OFFICE_KEYS else None)
                 for t in texts[key]:
                     # `dest=` so a participant-pinned group resolves by its
                     # handles; a name-keyed one is unchanged.
                     texts_out.add(key, "standings", t.get("channel_name") or "",
                                   board, t)
+                    if car_png and _CR.wanted(key, t.get("channel_name") or ""):
+                        texts_out.add(key, "car rides picture",
+                                      t.get("channel_name") or "", "", t,
+                                      images=[car_png])
         # THE SARA LIST to a group that asked for it (Frank, 2026-11-09):
         # whenever a rep's credit-check count moves, the whole day's list
         # with the office total -- what he was typing by hand. Same road as
