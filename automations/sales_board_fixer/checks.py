@@ -1284,7 +1284,14 @@ def check_dropdown_lists(tab: str, sheet_id: int, values, rules, prev=None) -> L
 
     A WHOLE column with another list than last week may be on purpose (someone
     changed the options): Lucy does not put it back, she tells Eve
-    (dropdown_list_changed). A pinned column (RIGHT_LISTS) is always put back."""
+    (dropdown_list_changed). A pinned column (RIGHT_LISTS) is put back, unless
+    the whole column has the right options PLUS a new one: someone added it
+    ('Paused' on Direct Deposit, week of 12/27/2026, two reps already on it), so
+    that is told, not undone.
+
+    The cell copied from last week's tab is one its filter shows: only THIS
+    tab's filter is lifted, and Google refuses to copy a filtered-out row
+    (2026-12-24, the whole run died on it). prev[3] = last week's hidden rows."""
     cols = dropdown_list_cols(values, rules, prev)
     if not cols:
         return []
@@ -1294,6 +1301,8 @@ def check_dropdown_lists(tab: str, sheet_id: int, values, rules, prev=None) -> L
             if name_at(values, r) or len(blank) <= DROPDOWN_FREE_ROWS]
     rule_at = _rules_at(rules)
     before = column_lists(prev[1], prev[2]) if prev else {}
+    prev_hidden = prev[3] if prev and len(prev) > 3 else ()
+    prev_rule = _rules_at(prev[2]) if prev else None
     keys = column_keys(values)
 
     def right(rule, want):
@@ -1304,10 +1313,18 @@ def check_dropdown_lists(tab: str, sheet_id: int, values, rules, prev=None) -> L
             for r in range(first, last + 1):
                 if right(rule_at(r, cc), want):
                     return sheet_id, r, cc
-        for opts, (r, cc) in before.values():
-            if opts == want:
-                return prev[0], r, cc
+        for opts, (_, cc) in before.values():
+            if opts != want:
+                continue
+            p_first, p_last = block_rows(prev[1])
+            for r in range(p_first, p_last + 1):
+                if r not in prev_hidden and right(prev_rule(r, cc), want):
+                    return prev[0], r, cc
         return None
+
+    def options(r, c):
+        cur = rule_at(r, c)
+        return frozenset(_dropdown_choices(cur)) if _is_list(cur) else frozenset()
 
     def show(opts):
         return " / ".join(sorted(opts)) if opts else "sin desplegable"
@@ -1318,10 +1335,9 @@ def check_dropdown_lists(tab: str, sheet_id: int, values, rules, prev=None) -> L
         if not wrong:
             continue
         col = _g(values, 1, c).strip() or header(values, c)
-        if not pinned and len(wrong) == len(rows):
-            now = collections.Counter(
-                frozenset(_dropdown_choices(rule_at(r, c))) if _is_list(rule_at(r, c))
-                else frozenset() for r in rows)
+        now = collections.Counter(options(r, c) for r in rows)
+        added = len(now) == 1 and next(iter(now)) > want
+        if len(wrong) == len(rows) and (added or not pinned):
             out.append(Finding(
                 "dropdown_list_changed", tab, col_letter(c),
                 "%s, columna %s" % (KIND_LABEL["dropdown_list_changed"], col),

@@ -102,6 +102,24 @@ class LastWeek(unittest.TestCase):
         self.assertEqual(len(found), 12)
         self.assertTrue(all(x.request["copyPaste"]["source"]["sheetId"] == 99 for x in found))
 
+    def test_copies_from_a_row_last_weeks_filter_shows(self):
+        # 2026-12-24: row 4 was filtered out there, Google refused the paste
+        rows, rules = tab([("Rep %d" % i, "", INDEED, INDEED, FIELD) for i in range(6)], free=0)
+        found = K.check_dropdown_lists("Board", 7, rows, rules, self.prev() + ({4, 5},))
+        self.assertEqual({x.request["copyPaste"]["source"]["startRowIndex"] for x in found}, {5})
+
+    def test_every_row_hidden_last_week_is_report_only(self):
+        rows, rules = tab([("Rep %d" % i, "", INDEED, INDEED, FIELD) for i in range(6)], free=0)
+        found = K.check_dropdown_lists("Board", 7, rows, rules, self.prev() + (set(range(1, 40)),))
+        self.assertTrue(found and not any(x.fixable for x in found))
+
+    def test_option_added_to_a_pinned_column_is_told_not_undone(self):
+        more = rule(*(K.DD_LIST + ("Paused",)))
+        rows, rules = tab([("Rep %d" % i, "Paused", more, DD, FIELD) for i in range(6)], free=0)
+        found = K.check_dropdown_lists("Board", 7, rows, rules, self.prev())
+        self.assertEqual([(x.kind, x.where, x.fixable) for x in found],
+                         [("dropdown_list_changed", "E", False)])
+
     def test_column_with_no_good_cell_left_is_only_told(self):
         reps = [("Rep %d" % i, "", DD, DD, None) for i in range(5)] + [("Odd", "", DD, DD, INDEED)]
         rows, rules = tab(reps, free=0)

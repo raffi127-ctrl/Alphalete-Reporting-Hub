@@ -179,7 +179,7 @@ def load_older(sh, title: str, ws) -> dict:
 
 
 def _prev_dropdowns(sh, o):
-    """(sheet id, values, dropdown rules) of last week's tab: the right list of
+    """(sheet id, values, dropdown rules, hidden rows) of last week's tab: the right list of
     each dropdown column (checks.check_dropdown_lists). None if unreadable."""
     try:
         values = o.get_all_values()
@@ -188,10 +188,12 @@ def _prev_dropdowns(sh, o):
         grid = sh.fetch_sheet_metadata({
             "includeGridData": True,
             "ranges": ["'%s'!A1:%s%d" % (o.title, K.col_letter(width), last)],
-            "fields": "sheets(data(rowData(values(dataValidation))))"})
-        rows = grid["sheets"][0]["data"][0].get("rowData", [])
+            "fields": "sheets(data(rowData(values(dataValidation)),rowMetadata(hiddenByFilter)))"})
+        data = grid["sheets"][0]["data"][0]
+        rows = data.get("rowData", [])
+        hidden = {i for i, m in enumerate(data.get("rowMetadata", []), 1) if m.get("hiddenByFilter")}
         return (o.id, values, [[(v or {}).get("dataValidation") for v in rd.get("values", [])]
-                               for rd in rows])
+                               for rd in rows], hidden)
     except Exception as e:  # noqa: BLE001 -- no reference = only the pinned lists
         print("  desplegables de %r: no se pudieron leer (%s)" % (o.title, type(e).__name__))
         return None
