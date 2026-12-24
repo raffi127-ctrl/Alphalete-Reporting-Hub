@@ -75,7 +75,7 @@ def wanted(rows: Sequence[Dict], teams) -> Tuple[Dict[str, Dict[str, int]], List
         if not any(int(r.get(k, 0) or 0) for k in TO_BOARD):
             continue
         names = list(r.get("names") or [])
-        key = next((k for k in (S.board_name(n, teams) for n in names) if k), "")
+        key = next((k for k in (S.board_name(n, teams, names) for n in names) if k), "")
         line = "/".join(names)
         if not key:
             notes.append("%r: no rep on the board by that name -- not written" % line)

@@ -81,6 +81,18 @@ NICKNAMES = {
     # Jordy's line first appeared in a post from Jordan Ruiz's own account
     # (12/14 4:11 PM); the board's only Jordan.
     "jordy": "Jordan Ruiz",
+    # Two Brandons on the board since 12/24: the initial tells them apart.
+    "brandon a": "Brandon Allen",
+    "brandon c": "Brandon Childs",
+}
+
+# A first name two reps share, told apart by who is on the line with them:
+# (posted name, the other name on the line) -> the board's full name. Alone,
+# the name stays as posted -- it could be either.
+NICKNAMES_WITH = {
+    # Brandon Childs posted the 'Gage/Brandon' lines himself (12/22, 12/23);
+    # Lucy showed them as Brandon Allen, who was off both days (Eve 2026-12-24).
+    ("brandon", "gage"): "Brandon Childs",
 }
 
 PRODUCTS = ("Int", "TV", "NL")
@@ -241,12 +253,16 @@ def day_rows(messages: Sequence[Dict]) -> Tuple[List[Dict], Optional[str]]:
 
 
 # --- who they are -------------------------------------------------------------
-def board_name(posted: str, teams=None) -> str:
+def board_name(posted: str, teams=None, line: Sequence[str] = ()) -> str:
     """The board's name for a posted name, '' if the board can't place it:
-    a NICKNAMES entry first, then a first name only one rep on the board has."""
+    a NICKNAMES_WITH / NICKNAMES entry first, then a first name only one rep on
+    the board has. `line` = every name on the same line."""
     if teams is None:
         return ""
-    nick = NICKNAMES.get(str(posted or "").strip().lower())
+    me = str(posted or "").strip().lower()
+    nick = next((NICKNAMES_WITH[(me, o)] for o in
+                 (str(n or "").strip().lower() for n in line)
+                 if (me, o) in NICKNAMES_WITH), None) or NICKNAMES.get(me)
     if nick:
         full = teams.first_name_match(nick)
         if full:
@@ -266,7 +282,7 @@ def resolve(rows: Sequence[Dict], teams=None) -> List[Dict]:
     for r in rows or ():
         shown, team = [], ""
         for nm in r.get("names") or []:
-            full = board_name(nm, teams)
+            full = board_name(nm, teams, r.get("names") or [])
             shown.append(name_case.titlecase_name(full) if full else nm)
             if not team and teams is not None and full:
                 team = teams.team_for(full) or ""
@@ -318,7 +334,7 @@ def sellers(rows: Sequence[Dict], teams=None) -> List[str]:
         if not any(int(r.get(k, 0)) for k in PRODUCTS):
             continue
         names = list(r.get("names") or [])
-        full = next((f for f in (board_name(n, teams) for n in names) if f), "")
+        full = next((f for f in (board_name(n, teams, names) for n in names) if f), "")
         who = _person(full or (names[0] if names else ""))
         if who and who not in out:
             out.append(who)

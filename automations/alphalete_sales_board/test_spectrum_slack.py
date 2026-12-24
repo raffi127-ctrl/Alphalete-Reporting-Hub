@@ -354,6 +354,28 @@ class Headcount(unittest.TestCase):
         self.assertEqual(got["% of Reps on the Board"], "25.0%")
 
 
+class TwoBrandons(unittest.TestCase):
+    """Brandon Allen and Brandon Childs, both on the board (Eve 12/24)."""
+    def names(self, posted, pairs=(("brandon allen", "Alphaletes"),
+                                   ("brandon childs", "Alphaletes"),
+                                   ("gage schemet", "Alphaletes"))):
+        b = T.TeamBook(teams=["Alphaletes"], _exact=dict(pairs),
+                       _plain=dict(pairs), _short={})
+        return S.resolve([dict(names=posted, Int=2, TV=1, NL=0)], b)[0]["name"]
+
+    def test_with_gage_he_is_childs(self):
+        self.assertEqual(self.names(["Gage", "Brandon"]), "Gage Schemet / Brandon Childs")
+        self.assertEqual(self.names(["Brandon", "Gage"]), "Brandon Childs / Gage Schemet")
+
+    def test_the_initial_wins_even_with_gage(self):
+        self.assertEqual(self.names(["Gage", "Brandon A"]), "Gage Schemet / Brandon Allen")
+        self.assertEqual(self.names(["Brandon C"]), "Brandon Childs")
+
+    def test_alone_or_with_someone_else_is_left_as_posted(self):
+        self.assertEqual(self.names(["Brandon"]), "Brandon")
+        self.assertEqual(self.names(["Jay", "Brandon"]), "Jay / Brandon")
+
+
 if __name__ == "__main__":
     unittest.main()
 
