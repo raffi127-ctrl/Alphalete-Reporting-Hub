@@ -57,6 +57,8 @@ CAPTAINS = _captains_with_knocks()
 OFFICE_ACCESS_URL = "https://v2.ownerville.com/index.cfm?p=901"
 _ROOT_URL = "https://v2.ownerville.com/"
 _TABLE = "table#promotingOffices"
+_NEXT = "#promotingOffices_next"
+MAX_PAGES = 20
 
 # What an owner row can say.
 OK = "ok"              # listed and granted — the report can pull this office
@@ -125,7 +127,12 @@ def read_office_access(page) -> List[List[str]]:
     length selector is pushed to its maximum first. A read that skipped it would
     report two thirds of the captainships as unreachable — indistinguishable
     from access being revoked overnight, which is why a suspiciously short read
-    raises instead of returning."""
+    raises instead of returning.
+
+    That maximum is 100, not "all": on 2026-12-23 the account passed 100 offices
+    and everything after the 100th (by office name) read as access LOST --
+    Natalia Gwarda, "Zora Industries". So every page is read, and a read that
+    does not add up to the footer's own total raises."""
     page.goto(_ROOT_URL, wait_until="domcontentloaded", timeout=30000)
     m = re.search(r"rqst=([A-Fa-f0-9_]+)", page.url)
     if not m:
@@ -149,12 +156,24 @@ def read_office_access(page) -> List[List[str]]:
         page.wait_for_timeout(2500)
     except Exception:  # noqa: BLE001 — the short-read guard below catches it
         pass
-    rows: List[List[str]] = []
-    for tr in page.locator(f"{_TABLE} tbody tr").all():
-        cells = tr.locator("td").all()
-        if len(cells) < 3:
-            continue
-        rows.append([c.inner_text().strip() for c in cells])
+    rows = _visible_rows(page)
+    total = _stated_total(page)
+    for _ in range(MAX_PAGES):
+        if total is None or len(rows) >= total:
+            break
+        before = _info_text(page)
+        page.locator(_NEXT).first.click(timeout=8000)
+        for _wait in range(40):
+            if _info_text(page) != before:
+                break
+            page.wait_for_timeout(250)
+        else:
+            break               # the page never turned: the check below says so
+        rows += _visible_rows(page)
+    if total is not None and len(rows) != total:
+        raise RuntimeError(
+            f"Office Access says {total} offices but {len(rows)} were read -- "
+            "refusing to report the rest as lost access")
     if len(rows) <= 25 and not _table_is_complete(page, len(rows)):
         raise RuntimeError(
             f"Office Access read came back with only {len(rows)} row(s) — 25 is "
@@ -171,14 +190,29 @@ def _table_is_complete(page, shown: int) -> bool:
     so a one-office campaign_scan from that machine refused to run at all
     (Jamis, 2026-10-06). The footer reads "Showing 1 to 18 of 18 entries": when
     the total it states equals the rows we counted, the table is whole."""
+    return _stated_total(page) == shown
+
+
+def _visible_rows(page) -> List[List[str]]:
+    out: List[List[str]] = []
+    for tr in page.locator(f"{_TABLE} tbody tr").all():
+        cells = tr.locator("td").all()
+        if len(cells) >= 3:
+            out.append([c.inner_text().strip() for c in cells])
+    return out
+
+
+def _info_text(page) -> str:
     try:
-        info = page.locator("#promotingOffices_info").first.inner_text(timeout=3000)
+        return page.locator("#promotingOffices_info").first.inner_text(timeout=3000) or ""
     except Exception:  # noqa: BLE001 — no footer, no proof
-        return False
-    m = re.search(r"of\s+([\d,]+)\s+entries", info or "")
-    if not m:
-        return False
-    return int(m.group(1).replace(",", "")) == shown
+        return ""
+
+
+def _stated_total(page) -> Optional[int]:
+    """The total in the table's footer, "Showing 1 to 100 of 123 entries"."""
+    m = re.search(r"of\s+([\d,]+)\s+entries", _info_text(page))
+    return int(m.group(1).replace(",", "")) if m else None
 
 
 def classify(rosters_map, office_rows, aliases=None) -> dict:
