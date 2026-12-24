@@ -2282,6 +2282,10 @@ CHURN_BOARD_VIEWS = {
     # Verified on Lucy 2 the same day: ICD Churn = LUKE BALDWIN only, 65 reps.
     "luke": ("lukeexp", _CHURN_VIEWS + "06ce4261-fc91-4bb8-b738-ebbd8c5cc40c/"
              "lukeexp" + _CHURN_PRODUCTS),
+    # Darius (2026-12-24): his own 'DariusEXP', saved off lukeexp. The Owner &
+    # Office dropdown could not be set to him in the 12/23 dry run.
+    "darius": ("dariusexp", _CHURN_VIEWS + "06643ca5-4227-49de-b1ae-ba8c5a4a17f8/"
+               "DariusEXP" + _CHURN_PRODUCTS),
 }
 CHURN_BOARD_OFFICES = set(CHURN_BOARD_VIEWS)
 CHURN_REP_SHEET = "ICD Churn"
