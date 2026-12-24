@@ -1,7 +1,7 @@
 """SCI Campaigns: how much of SCI's units the Alphalete org sold.
 
 Raf, Loom 2026-12-24: under the SCI table he typed five labels and asked for
-the numbers, plus a DM from Lucy whenever a week gets filled:
+the numbers (the DM he also asked for is OFF, Eve same day: sent by hand only):
 
   Alphalete org total Units            ORG Sales Board, TOTALS of the campaigns
                                        SCI also has on this tab: ATT Fiber
@@ -83,7 +83,8 @@ def find_rows(grid: List[List[str]]) -> Rows:
         raise KeyError(f"no {scf.TOTAL_ROW_LABEL!r} row on the tab")
     got: Dict[str, int] = {}
     for r in range(start, len(grid)):
-        a = scf.norm(grid[r][0] if grid[r] else "")
+        # Brackets come and go in the hand-typed labels.
+        a = scf.norm(re.sub(r"[()]", " ", grid[r][0] if grid[r] else ""))
         if a.startswith("alphalete org total units"):
             key = "org_programs" if "only" in a else "org_total"
         elif a.startswith("alphalete org %"):

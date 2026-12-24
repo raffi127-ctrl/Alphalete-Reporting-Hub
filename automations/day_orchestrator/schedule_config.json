@@ -17059,7 +17059,7 @@
   "sci_campaigns_org_dm": {
    "on_scheduler": false,
    "display_name": "SCI Campaigns: org share DM only",
-   "_note": "Off-scheduler, hand-fired: `lucy rerun sci_campaigns_org_dm --week YYYY-MM-DD` (the tab's Saturday column). Re-sends the DM sci_campaigns.run sends Raf when a new week lands (Raf, Loom 2026-12-24). --to <Slack id> sends a test elsewhere. Lucy 1 so it comes from Lucy.",
+   "_note": "Off-scheduler, hand-fired: `lucy rerun sci_campaigns_org_dm --week YYYY-MM-DD` (the tab's Saturday column). DMs Raf one week's org share, by hand only: the weekly run no longer sends it (Eve 2026-12-24). --to <Slack id> sends a test elsewhere. Lucy 1 so it comes from Lucy.",
    "source_type": "local",
    "data_sources": [],
    "command": [

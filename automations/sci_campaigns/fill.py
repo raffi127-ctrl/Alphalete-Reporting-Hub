@@ -300,6 +300,7 @@ def extend_header(ws, grid: List[List[str]], weeks: List[dt.date], *,
         return grid
 
     sid = ws.id
+    bottom = max(tr, len(grid))
     ws.spreadsheet.batch_update({"requests": [
         {"insertDimension": {
             "range": {"sheetId": sid, "dimension": "COLUMNS",
@@ -307,12 +308,13 @@ def extend_header(ws, grid: List[List[str]], weeks: List[dt.date], *,
             "inheritFromBefore": False}},
         # the displaced week column now sits at left+n; clone its formats over
         # the new ones so row 1 keeps the MM/DD/YY date format
+        # and the org-share rows under the total keep their borders
         {"copyPaste": {
-            "source": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": tr,
+            "source": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": bottom,
                        "startColumnIndex": left - 1 + n,
                        "endColumnIndex": left + n},
             "destination": {"sheetId": sid, "startRowIndex": 0,
-                            "endRowIndex": tr, "startColumnIndex": left - 1,
+                            "endRowIndex": bottom, "startColumnIndex": left - 1,
                             "endColumnIndex": left - 1 + n},
             "pasteType": "PASTE_FORMAT"}},
     ]})
