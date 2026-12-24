@@ -38,7 +38,8 @@ SATURDAY_START, SATURDAY_STOP = (11, 45), (18, 0)    # 11:45-6:00 since 2026-11-
 # One-off earlier starts, by date (Carlos 2026-10-30: "the NDS knock board and
 # the NDS 15-minute gaps start 30 minutes early today"). Only the START moves;
 # stop and slots are unchanged. Safe to leave old dates here.
-START_OVERRIDES = {"2026-10-30": (13, 30)}
+START_OVERRIDES = {"2026-10-30": (13, 30),
+                   "2026-12-24": (12, 0)}   # Carlos 12/24: "People started knocking early today ... Like now"
 # One-off TEXT-ONLY days, by date -> (start, stop). Opens the window on a day
 # that is normally off (Sunday) and sends ONLY the two texts: the knocks board
 # (plain one to ATT B2B Leaders, the last-30 test board to NEW A Players) and
