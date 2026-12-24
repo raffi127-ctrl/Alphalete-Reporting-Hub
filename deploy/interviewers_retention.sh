@@ -1,6 +1,6 @@
 #!/bin/bash
 # Interviewers Retention -- the two podiums by email, every day at 6 PM CENTRAL
-# (Camila, 2026-11-11), to Raf, Perla and Camila.
+# (Camila, 2026-11-11), to Perla and Camila.
 #
 # Runs on a LUCY since 2026-11-12 (not Camila's Mac), sent from
 # alphaletereporting@gmail.com. Installed by `lucy rerun install_interviewers_retention_agent`.

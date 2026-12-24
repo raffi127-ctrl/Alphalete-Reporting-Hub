@@ -22,7 +22,7 @@ The email body, top to bottom (Raf, 11/12):
     python -m automations.interviewers_retention.run --preview   # send nothing, open it in the browser
 
 Every hand run goes to TEST_TO (Eve only). --production sends to PROD_TO
-(Raf, Perla, Camila). SENT BY A LUCY since 2026-11-12 (Eve: the point of the
+(Perla, Camila). SENT BY A LUCY since 2026-11-12 (Eve: the point of the
 repo is that it doesn't depend on Camila's Mac), from alphaletereporting@gmail.com
 like every other automated email; replies go to Camila. The daily 6 PM CENTRAL
 send is deploy/interviewers_retention.sh via the com.alphalete.interviewers-retention
@@ -77,8 +77,9 @@ PAUSE_FLAG = OUT_DIR / "PAUSED"
 # Hand runs / samples go ONLY to Eve (Eve, 2026-11-12: sample mails go to Eve).
 TEST_TO = ["eve@alphaletemarketing.com"]
 # LIVE list (Camila, 2026-11-11): every day at 6 PM Central.
-PROD_TO = ["raffi127@gmail.com",                  # Raf
-           "perlafalabella@gmail.com",            # Perla
+# Raf asked to stop getting it (2026-12-24); he still has the same tables on the
+# ARS web (--web-sheet). Do not add him back.
+PROD_TO = ["perlafalabella@gmail.com",            # Perla
            "camilahornosk@gmail.com"]             # Camila
 SEND_HOUR_CT = 18
 
@@ -574,7 +575,7 @@ def main(argv=None) -> int:
     ap.add_argument("--date", help="run as if today were YYYY-MM-DD (yesterday = the day before)")
     ap.add_argument("--fixture", help="JSON stand-in for the Sheet reads (testing)")
     ap.add_argument("--production", action="store_true",
-                    help="send to Raf, Perla and Camila (default: Camila only)")
+                    help="send to Perla and Camila (default: Eve only)")
     ap.add_argument("--preview", action="store_true",
                     help="send nothing: save the email as an .html page and open it in the browser")
     ap.add_argument("--scheduled", action="store_true",

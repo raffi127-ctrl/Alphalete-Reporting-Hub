@@ -7732,8 +7732,8 @@
   "interviewers_retention": {
    "hand_run_only": true,
    "on_scheduler": false,
-   "_note": "Camila's Interviewers Retention email (built by Camila 11/11, by-day change Raf 11/12): this week by day + last 4 weeks + podium by interviewer and by office. Daily 18:00 CENTRAL to Raf, Perla and Camila, FROM alphaletereporting, replies to Camila. Moved off Camila's Mac to a Lucy 2026-11-12 (Eve). Real clock = deploy/com.alphalete.interviewers-retention.plist on Lucy 4 (fires :05 every hour; --scheduled sends only the 18:00 Central fire, once a day; output/interviewers_retention/PAUSED stops it). A bare hand run mails Eve only: `lucy rerun interviewers_retention` (add -- --dry-run to send nothing).",
-   "display_name": "Interviewers Retention — Camila's email to Raf",
+   "_note": "Camila's Interviewers Retention email (built by Camila 11/11, by-day change Raf 11/12): this week by day + last 4 weeks + podium by interviewer and by office. Daily 18:00 CENTRAL to Perla and Camila (Raf asked off 2026-12-24), FROM alphaletereporting, replies to Camila. Moved off Camila's Mac to a Lucy 2026-11-12 (Eve). Real clock = deploy/com.alphalete.interviewers-retention.plist on Lucy 4 (fires :05 every hour; --scheduled sends only the 18:00 Central fire, once a day; output/interviewers_retention/PAUSED stops it). A bare hand run mails Eve only: `lucy rerun interviewers_retention` (add -- --dry-run to send nothing).",
+   "display_name": "Interviewers Retention — Camila's daily email",
    "source_type": "local",
    "command": [
     "automations.interviewers_retention.run"
