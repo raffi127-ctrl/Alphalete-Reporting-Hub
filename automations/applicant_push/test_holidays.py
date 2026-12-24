@@ -15,6 +15,13 @@ class Holidays(unittest.TestCase):
         self.assertFalse(quiet_window(dt.datetime(2026, 11, 27, 9, 0)))
         self.assertTrue(quiet_window(dt.datetime(2026, 11, 27, 13, 0)))  # Fri pause
 
+    def test_christmas_is_quiet_until_sunday_1pm(self):
+        for h in (0, 5, 6, 9, 13, 21, 23):
+            self.assertTrue(quiet_window(dt.datetime(2026, 12, 25, h, 30)), h)
+        self.assertFalse(quiet_window(dt.datetime(2026, 12, 24, 9, 0)))
+        self.assertTrue(quiet_window(dt.datetime(2026, 12, 27, 12, 59)))
+        self.assertFalse(quiet_window(dt.datetime(2026, 12, 27, 13, 0)))
+
 
 if __name__ == "__main__":
     unittest.main()
