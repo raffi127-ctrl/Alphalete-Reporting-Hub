@@ -103,11 +103,12 @@ OFFICES: Dict[str, Office] = {
     # test sheet for the same reason. Their live link and room go in when
     # Megan gives each office its go; --write refuses until `sheet` is set.
     "algemar": Office(
-        # Office 23965 "Algemar Kennel El Paso" -- Raf's funnel renamed
-        # (Maud, 2026-11-10). El Paso is MOUNTAIN, but the roster records
+        # 24362 (his own AppStream) since 2026-12-24 (Eve). He recruited in
+        # Raf's renamed funnel 23965 "Algemar Kennel El Paso" until the week
+        # of 12/7. El Paso is MOUNTAIN, but the roster records
         # America/Chicago and that is what the nudge uses; the Daily Update
         # does not read a timezone, so the two cannot disagree here.
-        key="algemar", office_id="23965", owner="Algemar Kennel",
+        key="algemar", office_id="24362", owner="Algemar Kennel",
         # Megan, 2026-12-02 (looking at the 12/1 post in her DM): "this post
         # should be going to Al's channel C0CFLK9MK4H". His go -- the first
         # of the three out of her DM.
