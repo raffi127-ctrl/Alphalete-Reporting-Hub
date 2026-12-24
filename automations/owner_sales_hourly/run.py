@@ -38,6 +38,9 @@ Raf is on the Alphalete text, not the South Shore one (Megan 2026-11-06).
 OWNERS CHAT SPLIT TOO (Raf 2026-11-06): "Alphalete Owner Sales Today" then
 "South Shore Owner Sales Today", each ending with "Alphalete Org. Total" and
 "Southshore Org. Total" under its TOTAL; both go when either moves.
+RAF'S SPECTRUM COUNTS (Raf 2026-12-23: "guys can see what my total office is
+at"): his line is AT&T (relay) + Spectrum (the reps' tally posts in
+#alphalete-sales, spectrum_slack), in every chat that lists him.
 KNOCKING CHAT TOO (Raf 2026-11-06): the owners chat's text, word for word and
 on its cadence (:15 and :45), into "Knocking Chat A-Players" -- so Raf's office
 sees the other owners' numbers. Own "nothing changed" skip.
@@ -114,6 +117,52 @@ def owner_totals(relay: Dict, offices: Dict, day: dt.date,
         if campaign and getattr(office, "campaign", None) != campaign:
             continue
         out.setdefault(owner_name(key, office), 0)
+    return out
+
+
+def _spectrum_path(day: dt.date) -> Path:
+    return cfg.OUT_DIR / day.isoformat() / "spectrum_units.txt"
+
+
+def spectrum_units(day: dt.date, read=None, save: bool = False) -> int:
+    """Today's Spectrum sales for Raf's office, off the reps' tally posts in
+    #alphalete-sales -- the count his live Slack scoreboard uses. The relay
+    is SaraPlus, so it only ever has his AT&T.
+
+    Slack unreadable: today's last good count, so his number doesn't drop on
+    a blip; none yet -> 0, said in the log. Never raises. `save` keeps the
+    count for that (live runs only)."""
+    from automations.alphalete_sales_board import spectrum_slack as S
+
+    path = _spectrum_path(day)
+    rows = (read or S.read_today)(day)
+    if rows is None:
+        try:
+            n = int(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print("Spectrum unreadable and no earlier count today -- "
+                  "Raf's number is AT&T only this pass")
+            return 0
+        print("Spectrum unreadable -- using today's last good count (%d)" % n)
+        return n
+    n = S.total(rows)
+    if save:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(str(n), encoding="utf-8")
+        except OSError as e:
+            print("couldn't save the Spectrum count (%s)" % e)
+    return n
+
+
+def add_spectrum(totals: Dict[str, int], offices: Dict, units: int) -> Dict[str, int]:
+    """`totals` with Raf's Spectrum sales on his line."""
+    out = dict(totals)
+    if units:
+        name = owner_name(cfg.SPECTRUM_OFFICE_KEY,
+                          offices.get(cfg.SPECTRUM_OFFICE_KEY))
+        print("%s: %d AT&T + %d Spectrum" % (name, out.get(name, 0), units))
+        out[name] = out.get(name, 0) + units
     return out
 
 
@@ -360,6 +409,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         # owners on it would read as everybody at zero.
         print("no office has relayed sales for %s yet — not texting" % day)
         return 0
+    everyone = add_spectrum(everyone, offices,
+                            spectrum_units(day, save=args.send))
 
     # No board = no way to tell who is ours; texting everyone is exactly
     # what Raf asked us to stop, so fail loud and try again next hour.

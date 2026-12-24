@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import datetime as dt
+import tempfile
 import types
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from automations.owner_sales_hourly import run
 
@@ -61,6 +64,37 @@ class OwnerTotals(unittest.TestCase):
                  "raf": {dt.date(2026, 10, 23): {"A": {"Int": 9}}}}
         self.assertEqual(run.owner_totals(relay, offices, DAY),
                          {"Rafael Hidalgo": 2})
+
+
+class Spectrum(unittest.TestCase):
+    """Raf 2026-12-23: his line is his whole office, AT&T + Spectrum."""
+
+    ROWS = [{"names": ["Tori"], "Int": 1, "TV": 0, "NL": 2},
+            {"names": ["Erron"], "Int": 1, "TV": 0, "NL": 0}]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = mock.patch.object(run.cfg, "OUT_DIR", Path(tmp.name))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_added_to_raf_only(self):
+        offices = {"raf": _office("Rafael Hidalgo")}
+        self.assertEqual(
+            run.add_spectrum({"Rafael Hidalgo": 19, "Kash Rai": 26}, offices, 4),
+            {"Rafael Hidalgo": 23, "Kash Rai": 26})
+
+    def test_slack_blip_keeps_todays_last_count(self):
+        self.assertEqual(run.spectrum_units(DAY, lambda d: self.ROWS, save=True), 4)
+        self.assertEqual(run.spectrum_units(DAY, lambda d: None), 4)
+        # Yesterday's count never carries into a new day.
+        self.assertEqual(
+            run.spectrum_units(DAY + dt.timedelta(days=1), lambda d: None), 0)
+
+    def test_dry_run_saves_nothing(self):
+        run.spectrum_units(DAY, lambda d: self.ROWS)
+        self.assertEqual(run.spectrum_units(DAY, lambda d: None), 0)
 
 
 def _grid():

@@ -106,8 +106,13 @@ SSO_AVG_LINE = "Southshore Avg / ICD"
 # but do relay sales. Raf's own office relays as `rafael_hidalgo`.
 OWNER_FALLBACK = {
     "rafael_hidalgo": "Rafael Hidalgo",
+    "raf": "Rafael Hidalgo",
     "samuel": "Samuel Acay",
 }
+
+# The office whose Spectrum sales are added to its AT&T (Raf 2026-12-23). The
+# only one that sells Spectrum; the relay never carries it (run.spectrum_units).
+SPECTRUM_OFFICE_KEY = "raf"
 
 # HOW A NAME PRINTS on the text, when it is not how the roster spells it.
 # Applied at the very last step (build_text) -- matching to the Org board, the
