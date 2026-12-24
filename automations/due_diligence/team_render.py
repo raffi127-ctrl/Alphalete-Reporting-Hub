@@ -120,6 +120,19 @@ def _format_reqs(nid: int, tid: int, n: int) -> list:
     return reqs
 
 
+def _wrap_header_reqs(nid: int, n: int) -> list:
+    """Wrap every title in the three tables' header rows. The Template's New INT
+    and Wireless headers don't wrap, so "8 WK New INT Average" came out cut off
+    on both sides in the picture (Raf, 2026-12-24)."""
+    per = n + 4
+    return [{"repeatCell": {
+                "range": {"sheetId": nid, "startRowIndex": r, "endRowIndex": r + 1,
+                          "startColumnIndex": 0, "endColumnIndex": NCOLS},
+                "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}},
+                "fields": "userEnteredFormat.wrapStrategy"}}
+            for r in (0, per + 1, 2 * per + 2)]
+
+
 def _copy_col_widths(sh, tid: int, nid: int) -> None:
     """Copy the Template's A-R column widths to a freshly-created ICD tab so
     names/labels fit (a new tab starts with default narrow columns)."""
@@ -190,7 +203,7 @@ def write_and_render(people: List[RepDD], *, icd: str, leader: str = "") -> dict
                       "startColumnIndex": 0, "endColumnIndex": 1},
             "cell": {"userEnteredFormat": {"wrapStrategy": "WRAP"}},
             "fields": "userEnteredFormat.wrapStrategy"}},
-    ]})
+    ] + _wrap_header_reqs(nid, n)})
     # 3) render the block to a PNG (exact-sheet look)
     from automations.org_sales_board import screenshot_email as se
     C.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
