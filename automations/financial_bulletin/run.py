@@ -198,6 +198,32 @@ def org_of(owners, tree_vals) -> Dict[str, str]:
     return out
 
 
+def line_of(owners, tree_vals, head: str) -> List[str]:
+    """The owners in `owners` who are `head` or sit anywhere under them on the
+    Org Tree. An exact tree name wins over a close spelling, so nobody lands in
+    a line because their name resembles someone else's in it."""
+    from automations.override_bulletin import rcs_ncs_data as R
+    nodes = R._parse_tree(tree_vals)
+    if not any(n["name"].lower() == head.lower() for n in nodes):
+        raise RuntimeError(f"'{head}' is not on the Org Tree")
+
+    def under(i) -> bool:
+        while i is not None:
+            if nodes[i]["name"].lower() == head.lower():
+                return True
+            i = nodes[i]["parent"]
+        return False
+
+    out = []
+    for o in owners:
+        name = _TREE_NAME.get(o.lower(), o)
+        hits = ([i for i, n in enumerate(nodes) if n["name"].lower() == name.lower()]
+                or [i for i, n in enumerate(nodes) if _same_person(name, n["name"])])
+        if any(under(i) for i in hits):
+            out.append(o)
+    return out
+
+
 def read_org_tree() -> List[list]:
     from automations.override_bulletin import rcs_ncs_data as R
     sh = rfill.open_by_key(CAPTAINSHIP_SHEET_ID, rfill._client())
@@ -226,7 +252,9 @@ def read_owners() -> Tuple[Dict[str, Dict[str, Dict[dt.date, float]]], Dict[str,
                 if not frun._is_non_icd_tab(w.title) and w.title not in hidden
                 and not re.search(r"template|\btest\b|sandbox", w.title, re.I)]
         resp = rfill._retry(lambda: sh.values_batch_get(
-            [f"'{t}'!A1:EZ300" for t in tabs]))
+            # Every column: a fixed last column (it was EZ) blanked the newest
+            # weeks of any tab wider than that (Hammad, 11/29-12/27/26).
+            [f"'{t}'!1:300" for t in tabs]))
         for tab, vr in zip(tabs, resp.get("valueRanges", [])):
             grid = vr.get("values", [])
             if not grid:
@@ -269,6 +297,12 @@ def read_owners() -> Tuple[Dict[str, Dict[str, Dict[dt.date, float]]], Dict[str,
 # (Maud, 2026-11-13).
 RAF_OFFICE_KEY = "rafael hidalgo"       # parse.norm_name of the (OWNER-STATE)
 RAF_OFFICE_NAME = "Raf Hidalgo"
+# Every office read straight from Double Entry: {bulletin name: parse.norm_name
+# key}. Aiysha and Abel (Carlos's org) are on the ORG Sales Board and have books,
+# but no Focus tab the Financial Report fills (Eve 2026-12-24).
+DIRECT_OFFICES = {RAF_OFFICE_NAME: RAF_OFFICE_KEY,
+                  "Aiysha Mariano": "aiysha mariano",
+                  "Abel Draper": "abel draper"}
 # Double Entry weeks end Saturday; the tabs show them a week later, on the
 # Sunday column (financial_report.fill: +7 days, then the nearest Sunday).
 _BOOK_TO_COLUMN = dt.timedelta(days=8)
@@ -283,7 +317,8 @@ def own_office_series(offices) -> Dict[str, Dict[dt.date, float]]:
         series: Dict[dt.date, float] = {}
         for off in offices:
             for wk, v in off["metrics"].get(FINANCIAL_METRICS[label], {}).items():
-                x = _pct(v) if kind == "pct" else _num(v)
+                # _num reads a numeric 0 as blank; a $0 week is a real week.
+                x = _pct(v) if kind == "pct" else (0.0 if v == 0 else _num(v))
                 if x is not None:
                     series.setdefault(wk + _BOOK_TO_COLUMN, x)
         if series:
@@ -291,25 +326,26 @@ def own_office_series(offices) -> Dict[str, Dict[dt.date, float]]:
     return out
 
 
-def read_raf_office(weeks: int = WEEKS_SHOWN) -> Dict[str, Dict[dt.date, float]]:
-    """Raf's office, last `weeks` (+ a month of slack) from Double Entry.
-    Reuses the financial pull's fetch when it ran in this same process (the
-    Thursday run); otherwise signs in on its own. {} if it can't be reached —
-    the bulletin still goes out without his row."""
+def read_direct_offices() -> Dict[str, Dict[str, Dict[dt.date, float]]]:
+    """{name: series} for DIRECT_OFFICES. Reuses the financial pull's fetch when
+    it ran in this process; otherwise signs in ONCE for all of them. An office
+    that can't be read is left out and the bulletin still goes out."""
     from automations.financial_report import web_source
-    if web_source.LAST_OFFICES and web_source.LAST_OFFICES.get(RAF_OFFICE_KEY):
-        return own_office_series(web_source.LAST_OFFICES[RAF_OFFICE_KEY])
-    try:
-        offices, _w = web_source.fetch_office_history(
-            RAF_OFFICE_KEY, weeks_back=weeks + 4, verbose=False)
-    except Exception as e:  # noqa: BLE001
-        print(f"financial bulletin: Raf's office not added "
-              f"({type(e).__name__}: {str(e)[:120]})")
-        return {}
-    got = own_office_series(offices)
-    if not got:
-        print("financial bulletin: Raf's office not found on Double Entry")
-    return got
+    if not web_source.LAST_OFFICES:
+        try:
+            web_source.fetch_offices(deep=tuple(DIRECT_OFFICES.values()), verbose=False)
+        except Exception as e:  # noqa: BLE001
+            print(f"financial bulletin: Double Entry offices not added "
+                  f"({type(e).__name__}: {str(e)[:120]})")
+            return {}
+    out = {}
+    for name, key in DIRECT_OFFICES.items():
+        got = own_office_series((web_source.LAST_OFFICES or {}).get(key) or [])
+        if got:
+            out[name] = got
+        else:
+            print(f"financial bulletin: {name}'s office not found on Double Entry")
+    return out
 
 
 def pick_weeks(owners, n: int = WEEKS_SHOWN, today: Optional[dt.date] = None) -> List[dt.date]:
@@ -599,11 +635,11 @@ def main(argv=None) -> int:
     if not weeks:
         print("financial bulletin: no week has financial data — nothing to build")
         return 1
-    raf = read_raf_office(a.weeks)
-    if raf:
-        owners[RAF_OFFICE_NAME] = raf
+    direct = read_direct_offices()
+    for name, series in direct.items():
+        owners.setdefault(name, series)   # a filled Focus tab wins
     groups = org_of(owners, read_org_tree())
-    if raf:
+    if RAF_OFFICE_NAME in direct:
         groups[RAF_OFFICE_NAME] = REST   # the tree's root — his own office
     print(f"financial bulletin: {len(owners)} owners, weeks {weeks[0]} → {weeks[-1]}")
     for g in ORG_GROUPS + [OUTSIDE]:

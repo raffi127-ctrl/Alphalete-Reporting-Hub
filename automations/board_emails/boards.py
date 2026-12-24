@@ -68,6 +68,7 @@ class Board:
     # refuse the send. Resolved at send time, never at import.
     distro: Optional[Callable[[], Optional[List[str]]]] = None
     distro_label: str = ""
+    note: str = ""      # one plain line under the banner, above the images
 
 
 def who(board: "Board") -> str:

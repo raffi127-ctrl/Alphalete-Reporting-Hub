@@ -69,10 +69,14 @@ class Decisions(unittest.TestCase):
         cap.assert_not_called()
 
     def test_error_reaches_eve(self):
+        # weekly_pass also runs the per-leader mails. Unmocked, this test really
+        # emailed four owners (2026-12-24).
         with mock.patch.object(E, "main", side_effect=RuntimeError("boom")), \
+                mock.patch("automations.financial_bulletin.leader_send.weekly_pass") as leaders, \
                 mock.patch.object(E, "_warn") as warn:
             E.weekly_pass()
         warn.assert_called_once()
+        leaders.assert_called_once()
 
     def test_goes_to_raf_and_maud(self):
         self.assertEqual(E.TO, ["raffi127@gmail.com", "maudmiller4@gmail.com"])

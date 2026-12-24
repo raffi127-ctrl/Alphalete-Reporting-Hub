@@ -23,6 +23,7 @@ import shutil
 import sys
 from email.message import EmailMessage
 from email.utils import make_msgid
+from html import escape
 from pathlib import Path
 from typing import List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -145,6 +146,8 @@ def build_email(board: B.Board, images: List[Tuple[str, Path]],
     rows, cids = [], []
     rows.append(_beh.banner_row(board.name.upper(),
                                 bg=board.banner_bg, fg=board.banner_fg))
+    if board.note:
+        rows.append(_beh.text_row(f"{escape(board.note)}<br><br>"))
     for entry in images:
         name, path = entry[0], entry[1]
         cid = make_msgid()[1:-1]

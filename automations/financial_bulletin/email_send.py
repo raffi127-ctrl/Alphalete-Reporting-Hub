@@ -100,7 +100,8 @@ def last_col_letter(g: List[list], first: int, last: int) -> str:
     return SE._colletter(width + 1)
 
 
-def capture(sh, ws, g: List[list], out_dir: Path) -> List[Tuple[str, Path, int]]:
+def capture(sh, ws, g: List[list], out_dir: Path,
+            sheet_id: str = FB.CAPTAINSHIP_SHEET_ID) -> List[Tuple[str, Path, int]]:
     colpx = SE.column_pixels(sh, ws.id)
     token = SE._access_token()
     images = []
@@ -108,7 +109,7 @@ def capture(sh, ws, g: List[list], out_dir: Path) -> List[Tuple[str, Path, int]]
     for n, (first, last) in enumerate(blocks(g)[1:], 1):
         rng = f"A{first + 1}:{last_col_letter(g, first, last)}{last + 1}"
         path = SE._export_png(ws.id, rng, out_dir / f"block_{n}.png", token,
-                              spreadsheet_id=FB.CAPTAINSHIP_SHEET_ID)
+                              spreadsheet_id=sheet_id)
         images.append((f"block_{n}", path, SE._range_width_px(colpx, rng)))
     return images
 
@@ -194,6 +195,9 @@ def weekly_pass() -> None:
     except Exception as e:  # noqa: BLE001
         _warn(f"el mail a Raf y Maud NO salió por un error: "
               f"{type(e).__name__}: {str(e)[:150]}")
+    # Each leader's own org, to that leader (Raf 2026-12-24).
+    from automations.financial_bulletin import leader_send
+    leader_send.weekly_pass()
 
 
 if __name__ == "__main__":
