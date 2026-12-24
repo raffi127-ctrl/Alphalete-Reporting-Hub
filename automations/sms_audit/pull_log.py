@@ -282,9 +282,18 @@ def _scrape_grid(page):
            }""", HEADER_MAP)
 
 
-def _write_tab(records, meta, office):
-    tab = "{} {}".format(TAB_PREFIX, office)
-    sh = _fill._client().open_by_key(CONTROL_SHEET_ID)
+def _write_tab(records, meta, office, own_book=False, suffix=""):
+    """own_book: write to THIS Lucy's own queue workbook instead of Recruiting
+    Logs, as tab 'SMS Log <office><suffix>' -- for a machine whose Google token
+    cannot open Recruiting Logs (Carlos's Mac mini, 2026-12-23) to read texts
+    for more than one week. Same pattern as admin_bookings."""
+    tab = "{} {}{}".format(TAB_PREFIX, office, suffix)
+    if own_book:
+        from automations.shared import preview_tab
+        book = preview_tab._own_book()
+    else:
+        book = CONTROL_SHEET_ID
+    sh = _fill._client().open_by_key(book)
     try:
         ws = sh.worksheet(tab)
         ws.clear()
@@ -397,6 +406,9 @@ def main(argv=None):
                     help="dump the filter form's inputs, buttons and forms "
                          "before searching — one round trip instead of guesses")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--own-book", action="store_true",
+                    help="write tab 'SMS Log <office> <FROM>' to this Lucy's own "
+                         "queue workbook (not Recruiting Logs); no delivery record")
     a = ap.parse_args(argv)
 
     offices = [o.strip() for o in str(a.office).split(",") if o.strip()]
@@ -449,7 +461,8 @@ def main(argv=None):
                 rc = 1
                 continue
             try:
-                tab, n = _write_tab(rows, meta, office)
+                tab, n = _write_tab(rows, meta, office, own_book=a.own_book,
+                                    suffix=(" " + lo) if a.own_book else "")
             except Exception as e:  # noqa: BLE001 — the next office still runs
                 print("[sms_log] {}: sheet write FAILED {}: {}".format(
                     office, type(e).__name__, e), flush=True)
@@ -462,7 +475,7 @@ def main(argv=None):
                 _miss(office, why)
             else:
                 done.append(office)
-    if not a.dry_run:
+    if not a.dry_run and not a.own_book:
         record_delivery(done, bad, ["--office", ",".join(bad_offices),
                                     "--dates", "{},{}".format(lo, hi)])
     return rc
