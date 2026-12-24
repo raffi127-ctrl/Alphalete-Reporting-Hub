@@ -574,12 +574,27 @@ _FAILURE_SIGNATURES: list[dict] = [
                 "unattended run, or wrong/missing saved credentials. Open "
                 "ownerville in the report's browser, clear the Cloudflare check to "
                 "warm the session, then re-run."},
+    # Listed on its own because "sign in" is the fix but nothing EXPIRED: the
+    # sign-in file simply isn't on this computer (2026-12-24, the office iMac).
+    {"needles": ("no sheets oauth token", "sheets oauth token invalid"),
+     "pre_manifest": True,
+     "headline": "This computer needs a Google sign-in.",
+     "fix": "Click Sign in to Google below, choose "
+            "alphaletereporting@gmail.com (or alphaletereception@gmail.com on "
+            "the reception computer), click Allow, then click Run Again.",
+     "link": "",
+     "message": "A report run failed because the Hub on this computer isn't "
+                "signed in to Google. Clicking Sign in to Google on the report "
+                "and choosing alphaletereporting@gmail.com (or "
+                "alphaletereception@gmail.com on the reception computer) "
+                "fixes it."},
     {"needles": ("invalid_grant", "refresherror", "token has been expired",
                  "token has been revoked", "invalid credentials"),
      "pre_manifest": True,
      "headline": "The Google sign-in for the Sheet expired.",
-     "fix": "Re-authorize Google access (the OAuth login), then click Run "
-            "Again. Ask Megan if you're not sure how.",
+     "fix": "Click Sign in to Google below, choose "
+            "alphaletereporting@gmail.com (or alphaletereception@gmail.com on "
+            "the reception computer), click Allow, then click Run Again.",
      "link": "",
      "message": "A report run failed because the Google sign-in for the Sheet "
                 "expired. The OAuth token needs re-authorizing before the "
@@ -738,31 +753,38 @@ def _is_oauth_failure(diag: tuple[str, str] | None) -> bool:
     return bool(diag) and "google sign-in" in (diag[0] or "").lower()
 
 
-def _reset_oauth_token() -> tuple[bool, str]:
-    """Delete the local OAuth token file so the next run re-prompts Google
-    sign-in. Returns (success, message). Safe to call when the file is
-    already gone."""
-    from pathlib import Path
-    token_path = Path.home() / ".config" / "recruiting-report" / "oauth-token.json"
-    if not token_path.exists():
-        return True, ("Already cleared — token file isn't here. "
-                      "Just click Run Again and you'll be prompted to sign in.")
-    try:
-        # Rename instead of delete so the prior token is recoverable from
-        # disk if the new sign-in fails (same pattern the prior rotation
-        # used on 2026-05-15: .dead-<timestamp>).
-        import datetime as _dt
-        ts = _dt.datetime.now().strftime("%Y%m%d%H%M%S")
-        backup = token_path.with_suffix(f".json.dead-{ts}")
-        token_path.rename(backup)
-        return True, ("Google sign-in cleared. Click Run Again — a Google "
-                      "sign-in tab will open in your browser. Sign in, "
-                      "grant access, and you're back.")
-    except Exception as e:
-        return False, (f"Couldn't clear the token file ({type(e).__name__}: "
-                       f"{e}). You can delete it manually: in Finder press "
-                       f"Cmd+Shift+G, paste `~/.config/recruiting-report`, "
-                       f"then trash `oauth-token.json`.")
+def _google_sign_in() -> tuple[bool, str]:
+    """Open Google's sign-in page on this computer, wait for the person to
+    finish, and prove the account can open the team's Sheets.
+
+    This used to rename the token away and promise "click Run Again and a
+    sign-in tab will open". Reports stopped opening browsers on 2026-07-04, so
+    no tab ever came and the computer was left with no sign-in at all. The old
+    token now stays put until a new one has been checked."""
+    from automations.recruiting_report import sheets_auth
+    ok, msg = sheets_auth.sign_in_from_hub(INTAKE_SPREADSHEET_ID)
+    if ok:
+        # Open sheet handles and cached reads still carry the old sign-in.
+        _fill._BOOKS.clear()
+        st.cache_data.clear()
+        st.cache_resource.clear()
+    return ok, msg
+
+
+def _google_sign_in_button(key: str) -> None:
+    """The one button for a missing or expired Google sign-in, plus its result."""
+    msg_key = f"google_sign_in_msg_{key}"
+    if msg_key in st.session_state:
+        _ok, _msg = st.session_state[msg_key]
+        (st.success if _ok else st.error)(_msg)
+    if st.button("Sign in to Google", key=f"google_sign_in_{key}",
+                 type="primary", use_container_width=True):
+        with st.spinner("Finish signing in on the Google page that just "
+                        "opened. Choose alphaletereporting@gmail.com (or "
+                        "alphaletereception@gmail.com on the reception "
+                        "computer) and click Allow."):
+            st.session_state[msg_key] = _google_sign_in()
+        st.rerun()
 
 
 def _estimated_minutes_for(report_id: str) -> int | None:
@@ -4699,23 +4721,11 @@ def _render_report_card(report: dict, today: dt.date, chrome_ok: bool) -> None:
                             st.caption("💬 Message to send (hover the box → click "
                                        "the Copy icon):")
                             st.code(_rem["message"], language=None)
-                        # Self-heal for OAuth lockouts — one-click reset
+                        # Self-heal for OAuth lockouts — one-click sign-in
                         # instead of asking teammates to dig into a hidden
                         # folder. Added 2026-05-21 after Maud got stuck.
                         if _is_oauth_failure(_diag):
-                            _oauth_msg_key = f"oauth_reset_msg_{report['id']}"
-                            if _oauth_msg_key in st.session_state:
-                                _ok, _msg = st.session_state[_oauth_msg_key]
-                                (st.success if _ok else st.error)(_msg)
-                            if st.button(
-                                "🔄 Reset Google Sign-In",
-                                key=f"oauth_reset_{report['id']}",
-                                help="One-click fix — clears the expired "
-                                     "Google token so the next Run prompts "
-                                     "a fresh sign-in.",
-                            ):
-                                st.session_state[_oauth_msg_key] = _reset_oauth_token()
-                                st.rerun()
+                            _google_sign_in_button(report["id"])
                     else:
                         msg = post_run_cfg.get(
                             "message_failed",
@@ -4952,10 +4962,9 @@ def _sheets_access_message(e: Exception) -> str | None:
             "a confusing `PermissionError` — it is **not** a file-permission "
             "problem.\n\n"
             "**Fix:** either share the team's Sheets (Editor) with the Google "
-            "account this Hub signed in as, or re-authorize with "
-            "`python -m automations.recruiting_report.sheets_auth` and sign in "
-            "with a Google account that already has Editor on them. Then fully "
-            "quit and reopen the Hub.\n\n"
+            "account this Hub signed in as, or click **Sign in to Google** and "
+            "choose alphaletereporting@gmail.com (or "
+            "alphaletereception@gmail.com on the reception computer).\n\n"
             "Until it's fixed, every report that reads or writes a Sheet will "
             "fail on this machine."
         )
@@ -6488,19 +6497,9 @@ def _render_review_panel(entry: dict) -> None:
                          + (_diag[1] if _diag
                             else "Try Run again, or send it back with Request Edits."))
                 # Self-heal for OAuth lockouts (same convention as the main
-                # report failure callout — one-click reset).
+                # report failure callout — one-click sign-in).
                 if _is_oauth_failure(_diag):
-                    _rv_msg_key = f"oauth_reset_msg_rv_{eid}"
-                    if _rv_msg_key in st.session_state:
-                        _ok, _msg = st.session_state[_rv_msg_key]
-                        (st.success if _ok else st.error)(_msg)
-                    if st.button("🔄 Reset Google Sign-In",
-                                 key=f"oauth_reset_rv_{eid}",
-                                 help="One-click fix — clears the expired "
-                                      "Google token so the next Run prompts "
-                                      "a fresh sign-in."):
-                        st.session_state[_rv_msg_key] = _reset_oauth_token()
-                        st.rerun()
+                    _google_sign_in_button(f"rv_{eid}")
             if st.button("▶ Run the report", key=f"rv_run_{eid}",
                          use_container_width=True, type="primary",
                          disabled=not _chrome_ok):
@@ -8082,8 +8081,13 @@ with st.sidebar:
         _msg = _sheets_access_message(e)
         if _msg:
             st.error(_msg)
+        elif _is_oauth_failure(_diagnose_run_failure(f"{type(e).__name__}: {e}")):
+            st.error("This computer needs a Google sign-in.")
         else:
             st.error(f"❌ _read_intake threw: {type(e).__name__}: {e}")
+        if _msg or _is_oauth_failure(
+                _diagnose_run_failure(f"{type(e).__name__}: {e}")):
+            _google_sign_in_button("sidebar")
         _intake_rows = []
     _backlog_count = sum(
         1 for r in _intake_rows

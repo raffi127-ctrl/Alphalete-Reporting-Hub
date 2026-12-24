@@ -46,18 +46,64 @@ from pathlib import Path
 SHEETS_SCOPES = ["https://www.googleapis.com/auth/spreadsheets",
                  "https://www.googleapis.com/auth/drive.file"]
 SHEETS_ACCOUNT = "alphaletereporting@gmail.com"   # the shared reporting identity
+# The reception computer's browser only knows this one. It edits the sales
+# board, the OBCL, the Hub activity log and AUTOMATION MASTER (Megan, 2026-12-24).
+RECEPTION_ACCOUNT = "alphaletereception@gmail.com"
 
 _CONFIG_DIR = Path.home() / ".config" / "recruiting-report"
 OAUTH_CLIENT_PATH = _CONFIG_DIR / "oauth-client.json"
 OAUTH_TOKEN_PATH = _CONFIG_DIR / "oauth-token.json"
 
 
-def authorize() -> None:
+WRONG_ACCOUNT = "WRONG_ACCOUNT: that Google account can't open the team's Sheets"
+HUB_WAIT_SECONDS = 300
+
+
+def sign_in_from_hub(check_sheet: str) -> tuple[bool, str]:
+    """The Hub's Sign in to Google button: (worked, what to tell the person).
+
+    Runs this module as its own process, so the port it listens on and the
+    Google libraries never live inside the Hub's server."""
+    import subprocess
+    import sys
+    try:
+        p = subprocess.run(
+            [sys.executable, "-m", "automations.recruiting_report.sheets_auth",
+             "--timeout", str(HUB_WAIT_SECONDS), "--check-sheet", check_sheet,
+             "--pick-account"],
+            cwd=str(Path(__file__).resolve().parents[2]),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=HUB_WAIT_SECONDS + 60)
+    except subprocess.TimeoutExpired:
+        return False, "The sign-in wasn't finished in time. Click the button to try again."
+    if p.returncode == 0:
+        return True, "Signed in to Google. Click Run Again."
+    out = (p.stdout or "") + (p.stderr or "")
+    if "WRONG_ACCOUNT" in out:
+        return False, ("That Google account can't open the team's Sheets. Click "
+                       f"the button again and choose {SHEETS_ACCOUNT} (or "
+                       f"{RECEPTION_ACCOUNT} on the reception computer).")
+    if "WSGITimeoutError" in out:
+        return False, "The sign-in wasn't finished in time. Click the button to try again."
+    if "access_denied" in out:
+        return False, "Google access wasn't allowed. Click the button again, then click Allow."
+    last = next((ln.strip() for ln in reversed(out.splitlines()) if ln.strip()), "no details")
+    return False, f"The Google sign-in didn't work: {last}"
+
+
+def authorize(timeout_seconds: int | None = None,
+              check_sheet: str | None = None,
+              pick_account: bool = False) -> None:
     """Run the one-time interactive OAuth flow and save the Sheets token.
 
     Opens the default browser; sign in as alphaletereporting@gmail.com and approve the
     spreadsheets scope. Writes the token to OAUTH_TOKEN_PATH so fill.py (and
     every report through it) can read/refresh it non-interactively afterward.
+
+    `timeout_seconds` gives up on a page nobody finishes. `check_sheet` is a
+    spreadsheet id the new sign-in must be able to open BEFORE it replaces the
+    saved one, so picking the wrong Google account can't break a computer.
+    `pick_account` shows Google's account list instead of suggesting one.
     """
     from google_auth_oauthlib.flow import InstalledAppFlow
 
@@ -74,14 +120,15 @@ def authorize() -> None:
     # a refresh_token is always issued (fill.py refreshes off it later).
     creds = flow.run_local_server(
         port=0,
-        login_hint=SHEETS_ACCOUNT,
-        prompt="consent",
+        timeout_seconds=timeout_seconds,
+        **({"prompt": "select_account consent"} if pick_account else
+           {"prompt": "consent", "login_hint": SHEETS_ACCOUNT}),
         authorization_prompt_message=(
             "Opening your browser to authorize Google Sheets access.\n"
             f"-> Sign in as {SHEETS_ACCOUNT} and approve the Sheets scope.\n"
             "If it doesn't open, copy this URL into your browser:\n{url}"),
         success_message=(
-            "Done - you can close this tab and return to the terminal."),
+            "Done - you can close this tab and go back to the Hub."),
     )
 
     granted = set(creds.scopes or [])
@@ -89,6 +136,13 @@ def authorize() -> None:
         raise RuntimeError(
             f"Authorization came back without the spreadsheets scope "
             f"(got {granted or 'none'}). Re-run and approve the Sheets permission.")
+
+    if check_sheet:
+        import gspread
+        try:
+            gspread.authorize(creds).open_by_key(check_sheet)
+        except PermissionError as e:
+            raise RuntimeError(WRONG_ACCOUNT) from e
 
     OAUTH_TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
     OAUTH_TOKEN_PATH.write_text(creds.to_json(), encoding="utf-8")
@@ -100,4 +154,11 @@ def authorize() -> None:
 
 
 if __name__ == "__main__":
-    authorize()
+    import argparse
+    ap = argparse.ArgumentParser(description="Sign this computer in to Google Sheets.")
+    ap.add_argument("--timeout", type=int, default=None)
+    ap.add_argument("--check-sheet", default=None)
+    ap.add_argument("--pick-account", action="store_true")
+    a = ap.parse_args()
+    authorize(timeout_seconds=a.timeout, check_sheet=a.check_sheet,
+              pick_account=a.pick_account)
