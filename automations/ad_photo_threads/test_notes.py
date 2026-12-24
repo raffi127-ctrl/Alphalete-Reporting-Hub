@@ -49,6 +49,19 @@ class NoteTests(unittest.TestCase):
         self.assertEqual(collect.note_from_line(ln, c, book),
                          "pringston, sales, car dealer - can start asap")
 
+    def test_a_teammates_question_is_not_a_description(self):
+        # Eve 12/24 (made-up name): asked under the interviewer's reply.
+        q = "Morning, <@U06AN63AWUS>! Which ad did Sam Rivers (12/18, 5:00 PM) apply to? Thanks!"
+        self.assertTrue(collect.is_question({"text": q}))
+        self.assertTrue(collect.is_question(
+            {"text": "Hi <@U06AN63AWUS> Sam Rivers’s line has “[Ad]”. Which ad did she apply to?"}))
+        # An interviewer's own line stays a description.
+        self.assertFalse(collect.is_question({"text": ":white_check_mark:Sam Rivers//Cashier?//[Ad]"}))
+        self.assertFalse(collect.is_question({"text": q + " :white_check_mark:"}))
+        self.assertFalse(collect.is_question(
+            {"text": q, "files": [{"mimetype": "image/png"}]}))
+        self.assertFalse(collect.is_question({"text": "Sam Rivers - cashier, can start asap"}))
+
     def test_job_title_label_never_in_note(self):
         # Tre 12/15 shape (made-up names): the ad behind a "Job Title:" label,
         # sometimes spelled unlike any running ad, sometimes cut to "( )".

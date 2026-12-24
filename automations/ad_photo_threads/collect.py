@@ -460,6 +460,16 @@ def note_from_line(line: str, c: Candidate, book: Optional[TitleBook] = None) ->
     return t
 
 
+def is_question(msg: dict) -> bool:
+    """Someone asking a teammate about a candidate, not describing one (Eve
+    12/24: "@interviewer Which ad did <name> apply to?" in Salik's thread came
+    out as that person's description). Tags somebody, has a "?", and carries
+    neither a verdict nor a screenshot."""
+    text = msg.get("text") or ""
+    return bool(re.search(r"<@[UW][A-Z0-9]+", text) and "?" in text
+                and not _VERDICT.search(text) and not _images(msg))
+
+
 def _add_note(c: Candidate, text: str, book: Optional[TitleBook] = None) -> None:
     n = note_from_line(candidate_line(text, c), c, book)
     if n and n not in c.notes:
@@ -1255,7 +1265,7 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
             named = sorted(_full_named(msg, by_name) + loose.get(i, []),
                            key=lambda p: p[0])
             named = [c for _, c in named] + [c for c in todays if c.slot_ts == msg["ts"]]
-            for c in named:
+            for c in named if not is_question(msg) else []:
                 _add_note(c, msg.get("text", ""), book)
             for c in named:
                 if c.ad is None:     # blank/unclear sheet title: try the Slack line
