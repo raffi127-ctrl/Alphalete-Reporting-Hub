@@ -83,6 +83,21 @@ class MaybeTagTests(unittest.TestCase):
                      client=c, dry_run=False, now_utc=AT_5PM, log=lambda *_: None)
         self.assertEqual(len(c.posts), 1)
 
+    def test_raf_gets_the_update_without_a_mention(self):
+        """Raf, 2026-12-24: stop tagging him; the update itself stays."""
+        c = FakeClient()
+        for prev in (None, {"Ana Diaz": "awaiting"}):
+            entry = {"parent_ts": "9.9"}
+            if prev is not None:
+                entry["tag_snapshot"] = prev
+            OT.maybe_tag("11/30/2026", [("Ana Diaz", "Passed")], {RAF_CH: entry},
+                         client=c, dry_run=False, now_utc=AT_5PM,
+                         log=lambda *_: None)
+        self.assertEqual(len(c.posts), 2)
+        for post in c.posts:
+            self.assertTrue(post["text"].startswith("Daily BG check update"))
+            self.assertNotIn("<@", post["text"])
+
     def test_channel_without_owner_is_never_tagged(self):
         chans = {"C_NOBODY": {"parent_ts": "9.9"}}
         c = FakeClient()

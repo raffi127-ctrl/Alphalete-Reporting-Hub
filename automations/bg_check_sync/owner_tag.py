@@ -16,6 +16,10 @@ status moves, people added to the week, people taken off it. The first tag of
 a week has nothing to compare to, so it gives the current totals instead.
 A day with no change still tags, saying so — Raf asked for every day.
 
+NO MENTION FOR RAF (2026-12-24, Raf via Eve): he asked to stop being tagged in
+these. The 5 PM update still posts in his thread, just without the @. That is
+`"mention": False` on an OWNERS line; leave the key out to tag the owner.
+
 TIMING: runs inside the hourly bg_check_sync pass (mini, 8am–9pm Central). The
 first pass at or after 17:00 in the OFFICE's time zone tags, once per day
 (`tagged_on`). Up to 21:00 local, so a missed 5 PM pass catches up at 6.
@@ -42,10 +46,11 @@ from automations.bg_check_sync import parse
 from automations.shared.new_start_steps import SLACK_CHANNEL_ID
 
 # channel id -> who to tag there and in what time zone "5 PM" is.
-OWNERS: Dict[str, Dict[str, str]] = {
+OWNERS: Dict[str, dict] = {
     # #rafs-office-recruiting-11280 — Rafael (Raf) Hidalgo, Texas.
     SLACK_CHANNEL_ID: {"office": "raf", "owner": "Rafael Hidalgo",
-                       "slack_id": "U045Z8N0ZQC", "tz": "America/Chicago"},
+                       "slack_id": "U045Z8N0ZQC", "tz": "America/Chicago",
+                       "mention": False},
 }
 
 TAG_HOUR = 17          # 5 PM office-local
@@ -99,18 +104,18 @@ def _totals(cur: Dict[str, str]) -> str:
     return f"*Now — {len(cur)} scheduled:* " + " · ".join(parts)
 
 
-def render(slack_id: str, week_date: str, prev: Optional[Dict[str, str]],
+def render(slack_id: Optional[str], week_date: str, prev: Optional[Dict[str, str]],
            cur: Dict[str, str]) -> str:
-    who = f"<@{slack_id}>"
+    who = f"<@{slack_id}> " if slack_id else ""   # None = post without a tag
     if prev is None:
         return "\n".join([
-            f"{who} Daily BG check update — new starts week of {week_date}",
+            f"{who}Daily BG check update — new starts week of {week_date}",
             _totals(cur),
             "_From tomorrow, this 5 PM note lists every change since the "
             "day before._"])
 
     moved, added, removed = diff(prev, cur)
-    lines = [f"{who} Daily BG check update — new starts week of {week_date}"]
+    lines = [f"{who}Daily BG check update — new starts week of {week_date}"]
     if not (moved or added or removed):
         lines.append("No background check changes since yesterday.")
     else:
@@ -165,7 +170,8 @@ def maybe_tag(week_date: str, people: List[Tuple[str, str]], chans: dict, *,
             if not due(entry, owner["tz"], now_utc):
                 continue
             prev = entry.get("tag_snapshot")
-            text = render(owner["slack_id"], week_date, prev, cur)
+            who = owner["slack_id"] if owner.get("mention", True) else None
+            text = render(who, week_date, prev, cur)
             if dry_run:
                 log(f"[owner-tag dry-run] {owner['owner']} in {cid} · "
                     f"week {week_date}\n{text}")
@@ -175,7 +181,8 @@ def maybe_tag(week_date: str, people: List[Tuple[str, str]], chans: dict, *,
             entry["tagged_on"] = _local_now(owner["tz"], now_utc).date().isoformat()
             entry["tag_snapshot"] = cur
             done.append(cid)
-            log(f"[owner-tag] tagged {owner['owner']} in {cid} week {week_date}")
+            log(f"[owner-tag] {'tagged' if who else 'posted, no tag, for'} "
+                f"{owner['owner']} in {cid} week {week_date}")
         except Exception as e:  # noqa: BLE001
             log(f"[owner-tag] ⚠ {cid} week {week_date} skipped: "
                 f"{type(e).__name__}: {str(e)[:160]}")
