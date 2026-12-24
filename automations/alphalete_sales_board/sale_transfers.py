@@ -60,6 +60,21 @@ machine's record does not show it (Ana Griffin 9/23, submitted 21:54 the same
 night). Same guard as always: the login owner must have the sale on the board,
 and only the form's sales come off -- the owner's own sales stay.
 
+LOOK-BACK (Eve 2026-12-24). Every run also retries the form rows of the EARLIER
+DAYS OF THE SAME WEEK that are still not moved: a TO who was not on the board
+yet, or a Spectrum day Raf had not typed yet (Brandon Childs <- Gage Schemet
+12/23). Besides the morning slots, the Alphalete Production watcher
+(alphalete_production/watch.py) runs this when it sees Raf changed yesterday's
+sales. A problem already posted is not posted again.
+
+SPECTRUM IS TYPED BY HAND, often straight onto the rep who made the sale. So on
+a Spectrum row, and on any look-back row, TO's own cells are read first:
+  * TO already has it and FROM does not (Spectrum) -> it was typed onto TO:
+    recorded as done, nothing written;
+  * TO has it and FROM has it too -> it could be either: left for a person;
+  * FROM's day is still empty -> waiting for the day to be typed; only a
+    look-back run (a day later) reports it.
+
 NO MINUS, ONLY THE PLUS, in two cases -- both where the sweep never put the
 sale on any row, so there is nothing to take back:
   * FROM is the sales manager (config.EXCLUDE_REPS, e.g. Joshua / "JD"
@@ -90,10 +105,13 @@ Python 3.9-safe (Lucy runtime). Cross-platform.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import json
+import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -198,6 +216,11 @@ def missed_by_close(t: Dict) -> bool:
     if stamp is None or t.get("date") is None:
         return False
     return stamp > dt.datetime.combine(t["date"] + dt.timedelta(days=1), LAST_SLOT)
+
+
+def is_spectrum(t: Dict) -> bool:
+    """A Spectrum sale: no sweep writes it, Raf types it on the board."""
+    return "spectrum" in _clean(t.get("product", "")).lower()
 
 
 def is_bonus(name: str) -> bool:
@@ -371,12 +394,15 @@ def key(t: Dict) -> str:
                      _clean(t["customer"]).lower()])
 
 
-def select(responses: List[Dict], day: dt.date, done: Dict[str, str]
-           ) -> Tuple[List[Dict], List[str], List[Dict]]:
+def select(responses: List[Dict], day: dt.date, done: Dict[str, str],
+           lookback: bool = False) -> Tuple[List[Dict], List[str], List[Dict]]:
     """(transfers to move, notes, late rows) for the closed day.
 
     A late row that is a CATCH-UP comes back in `late` with catchup=True and
-    its metrics filled in, ready for plan() on its own day."""
+    its metrics filled in, ready for plan() on its own day. With `lookback`,
+    so does a row of an earlier day of `day`'s week that was sent in on time and
+    never moved -- marked retry=True."""
+    monday = day - dt.timedelta(days=day.weekday())
     todo, notes, late, seen = [], [], [], set()
     for t in responses:
         if is_bonus(t["to"]) or is_split(t):
@@ -390,8 +416,11 @@ def select(responses: List[Dict], day: dt.date, done: Dict[str, str]
             if (t["date"] < day and k not in done
                     and day - t["date"] <= dt.timedelta(days=CATCHUP_DAYS)):
                 t = dict(t, key=k, catchup=False)
-                if missed_by_close(t) and k not in seen:
+                retry = (lookback and t["date"] >= monday
+                         and not missed_by_close(t))
+                if (missed_by_close(t) or retry) and k not in seen:
                     seen.add(k)
+                    t["retry"] = retry
                     t["metrics"], t["problem"] = form_metrics(t)
                     t["catchup"] = bool(t["metrics"]) and not t["problem"]
                 late.append(t)
@@ -467,9 +496,14 @@ def _num(v: str) -> Optional[int]:
 
 
 def plan(grid, day: dt.date, transfers: List[Dict],
-         alias_map: Optional[Dict[str, str]] = None
+         alias_map: Optional[Dict[str, str]] = None,
+         prior: Optional[List[Dict]] = None
          ) -> Tuple[List[Dict], List[Dict], List[str]]:
-    """(cell updates, moved transfers, notes). All-or-nothing per form row."""
+    """(cell updates, moved transfers, notes). All-or-nothing per form row.
+
+    `prior` = this day's form rows already moved by an earlier run: what they
+    put on TO is not counted as "TO already has it". A row found already typed
+    onto TO comes back in `moved` with already=True and no cell update."""
     cols = B.day_blocks(grid).get(day.strftime("%A"))
     if not cols:
         return [], [], ["no %s block on this tab -- nothing moved"
@@ -503,6 +537,14 @@ def plan(grid, day: dt.date, transfers: List[Dict],
             cur[(r, c)] = None if off(r) else _num(raw)
         return cur[(r, c)]
 
+    # (row, metric) -> how much of the cell came from other transfers
+    credit: Dict[Tuple[int, str], int] = {}
+    for p in prior or []:
+        r, _why = _row_for(grid, p["to"], names, alias_map)
+        for m, qty in (p.get("metrics") or {}).items():
+            if r is not None:
+                credit[(r, m)] = credit.get((r, m), 0) + qty
+
     moved, notes = [], []
     for t in transfers:
         label = "row %d %s <- %s (%s)" % (t["row"], t["to"], t["from"], t["product"])
@@ -520,6 +562,31 @@ def plan(grid, day: dt.date, transfers: List[Dict],
             if from_row == to_row:
                 notes.append("%s: TO and FROM are the same row -- nothing to move"
                              % label)
+                continue
+
+        if ((is_spectrum(t) or t.get("retry")) and from_row is not None
+                and all(m in cols for m in t["metrics"])):
+            on_to = all((value(to_row, cols[m]) or 0) - credit.get((to_row, m), 0) >= q
+                        for m, q in t["metrics"].items())
+            on_from = all((value(from_row, cols[m]) or 0) >= q
+                          for m, q in t["metrics"].items())
+            to_name = B.cell(grid, to_row, B.NAME_COL).strip()
+            from_name = B.cell(grid, from_row, B.NAME_COL).strip()
+            if on_to and on_from:
+                notes.append("%s: NOT moved -- both %s and %s have it that day, "
+                             "it may already be on %s"
+                             % (label, to_name, from_name, to_name))
+                continue
+            if on_to and is_spectrum(t):
+                for m, q in t["metrics"].items():
+                    credit[(to_row, m)] = credit.get((to_row, m), 0) + q
+                moved.append(dict(t, already=True, from_board=from_name,
+                                  to_board=to_name))
+                continue
+            if (is_spectrum(t) and not t.get("retry") and not off(from_row)
+                    and not any(value(from_row, c) for c in cols.values())):
+                notes.append("%s: waiting -- %s's %s is not typed on the board yet"
+                             % (label, from_name, day.strftime("%A")))
                 continue
 
         problem = ""
@@ -558,6 +625,7 @@ def plan(grid, day: dt.date, transfers: List[Dict],
         for m, qty in t["metrics"].items():
             c = cols[m]
             cur[(to_row, c)] = value(to_row, c) + qty
+            credit[(to_row, m)] = credit.get((to_row, m), 0) + qty
             if from_row is not None:
                 cur[(from_row, c)] = value(from_row, c) - qty
         if manager:
@@ -603,6 +671,34 @@ def save_state(done: Dict[str, str], path: Path = STATE_PATH) -> None:
                     encoding="utf-8")
 
 
+@contextlib.contextmanager
+def board_lock(wait_s: float = 180, stale_s: float = 900):
+    """One writer at a time: the morning slot and the watcher must not both read
+    the same "before" and move a sale twice."""
+    path = STATE_PATH.with_name("sale_transfers.lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    until = time.time() + wait_s
+    while True:
+        try:
+            os.close(os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            try:
+                if time.time() - path.stat().st_mtime > stale_s:
+                    path.unlink()       # left behind by a run that died
+                    continue
+            except FileNotFoundError:
+                continue
+            if time.time() > until:
+                raise RuntimeError("another sale_transfers run is still going")
+            time.sleep(2)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+
+
 # --- alert ------------------------------------------------------------------
 # A form row the run could not move goes to #claudecorrections-and-requests
 # with Eve tagged (Eve 2026-09-25) -- a CHECK line in a log nobody opens is how
@@ -620,7 +716,7 @@ def needs_person(note: str) -> bool:
     """A note about one form row that a person has to act on."""
     return ("row " in note and "[sandbox]" not in note
             and "counted once" not in note and "nothing to move" not in note
-            and "wrote over" not in note)
+            and "wrote over" not in note and ": waiting -- " not in note)
 
 
 def alert(problems: List[str], dry_run: bool = False) -> None:
@@ -702,11 +798,11 @@ def sync_new_week() -> None:
         print("closed-week sync failed: %s: %s" % (type(e).__name__, str(e)[:200]))
 
 
-def _move_day(gc, day: dt.date, todo: List[Dict], alias_map, apply: bool
-              ) -> Tuple[List[Dict], List[str]]:
+def _move_day(gc, day: dt.date, todo: List[Dict], alias_map, apply: bool,
+              prior: Optional[List[Dict]] = None) -> Tuple[List[Dict], List[str]]:
     """Plan (and with apply, write + record) one sale day's transfers."""
     live = fill.open_tab(day, gc)
-    updates, moved, notes = plan(live.get_all_values(), day, todo, alias_map)
+    updates, moved, notes = plan(live.get_all_values(), day, todo, alias_map, prior)
     print("tab %r, %s: %d cell(s) to change"
           % (live.title, day.strftime("%A"), len(updates)))
     twin = fill.sandbox_twin(live, gc)
@@ -714,13 +810,14 @@ def _move_day(gc, day: dt.date, todo: List[Dict], alias_map, apply: bool
     if twin is not None:
         twin_updates, _m, tnotes = plan(twin.get_all_values(), day,
                                         [t for t in todo if t["key"] in
-                                         {x["key"] for x in moved}], alias_map)
+                                         {x["key"] for x in moved}], alias_map, prior)
         notes += ["[sandbox] " + n for n in tnotes]
     if apply and updates:
         fill.apply(live, updates)
         if twin is not None and twin_updates:
             fill.apply(twin, twin_updates)
             print("mirrored %d cell(s) to %r" % (len(twin_updates), twin.title))
+    if apply and moved:
         stamp = dt.date.today().isoformat()
         done = load_state()
         done.update({t["key"]: stamp for t in moved})
@@ -738,6 +835,11 @@ def main(argv=None) -> int:
 
     day = (dt.date.fromisoformat(a.date) if a.date
            else dt.date.today() - dt.timedelta(days=1))
+    with (board_lock() if a.apply else contextlib.nullcontext()):
+        return _run(day, a)
+
+
+def _run(day: dt.date, a) -> int:
     from automations.recruiting_report.fill import _client
     gc = _client()
 
@@ -745,7 +847,14 @@ def main(argv=None) -> int:
     # rewrote the day from SaraPlus and wiped the hand moves too.
     done = {} if a.force else dict(load_hand_done(), **load_state())
     form = gc.open_by_key(FORM_SHEET_ID).worksheet(FORM_TAB).get_all_values()
-    todo, notes, late = select(read_form(form), day, done)
+    responses = read_form(form)
+    todo, notes, late = select(responses, day, done, lookback=True)
+
+    def prior(d: dt.date) -> List[Dict]:
+        """The form rows of day `d` an earlier run already moved."""
+        return [dict(t, metrics=form_metrics(t)[0]) for t in responses
+                if t["date"] == d and not is_bonus(t["to"]) and key(t) in done]
+
     print("Sale transfers for %s (%s): %d to move from the form"
           % (day.isoformat(), day.strftime("%A"), len(todo)))
 
@@ -761,23 +870,34 @@ def main(argv=None) -> int:
 
     moved: List[Dict] = []
     if todo:
-        m, n = _move_day(gc, day, todo, alias_map, a.apply)
+        m, n = _move_day(gc, day, todo, alias_map, a.apply, prior(day))
         moved += m
         notes += n
     # Catch-ups, each on its own day's block (and tab, if it was last week).
-    for d in sorted({t["date"] for t in catchup}):
-        rows = [t for t in catchup if t["date"] == d]
-        print("CATCH-UP %s (%s): %d form row(s) sent in after that day closed"
-              % (d.isoformat(), d.strftime("%A"), len(rows)))
+    for d, retry in sorted({(t["date"], bool(t.get("retry"))) for t in catchup}):
+        rows = [t for t in catchup
+                if (t["date"], bool(t.get("retry"))) == (d, retry)]
+        print("%s %s (%s): %d form row(s) %s"
+              % ("LOOK-BACK" if retry else "CATCH-UP", d.isoformat(),
+                 d.strftime("%A"), len(rows),
+                 "still not moved" if retry else "sent in after that day closed"))
+        # What this same run already moved that day counts as moved too.
+        before = prior(d) + [t for t in moved if t["date"] == d]
         try:
-            m, n = _move_day(gc, d, rows, alias_map, a.apply)
+            m, n = _move_day(gc, d, rows, alias_map, a.apply, before)
         except RuntimeError as e:  # e.g. last week's tab is gone
             notes.append("catch-up %s: %s" % (d.isoformat(), e))
             continue
         moved += m
-        notes += ["[catch-up %s] %s" % (d.strftime("%m/%d"), x) for x in n]
+        # A look-back note keeps its first wording, so alert() knows it.
+        notes += n if retry else ["[catch-up %s] %s" % (d.strftime("%m/%d"), x)
+                                  for x in n]
 
     for t in moved:
+        if t.get("already"):
+            print("  DONE   form row %d: already typed on %s, nothing to move"
+                  % (t["row"], t["to_board"]))
+            continue
         print("  MOVED  %s: %s -> %s  [form row %d, %s, sold %s]"
               % (_metrics_txt(t["metrics"]), t["from_board"], t["to_board"],
                  t["row"], t["spm"] or "no SPM", t["date"].strftime("%m/%d")))
@@ -798,7 +918,7 @@ def main(argv=None) -> int:
               % (t["row"], t["to"], t["from"], t["product"], t["date_raw"], why))
     if problems:
         alert(problems, dry_run=not a.apply)
-    if a.apply and moved_into_closed_week(moved):
+    if a.apply and moved_into_closed_week([t for t in moved if not t.get("already")]):
         sync_new_week()
     if not a.apply:
         print("\npreview only -- re-run with --apply to write.")

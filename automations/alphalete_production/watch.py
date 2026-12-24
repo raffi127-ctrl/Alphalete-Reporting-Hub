@@ -20,6 +20,13 @@ How it works:
     MAX_REPOSTS a day.
   * No live post today (4am failed / not run yet) -> it does nothing.
 
+SALE TRANSFERS TOO (Eve 2026-12-24). A Spectrum sale on the 'ATT Sales
+Transfers' form can only be moved once Raf has typed that day, so the same
+"board changed and held for two ticks" also runs alphalete_sales_board.
+sale_transfers -- before the re-post, so the new picture has the sale on the
+right rep. It keeps its own small state (TRANSFERS_PATH) and does not depend on
+the 4am post or on MAX_REPOSTS.
+
     python -m automations.alphalete_production.watch --dry-run         # compare, post nothing
     python -m automations.alphalete_production.watch --preview-dm U..  # test: send to a DM
     python -m automations.alphalete_production.watch                   # live
@@ -38,6 +45,7 @@ from automations.alphalete_production import capture
 
 STATE_PATH = (Path(__file__).resolve().parents[2] / "output" / "alphalete_production"
               / "watch_state.json")
+TRANSFERS_PATH = STATE_PATH.with_name("watch_transfers_state.json")
 REPOST_IDS = ("highrollers", "spectrum_sales")
 # Per day. Was 1 until 2026-12-13: a 6:23 correction to two Friday numbers used
 # it up, so the 34 Spectrum apps Raf typed an hour later were never re-posted.
@@ -127,6 +135,42 @@ def decide(state: dict, today: dt.date, fp: str) -> tuple:
     return "repost", state
 
 
+def decide_transfers(state: dict, today: dt.date, fp: str) -> tuple:
+    """(run the transfers now?, new_state). Pure. Once per board version, after
+    it has held for two ticks."""
+    if state.get("date") != today.isoformat():
+        state = {"date": today.isoformat()}
+    if fp == state.get("ran"):
+        return False, dict(state, pending=None)
+    if state.get("pending") != fp:
+        return False, dict(state, pending=fp)
+    return True, dict(state, ran=fp, pending=None)
+
+
+def run_transfers(today: dt.date, fp: str, dry_run: bool) -> bool:
+    """True when the transfers ran, so the board must be read again. A failure
+    is retried on the next tick and never stops the re-post."""
+    try:
+        state = json.loads(TRANSFERS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    go, new_state = decide_transfers(state, today, fp)
+    print(f"[watch] sale transfers: {'run' if go else 'not now'}", flush=True)
+    if dry_run:
+        return False
+    if go:
+        rc = subprocess.call([sys.executable, "-m",
+                              "automations.alphalete_sales_board.sale_transfers",
+                              "--apply"])
+        print(f"[watch] sale transfers exit={rc}", flush=True)
+        if rc != 0:
+            return True
+    if new_state != state:
+        TRANSFERS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        TRANSFERS_PATH.write_text(json.dumps(new_state, indent=2), encoding="utf-8")
+    return go
+
+
 def _run_post(extra: list) -> int:
     cmd = [sys.executable, "-m", "automations.alphalete_production.run",
            "--only", *REPOST_IDS, *extra]
@@ -150,6 +194,8 @@ def main() -> int:
     ss = capture.open_by_key(capture.SHEET_ID)
     ws = capture.find_week_tab(ss, capture.last_completed_day(today))
     fp = board_fingerprint(ws.get_all_values(), today)
+    if run_transfers(today, fp, args.dry_run):
+        fp = board_fingerprint(ws.get_all_values(), today)
     state = load_state()
     if needs_rebaseline(state, today):
         print(f"[watch] {today} baseline is from an older version -> re-saved as "

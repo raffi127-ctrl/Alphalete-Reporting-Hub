@@ -123,5 +123,20 @@ class UpdateBannerTest(unittest.TestCase):
         self.assertEqual(self._run({}), [""])
 
 
+class TransfersTest(unittest.TestCase):
+    def test_runs_once_after_two_equal_ticks_and_again_on_a_change(self):
+        got, st = [], {}
+        for fp in ("a", "a", "a", "b", "c", "c", "c"):
+            go, st = W.decide_transfers(st, TODAY, fp)
+            got.append(go)
+        self.assertEqual(got, [False, True, False, False, False, True, False])
+
+    def test_new_day_starts_over(self):
+        go, st = W.decide_transfers({"date": "2026-12-01", "ran": "a", "pending": "a"},
+                                    TODAY, "a")
+        self.assertFalse(go)
+        self.assertTrue(W.decide_transfers(st, TODAY, "a")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

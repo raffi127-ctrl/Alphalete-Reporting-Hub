@@ -253,6 +253,90 @@ def test_misspelled_name_is_read():
     assert _cells(ups) == {"E4": "1", "E5": "", "F6": "1", "F7": ""}, (_cells(ups), notes)
 
 
+# --- look-back + Spectrum typed by hand (Eve 2026-12-24) ---------------------
+def _spec(prod="Spectrum - INT, Spectrum - TV", date="9/16/2026", spm="1"):
+    return _form(("Brandon Childs", "Gage Schemet", date, prod, "Cx", spm, ""))
+
+
+def _spec_plan(gage, brandon, retry=False, prior=None, prod="Spectrum - INT, Spectrum - TV"):
+    todo, _n, _l = _todo(_spec(prod))
+    todo = [dict(t, retry=retry) for t in todo]
+    return T.plan(_grid([_row("Gage Schemet", **gage), _row("Brandon Childs", **brandon)]),
+                  WED, todo, prior=prior)
+
+
+def test_spectrum_day_not_typed_yet_waits_quietly():
+    ups, moved, notes = _spec_plan({}, {})
+    assert not ups and not moved and "waiting" in notes[0]
+    assert not T.needs_person(notes[0])
+
+
+def test_spectrum_still_not_typed_a_day_later_is_reported():
+    ups, moved, notes = _spec_plan({}, {}, retry=True)
+    assert not ups and not moved and T.needs_person(notes[0]), notes
+
+
+def test_spectrum_moves_once_typed_on_the_login():
+    ups, moved, _n = _spec_plan({"intr": "2", "dtv": "1"}, {}, retry=True)
+    assert _cells(ups) == {"E4": "1", "G4": "", "E5": "1", "G5": "1"}, _cells(ups)
+    assert len(moved) == 1 and not moved[0].get("already")
+
+
+def test_spectrum_typed_straight_on_the_rep_is_done():
+    ups, moved, notes = _spec_plan({"intr": "1"}, {"intr": "1", "dtv": "1"})
+    assert not ups and moved[0]["already"] and not notes
+
+
+def test_spectrum_on_both_is_left_for_a_person():
+    ups, moved, notes = _spec_plan({"intr": "1"}, {"intr": "1"}, prod="Spectrum - INT")
+    assert not ups and not moved and T.needs_person(notes[0])
+
+
+def test_second_spectrum_sale_ignores_what_the_first_put_there():
+    first = {"to": "Brandon Childs", "metrics": {"Int": 1}}
+    ups, moved, _n = _spec_plan({"intr": "1"}, {"intr": "1"}, prior=[first],
+                                prod="Spectrum - INT")
+    assert _cells(ups) == {"E4": "", "E5": "2"} and len(moved) == 1
+
+
+def test_lookback_retries_this_week_only_and_once():
+    fri = dt.date(2026, 9, 18)
+    # the form is stamped 9/17 03:55: on time for 9/16
+    late = T.select(T.read_form(_spec()), fri, {}, lookback=True)[2]
+    assert late[0]["retry"] and late[0]["catchup"]
+    assert not T.select(T.read_form(_spec()), fri, {})[2][0]["catchup"]
+    next_mon = dt.date(2026, 9, 21)
+    assert not T.select(T.read_form(_spec()), next_mon, {}, lookback=True)[2][0]["catchup"]
+    assert not T.select(T.read_form(_spec()), fri, {late[0]["key"]: "x"}, lookback=True)[2]
+
+
+def test_lookback_note_is_worded_like_the_first_one():
+    form = _spec()
+    grid = _grid([_row("Gage Schemet", intr="1")])
+    first = T.plan(grid, WED, _todo(form)[0])[2]
+    late = T.select(T.read_form(form), dt.date(2026, 9, 18), {}, lookback=True)[2]
+    assert T.plan(grid, WED, late)[2] == first
+
+
+def test_lock_lets_one_run_in_at_a_time():
+    import tempfile
+    from pathlib import Path
+    old = T.STATE_PATH
+    with tempfile.TemporaryDirectory() as d:
+        T.STATE_PATH = Path(d) / "s.json"
+        try:
+            with T.board_lock():
+                try:
+                    with T.board_lock(wait_s=0):
+                        raise AssertionError("two runs at once")
+                except RuntimeError:
+                    pass
+            with T.board_lock(wait_s=0):
+                pass
+        finally:
+            T.STATE_PATH = old
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in sorted(globals().items()):
