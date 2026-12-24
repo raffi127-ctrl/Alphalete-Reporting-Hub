@@ -17056,6 +17056,26 @@
    },
    "machine": "Lucy 1"
   },
+  "sci_campaigns_org_dm": {
+   "on_scheduler": false,
+   "display_name": "SCI Campaigns: org share DM only",
+   "_note": "Off-scheduler, hand-fired: `lucy rerun sci_campaigns_org_dm --week YYYY-MM-DD` (the tab's Saturday column). Re-sends the DM sci_campaigns.run sends Raf when a new week lands (Raf, Loom 2026-12-24). --to <Slack id> sends a test elsewhere. Lucy 1 so it comes from Lucy.",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.sci_campaigns.org_share"
+   ],
+   "base_args": [
+    "--post"
+   ],
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   },
+   "machine": "Lucy 1"
+  },
   "fiber_owners_distro_post": {
    "on_scheduler": true,
    "display_name": "AT&T Fiber Owners — weekly list sync (post)",

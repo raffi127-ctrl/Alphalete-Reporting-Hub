@@ -12,6 +12,8 @@ Each run:
      thread in #l10-alphalete — one top-level post a month, tagging Rafael &
      Maud only on the note that opens a new month (slack_post). Only with
      --notify, and only for weeks that actually wrote something.
+  5. Fills the Alphalete org's share of those units under the table, and with
+     --notify DMs the newest week to Raf (org_share).
 
 The week comes from the EMAIL SUBJECT, never the calendar: the email for a
 Saturday week-ending lands the following Friday and has slipped to Sunday more
@@ -173,6 +175,36 @@ def _filled_weeks(grid) -> set:
     return out
 
 
+def _org_share(sh, ws, args, today) -> list:
+    """Raf's five rows under the table + his DM (org_share). Every run, so a
+    week it could not do last time is picked up. -> [(week, why it failed)]"""
+    from automations.sci_campaigns import org_share
+    print("\n--- Alphalete org share ---")
+    try:
+        weeks, absent = org_share.fill(sh, ws, today, dry_run=args.dry_run)
+    except Exception as e:                   # the SCI fill itself is done
+        print(f"  ✗ org share not filled: {type(e).__name__}: {str(e)[:200]}")
+        return [(today, "org share rows not filled")]
+    newest = max(_filled_weeks(_retry(ws.get_all_values)), default=None)
+    if newest in absent:
+        return [(newest, "the ORG Sales Board has no such week")]
+    # Only the newest week is news: a backfill never sends a DM per week.
+    if not args.notify or newest not in weeks:
+        return []
+    if args.dry_run:
+        print(f"  (dry-run: would DM Raf WE {newest:%m/%d/%y})")
+        return []
+    try:
+        org_share.send(org_share.message(_retry(ws.get_all_values), newest))
+        print(f"  ✓ DM sent to Raf for WE {newest:%m/%d/%y}")
+    except Exception as e:
+        print(f"  ✗ rows filled but the DM failed: {type(e).__name__}: "
+              f"{str(e)[:120]}\n    re-send:  python -m automations."
+              f"sci_campaigns.org_share --week {newest} --post")
+        return [(newest, "org share filled OK, DM failed")]
+    return []
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="SCI Campaigns weekly fill")
     ap.add_argument("--dry-run", action="store_true",
@@ -280,7 +312,10 @@ def main(argv=None) -> int:
     if not want:
         print("  nothing to fill — every tracker week in range is already on "
               "the tab.")
-        return 0
+        late = _org_share(sh, ws, args, today)
+        for we, why in late:
+            print(f"  ✗ WE {es.we_label(we)}: {why}")
+        return 1 if late else 0
     print(f"  {len(want)} week(s) to fill: "
           f"{', '.join(es.we_label(w) for w in want)}")
 
@@ -382,6 +417,8 @@ def main(argv=None) -> int:
     elif filled:
         print(f"\n  (--notify not set — no Slack post sent for "
               f"{', '.join(es.we_label(w) for w in filled)})")
+
+    failed += _org_share(sh, ws, args, today)
 
     print(f"\n=== {len(filled)} week(s) "
           f"{'planned' if args.dry_run else 'filled'}"
