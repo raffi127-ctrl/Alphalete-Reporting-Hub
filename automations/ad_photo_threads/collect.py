@@ -67,6 +67,8 @@ class Candidate:
     # reply's time slot -- so the Call List / AppStream ad lookups apply, and
     # the verdict is unknown (no ✅/❌ written), not a ❌.
     from_appstream: bool = False
+    # config.UNRATED_OK: read off a reply with no check/X -- also unknown, not an X.
+    unrated: bool = False
     # How Slack spelled them when it differs from the sheet (first-name match)
     # — the Zoom tile may carry that spelling, so the cropper looks for both.
     alt_names: List[str] = field(default_factory=list)
@@ -1016,6 +1018,25 @@ def unlisted_person(text: str) -> Optional[Dict[str, str]]:
             "line": ln}
 
 
+_UNRATED_LINE = re.compile(r"^([A-Z][A-Za-z'’]+\.?(?:(?: |-)[A-Z][A-Za-z'’]+\.?){1,3})\s*[-–—]\s*\S")
+_STAR_ICON = re.compile(r":star2?:|⭐|🌟")
+
+
+def unrated_person(text: str) -> Optional[Dict[str, str]]:
+    """config.UNRATED_OK: the one "NAME - ad ..." person of a reply that
+    carries no check/X. Stars are the icons counted."""
+    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
+    if len(lines) != 1 or _VERDICT.search(lines[0]):
+        return None
+    ln = lines[0]
+    m = _UNRATED_LINE.match(_LEAD_TIME.sub("", _slack_plain(ln).replace("•", " ").strip()))
+    if not m or _NOT_A_NAME.search(m.group(1)):
+        return None
+    n = len(_STAR_ICON.findall(ln))
+    return {"name": m.group(1).strip(), "qualify": "", "stars": str(n) if 1 <= n <= 5 else "",
+            "line": ln}
+
+
 def add_unlisted(rep: "DayReport", tabs: Optional[Dict[str, List[Dict[str, str]]]] = None) -> None:
     """Unpaired screenshot replies that rate one person not on the sheet.
     Not someone the sheet has on ANOTHER day within two weeks (Raf 12/14:
@@ -1029,6 +1050,8 @@ def add_unlisted(rep: "DayReport", tabs: Optional[Dict[str, List[Dict[str, str]]
     keep = []
     for u in rep.unpaired:
         p = unlisted_person(u.get("text") or "")
+        if not p and config.UNRATED_OK:
+            p = unrated_person(u.get("text") or "")
         known = p and (_fold(p["name"]) in near
                        or any(_fold(c.name) == _fold(p["name"]) for c in rep.candidates))
         if not p or known or not u.get("images"):
@@ -1036,11 +1059,11 @@ def add_unlisted(rep: "DayReport", tabs: Optional[Dict[str, List[Dict[str, str]]
             continue
         c = Candidate(name=p["name"], title_raw="", interviewer="", qualify=p["qualify"],
                       stars=p["stars"], source=u["source"], images=list(u["images"]),
-                      reply_ts=u.get("ts"))
+                      reply_ts=u.get("ts"), unrated=not p["qualify"])
         c.ad = rep.book.find_in_text(p["line"])
         _add_note(c, u.get("text", ""), rep.book)
         rep.candidates.append(c)
-        print(f"  in the thread, not on the sheet: {c.name} ({c.qualify})")
+        print(f"  in the thread, not on the sheet: {c.name} ({c.qualify or 'no mark'})")
     rep.unpaired = keep
 
 

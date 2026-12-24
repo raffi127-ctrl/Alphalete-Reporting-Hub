@@ -53,6 +53,40 @@ class OtherOffice(unittest.TestCase):
         self.assertEqual(a.images, [])
 
 
+class UnratedOk(unittest.TestCase):
+    """Jennifer 12/23: stars only, no check/X -> 7 photos, 0 people."""
+    TEXT = "PAT EXAMPLE - NLR Indeed / AT&amp;T Representative - Entry Level :star2::star2:"
+
+    def tearDown(self):
+        config.use(config.office("rafael"))
+
+    def read(self, key, text):
+        config.use(config.office(key))
+        rep = _rep()
+        rep.unpaired = [{"source": "X", "names": [], "images": [IMG], "ts": "4.1", "text": text}]
+        collect.add_unlisted(rep)
+        return rep.candidates
+
+    def test_counts_only_where_switched_on(self):
+        from automations.ad_photo_threads import post
+        (c,) = self.read("jennifer", self.TEXT)
+        self.assertEqual((c.name, c.qualify, c.stars), ("PAT EXAMPLE", "", "2"))
+        self.assertEqual(post._mark(c), "\u2754")
+        self.assertEqual(post.day_stats([c])["removed"], 0)
+        self.assertEqual(self.read("rafael", self.TEXT), [])
+
+    def test_marks_still_win_and_chatter_is_nobody(self):
+        (c,) = self.read("jennifer", "\u2022 Sam Sample - No commission - AT&amp;T Agent :x:")
+        self.assertEqual((c.qualify, post_mark(c)), ("Disqualify", "\u274c"))
+        for t in ("Hey team - look at this", "can we RR?", "NO SHOW - 9:15"):
+            self.assertEqual(self.read("jennifer", t), [], t)
+
+
+def post_mark(c):
+    from automations.ad_photo_threads import post
+    return post._mark(c)
+
+
 class Unlisted(unittest.TestCase):
     def test_reads_the_person(self):
         p = collect.unlisted_person("*5:00 Pat Jean-Example* :white_check_mark: :star:2:star: (Late) "

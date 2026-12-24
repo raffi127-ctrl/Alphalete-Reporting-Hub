@@ -159,8 +159,9 @@ def _ok(c: collect.Candidate) -> bool:
 
 
 def _unknown(c: collect.Candidate) -> bool:
-    """Read off AppStream's calendar with nothing written about them: no verdict."""
-    return c.from_appstream and not (c.qualify or "").strip()
+    """Read off AppStream's calendar with nothing written about them,
+    or a reply with no check/X (config.UNRATED_OK): no verdict."""
+    return (c.from_appstream or c.unrated) and not (c.qualify or "").strip()
 
 
 def _mark(c: collect.Candidate) -> str:

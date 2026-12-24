@@ -248,6 +248,12 @@ class Message(unittest.TestCase):
                 "found": False, "replies": 0, "images": 0, "other": ""}):
             self.assertEqual(ca.paused_check(MON, None, "2026-11-25"), (ca.PAUSED, "since 11/25"))
 
+    def test_break_ends_by_itself(self):
+        for d, inside in ((dt.date(2026, 12, 21), False), (dt.date(2026, 12, 22), True),
+                          (dt.date(2027, 1, 10), True), (dt.date(2027, 1, 11), False)):
+            self.assertEqual(bool(ca.on_break("nii", d)), inside, d)
+        self.assertEqual(ca.on_break("rafael", dt.date(2026, 12, 23)), "")
+
     def test_all_clear(self):
         rows = [{"owner": "Rafael Hidalgo", "channel": "C3", "level": ca.OK, "why": "9/10 with photo"}]
         self.assertIn("All channels updated", ca.message(MON, rows))

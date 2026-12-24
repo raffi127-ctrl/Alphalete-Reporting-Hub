@@ -886,6 +886,11 @@ _SLACK_ROWS_SINCE["kash"] = "2026-12-07"
 _COLON_ROWS = {"tre"}
 _SLACK_ROWS_TOO |= _COLON_ROWS
 _SLACK_ROWS_SINCE["tre"] = "2026-12-01"
+# Jennifer 12/23: her ARS tab gets nobody, so her people come only from the
+# thread's screenshot replies (collect.add_unlisted), which wanted a check or an
+# X. A second interviewer rates with stars alone ("NAME - ad :star2::star2:"):
+# 7 photos, 0 people. Here "NAME - ad" with a screenshot is enough; no mark = ?.
+_UNRATED_OK = {"jennifer"}
 # Tre 12/10 (Eve): from 12/9 Tre runs the 1st rounds himself and his thread
 # replies are just the slot time + the Zoom screenshot ("2pm", "2:40", no
 # names). On a day whose thread has no named lines at all, each "time +
@@ -960,6 +965,7 @@ OFFICES += [
         "slack_rows_too": key in _SLACK_ROWS_TOO,
         "slot_replies": key in _SLOT_REPLIES,
         "colon_rows": key in _COLON_ROWS,
+        "unrated_ok": key in _UNRATED_OK,
         "slots_from_appstream": key in _SLOTS_FROM_APPSTREAM,
         "sources": [{"office_id": oid, "stream": company, "label": company,
                      "tab": tab, "thread_re": re.compile(rx, re.I)}],
@@ -1021,6 +1027,7 @@ ROWS_FROM_SLACK = False     # set by use(); 1st rounds from the Slack thread, no
 SLACK_ROWS_SINCE = ""         # set by use(); "" = THREADS_SINCE
 SLACK_ROWS_TOO = False        # set by use(); sheet rows + the "//" lines of the Slack thread
 SLOT_REPLIES = False          # set by use(); one reply per time slot, first names (Kash)
+UNRATED_OK = False            # set by use(); "NAME - ad" + screenshot counts without a check/X (Jennifer)
 COLON_ROWS = False            # set by use(); "Name: notes ... Ad, City Tx" lines (Tre)
 SLOTS_FROM_APPSTREAM = False  # set by use(); time+photo replies -> AppStream calendar (Tre)
 SLOTS_TRIAL = False           # run.py --slots-from-appstream: _SLOTS_TRIAL_OFFICES too
@@ -1099,6 +1106,8 @@ def use(o: dict) -> None:
         next((s["office_id"] for s in o.get("sources") or [] if s.get("office_id")), "")
         if o.get("scorecard") else "")
     SCORECARD_FUNNEL_OFFERS = o.get("scorecard_funnel_offers", True)
+    global UNRATED_OK
+    UNRATED_OK = bool(o.get("unrated_ok"))
     global SLACK_ROWS_SINCE, SLACK_ROWS_TOO, SLOT_REPLIES, COLON_ROWS, SLOTS_FROM_APPSTREAM
     SECOND_ROUNDS_OWNER = o.get("second_rounds_owner") or ""
     SCORECARD_SECONDS_FROM_SHEET = bool(o.get("scorecard_seconds_from_sheet"))

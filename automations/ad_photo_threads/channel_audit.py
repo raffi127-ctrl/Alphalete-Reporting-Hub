@@ -63,6 +63,12 @@ PAUSED_OFFICES = {
     "mercy": "2026-12-01",     # last "MERCEL MANAGEMENT - 1ST ROUNDS - DECEMBER 1st"
     "luke": "2026-11-06",      # last Takeoff thread 11/6; ARS tab gone
 }
+# Announced breaks with a return date, {office key: (first day, last day)}:
+# quiet inside the dates, judged as usual by itself after. A 1st-rounds thread
+# during the break still goes RED.
+BREAKS = {
+    "nii": ("2026-12-22", "2027-01-10"),   # room, 12/21: "paused from Dec 22 through Jan 10"
+}
 MIN_FOR_ZERO = 3                  # "nobody has a photo" only counts from 3 people
 MIN_FOR_RATIO = 4                 # "under half" only from 4 people
 MIN_MISSING = 4                   # this many without a photo = always said (Eve 12/14)
@@ -253,13 +259,19 @@ def judge(today: Dict[str, object], before: Optional[Dict[str, object]],
     return OK, f"{shots}/{n} with photo"
 
 
+def on_break(key: str, day: dt.date) -> str:
+    """The break's first day when `day` falls inside it, else ""."""
+    first, last = BREAKS.get(key, ("", ""))
+    return first if first and first <= day.isoformat() <= last else ""
+
+
 def paused_check(day: dt.date, cl, since: str) -> tuple:
     """A paused office: only "did a 1st-rounds thread show up again?"."""
     th = _thread_counts(cl, day)
     if th["found"] or th["other"]:
         what = f"{th['replies']} replies" if th["found"] else f"\"{th['other']}\""
         return RED, (f"paused since {since[5:].replace('-', '/')}, but posted a 1st rounds "
-                     f"thread again ({what}) -- reconnect it (take it out of PAUSED_OFFICES)")
+                     f"thread again ({what}) -- reconnect it (take it out of PAUSED_OFFICES / BREAKS)")
     return PAUSED, f"since {int(since[5:7])}/{int(since[8:])}"
 
 
@@ -289,8 +301,9 @@ def audit_office(o: dict, day: dt.date, cl) -> Dict[str, object]:
 def _audit_office(o: dict, day: dt.date, cl) -> Dict[str, object]:
     config.use(o)
     cache: dict = {}
-    if o["key"] in PAUSED_OFFICES:
-        level, why = paused_check(day, cl, PAUSED_OFFICES[o["key"]])
+    since = PAUSED_OFFICES.get(o["key"]) or on_break(o["key"], day)
+    if since:
+        level, why = paused_check(day, cl, since)
         return {"key": o["key"], "owner": o["owner"], "channel": o["live_channel"],
                 "level": level, "why": why}
     today = read_day(day, cl, cache)
