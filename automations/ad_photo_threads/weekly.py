@@ -190,12 +190,16 @@ def ad_history(book, since: dt.date, through: dt.date, sh=None,
         sh = sh or open_by_key(config.SHEET_ID)
     tabs = collect.read_tabs(sh, cache)
     found = (post._load_state().get(config.LIVE_CHANNEL_ID) or {}).get("appstream_ads") or {}
+    placed = (post._load_state().get(config.LIVE_CHANNEL_ID) or {}).get("placed_ads") or {}
     out: Dict[str, List[tuple]] = {}
+    names: Dict[str, List[dt.date]] = {}
     for src in config.SOURCES:
         if src["tab"] not in tabs:
             continue
         for r in tabs[src["tab"]]:
             d = collect._parse_date(r[config.COL_DATE])
+            if d and r[config.COL_NAME]:
+                names.setdefault(collect._fold(r[config.COL_NAME]), []).append(d)
             if not d or not (since <= d <= through) or not r[config.COL_NAME]:
                 continue
             c = collect.Candidate(
@@ -203,22 +207,71 @@ def ad_history(book, since: dt.date, through: dt.date, sh=None,
                 interviewer=r.get(config.COL_INTERVIEWER, ""),
                 qualify=r.get(config.COL_QUALIFY, ""),
                 stars=r.get(config.COL_STARS, ""), source=src["label"])
-            c.ad = book.resolve(c.title_raw) or _placed_ad(c, d, book, found)
+            c.ad = book.resolve(c.title_raw) or _placed_ad(c, d, book, found, placed)
             if c.ad:
                 out.setdefault(c.ad, []).append((d, c))
+    # In the thread but never typed on the sheet -- unless a row came later.
+    for key, p in sorted(placed.items()):
+        if not p.get("unlisted"):
+            continue
+        d, ad = dt.date.fromisoformat(key[:10]), book.resolve(p["ad"])
+        late = any(abs((x - d).days) <= collect.SAME_PERSON_DAYS
+                   for x in names.get(collect._fold(p["name"]), []))
+        if ad and since <= d <= through and not late:
+            out.setdefault(ad, []).append((d, collect.Candidate(
+                name=p["name"], title_raw="", interviewer="", qualify=p.get("qualify", ""),
+                stars=p.get("stars", ""), source="", ad=ad, unlisted=True,
+                unrated=not p.get("qualify"))))
     return out
 
 
+def placed_ads(reports: List[collect.DayReport]) -> Dict[str, dict]:
+    """{"day|name": ad} of the people placed without a readable sheet title."""
+    from automations.ad_photo_threads import appstream_ads
+    new = {}
+    for rep in reports:
+        for c in rep.candidates:
+            if c.ad and (c.unlisted or rep.book.resolve(c.title_raw) != c.ad):
+                p = {"ad": rep.book.display(c.ad)}
+                if c.unlisted:
+                    p.update(unlisted=True, name=c.name, qualify=c.qualify, stars=c.stars)
+                new[appstream_ads.key(rep.day, c.name)] = p
+    return new
+
+
+def remember_ads(reports: List[collect.DayReport], channel: str) -> int:
+    """Keep, in the state file, the ad of everyone these days placed without a
+    readable sheet title (Slack line, Call List...). ad_history reads only the
+    sheet, so they counted in their own week and fell out of the ad's total
+    the week after (Eve 12/24, Salik: 9 of 101 people in one week). The days
+    are rewritten whole, so a fixed name or ad leaves nothing old behind.
+    How many are kept."""
+    new = placed_ads(reports)
+    # A day whose thread wasn't found keeps what was known.
+    days = {r.day.isoformat() for r in reports if not r.missing_threads}
+    state = post._load_state()
+    ch = state.setdefault(channel, {})
+    old = ch.get("placed_ads") or {}
+    now = {**{k: v for k, v in old.items() if k[:10] not in days}, **new}
+    if now != old:
+        ch["placed_ads"] = now
+        post._save_state(state)
+    return len(new)
+
+
 def _placed_ad(c: collect.Candidate, day: dt.date, book,
-               found: Dict[str, str]) -> Optional[str]:
+               found: Dict[str, str], placed: Optional[dict] = None) -> Optional[str]:
     """The ad of someone whose sheet title says nothing, from what is already
-    known about them: the answer a person gave, or their AppStream record. No
+    known about them: the answer a person gave, the ad their own week went out
+    with (remember_ads), or their AppStream record. No
     new lookups (Kash 12/12: these people were in the week's list but not in
     the ad's total)."""
     from automations.ad_photo_threads import appstream_ads
     if config.NO_AD_SAME_PERSON.get(appstream_ads.key(day, c.name)):
         return None                              # counted under their other name
     ad = collect.answered_ad(c, day, book)
+    if ad is None:
+        ad = book.resolve(((placed or {}).get(appstream_ads.key(day, c.name)) or {}).get("ad") or "")
     if ad is None and collect.lookup_ok(c):
         ad = collect.appstream_ad(c, day, book, found)
     return ad
@@ -549,6 +602,12 @@ def week_days(monday: dt.date, through: dt.date,
     return out
 
 
+def posting_days(since: dt.date, through: dt.date) -> List[dt.date]:
+    """Every posting day of the range, across weeks (week_days stops at one)."""
+    days = (since + dt.timedelta(days=i) for i in range((through - since).days + 1))
+    return [d for d in days if d.weekday() in config.POST_WEEKDAYS]
+
+
 def _forever(state: dict, channel: str) -> dict:
     return state.setdefault(channel, {}).setdefault("weeks", {}).setdefault(post.FOREVER, {})
 
@@ -683,6 +742,7 @@ def publish_nightly(day: dt.date, channel: str, *, cl=None, build=None,
         return out
     cache = {} if cache is None else cache
     reports = [build(d, cl=cl, cache=cache) for d in days]
+    remember_ads(reports, channel)
     state = post._load_state()
     wk = _forever(state, channel)
     since = dt.date.fromisoformat(state[channel].get("since") or config.THREADS_SINCE)
@@ -743,6 +803,8 @@ def add_to_week(names: List[str], day: dt.date, channel: str, *, apply: bool = F
     days = week_days(monday, monday + dt.timedelta(days=6))
     cache: dict = {}
     reports = [build(d, cl=cl, cache=cache) for d in days]
+    if apply:
+        remember_ads(reports, channel)
     rep = next((r for r in reports if r.day == day), None)
     state = post._load_state()
     threads = _threads(_forever(state, channel))
@@ -802,6 +864,7 @@ def refresh_week(monday: dt.date, channel: str, *, cl=None, build=None,
     days = week_days(monday, monday + dt.timedelta(days=6))
     cache: dict = {}
     reports = [build(d, cl=cl, cache=cache) for d in days]
+    remember_ads(reports, channel)
     state = post._load_state()
     wk = _forever(state, channel)
     keys = {i["key"] for i in plan_week(reports)}
@@ -885,6 +948,7 @@ def redo_channel(channel: str, through: dt.date, *, since: Optional[dt.date] = N
         days = week_days(monday, through, since)
         if days and monday.isoformat() not in redo["weeks"]:
             reports = [build(d, cl=cl, cache=cache) for d in days]
+            remember_ads(reports, channel)
             threads = _threads(_forever(post._load_state(), channel))
             got = publish_week(reports, channel, cl=cl, threads=threads, crop=crop,
                                history=ad_history(reports[-1].book, since, days[-1], cache=cache),

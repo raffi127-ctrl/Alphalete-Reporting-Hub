@@ -76,6 +76,7 @@ class Candidate:
     # 2026-09-22: "include the written description per candidate that the
     # interviewer writes"), with the name / stars / ✅ / ad title taken off.
     notes: List[str] = field(default_factory=list)
+    unlisted: bool = False    # only in the thread, no sheet row (add_unlisted)
 
 
 @dataclass
@@ -416,6 +417,15 @@ def candidate_line(text: str, c: Candidate) -> str:
         if any(_fold(n) and _fold(n) in fl for n in [c.name] + c.alt_names):
             return ln
     return ""
+
+
+def ad_in_reply(text: str, c: Candidate, book: TitleBook) -> Optional[str]:
+    """The ad a reply gives for `c`: their own line first, only then the lines
+    under it. Salik 12/14: a mangled title on his own line was fine, but the
+    block runs on to the next people (no bullets there) and he got the ad of
+    somebody three lines down."""
+    return (book.find_in_text(candidate_line(text, c))
+            or book.find_in_text(candidate_block(text or "", c.name)))
 
 
 def note_from_line(line: str, c: Candidate, book: Optional[TitleBook] = None) -> str:
@@ -1059,7 +1069,7 @@ def add_unlisted(rep: "DayReport", tabs: Optional[Dict[str, List[Dict[str, str]]
             continue
         c = Candidate(name=p["name"], title_raw="", interviewer="", qualify=p["qualify"],
                       stars=p["stars"], source=u["source"], images=list(u["images"]),
-                      reply_ts=u.get("ts"), unrated=not p["qualify"])
+                      reply_ts=u.get("ts"), unrated=not p["qualify"], unlisted=True)
         c.ad = rep.book.find_in_text(p["line"])
         _add_note(c, u.get("text", ""), rep.book)
         rep.candidates.append(c)
@@ -1238,7 +1248,10 @@ def pair_lone_photos(msgs: List[dict], names_at: List[list]) -> Dict[int, int]:
     return {i: j for i, j in pick.items() if j is not None}
 
 
-def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> DayReport:
+def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None,
+          other_photos: bool = True) -> DayReport:
+    """`other_photos` off = don't read every other office's thread for a
+    missing photo (a run that only needs the ads)."""
     from automations.recruiting_report.fill import open_by_key
     if cache is not None and "_tabs" in cache:
         sh = sh or cache.get("_sh")
@@ -1292,7 +1305,7 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
                 _add_note(c, msg.get("text", ""), book)
             for c in named:
                 if c.ad is None:     # blank/unclear sheet title: try the Slack line
-                    c.ad = book.find_in_text(candidate_block(msg.get("text") or "", c.name))
+                    c.ad = ad_in_reply(msg.get("text") or "", c, book)
             names_at.append(named)
         lone_to = pair_lone_photos(msgs, names_at)
         extra: Dict[int, List[dict]] = {}
@@ -1324,7 +1337,8 @@ def build(day: dt.date, *, sh=None, cl=None, cache: Optional[dict] = None) -> Da
                                      "text": msg.get("text", "")})
 
     add_unlisted(rep, tabs)
-    photos_from_other_offices(cl, day, rep)
+    if other_photos:
+        photos_from_other_offices(cl, day, rep)
     from automations.ad_photo_threads import appstream_ads as _aa
     for c in rep.candidates:
         twin = config.NO_AD_SAME_PERSON.get(_aa.key(day, c.name))

@@ -446,6 +446,44 @@ class TotalsTest(unittest.TestCase):
             got = weekly.ad_history(book, MON, MON, cache={"_tabs": tabs})
         self.assertEqual([c.name for _, c in got["frisco"]], ["Typed", "Answered", "Found"])
 
+    def test_someone_the_sheet_has_no_ad_for_stays_in_later_totals(self):
+        # Eve 12/24, Salik: placed by the Call List or the Slack line, they
+        # were in their own week's total and gone from the next one.
+        from automations.ad_photo_threads import config
+        book = mock.Mock()
+        book.resolve.side_effect = lambda t: "frisco" if t == "Frisco" else None
+        book.display.side_effect = lambda k: "Frisco"
+        lost, typed, extra = cand("Lost"), cand("Typed"), cand("Extra")
+        for c, title in ((lost, "Ad pen"), (typed, "Frisco"), (extra, "")):
+            c.ad, c.title_raw = "frisco", title
+        extra.unlisted = True
+        rep = day(MON, [lost, typed, extra])
+        rep.book = book
+        row = lambda n, t="": {config.COL_DATE: "9/28/2026", config.COL_NAME: n, config.COL_TITLE: t}
+        rows = [row("Typed", "Frisco"), row("Lost", "Ad pen")]
+        state = {}
+        with mock.patch.object(config, "SOURCES", [{"tab": "T", "label": "T"}]), \
+                mock.patch.object(config, "LIVE_CHANNEL_ID", "C1"), \
+                mock.patch.object(post, "_load_state", lambda: state), \
+                mock.patch.object(post, "_save_state", state.update), \
+                mock.patch.object(collect, "read_tabs", lambda sh, cache: {"T": rows}):
+            names = lambda: sorted(c.name for _, c in weekly.ad_history(
+                book, MON, MON, cache={"_tabs": 1}).get("frisco", []))
+            self.assertEqual(names(), ["Typed"])
+            self.assertEqual(weekly.remember_ads([rep], "C1"), 2)
+            self.assertEqual(names(), ["Extra", "Lost", "Typed"])
+            rows.append(row("Extra", "Frisco"))          # typed later: counted once
+            self.assertEqual(names(), ["Extra", "Lost", "Typed"])
+            rep.candidates = [typed]                     # the day read again, fixed
+            weekly.remember_ads([rep], "C1")
+            self.assertEqual(state["C1"]["placed_ads"], {})
+
+    def test_posting_days_crosses_weeks(self):
+        got = weekly.posting_days(MON, MON + dt.timedelta(days=20))
+        self.assertEqual(got[0], MON)
+        self.assertGreaterEqual(len(got), 15)
+        self.assertNotIn(6, {d.weekday() for d in got})
+
     def test_fix_totals_edits_only_the_total(self):
         cl = ThreadSlack()
         head = cl._new(None, "*ATT Sales Rep Frisco*")

@@ -62,6 +62,17 @@ class NoteTests(unittest.TestCase):
             {"text": q, "files": [{"mimetype": "image/png"}]}))
         self.assertFalse(collect.is_question({"text": "Sam Rivers - cashier, can start asap"}))
 
+    def test_own_line_before_the_next_persons_ad(self):
+        book = TitleBook(["Entry Level Assistant Manager Sales (Spanish Preferred)"] * 3
+                         + ["AT&T Sales Representative"] * 3)
+        text = (":white_check_mark: Sam Rivers//Cashier//Ad penAT&T Sales Representative //ASAP\n\n"
+                ":x:Ana Lopez//Entry Level Assistant manager sales (Spanish preferred)//ASAP")
+        c = collect.Candidate("Sam Rivers", "", "x", "", "", "s")
+        self.assertEqual(collect.ad_in_reply(text, c, book), book.resolve("AT&T Sales Representative"))
+        # The ad on the line under the name still counts (Khalil 10/21).
+        self.assertEqual(collect.ad_in_reply("Sam Rivers\nAT&T Sales Representative", c, book),
+                         book.resolve("AT&T Sales Representative"))
+
     def test_job_title_label_never_in_note(self):
         # Tre 12/15 shape (made-up names): the ad behind a "Job Title:" label,
         # sometimes spelled unlike any running ad, sometimes cut to "( )".

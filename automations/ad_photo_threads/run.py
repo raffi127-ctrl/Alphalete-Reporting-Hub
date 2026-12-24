@@ -660,6 +660,11 @@ def main(argv=None) -> int:
                       help="Comma-separated sheet names of --date, weekly layout: re-post "
                            "just that week's block in the thread their ad already has. "
                            "Never opens a thread. Lists only unless you add --apply.")
+    mode.add_argument("--remember-ads", action="store_true",
+                      help="Once per office (Eve 12/24): read every day from --since (default "
+                           "the channel's first) to --date and keep the ad of the people the "
+                           "sheet doesn't give one for, so the totals count them. Posts "
+                           "nothing. Only counts unless --apply.")
     mode.add_argument("--fix-totals", action="store_true",
                       help="Correct the 'Total stats for this ad' numbers on this "
                            "week's posted messages, in place. Lists only unless --apply.")
@@ -991,6 +996,20 @@ def main(argv=None) -> int:
         print("Weekly sample:", weekly.sample(
             mondays, channel, max_ads=a.max_ads or 3,
             crop=not a.no_crop, name=a.sample_name))
+        return 0
+    if a.remember_ads:
+        from automations.ad_photo_threads import post, weekly
+        channel = a.channel or config.LIVE_CHANNEL_ID
+        since = dt.date.fromisoformat(
+            a.since or (post._load_state().get(channel) or {}).get("since") or config.THREADS_SINCE)
+        cl, cache = collect._client(), {}
+        reports = [collect.build(d, cl=cl, cache=cache, other_photos=False)
+                   for d in weekly.posting_days(since, day)]
+        found = weekly.placed_ads(reports)
+        print(f"{len(found)} people placed without a readable sheet title, {since} -> {day}")
+        if a.apply:
+            weekly.remember_ads(reports, channel)
+        print("kept" if a.apply else "(nothing kept: no --apply)")
         return 0
     if a.add_to_week:
         from automations.ad_photo_threads import weekly
