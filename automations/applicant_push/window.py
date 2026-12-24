@@ -27,7 +27,8 @@ QUIET_EXIT = 75
 # pushing tomorrow (Thanksgiving)"). Machine-local date; nothing is pushed
 # all day, and the push resumes on its own the next morning.
 # Christmas: Megan 2026-12-24, "turn off resume pushing for everyone tomorrow".
-HOLIDAYS = {"2026-11-26", "2026-12-25"}
+# Then, mid-morning 12/24: "stop all pushing now until Sunday".
+HOLIDAYS = {"2026-11-26", "2026-12-24", "2026-12-25"}
 
 
 def quiet_window(now) -> bool:
