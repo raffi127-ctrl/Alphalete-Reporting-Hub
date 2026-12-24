@@ -57,8 +57,8 @@ OFFICES = [
     ("relay:atef:23467",    "Atef 23467",            "Atef's computer"),
     # 11901 from KHALIL'S OWN COMPUTER since 2026-10-29, relayed like Carlos's.
     ("relay:khalil-nds:11901", "Khalil 11901",       "Khalil's computer"),
-    # 14733 from COLTEN'S OWN COMPUTER since 2026-11-02.
-    ("relay:colten:14733",  "Colten 14733",          "Colten's computer"),
+    # Colten's 14733 is OFF (Megan 2026-12-24): not pushed, so not reported and
+    # no stall alarm. resume_push.PUSH_OFFICES has the same note.
     # Raf's three from RAF'S OWN COMPUTER since 2026-11-03 (they left Lucy 4).
     # One computer, three offices: each relays its own row, told apart by the
     # office number in the summary (resume_push.stats_summary).

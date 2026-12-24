@@ -166,7 +166,6 @@ class TheLine(unittest.TestCase):
             "Carlos 11580 (his computer): 30 pushed · 7 left @ 8:33 PM",
             "Atef 23467 (his computer): 27 pushed · 2 left @ 8:36 PM",
             "Khalil 11901 (his computer): 109 pushed · 2 left @ 8:29 PM",
-            "Colten 14733 (his computer): 8 pushed · 1 left @ 8:31 PM",
             ":x: Raf main 11280: 34 pushed · 114 left @ 8:21 PM",
             ":x: Raf 2nd funnel 23965: 0 pushed · 33 left @ 8:28 PM",
             ":x: Raf 24065: 24 pushed · 36 left @ 8:34 PM",

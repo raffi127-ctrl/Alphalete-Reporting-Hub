@@ -165,11 +165,11 @@ PUSH_OFFICES = {
     # machine"). Francia ran finish_setup on it 10/29 (login saved 11:45);
     # 11901 left Lucy 2 in the same change (ROTATION_BY_MACHINE).
     "khalil-nds": ("11901", "live"),  # Khalil Mansour, Alphalete Management Group
-    # COLTEN, LIVE from his own computer (Megan 2026-11-02: "Colten would like
-    # to get his machine pushing from Eco as well"). Nobody pushed 14733
-    # before. Nothing runs until his computer has said yes to pushing and
-    # holds his office's Lucy Resume login (finish_setup).
-    "colten": ("14733", "live"),      # Colten Wright, South Shore Specialized Marketing
+    # COLTEN, 14733: OFF (Megan 2026-12-24: "leave it off for Colten"). Listed
+    # live since 11/2 with nobody having said yes at his computer; that yes
+    # landed ~12/22 and it sent 73 people before anyone meant it to. Not
+    # listed = his computer does nothing, whatever setup answered. Put
+    # "colten": ("14733", "live") back only when Megan says so.
     # RAF, THREE OFFICES ON ONE COMPUTER (Megan 2026-11-03: "I keep having to
     # clear it for Raf on lucy 4 - we need to make it so it holds the clear
     # for days"). Lucy 4 lost Indeed's pass within ~30 min every time (23965

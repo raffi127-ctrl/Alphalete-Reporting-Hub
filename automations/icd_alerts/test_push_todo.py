@@ -278,9 +278,9 @@ class Posting(unittest.TestCase):
     def test_the_offices_that_post_are_the_relay_ones_with_post_todo(self):
         ids = {o["office_id"] for o in PT.relay_offices()}
         # Raf's three joined 2026-12-16, each in its own recruiting channel.
-        # Every office pushed LIVE (Megan 12/16): Raf's three and Colten too.
+        # Every office pushed LIVE (Megan 12/16). Colten is off (Megan 12/24).
         self.assertEqual(ids, {"11580", "23467", "11901", "11280", "23965",
-                               "24065", "14733"})
+                               "24065"})
         ch = {o["office_id"]: o["post_channel"] for o in PT.relay_offices()}
         self.assertEqual(ch["11280"], "C0AUAS88FGW")
         self.assertEqual(ch["23965"], "C0CFLK9MK4H")
