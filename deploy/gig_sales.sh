@@ -1,9 +1,8 @@
 #!/bin/bash
-# Gig Sales (300/500/1000 per rep) -> 'Gig Sales' tab + #alphalete-sales. LUCY 1.
-# 05:30 and 06:15 Central: after rc_contact_sync_raf's 05:00 SaraPlus pull, whose
-# file it reads (no browser here). The 06:15 pass is a retry; once posted, the
+# Gig Sales (300/500/1000 per rep) -> 'Gig Sales' tab + #alphalete-sales. LUCY 6.
+# 05:15, 05:45 and 06:15 Central: after rc_contact_sync_raf's 05:00 SaraPlus pull, whose
+# file it reads (no browser here). The later passes are retries; once posted, the
 # module does nothing more that day.
-# NOT LIVE until LIVE = True in automations/gig_sales/run.py.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 

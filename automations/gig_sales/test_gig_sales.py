@@ -55,6 +55,13 @@ class GigSales(unittest.TestCase):
         self.assertTrue(all(len(r) == G.NCOLS for r in g))
         self.assertEqual(g[-1][:7], ["TOTAL", 3, 1, "", 1, "", 1])
 
+    def test_week_total_by_speed_does_not_double_the_total(self):
+        g = G.grid({"Ana": {(0, 300): 1, (2, 300): 2, (5, 1000): 1}})
+        self.assertEqual(g[0][-3:], ["WEEK TOTAL", "", ""])
+        self.assertEqual(g[2][1], 4)
+        self.assertEqual(g[2][-3:], [3, "", 1])
+        self.assertEqual(g[-1][-3:], [3, "", 1])
+
     def test_live_run_does_nothing_until_switched_on(self):
         with mock.patch.object(G, "LIVE", False), \
                 mock.patch.object(G, "build") as build:
@@ -75,6 +82,14 @@ class GigSales(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 G.main(argv)
             man.assert_called_once_with(["gig sales"], "stale")
+
+    def test_dry_run_beats_the_live_flags(self):
+        with mock.patch.object(G, "build", return_value=0) as build, \
+                mock.patch.object(G, "_manifest") as man:
+            G.main(["--write", "--live-sheet", "--post", "--dry-run"])
+        args = build.call_args[0][0]
+        self.assertFalse(args.write or args.post or args.live_sheet)
+        man.assert_not_called()
 
     def test_never_writes_live_by_accident(self):
         for argv in (["--write"], ["--post"], ["--sheet", "x", "--write", "--post"]):

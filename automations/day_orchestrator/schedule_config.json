@@ -7423,7 +7423,16 @@
   },
   "gig_sales": {
    "on_scheduler": false,
-   "_off_scheduler_note": "NOT LIVE (Eve 2026-12-24): waiting for Raf's OK. LIVE = False in automations/gig_sales/run.py makes this a no-op. When live it runs from the STANDALONE com.alphalete.gig-sales LaunchAgent on LUCY 1 (05:30 + 06:15 retry, after the 05:00 'Raf All Orders' SaraPlus pull), not the 4am batch. Entry kept so `lucy rerun gig_sales --machine \"Lucy 1\"` can re-run it; once posted that day it needs --force.",
+   "_off_scheduler_note": "LIVE since 2026-12-25 (Raf OK'd the sample 12/24, Eve turned it on). Runs from the STANDALONE com.alphalete.gig-sales LaunchAgent on LUCY 6 (least loaded; 05:15, retries 05:45 + 06:15), with the morning posts: after alphalete_production (~04:55) and the 05:00 'Raf All Orders' SaraPlus pull it reads. Every run rebuilds the whole week, so earlier days are re-checked daily. `lucy rerun gig_sales --machine \"Lucy 6\"` re-runs it; once posted that day it needs --force. Add --dry-run to only read and print.",
+   "standalone_weekdays": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
    "display_name": "Gig Sales board (300 / 500 / 1000)",
    "source_type": "api",
    "data_sources": [],
@@ -7443,12 +7452,12 @@
     "report_id": "gig_sales"
    },
    "timeout_minutes": 10,
-   "machine": "Lucy 1"
+   "machine": "Lucy 6"
   },
   "install_gig_sales_agent": {
    "on_scheduler": false,
-   "_off_scheduler_note": "Installs com.alphalete.gig-sales on LUCY 1. DO NOT run until Raf approves and LIVE = True in automations/gig_sales/run.py.",
-   "display_name": "Install Gig Sales agent (5:30am)",
+   "_off_scheduler_note": "Installs com.alphalete.gig-sales on LUCY 6. Re-run after the plist changes.",
+   "display_name": "Install Gig Sales agent (5:15am)",
    "source_type": "local",
    "data_sources": [],
    "command": [
@@ -7462,7 +7471,7 @@
    "depends_on": [],
    "verify": null,
    "timeout_minutes": 5,
-   "machine": "Lucy 1"
+   "machine": "Lucy 6"
   },
   "office_wrap_ups": {
    "on_scheduler": true,

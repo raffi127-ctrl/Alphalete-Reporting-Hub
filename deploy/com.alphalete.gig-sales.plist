@@ -5,7 +5,7 @@
     <key>Label</key>
     <string>com.alphalete.gig-sales</string>
 
-    <!-- Path is the laptop placeholder; install_agent.py rewrites it. LUCY 1. -->
+    <!-- Path is the laptop placeholder; install_agent.py rewrites it. LUCY 6. -->
     <key>ProgramArguments</key>
     <array>
         <string>/bin/bash</string>
@@ -21,10 +21,11 @@
         <string>/Users/megan/1st Claude Folder</string>
     </dict>
 
-    <!-- After the 05:00 SaraPlus pull; the second pass is a retry. Lucy 1 is Central. -->
+    <!-- After the 05:00 SaraPlus pull; later passes are retries. Lucy 6 is Central. -->
     <key>StartCalendarInterval</key>
     <array>
-        <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>15</integer></dict>
+        <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>45</integer></dict>
         <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>15</integer></dict>
     </array>
 

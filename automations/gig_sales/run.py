@@ -17,6 +17,8 @@ or not. 5 GIG goes in the 1000 column. Internet Air has no speed, so it is out.
 A sale moved 100% on the
 'ATT Sales Transfers' form goes to the rep who got it, like on the Sales Board.
 Carlos's reps under Raf's code are out, same rule as the Sales Board.
+After Saturday, WEEK TOTAL is each rep's week by speed (Raf 2026-12-24: "how
+much they've sold that week of each speed").
 
 The week is the one holding YESTERDAY, so Monday still shows the finished week
 and Tuesday starts the new one. Sunday sales are not on it (Raf: "through
@@ -28,10 +30,11 @@ Saturday").
 
 --write needs --sheet or --live-sheet; nothing is ever written by default.
 
-NOT LIVE YET (Eve 2026-12-24): waiting for Raf's OK on the sample. Until LIVE
-below is True, --live-sheet does nothing. To turn it on: LIVE = True, push,
-`lucy update --machine "Lucy 1"`, then
-`lucy rerun install_gig_sales_agent --machine "Lucy 1"`.
+LIVE since 2026-12-25 (Raf OK'd the sample 12/24): every day on Lucy 6, right
+after the Alphalete Production post, com.alphalete.gig-sales. Every run rebuilds
+the whole week, so yesterday and the days before are re-checked each morning
+(late orders, transfers). LIVE = False switches it off. Check it on a machine
+without writing or posting: `lucy rerun gig_sales --dry-run --machine "Lucy 6"`.
 Python 3.9-safe, Mac and Windows.
 """
 from __future__ import annotations
@@ -55,18 +58,20 @@ for _s in (sys.stdout, sys.stderr):
 
 from automations.alphalete_sales_board import config as SB
 
-LIVE = False                           # Raf has not approved the sample yet
+LIVE = True                            # Raf approved the sample 2026-12-24
 REPORT_ID = "gig_sales"
 TAB = "Gig Sales"
 SLACK_CHANNEL = "C068PH3RFSM"          # #alphalete-sales
 OUT_DIR = Path(__file__).resolve().parents[2] / "output" / "gig_sales"
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+WEEK = len(DAYS)                       # the WEEK TOTAL block, after Saturday
+BLOCKS = DAYS + ("WEEK TOTAL",)
 SPEEDS = (300, 500, 1000)
 HEADS = ("300 MBPS", "500 MBPS", "1000 MBPS")
 STATE_PATH = Path.home() / ".config" / "recruiting-report" / "gig_sales_posted.json"
 FIRST_DAY_COL = 2                      # 0-based: col C, where Raf put Monday
-NCOLS = FIRST_DAY_COL + len(DAYS) * len(SPEEDS)
+NCOLS = FIRST_DAY_COL + len(BLOCKS) * len(SPEEDS)
 
 Counts = Dict[Tuple[int, int], int]    # {(weekday, speed): sold}
 
@@ -183,17 +188,21 @@ def display_names(sara: List[str], board: List[str]) -> Dict[str, str]:
 def grid(counts: Dict[str, Counts]) -> List[List]:
     """Everything on the tab: 2 header rows, reps (most sold first), TOTAL."""
     top, sub = ["Rep Name", "Total"], ["", ""]
-    for d in DAYS:
-        top += [d, "", ""]
+    for b in BLOCKS:
+        top += [b, "", ""]
         sub += list(HEADS)
-    cells = [(d, s) for d in range(len(DAYS)) for s in SPEEDS]
+    cells = [(d, s) for d in range(len(BLOCKS)) for s in SPEEDS]
+    sold = {name: sum(c.values()) for name, c in counts.items()}
+    counts = {name: {**c, **{(WEEK, s): n for s in SPEEDS
+                             for n in [sum(c.get((d, s), 0) for d in range(WEEK))]
+                             if n}}
+              for name, c in counts.items()}
 
     def rank(item):
-        c = item[1]
-        gigs = sum(n for (_d, s), n in c.items() if s == 1000)
-        return (-sum(c.values()), -gigs, item[0].lower())
+        name, c = item
+        return (-sold[name], -c.get((WEEK, 1000), 0), name.lower())
 
-    body = [[name, sum(c.values())] + [c.get(k, "") for k in cells]
+    body = [[name, sold[name]] + [c.get(k, "") for k in cells]
             for name, c in sorted(counts.items(), key=rank)]
     total = ["TOTAL", sum(r[1] for r in body)] + [
         sum(c.get(k, 0) for c in counts.values()) or "" for k in cells]
@@ -247,7 +256,7 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
     for c in (0, 1):
         reqs.append({"mergeCells": {"range": rng(0, 2, c, c + 1),
                                     "mergeType": "MERGE_ALL"}})
-    for d in range(len(DAYS)):
+    for d in range(len(BLOCKS)):
         c0 = FIRST_DAY_COL + d * 3
         reqs.append({"mergeCells": {"range": rng(0, 1, c0, c0 + 3),
                                     "mergeType": "MERGE_ALL"}})
@@ -264,7 +273,7 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
     reqs.append({"updateBorders": {"range": rng(0, last, 0, NCOLS),
                                    "innerHorizontal": thin, "innerVertical": thin}})
     for c0, c1 in [(0, 2)] + [(FIRST_DAY_COL + d * 3, FIRST_DAY_COL + d * 3 + 3)
-                              for d in range(len(DAYS))]:
+                              for d in range(len(BLOCKS))]:
         reqs.append({"updateBorders": {"range": rng(0, last, c0, c1), "top": thick,
                                        "bottom": thick, "left": thick,
                                        "right": thick}})
@@ -272,8 +281,10 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
 
 
 def write(ws, g: List[List]) -> None:
-    """Replace the week on the tab (cols A:T only; it keeps no history)."""
+    """Replace the week on the tab (cols A:W only; it keeps no history)."""
     old = ws.row_count
+    if ws.col_count < NCOLS:
+        ws.add_cols(NCOLS - ws.col_count)
     pad = [[""] * NCOLS for _ in range(max(old - len(g), 0))]
     ws.spreadsheet.batch_update(
         {"requests": format_requests(ws.id, g, old)})
@@ -337,8 +348,11 @@ def _manifest(failed: List[str], note: str = "") -> None:
     """A failed live morning opens a ticket; a clean one closes it."""
     try:
         from automations.shared import run_manifest
+        # Earlier passes stay quiet: the 06:15 one is the last chance.
+        quiet = "%sT06:10:00" % today_ct().isoformat()
         run_manifest.write_manifest(REPORT_ID, failed=failed, kind="part",
-                                    note=note[:160], dry_run=False)
+                                    note=note[:160], dry_run=False,
+                                    alert_after=quiet if failed else None)
     except Exception as e:  # noqa: BLE001
         print("(manifest not written: %s)" % type(e).__name__)
 
@@ -351,7 +365,12 @@ def main(argv=None) -> int:
     ap.add_argument("--write", action="store_true", help="fill the tab + picture")
     ap.add_argument("--post", action="store_true", help="post to #alphalete-sales")
     ap.add_argument("--force", action="store_true", help="post again today")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="read everything and print; wins over every other flag")
     args = ap.parse_args(argv)
+    if args.dry_run:
+        args.write = args.post = args.live_sheet = False
+        args.sheet = None
     if args.write and bool(args.sheet) == args.live_sheet:
         ap.error("--write needs either --sheet ID or --live-sheet")
     if args.post and not (args.write and args.live_sheet):
