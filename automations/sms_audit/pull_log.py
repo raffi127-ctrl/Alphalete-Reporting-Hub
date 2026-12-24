@@ -461,8 +461,11 @@ def main(argv=None):
                 rc = 1
                 continue
             try:
-                tab, n = _write_tab(rows, meta, office, own_book=a.own_book,
-                                    suffix=(" " + lo) if a.own_book else "")
+                if a.own_book:
+                    tab, n = _write_tab(rows, meta, office, own_book=True,
+                                        suffix=" " + lo)
+                else:
+                    tab, n = _write_tab(rows, meta, office)
             except Exception as e:  # noqa: BLE001 — the next office still runs
                 print("[sms_log] {}: sheet write FAILED {}: {}".format(
                     office, type(e).__name__, e), flush=True)
