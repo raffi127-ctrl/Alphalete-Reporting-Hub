@@ -921,3 +921,14 @@ class AnOldChunkOfTheOrderLogIsNotTheFeed(unittest.TestCase):
         self.assertEqual(tf.pinned_window_end(
             "https://x/#/site/sci/views/W/V?:iid=1&Weekending=2026-12-05"),
             dt.date(2026, 12, 5))
+
+    def test_a_max_date_pins_the_end_too(self):
+        url = ("https://x/#/site/sci/views/DropshipV_2/SARAPLUSSALESSUMMARYBYDAY/"
+               "guid/RetailNLOrgSalesBoard?Min%20Date=2026-12-07&Max%20Date={}")
+        self.assertEqual(tf.pinned_window_end(url.format("2026-12-13")),
+                         dt.date(2026, 12, 13))
+        # The live week's own pull ends ahead of today: still judged.
+        self.assertGreater(tf.pinned_window_end(url.format("2026-12-20")),
+                           dt.date(2026, 12, 17))
+        self.assertIsNone(tf.pinned_window_end(
+            "https://x/#/site/sci/views/W/V?Min%20Date=2026-12-07"))

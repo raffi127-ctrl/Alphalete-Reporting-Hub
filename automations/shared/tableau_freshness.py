@@ -1237,6 +1237,8 @@ def is_closed_period_pull(view_url: str, today: dt.date) -> bool:
 # status dates happened to reach `needs` CLOSED the thread instead, so it
 # flapped: resolved 03:12, reopened 09:16. Only a key naming an END ("End Date",
 # "Weekending", "Week Ending (mon-sun)") counts: a bare Start Date is open-ended.
+# "Max Date" is the same thing on the SARA by-day view: a pull of the closed week
+# read as "newest 12/13, needs 12/20" with the feed current (Eve 2026-12-24).
 def pinned_window_end(view_url: str) -> Optional[dt.date]:
     """The latest END date this URL pins the view to, or None."""
     parts = (view_url or "").split("?", 1)
@@ -1246,7 +1248,7 @@ def pinned_window_end(view_url: str) -> Optional[dt.date]:
     ends = []
     for pair in parts[1].split("&"):
         key, _, value = unquote(pair).partition("=")
-        if "end" not in key.lower():
+        if "end" not in key.lower() and key.strip().lower() != "max date":
             continue
         m = _ISO_IN_QUERY.fullmatch(value.strip())
         if not m:
