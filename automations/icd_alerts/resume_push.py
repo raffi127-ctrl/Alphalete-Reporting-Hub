@@ -258,7 +258,11 @@ SUNDAY_START_HOUR_BY_OFFICE = {"11580": 15}
 # whole day. Nobody is sent; an office in PREFILL_OFFICES still reads numbers
 # off resumes for the next push, as on a weekend. Days off for EVERY office
 # live in applicant_push/window.HOLIDAYS instead.
-HOLIDAYS_BY_OFFICE = {"11580": {"2026-12-24", "2026-12-25"}}
+# Khalil (Megan 2026-12-24): nothing more pushed "until Sunday afternoon".
+# Today is his own day off; 12/25 is everyone's, then the weekend pause runs
+# to Sunday 12/27 1pm.
+HOLIDAYS_BY_OFFICE = {"11580": {"2026-12-24", "2026-12-25"},
+                      "11901": {"2026-12-24", "2026-12-25"}}
 
 
 def holiday_now(now: Optional[dt.datetime] = None, office=None) -> bool:
