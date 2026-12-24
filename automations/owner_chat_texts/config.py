@@ -160,4 +160,4 @@ def board_caption(day) -> str:
 
 def board_update_caption(day) -> str:
     """The second board in a chat that already got the 7:45 one."""
-    return "UPDATED with Nico's numbers — " + board_caption(day)
+    return "UPDATED with Verizon's numbers — " + board_caption(day)
