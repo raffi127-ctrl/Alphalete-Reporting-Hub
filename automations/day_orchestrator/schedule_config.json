@@ -7421,6 +7421,49 @@
    "timeout_minutes": 5,
    "machine": "Lucy 1"
   },
+  "gig_sales": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "NOT LIVE (Eve 2026-12-24): waiting for Raf's OK. LIVE = False in automations/gig_sales/run.py makes this a no-op. When live it runs from the STANDALONE com.alphalete.gig-sales LaunchAgent on LUCY 1 (05:30 + 06:15 retry, after the 05:00 'Raf All Orders' SaraPlus pull), not the 4am batch. Entry kept so `lucy rerun gig_sales --machine \"Lucy 1\"` can re-run it; once posted that day it needs --force.",
+   "display_name": "Gig Sales board (300 / 500 / 1000)",
+   "source_type": "api",
+   "data_sources": [],
+   "command": [
+    "automations.gig_sales.run"
+   ],
+   "base_args": [
+    "--write",
+    "--live-sheet",
+    "--post"
+   ],
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "manifest",
+    "report_id": "gig_sales"
+   },
+   "timeout_minutes": 10,
+   "machine": "Lucy 1"
+  },
+  "install_gig_sales_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "Installs com.alphalete.gig-sales on LUCY 1. DO NOT run until Raf approves and LIVE = True in automations/gig_sales/run.py.",
+   "display_name": "Install Gig Sales agent (5:30am)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "gig-sales"
+   ],
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 5,
+   "machine": "Lucy 1"
+  },
   "office_wrap_ups": {
    "on_scheduler": true,
    "order": 4.8,
