@@ -6416,7 +6416,7 @@ AUTOMATED_REPORTS = [
         # Gold \u2014 matches the black/gold bulletin artwork.
         "color": "#B45309",
         "category": "\U0001F4CA Metrics",
-        "description": "Fills our own copy of the Org Overrides Ongoing Report from the override sources, then renders the black/gold Override Bulletin (top-5 leader cards + the two override tables). GATED: Lucy posts the week's link in #revision-emails and it goes to the full org only after Eve approves it with a \u2705.",
+        "description": "Fills the Org Overrides Ongoing Report from the override sources, then renders the black/gold Override Bulletin (top-5 leader cards + the two override tables). GATED: Lucy posts the week's link in #revision-emails and it goes to the full org only after Eve approves it with a \u2705.",
         "breakdown": (
             "WHAT IT DOES\n"
             "Assembles each **active ICD's** weekly override \u2014 regular + "
@@ -6473,7 +6473,7 @@ AUTOMATED_REPORTS = [
                 "label": "Fill This Week's Numbers",
                 "icon": "\u25B6",
                 "primary": True,
-                "help": "Writes the assembled numbers into the 'Copy of Org Overrides Ongoing Report' tab (our fill from the real sources). The live tab is refused. Do this first.",
+                "help": "Writes the assembled numbers into the 'Org Overrides Ongoing Report' tab. Do this first.",
                 "module": "automations.override_bulletin.run",
                 "args_fn": lambda: ["--write"],
             },

@@ -8,8 +8,8 @@
 # (Eve, 2026-08-21) and a run takes ~25-30 min — the pgrep guard below makes the
 # effective cadence ~50 min, so the fill needs its first chances well before 09:30.
 #
-# SANDBOX ONLY: --tab defaults to "Copy of Org Overrides Ongoing Report", and
-# fill.write_week REFUSES the live tab outright. Nothing is posted to Slack and
+# Writes the official tab, "Org Overrides Ongoing Report" (Eve 2026-12-25), and
+# fill.write_week REFUSES Eve's old hand tab (a backup). Nothing is posted to Slack and
 # no email is sent — that step isn't built and must never auto-send.
 #
 # CADENCE: Fridays only (Weekday 5 in the plist). TIME KNOB: edit

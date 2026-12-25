@@ -16,8 +16,12 @@ import re
 from automations.override_bulletin.pulls import _norm_name
 from automations.override_bulletin.sums import Sum, cell
 
-LIVE_TAB = "Org Overrides Ongoing Report"
-SANDBOX_TAB = "Copy of Org Overrides Ongoing Report"
+# Eve 2026-12-25: the tab the bot fills IS the production tab now. Hers was
+# renamed, hidden and kept only as a backup: never written, never published.
+BOT_TAB = "Org Overrides Ongoing Report"
+OLD_HAND_TAB = "OLD - Org Overrides Ongoing Report (backup)"
+BOT_TAB_ID = 930186902                      # the same tab under any name
+_BOT_TAB_NAMES = (BOT_TAB, "Copy of " + BOT_TAB)
 WORKBOOK_ID = "1IpDs2BGLByiJCMZ7tAAMFanYVn5DEDVxCYqPGz8Wu6E"
 
 # Section-2 leader rows: the captain and (optional) special sub-rows under each.
@@ -25,6 +29,15 @@ WORKBOOK_ID = "1IpDs2BGLByiJCMZ7tAAMFanYVn5DEDVxCYqPGz8Wu6E"
 # the 1-2 sub-rows immediately below labelled "Captain Override" / "Special
 # Override". read_captains() derives these live so an inserted row can't misalign.
 _SUB_LABELS = ("captain override", "special override", "special overrides")
+
+
+def open_tab(wb, title=None):
+    """The worksheet for `title` (default: the official one). The official tab is
+    opened by its id, so renaming it never points the bot at another tab."""
+    title = title or BOT_TAB
+    if title in _BOT_TAB_NAMES:
+        return wb.get_worksheet_by_id(BOT_TAB_ID)
+    return wb.worksheet(title)
 
 
 def load_alias_map():
@@ -285,8 +298,8 @@ def clear_week(ws, label, roster, captains, *, dry_run=True):
         print(f"[dry-run] would clear {len(ranges)} cell(s) in column {col} "
               f"({label}) on {ws.title!r}: {ranges[0]}…{ranges[-1]}")
         return ranges
-    if ws.title == LIVE_TAB:
-        raise RuntimeError(f"refusing to clear the live tab {LIVE_TAB!r} — sandbox only")
+    if ws.title == OLD_HAND_TAB:
+        raise RuntimeError(f"refusing to clear the live tab {OLD_HAND_TAB!r} — sandbox only")
     ws.batch_clear(ranges)
     print(f"cleared {len(ranges)} cell(s) in column {col} ({label}) on {ws.title!r}")
     return ranges
@@ -328,8 +341,8 @@ def write_week(ws, section1, section2, *, week_label=None, dry_run=True):
         if len(cells) > 8:
             print(f"    … +{len(cells) - 8} more")
         return col
-    if ws.title == LIVE_TAB:
-        raise RuntimeError(f"refusing to write the live tab {LIVE_TAB!r} — sandbox only")
+    if ws.title == OLD_HAND_TAB:
+        raise RuntimeError(f"refusing to write the live tab {OLD_HAND_TAB!r} — sandbox only")
     ws.batch_update([{"range": f"{col}{row}", "values": [[cell(val)]]}
                      for row, val in cells.items()],
                     value_input_option="USER_ENTERED")

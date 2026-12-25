@@ -98,8 +98,8 @@ def insert_requests(sheet_id, at, name, template):
 def sync(ws, amounts, *, aliases=None, write=False):
     """Give every new owner in `amounts` a row. Returns True if the tab changed
     (rows moved: the caller must read the roster and captains again)."""
-    if write and ws.title == F.LIVE_TAB:
-        raise RuntimeError(f"refusing to write the live tab {F.LIVE_TAB!r}")
+    if write and ws.title == F.OLD_HAND_TAB:
+        raise RuntimeError(f"refusing to write the live tab {F.OLD_HAND_TAB!r}")
     names = bank_names(ws.spreadsheet)
     add, activate, unknown = plan(names, amounts, F.read_roster(ws, aliases), aliases)
     for k in unknown:

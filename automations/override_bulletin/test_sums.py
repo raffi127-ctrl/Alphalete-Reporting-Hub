@@ -10,7 +10,7 @@ from automations.override_bulletin.sums import (
 
 
 class FakeWs:
-    title = F.SANDBOX_TAB
+    title = F.BOT_TAB
 
     def __init__(self, forms):
         self.forms = forms

@@ -61,7 +61,7 @@ class Cut(unittest.TestCase):
 
 
 class FakeWs:
-    title, id = F.SANDBOX_TAB, 1
+    title, id = F.BOT_TAB, 1
 
     def __init__(self):
         self.vals = [

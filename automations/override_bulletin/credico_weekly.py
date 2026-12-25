@@ -216,8 +216,8 @@ def resolve(vals, weeks, *, aliases=None, page=None, verbose=True):
 def write_table(ws, by_wk, *, aliases=None, write=False):
     """Bring the table's cells up to `by_wk`. An owner with no row gets one. A
     formula somebody typed is left alone. Returns the cells written."""
-    if write and ws.title == F.LIVE_TAB:
-        raise RuntimeError(f"refusing to write the live tab {F.LIVE_TAB!r}")
+    if write and ws.title == F.OLD_HAND_TAB:
+        raise RuntimeError(f"refusing to write the live tab {F.OLD_HAND_TAB!r}")
     vals = ws.get_all_values()
     table = find_table(vals, aliases)
     if table is None:

@@ -4,7 +4,7 @@ Replaces the VA's hand-built BeeFree email + screenshot. We RENDER our own
 black/gold Alphalete bulletin from the live override data, so there's nothing to
 paste into an email designer each Friday.
 
-SOURCE: the 'Org Overrides Ongoing Report' tab (gid 653029315) of the Org/
+SOURCE: the 'Org Overrides Ongoing Report' tab (gid 930186902) of the Org/
 Captainship workbook. Each active ICD's weekly override sits in a dated column;
 the '2026 total' is column D. We show the seven org leaders (the ones we have
 headshots for), ranked by their 2026 override total, with this week's figure.
@@ -188,8 +188,9 @@ def read_data(tab=None):
       program     = the 'Special Override' rows — the program-specific override
                     that not everyone gets (only Rafael / Carlos / Colten).
     Each row carries `led`, total, series (weekly), week, years (2025/24/23)."""
+    from automations.override_bulletin import fill as F
     from automations.recruiting_report import fill as _fill
-    ws = _fill._client().open_by_key(WORKBOOK_ID).worksheet(tab or TAB)
+    ws = F.open_tab(_fill._client().open_by_key(WORKBOOK_ID), tab or TAB)
     vals = ws.get_all_values()
     week_cols = _week_cols(vals[0])
     year_cols = _year_cols(vals[0])

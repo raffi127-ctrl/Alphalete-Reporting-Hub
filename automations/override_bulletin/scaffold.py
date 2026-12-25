@@ -27,12 +27,10 @@ import datetime as dt
 import re
 import sys
 
+from automations.override_bulletin.fill import BOT_TAB, OLD_HAND_TAB, open_tab
+
 WORKBOOK_ID = "1IpDs2BGLByiJCMZ7tAAMFanYVn5DEDVxCYqPGz8Wu6E"
-LIVE_TAB = "Org Overrides Ongoing Report"
-# Sandbox is a COPY TAB in the SAME workbook (the org-board sandbox pattern), so
-# the write-guard keys on the TAB NAME, not the workbook id: --write is refused
-# against LIVE_TAB and allowed on any other tab (e.g. "Copy of …") until approved.
-SANDBOX_TAB = "Copy of Org Overrides Ongoing Report"
+# --write is refused against OLD_HAND_TAB, Eve's retired tab (a backup).
 
 _WEEK_RE = re.compile(r"^\d{1,2}\.\d{1,2}\.\d{2,4}$")
 # A cell reference like E52 / AF2 — the signal a formula is STRUCTURE (keep), not
@@ -175,24 +173,23 @@ def apply_plan(ws, p) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sheet-id", default=WORKBOOK_ID, help="workbook id")
-    ap.add_argument("--tab", default=LIVE_TAB,
-                    help=f"tab to operate on (default {LIVE_TAB!r}; --write refuses it, "
-                         f"use {SANDBOX_TAB!r} to test)")
+    ap.add_argument("--tab", default=BOT_TAB,
+                    help=f"tab to operate on (default {BOT_TAB!r})")
     ap.add_argument("--write", action="store_true",
                     help="ACTUALLY insert the column (default: dry-run, no writes)")
     args = ap.parse_args(argv)
 
     from automations.recruiting_report import fill as _fill
-    ws = _fill._client().open_by_key(args.sheet_id).worksheet(args.tab)
+    ws = open_tab(_fill._client().open_by_key(args.sheet_id), args.tab)
     p = plan(ws)
     print(f"[{args.tab}]")
     print_plan(p)
     if not args.write:
-        print("\ndry-run — nothing written. Re-run with --write on the sandbox tab to apply.")
+        print("\ndry-run — nothing written. Re-run with --write to apply.")
         return 0
-    if args.tab == LIVE_TAB:
-        print(f"\nREFUSING --write against the live tab {LIVE_TAB!r}. Pass "
-              f"--tab {SANDBOX_TAB!r} until Megan approves the live tab.", file=sys.stderr)
+    if args.tab == OLD_HAND_TAB:
+        print(f"\nREFUSING --write against {OLD_HAND_TAB!r}: it is a "
+              f"backup. Use --tab {BOT_TAB!r}.", file=sys.stderr)
         return 2
     apply_plan(ws, p)
     print(f"\nwrote: new column {p['col']} = {p['new_label']!r} on tab {args.tab!r}")

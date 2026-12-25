@@ -180,9 +180,9 @@ def set_marker(ws, kind, period, col, *, dry_run=True):
         print("[dry-run] would set {} marker {} at {} (red/pending)".format(
             kind, period, a1))
         return a1
-    if ws.title == F.LIVE_TAB:
+    if ws.title == F.OLD_HAND_TAB:
         raise RuntimeError("refusing to write the live tab {!r} — sandbox only".format(
-            F.LIVE_TAB))
+            F.OLD_HAND_TAB))
     ws.update([[period]], a1, value_input_option="USER_ENTERED")
     ws.format(a1, {"textFormat": {"foregroundColor":
                                   {"red": 0.85, "green": 0, "blue": 0}}})
@@ -330,8 +330,8 @@ def apply_placements(ws, to_place, *, roster, captains, dry_run=True):
     Sets the captain's Special-Override sub-row and their ALL ORG cell. The
     red->black flip is what makes this safe to re-run — a black marker is never
     reprocessed, so nothing is added twice."""
-    if not dry_run and ws.title == F.LIVE_TAB:
-        raise RuntimeError(f"refusing to write the live tab {F.LIVE_TAB!r} — sandbox only")
+    if not dry_run and ws.title == F.OLD_HAND_TAB:
+        raise RuntimeError(f"refusing to write the live tab {F.OLD_HAND_TAB!r} — sandbox only")
     vals = ws.get_all_values()
     forms = ws.get_values(value_render_option="FORMULA")
     updates, fmts, log = [], [], []

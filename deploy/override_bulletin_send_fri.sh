@@ -8,9 +8,8 @@
 # contact groups) ONLY once Eve (Evelyn) reacts :white_check_mark:. Same shape,
 # approver, channel and Drive token as the DD bulletin's dd_bulletin_thu.sh.
 #
-# The gate RENDERS OUR OWN fill — the 'Copy of Org Overrides Ongoing Report'
-# (sandbox) tab that override_bulletin.run fills from the real sources — NOT the
-# VA's live tab (that is a reference, not a source). send.py refuses a week that
+# The gate renders the 'Org Overrides Ongoing Report' tab, which
+# override_bulletin.run fills from the real sources. send.py refuses a week that
 # isn't filled and records the week it sent so the q25m passes never double-mail.
 # If the copy tab isn't filled yet, --post HOLDS quietly until the fill agent
 # populates it.

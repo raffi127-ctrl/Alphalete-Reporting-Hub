@@ -496,9 +496,9 @@ def _apply_changes(ws, all_changes, *, write, verbose=True, before=None):
                   len(writable),
                   " and skip {} formula cell(s)".format(len(skipped)) if skipped else ""))
         return writable
-    if ws.title == F.LIVE_TAB:
+    if ws.title == F.OLD_HAND_TAB:
         raise RuntimeError("refusing to write the live tab {!r} — sandbox only".format(
-            F.LIVE_TAB))
+            F.OLD_HAND_TAB))
     if not writable:
         print("\nnothing writable — every drifted cell holds a formula.")
         return []
@@ -511,13 +511,13 @@ def _apply_changes(ws, all_changes, *, write, verbose=True, before=None):
     return writable
 
 
-def backtrack(*, tab=F.SANDBOX_TAB, weeks=DEFAULT_WEEKS, write=False, verbose=True,
+def backtrack(*, tab=F.BOT_TAB, weeks=DEFAULT_WEEKS, write=False, verbose=True,
               apply_dd=False, ledger=True):
     from automations.recruiting_report import fill as _fill
     from automations.shared.tableau_patchright import tableau_session
 
     wb = _fill._client().open_by_key(F.WORKBOOK_ID)
-    ws = wb.worksheet(tab)
+    ws = F.open_tab(wb, tab)
     aliases = F.load_alias_map()
     roster = F.read_roster(ws, aliases)
     captains = F.read_captains(ws, aliases)
@@ -638,7 +638,7 @@ def backtrack(*, tab=F.SANDBOX_TAB, weeks=DEFAULT_WEEKS, write=False, verbose=Tr
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Re-read the last N weeks and correct any that drifted")
-    ap.add_argument("--tab", default=F.SANDBOX_TAB)
+    ap.add_argument("--tab", default=F.BOT_TAB)
     ap.add_argument("--weeks", type=int, default=DEFAULT_WEEKS)
     ap.add_argument("--write", action="store_true",
                     help="apply the corrections (sandbox tab only)")

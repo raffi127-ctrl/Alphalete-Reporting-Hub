@@ -31,7 +31,7 @@ def main(argv=None) -> int:
         dump.append([str(x) for x in c])
 
     wb = _fill._client().open_by_key(WORKBOOK_ID)
-    ws = wb.worksheet(F.SANDBOX_TAB)
+    ws = F.open_tab(wb)
     roster = F.read_roster(ws)
     active = {k: disp for k, (_, a, disp) in roster.items() if a}
 

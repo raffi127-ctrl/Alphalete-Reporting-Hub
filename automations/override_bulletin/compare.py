@@ -15,8 +15,8 @@ cost a bad measurement on 2026-08-07.
     Sources, in full:
       workbook  1IpDs2BGLByiJCMZ7tAAMFanYVn5DEDVxCYqPGz8Wu6E
                 ("ORG / Captainship" — Org Overrides + DD reports)
-      Eve       tab 'Org Overrides Ongoing Report'         (filled BY HAND)
-      the bot   tab 'Copy of Org Overrides Ongoing Report' (override_bulletin.run)
+      Eve       tab 'OLD - Org Overrides Ongoing Report (backup)' (by hand, retired 2026-12-25)
+      the bot   tab 'Org Overrides Ongoing Report' (override_bulletin.run)
       cells     row 1 = week headers (m.d.yy), col A = the person's label
 
 THE THREE TRAPS — this module exists mostly to keep them fixed:
@@ -184,13 +184,13 @@ def compare(*, weeks=None, tolerance=DEFAULT_TOLERANCE, verbose=True):
     weeks = weeks or _default_weeks()
     aliases = F.load_alias_map()
     wb = _fill._client().open_by_key(F.WORKBOOK_ID)
-    eve_weeks, eve = read_tab(wb.worksheet(F.LIVE_TAB), aliases)
-    bot_weeks, bot = read_tab(wb.worksheet(F.SANDBOX_TAB), aliases)
+    eve_weeks, eve = read_tab(wb.worksheet(F.OLD_HAND_TAB), aliases)
+    bot_weeks, bot = read_tab(F.open_tab(wb), aliases)
 
     if verbose:
         print(f"Workbook: {_SHEET_URL.format(F.WORKBOOK_ID)}")
-        print(f"  Eve (a mano) : {F.LIVE_TAB!r} — {len(eve)} filas")
-        print(f"  El bot       : {F.SANDBOX_TAB!r} — {len(bot)} filas")
+        print(f"  Eve (a mano) : {F.OLD_HAND_TAB!r} — {len(eve)} filas")
+        print(f"  El bot       : {F.BOT_TAB!r} — {len(bot)} filas")
 
     # The newest week is the leftmost header on EVE's tab; if the bot has not
     # rolled/filled it yet that is the single most important thing to say, so it
@@ -251,7 +251,7 @@ def compare(*, weeks=None, tolerance=DEFAULT_TOLERANCE, verbose=True):
     headline = {}
     try:
         from automations.override_bulletin import build as B
-        _wl, combined, _r, _c, _p = B.read_data(F.SANDBOX_TAB)
+        _wl, combined, _r, _c, _p = B.read_data(F.BOT_TAB)
         tot = next((v for v in bot.values()
                     if v["label"].strip().lower() == "total"), None) or {}
         headline = {

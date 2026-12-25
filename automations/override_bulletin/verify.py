@@ -82,12 +82,12 @@ def compare(ws, week_mdy, section1, section2, roster, captains):
     return col, out
 
 
-def verify(week_mdy=None, *, tab=F.LIVE_TAB, verbose=True):
+def verify(week_mdy=None, *, tab=F.BOT_TAB, verbose=True):
     from automations.recruiting_report import fill as _fill
     from automations.shared.tableau_patchright import tableau_session
 
     wb = _fill._client().open_by_key(F.WORKBOOK_ID)
-    ws = wb.worksheet(tab)
+    ws = F.open_tab(wb, tab)
     aliases = F.load_alias_map()
     roster = F.read_roster(ws, aliases)
     captains = F.read_captains(ws, aliases)
@@ -159,7 +159,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--week", help="sheet week label e.g. 7.12.26 "
                                    "(default: the newest FILLED week on the tab)")
-    ap.add_argument("--tab", default=F.LIVE_TAB,
+    ap.add_argument("--tab", default=F.BOT_TAB,
                     help="tab to check against (default: the live tab — it holds "
                          "the VA's hand-typed answer key). Read-only either way.")
     ap.add_argument("--quiet", action="store_true")

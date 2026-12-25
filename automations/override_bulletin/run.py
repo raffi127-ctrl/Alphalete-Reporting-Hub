@@ -290,12 +290,12 @@ def _do_backtrack(tab, weeks, write, verbose):
         print(f"⚠ backtrack skipped: {type(e).__name__}: {e}")
 
 
-def run(week_mdy=None, *, tab=F.SANDBOX_TAB, write=False, verbose=True,
+def run(week_mdy=None, *, tab=F.BOT_TAB, write=False, verbose=True,
         force=False, backtrack_weeks=None):
     from automations.recruiting_report import fill as _fill
     from automations.shared.tableau_patchright import tableau_session
     wb = _fill._client().open_by_key(F.WORKBOOK_ID)
-    ws = wb.worksheet(tab)
+    ws = F.open_tab(wb, tab)
     aliases = F.load_alias_map()
     roster = F.read_roster(ws, aliases)
     captains = F.read_captains(ws, aliases)
@@ -458,7 +458,7 @@ def main(argv=None):
     ap.add_argument("--week", help="sheet week label e.g. 7.12.26 "
                                    "(default: auto-detect the newest week the "
                                    "override summary has)")
-    ap.add_argument("--tab", default=F.SANDBOX_TAB)
+    ap.add_argument("--tab", default=F.BOT_TAB)
     ap.add_argument("--write", action="store_true", help="write (sandbox tab only)")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--force", action="store_true",
@@ -510,7 +510,7 @@ def main(argv=None):
         return 0
     if a.clear_week:
         from automations.recruiting_report import fill as _fill
-        ws = _fill._client().open_by_key(F.WORKBOOK_ID).worksheet(a.tab)
+        ws = F.open_tab(_fill._client().open_by_key(F.WORKBOOK_ID), a.tab)
         aliases = F.load_alias_map()
         F.clear_week(ws, a.clear_week, F.read_roster(ws, aliases),
                      F.read_captains(ws, aliases), dry_run=not a.write)

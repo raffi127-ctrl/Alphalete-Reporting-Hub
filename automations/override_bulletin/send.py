@@ -643,12 +643,9 @@ def send(*, tab=None, do_send=False, preview=False, test=False, force=False,
     group (Megan, Eve, Carlos, Raf) and post NOTHING to Slack — a week of preview
     to the leaders before the full-org distro. Combine with do_send to email.
 
-    The bulletin renders OUR OWN fill — the SANDBOX copy tab that
-    override_bulletin.run fills from the real sources — NOT the VA's live tab.
-    Her tab is a REFERENCE for comparison, not a data source; rendering it would
-    just re-publish her work (Megan 2026-07-25). Pass tab=F.LIVE_TAB only once we
-    have actually taken the live tab over."""
-    tab = tab or F.SANDBOX_TAB
+    Renders the official tab, which override_bulletin.run fills from the real
+    sources (Eve 2026-12-25; her hand tab is a retired backup)."""
+    tab = tab or F.BOT_TAB
     out_dir = Path(out_dir) if out_dir else B.OUT_DIR
 
     # One read of the tab, not two — build() would re-read it for the same rows.
@@ -668,7 +665,7 @@ def send(*, tab=None, do_send=False, preview=False, test=False, force=False,
     # The bulletin must reflect a FILLED week. Publishing a rolled-but-empty
     # column would send the whole org a bulletin of blanks.
     from automations.recruiting_report import fill as _fill
-    ws = _fill._client().open_by_key(F.WORKBOOK_ID).worksheet(tab)
+    ws = F.open_tab(_fill._client().open_by_key(F.WORKBOOK_ID), tab)
     if week_label and not F.week_is_filled(ws, week_label):
         print("REFUSING: {} is not filled on {!r} — nothing to publish".format(
             week_label, tab))
@@ -808,7 +805,7 @@ def main(argv=None):
     ap.add_argument("--dd", action="store_true",
                     help="publish the DD / Organization bulletin (two pages) "
                          "instead of the Override Bulletin")
-    ap.add_argument("--tab", default=F.SANDBOX_TAB,
+    ap.add_argument("--tab", default=F.BOT_TAB,
                     help="tab to build the bulletin from. Default is the SANDBOX "
                          "copy tab — OUR fill from the real sources. The VA's live "
                          "tab is a reference, not a source; pass it explicitly only "

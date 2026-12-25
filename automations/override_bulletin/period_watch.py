@@ -242,7 +242,7 @@ def _print(res, *, had_ledger):
 def watch(*, tab=None, use_ledger=True, page=None, verbose=True, today=None):
     """Run the check and print it. Returns the verdict dict."""
     from automations.recruiting_report import fill as _fill
-    ws = _fill._client().open_by_key(F.WORKBOOK_ID).worksheet(tab or F.SANDBOX_TAB)
+    ws = F.open_tab(_fill._client().open_by_key(F.WORKBOOK_ID), tab)
     led = None
     if use_ledger:
         try:
@@ -265,7 +265,7 @@ def main(argv=None):
     ap.add_argument("--no-ledger", action="store_true",
                     help="no bajar el ledger de Tableau — sólo los marcadores de "
                          "la pestaña (corre en cualquier máquina)")
-    ap.add_argument("--tab", default=F.SANDBOX_TAB,
+    ap.add_argument("--tab", default=F.BOT_TAB,
                     help="pestaña a revisar (default: la copia del bot)")
     a = ap.parse_args(argv)
     watch(tab=a.tab, use_ledger=not a.no_ledger)

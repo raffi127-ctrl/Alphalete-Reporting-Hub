@@ -61,17 +61,17 @@ def probe(*, weeks=DEFAULT_WEEKS, tab=None, verbose=True):
     from automations.shared.tableau_patchright import tableau_session
     from automations.recruiting_report import fill as _fill
 
-    tab = tab or F.SANDBOX_TAB
+    tab = tab or F.BOT_TAB
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    ws = _fill._client().open_by_key(F.WORKBOOK_ID).worksheet(tab)
+    ws = F.open_tab(_fill._client().open_by_key(F.WORKBOOK_ID), tab)
     tab_weeks = R.sheet_weeks(ws)[:weeks]
     print(f"tab={tab!r}  probing {len(tab_weeks)} week(s): {', '.join(tab_weeks)}")
 
     on_copy = _sheet_specials(tab)
     try:
-        on_live = _sheet_specials(F.LIVE_TAB)
+        on_live = _sheet_specials(F.OLD_HAND_TAB)
     except Exception as e:  # noqa: BLE001 — the live tab is a nicety, not required
-        print(f"(could not read {F.LIVE_TAB!r}: {type(e).__name__}: {e})")
+        print(f"(could not read {F.OLD_HAND_TAB!r}: {type(e).__name__}: {e})")
         on_live = {}
 
     year = dt.date.today().year
