@@ -9,7 +9,8 @@ picture and posts it to ONE group DM from Lucy. Runs on Lucy 2 after the Tiller 
 Carlos 12/19 also asked for two override totals on it: his off Nico (a live formula on the tab) and
 Nico's off Atef. The second lives in another workbook (the org override bulletin, filled Fridays), so
 refresh_atef() copies it over before each picture.
-Refuses to send if the tab shows an error or a $0 Indeed week, and sends once a day.
+Refuses to send if the tab shows an error, or $0 Indeed after Tuesday, and sends once a day.
+Carlos 12/25: the middle box is THIS week (Indeed so far); the top tiles stay on the last full week.
 Python 3.9-safe.
 """
 from __future__ import annotations
@@ -36,8 +37,10 @@ ATEF_LABEL = "Nico's overrides off Atef"
 STATE = Path.home() / ".config" / "recruiting-report" / "carlos_nico_fee.json"
 
 
-def check(rows: list) -> tuple:
-    """(last row with something in it, problem or ""). rows = the tab's B:F as shown."""
+def check(rows: list, today: dt.date = None) -> tuple:
+    """(last row with something in it, problem or ""). rows = the tab's B:F as shown.
+    The Indeed line is THIS week's charges so far (Carlos 12/25), so $0 is normal early in the week
+    (Sunday-Tuesday: nothing has posted yet). Later in the week $0 means the Ledger feed broke."""
     last = max((i for i, r in enumerate(rows) if any(str(c).strip() for c in r)), default=-1) + 1
     for i, r in enumerate(rows, 1):
         bad = [c for c in r if str(c).startswith("#")]
@@ -45,9 +48,10 @@ def check(rows: list) -> tuple:
             return last, "row %d shows %s" % (i, bad[0])
     indeed = next((r for r in rows if r and str(r[0]).strip() == "Indeed"), [])
     amount = str(indeed[1]).replace("$", "").replace(",", "") if len(indeed) > 1 else ""
+    today = today or dt.date.today()
     try:
-        if float(amount) <= 0:
-            return last, "Indeed for the last finished week is %s" % indeed[1]
+        if float(amount) < 0 or (float(amount) == 0 and today.weekday() not in (6, 0, 1)):
+            return last, "Indeed for this week is %s" % indeed[1]
     except ValueError:
         return last, "no Indeed amount on the tab"
     if not any(r and str(r[0]).strip() == LOG_HEADER for r in rows):

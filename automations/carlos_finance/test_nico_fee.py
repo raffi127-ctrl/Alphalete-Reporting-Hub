@@ -13,7 +13,10 @@ class NicoFeeTests(unittest.TestCase):
 
     def test_errors_block_the_send(self):
         self.assertTrue(check(GOOD + [["#REF!"]])[1])
-        self.assertTrue(check([["Indeed", "$0.00"], ["Week ending"]])[1])
+        thu, sun = dt.date(2026, 12, 24), dt.date(2026, 12, 27)
+        self.assertTrue(check([["Indeed", "$0.00"], ["Week ending"]], thu)[1])
+        self.assertEqual(check([["Indeed", "$0.00"], ["Week ending"]], sun)[1], "")
+        self.assertTrue(check([["Indeed", "-$5.00"], ["Week ending"]], sun)[1])
         self.assertTrue(check([["Week ending"]])[1])
         self.assertTrue(check([["Indeed", "$5.00"]])[1])
         self.assertTrue(check([])[1])
