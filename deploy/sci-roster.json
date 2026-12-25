@@ -81,11 +81,6 @@
    "Luke Baldwin"
   ],
   [
-   "Adrian Sarabia",
-   "22895",
-   "Adrian Sarabia"
-  ],
-  [
    "David Pisikian",
    "21658",
    "David Pisikian"
@@ -115,7 +110,6 @@
     "Nicolas Lujan",
     "Stefan Cameron",
     "Luke Baldwin",
-    "Adrian Sarabia",
     "David Pisikian"
    ]
   },
@@ -123,7 +117,6 @@
    "label": "Luke Baldwin",
    "members": [
     "Luke Baldwin",
-    "Adrian Sarabia",
     "David Pisikian"
    ]
   }
