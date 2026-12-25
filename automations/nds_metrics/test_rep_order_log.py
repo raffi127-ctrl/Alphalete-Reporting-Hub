@@ -705,6 +705,77 @@ class DailySend(unittest.TestCase):
         self.assertEqual(self.run_send(spec=self.SPEC + ",ana_ruiz=UBOSS0001", extra=("/tmp/grid.png", "g")), 0)
         self.assertEqual([u for u, f, _c in self.sent if f == "grid.png"].count("UBOSS0001"), 1)
 
+    # Carlos 2026-12-25: "this rep order you send me every morning, moving forward send it to me in one file"
+    def test_all_pdf_rows_are_their_own_list_not_rep_keys(self):
+        rows = [["Key", "Slack ID"], ["ALL", "UBOSS0001"], ["ALL PDF", "UBOSS0002"], ["all_pdf", "UBOSS0003"],
+                ["#ALL PDF", "UBOSS0004"], ["All-PDF", "UBOSS0002"], ["maria_lopez", "UREP00001"]]
+        self.assertEqual(ROL.slack_map_from_rows(rows), (["UBOSS0001"], "maria_lopez=UREP00001"))
+        self.assertEqual(ROL.slack_pdf_from_rows(rows), ["UBOSS0002", "UBOSS0003"])
+        self.assertEqual(ROL.slack_pdf_from_rows([]), [])
+
+    def _pdf_send(self, pdf_side_effect=None, **kw):
+        from pathlib import Path as _P
+        built = []
+
+        def fake_pdf(shots, today, notes=None, extra=None):
+            built.append((sorted(shots), dict(notes or {}), extra))
+            return [], _P(self.tmp.name) / "NDS Rep Order Logs.pdf"
+        with mock.patch.object(ROL, "_rep_pdf", side_effect=pdf_side_effect or fake_pdf):
+            rc = self.run_send(**kw)
+        return rc, built
+
+    def test_an_all_pdf_person_gets_one_file_and_nothing_else(self):
+        spec = self.SPEC + ",ana_ruiz=UBOSS0002"           # also a rep: their own page is in the file
+        rc, built = self._pdf_send(everyone=["UBOSS0001"], pdf_people=["UBOSS0002"], spec=spec,
+                                   extra=("/tmp/grid.png", "g"))
+        self.assertEqual(rc, 0)
+        self.assertEqual([f for u, f, _c in self.sent if u == "UBOSS0002"], ["NDS Rep Order Logs.pdf"])
+        self.assertEqual(len(built), 1)
+        self.assertEqual(built[0][0], sorted(self.SHOTS))
+        self.assertEqual(built[0][2], ("/tmp/grid.png", "g"))                     # Mon/Fri: the grid inside
+        self.assertEqual(sorted(f for u, f, _c in self.sent if u == "UBOSS0001"),  # the ALL copy is unchanged
+                         ["ana.png", "grid.png", "juan.png", "maria.png"])
+        self.assertTrue(ROL.daily_complete(TODAY, self.state))
+        n = len(self.sent)
+        rc, built = self._pdf_send(everyone=["UBOSS0001"], pdf_people=["UBOSS0002"], spec=spec)
+        self.assertEqual((rc, len(self.sent), built), (0, n, []))                 # 9:20 tick: not twice, not rebuilt
+
+    def test_the_pdf_names_the_reps_with_no_slack_id(self):
+        rc, built = self._pdf_send(everyone=[], pdf_people=["UBOSS0002"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(built[0][1], {"Ana Ruiz": ROL.NO_ID_NOTE})
+        comment = [c for u, _f, c in self.sent if u == "UBOSS0002"][0]
+        self.assertIn("all 3 reps", comment)
+        self.assertIn("no Slack id on file): Ana Ruiz", comment)
+
+    def test_someone_on_both_lists_gets_only_the_pdf(self):
+        rc, _b = self._pdf_send(everyone=["UBOSS0001"], pdf_people=["UBOSS0001"], spec=None)
+        self.assertEqual((rc, [f for _u, f, _c in self.sent]), (0, ["NDS Rep Order Logs.pdf"]))
+
+    def test_no_file_today_means_the_pictures_one_by_one(self):
+        rc, _b = self._pdf_send(pdf_side_effect=RuntimeError("PIL"), everyone=[], pdf_people=["UBOSS0002"],
+                                extra=("/tmp/grid.png", "g"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(sorted(f for u, f, _c in self.sent if u == "UBOSS0002"),
+                         ["ana.png", "grid.png", "juan.png", "maria.png"])
+        self.assertTrue(any("PDF NOT built" in m for m in self.logs), self.logs)
+
+    def test_a_failed_pdf_dm_is_retried(self):
+        def flaky(png, user, file_name, comment):
+            if file_name.endswith(".pdf"):
+                raise RuntimeError("slack 500")
+            self.dm(png, user, file_name, comment)
+        rc, _b = self._pdf_send(dm=flaky, everyone=[], pdf_people=["UBOSS0002"])
+        self.assertEqual(rc, 1)
+        self.assertFalse(ROL.daily_complete(TODAY, self.state))
+        rc, _b = self._pdf_send(everyone=[], pdf_people=["UBOSS0002"])
+        self.assertEqual((rc, [f for u, f, _c in self.sent if u == "UBOSS0002"]), (0, ["NDS Rep Order Logs.pdf"]))
+
+    def test_dry_builds_the_pdf_and_sends_nothing(self):
+        rc, built = self._pdf_send(dry=True, everyone=[], pdf_people=["UBOSS0002"])
+        self.assertEqual((rc, self.sent, len(built)), (0, [], 1))
+        self.assertTrue(any("order log PDF (dry): Rep Order Logs PDF -> UBOSS0002" in m for m in self.logs), self.logs)
+
 
 class WhoGetsWhat(unittest.TestCase):
     """2026-12-17: the shared control workbook took minutes to answer right
@@ -767,6 +838,13 @@ class WhoGetsWhat(unittest.TestCase):
             self.assertIn("didn't answer", self.logs[0])
             self.assertIn("Lucy 2's copy of the", self.logs[1])
 
+    def test_all_pdf_rows_come_back_on_request_and_ride_in_the_copy(self):
+        self.TAB = self.TAB + [["ALL PDF", "UBOSS0003", "Boss Three"]]
+        self.assertEqual(ROL.sheet_slack_map(log=self.logs.append), self.WANT)
+        self.assertEqual(ROL.sheet_slack_map(log=self.logs.append, with_pdf=True), self.WANT + (["UBOSS0003"],))
+        self.assertIn("1 get them as one PDF", self.logs[-1])
+        self.assertEqual(ROL.slack_pdf_from_rows(self.copy), ["UBOSS0003"])
+
     def test_no_copy_either_is_still_an_error(self):
         self.shared = RuntimeError("503")
         with self.assertRaises(Exception):
@@ -801,6 +879,20 @@ class DailySendCli(unittest.TestCase):
         self.assertTrue(send.call_args[1]["daily"])
         self.assertFalse(send.call_args[1]["dry"])
         self.assertTrue(send.call_args[1]["lenient"])
+
+    def test_all_pdf_rows_reach_the_send(self):
+        from automations.nds_metrics import run as R
+        with mock.patch.object(ROL, "daily_complete", return_value=False), \
+                mock.patch.object(R, "pull", return_value="x.csv"), \
+                mock.patch.object(R, "load_crew", return_value=(None, [])), \
+                mock.patch.object(ROL, "build", return_value={"Juan Perez": "/tmp/juan.png"}), \
+                mock.patch.object(ROL, "sheet_slack_map",
+                                  return_value=(["UBOSS0001"], "juan_perez=UREP00002", ["UBOSS0002"])), \
+                mock.patch.object(ROL, "send_shots", return_value=0) as send:
+            self.assertEqual(R.main(["--rep-shot", "active", "--dm", "sheet", "--dm-reps", "sheet", "--daily",
+                                     "--today", "2026-12-08"]), 0)
+        self.assertEqual(send.call_args[1]["everyone"], ["UBOSS0001"])
+        self.assertEqual(send.call_args[1]["pdf_people"], ["UBOSS0002"])
 
     def test_unreadable_tab_sends_nothing(self):
         from automations.nds_metrics import run as R

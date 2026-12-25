@@ -635,12 +635,18 @@ def sold_under_rules(log=print) -> List[dict]:
     return rules + stretches
 
 
-def _rep_pdf(shots: Dict[str, Path], today: dt.date):
+def _rep_pdf(shots: Dict[str, Path], today: dt.date, notes: Optional[Dict[str, str]] = None,
+             extra: Optional[Tuple[Path, str]] = None):
     """(pages, path): every rep's picture, one page each (by name), as ONE
-    PDF in OUT_DIR -- the file thread_pdf and dm_pdf both send."""
+    PDF in OUT_DIR -- the file thread_pdf, dm_pdf and the 9am 'ALL PDF'
+    copy send. `notes` = {rep: a line under that page's heading}; `extra` =
+    (png, caption), the AT&T comp grid, as the last page."""
     from automations.nds_metrics import run as R
     from automations.text_bundles import pdf as PDF
-    pages = [("Order Log — %s" % rep, "", [png]) for rep, png in sorted(shots.items())]
+    notes = notes or {}
+    pages = [("Order Log — %s" % rep, notes.get(rep, ""), [png]) for rep, png in sorted(shots.items())]
+    if extra:
+        pages.append((COMP_GRID_KEY, "", [extra[0]]))
     return pages, PDF.build(pages, R.OUT_DIR / ("NDS Rep Order Logs %s.pdf" % today.strftime("%m-%d-%Y")))
 
 
@@ -1399,6 +1405,14 @@ MAP_COPY_BOOK = "Lucy 2"               # whose own workbook keeps the copy (the 
 MAP_WAIT_S = 90
 DAILY_STATE_PATH = Path.home() / ".config" / "recruiting-report" / "nds_rep_dm_state.json"
 DAILY_KEEP_DAYS = 14
+PDF_ROW_KEY = "ALL PDF"                # a tab row keyed 'ALL PDF' = every picture as ONE PDF DM
+ORDER_LOG_PDF_KEY = "Rep Order Logs PDF"   # that file's name in the daily state ('user|Rep Order Logs PDF')
+NO_ID_NOTE = "not sent to the rep: no Slack id on file"
+
+
+def _is_pdf_key(key) -> bool:
+    """'ALL PDF', 'all_pdf', 'All-PDF' ... (spacing and case don't matter)."""
+    return " ".join(str(key or "").replace("_", " ").replace("-", " ").upper().split()) == PDF_ROW_KEY
 
 
 def slack_map_from_rows(rows) -> tuple:
@@ -1411,12 +1425,32 @@ def slack_map_from_rows(rows) -> tuple:
         uid = str(r[1] if len(r) > 1 else "").strip()
         if not key or not uid or key.startswith("#"):
             continue
+        if _is_pdf_key(key):
+            continue                        # slack_pdf_from_rows
         if key.upper() == "ALL":
             if uid not in everyone:
                 everyone.append(uid)
         else:
             parts.append(f"{key}={uid}")
     return everyone, ",".join(parts)
+
+
+def slack_pdf_from_rows(rows) -> list:
+    """Slack ids on 'ALL PDF' rows: they get every picture too, but as ONE
+    PDF DM instead of one DM per picture (Carlos 2026-12-25: "this rep order
+    you send me every morning, moving forward send it to me in one file").
+    '#' in front of the key pauses the row, as anywhere on the tab."""
+    out = []
+    for r in list(rows or [])[1:]:
+        key = str(r[0] if len(r) > 0 else "").strip()
+        uid = str(r[1] if len(r) > 1 else "").strip()
+        if key and uid and not key.startswith("#") and _is_pdf_key(key) and uid not in out:
+            out.append(uid)
+    return out
+
+
+def _map_view(rows) -> tuple:
+    return slack_map_from_rows(rows), slack_pdf_from_rows(rows)
 
 
 def _map_copy(rows=None) -> list:
@@ -1433,7 +1467,7 @@ def _map_copy(rows=None) -> list:
             raise
         ws = book.add_worksheet(title=SLACK_MAP_TAB, rows=200, cols=10)
     have = ws.get_all_values()
-    if rows is None or slack_map_from_rows(have) == slack_map_from_rows(rows):
+    if rows is None or _map_view(have) == _map_view(rows):
         return have
     stamp = dt.datetime.now().strftime("copied %Y-%m-%d %H:%M")
     wide = max(len(r) for r in rows)
@@ -1443,36 +1477,39 @@ def _map_copy(rows=None) -> list:
     return out
 
 
-def sheet_slack_map(log=print) -> tuple:
+def sheet_slack_map(log=print, with_pdf: bool = False) -> tuple:
     """(everyone, spec) read off the control sheet's 'NDS Rep Slack IDs' tab.
 
     Every report shares that workbook and some days it stops answering: 12/17
     this one small tab took over four minutes, twenty minutes before the 9:00
     send. So each good read is copied (_map_copy), and the copy is used when
     the tab has not answered in MAP_WAIT_S. A row added or paused while the
-    workbook is stuck counts from the next good read. Raises with neither."""
+    workbook is stuck counts from the next good read. Raises with neither.
+    `with_pdf` -> (everyone, spec, the 'ALL PDF' ids)."""
     from automations.recruiting_report import fill as _fill
     from automations.shared.cross_machine_lock import _bounded
     try:
         rows = _bounded(lambda: _fill.open_by_key(CONTROL_SHEET_ID).worksheet(SLACK_MAP_TAB).get_all_values(),
                         timeout=MAP_WAIT_S)
         where = f"'{SLACK_MAP_TAB}' tab"
-        if any(slack_map_from_rows(rows)):
+        if any(slack_map_from_rows(rows)) or slack_pdf_from_rows(rows):
             try:
                 _bounded(_map_copy, rows, timeout=MAP_WAIT_S)
             except Exception as e:  # noqa: BLE001 -- the copy never holds the send
                 log(f"[nds] who gets what: NOTE the copy was not refreshed ({type(e).__name__}: {str(e)[:80]})")
     except Exception as e:  # noqa: BLE001
         rows = _map_copy()
-        if not any(slack_map_from_rows(rows)):
+        if not (any(slack_map_from_rows(rows)) or slack_pdf_from_rows(rows)):
             raise
         stamp = next((c for c in rows[0] if str(c).startswith("copied ")), "copied, no date on it")
         where = f"Lucy 2's copy of the '{SLACK_MAP_TAB}' tab, {stamp}"
         log(f"[nds] who gets what: NOTE the control sheet didn't answer ({type(e).__name__}: {str(e)[:80]})")
     everyone, spec = slack_map_from_rows(rows)
+    pdf = slack_pdf_from_rows(rows)
     log(f"[nds] who gets what: {where} -> {len(everyone)} get every picture, "
-        f"{spec.count('=')} rep(s) get their own")
-    return everyone, spec
+        + (f"{len(pdf)} get them as one PDF, " if pdf else "")
+        + f"{spec.count('=')} rep(s) get their own")
+    return (everyone, spec, pdf) if with_pdf else (everyone, spec)
 
 
 def _daily_state(path=None) -> dict:
@@ -1537,7 +1574,7 @@ COMP_GRID_KEY = "AT&T Comp Grid"       # the extra picture's name in the daily s
 def send_shots(shots: Dict[str, Path], today: dt.date, everyone: Sequence[str] = (),
                spec: Optional[str] = None, daily: bool = False, dry: bool = False,
                log=print, dm=None, state_path=None, lenient: bool = False,
-               extra: Optional[Tuple[Path, str]] = None) -> int:
+               extra: Optional[Tuple[Path, str]] = None, pdf_people: Sequence[str] = ()) -> int:
     """DM the pictures: EVERY one to each Slack id in `everyone` (Carlos +
     Sebastian), and each rep only THEIR OWN off `spec` (rep_dm_plan).
     `daily` (the 9am launchd job): one person gets one picture at most once a
@@ -1550,6 +1587,11 @@ def send_shots(shots: Dict[str, Path], today: dt.date, everyone: Sequence[str] =
     run, right after their order log(s): the AT&T comp grid on Mondays and
     Fridays (Carlos 2026-12-06: "Every monday and friday include this comp grid
     with the rep order log to the rep"). Same once-a-day state and retry.
+    `pdf_people` ('ALL PDF' rows) get every picture, plus `extra` as the last
+    page, in ONE PDF DM, and no other picture, not even their own as a rep
+    (Carlos 2026-12-25: "this rep order you send me every morning, moving
+    forward send it to me in one file"). If the file can't be made they get
+    the pictures one by one, so nobody goes without. Same state and retry.
     -> 0, or 1 when a DM failed or the rep plan was refused."""
     if dm is None:
         from automations.shared import slack_metrics_post as smp
@@ -1560,6 +1602,8 @@ def send_shots(shots: Dict[str, Path], today: dt.date, everyone: Sequence[str] =
             log("[nds] order log DMs: another send is running -- this one stops, nothing sent")
             return 0
         prior = daily_sent(today, state_path) if daily else set()
+        pdf_people = [u for u in dict.fromkeys(str(x or "").strip() for x in (pdf_people or ())) if u]
+        everyone = [u for u in everyone if u not in pdf_people]
         sent_now = set()
         plan: Dict[str, str] = {}
         refused, problems = None, ([] if (daily or lenient) else None)
@@ -1607,15 +1651,43 @@ def send_shots(shots: Dict[str, Path], today: dt.date, everyone: Sequence[str] =
         if extra:
             for user in everyone:
                 one(extra[0], user, extra[1], COMP_GRID_KEY, "comp grid DM")
+        if pdf_people:
+            todo = [u for u in pdf_people if f"{u}|{ORDER_LOG_PDF_KEY}" not in prior]
+            pdf = None
+            if todo:
+                try:
+                    _pages, pdf = _rep_pdf(shots, today, notes={rep: NO_ID_NOTE for rep in no_id}, extra=extra)
+                except Exception as e:  # noqa: BLE001 -- no file today: the pictures one by one
+                    log(f"[nds] order log PDF NOT built ({type(e).__name__}: {e}) -- sending the pictures "
+                        f"one by one instead")
+            if pdf is not None or not todo:
+                comment = ("\U0001F4CB *Rep Order Logs* — all %d reps, %s" % (len(shots), today.strftime("%B %d"))
+                           + (" (AT&T Comp Grid on the last page)" if extra else "")
+                           + (f"\n_Not sent to the rep (no Slack id on file): {', '.join(sorted(no_id))}_"
+                              if no_id else ""))
+                for user in pdf_people:
+                    one(pdf, user, comment, ORDER_LOG_PDF_KEY, "order log PDF")
+            else:
+                for user in todo:
+                    for rep, png in shots.items():
+                        note = " _(not sent to the rep: no Slack id on file)_" if rep in no_id else ""
+                        one(png, user, f"\U0001F4CB *Order Log — {rep}*{note}", rep, "order log DM")
+                    if extra:
+                        one(extra[0], user, extra[1], COMP_GRID_KEY, "comp grid DM")
         if refused:
             log(f"[nds] rep DM REFUSED, nothing sent to the reps: {refused}")
         else:
             for rep, uid in plan.items():
+                if uid in pdf_people:
+                    continue                 # their own page is in their PDF
                 one(shots[rep], uid, f"\U0001F4CB *Order Log — {rep}*", rep, "rep DM")
                 if extra:
                     one(extra[0], uid, extra[1], COMP_GRID_KEY, "comp grid DM")
         if everyone:
             log(f"[nds] every picture to {len(everyone)} person(s): {len(shots)} picture(s) each")
+        if pdf_people:
+            log(f"[nds] one PDF to {len(pdf_people)} person(s): {len(shots)} page(s)"
+                + (" + the comp grid" if extra else ""))
         if spec and not refused:
             log(f"[nds] rep DMs: {len(plan)} rep(s) on the plan")
         log(f"[nds] order log DMs {'planned (dry)' if dry else 'sent'}: {counts['sent']}"

@@ -3199,7 +3199,7 @@ def main(argv=None) -> int:
                          "each picture to each person at most once a day (state file; a retry "
                          "sends only what failed), a bad map row is skipped, not fatal. "
                          "'--dm sheet' / '--dm-reps sheet' read who gets what off the control "
-                         "sheet's 'NDS Rep Slack IDs' tab")
+                         "sheet's 'NDS Rep Slack IDs' tab (an 'ALL PDF' row gets every picture as ONE PDF)")
     ap.add_argument("--comp-grid", action="store_true",
                     help="with --rep-shot: also send the AT&T comp grid picture (nds_churn.comp_grid) to "
                          "everyone who gets an order log, and with --thread-pdf post it in the thread too. "
@@ -3317,16 +3317,19 @@ def main(argv=None) -> int:
         # both lists off the control sheet (`sheet`) and sends with --daily.
         everyone = [u.strip() for u in (a.dm or "").split(",") if u.strip()]
         spec = a.dm_reps
+        pdf_people = []          # 'ALL PDF' rows: every picture as ONE PDF DM (Carlos 2026-12-25)
         from_sheet = [x for x in (a.dm, a.dm_reps) if str(x or "").strip().lower() == "sheet"]
         if from_sheet:
             try:
-                sheet_all, sheet_spec = ROL.sheet_slack_map()
+                got = ROL.sheet_slack_map(with_pdf=True)
             except Exception as e:  # noqa: BLE001
                 print(f"[nds] order log DMs: can't read the '{ROL.SLACK_MAP_TAB}' tab, NOTHING sent: "
                       f"{type(e).__name__}: {e}")
                 return 1
+            sheet_all, sheet_spec = got[0], got[1]
             if str(a.dm or "").strip().lower() == "sheet":
                 everyone = sheet_all
+                pdf_people = list(got[2]) if len(got) > 2 else []
             if str(a.dm_reps or "").strip().lower() == "sheet":
                 spec = sheet_spec
         rc = 0
@@ -3335,7 +3338,7 @@ def main(argv=None) -> int:
         # with the rep order log to the rep." Carlos 12/7: "send a picture of
         # the comp to alphaletegp" -- --thread-pdf --comp-grid also posts it in
         # the NDS Metrics thread (only when asked; Mon/Fri by itself = DMs only).
-        dm_grid = bool(everyone or spec) and (a.comp_grid or (a.daily and today.weekday() in COMP_GRID_DAYS))
+        dm_grid = bool(everyone or spec or pdf_people) and (a.comp_grid or (a.daily and today.weekday() in COMP_GRID_DAYS))
         thread_grid = bool(a.thread_pdf and a.comp_grid)
         if dm_grid or thread_grid:
             # Drawn fresh (today's office churn); a failed drawing never holds
@@ -3346,11 +3349,11 @@ def main(argv=None) -> int:
                          "\U0001F4B5 *AT&T Comp Grid*")
             except Exception as e:  # noqa: BLE001
                 print(f"[nds] comp grid NOT attached: {type(e).__name__}: {e}")
-        if everyone or spec or not (a.thread_pdf or a.pdf_to):
+        if everyone or spec or pdf_people or not (a.thread_pdf or a.pdf_to):
             rc = ROL.send_shots(shots, today, everyone=everyone, spec=spec,
                                 daily=a.daily, dry=a.dm_reps_dry,
                                 lenient=str(a.dm_reps or "").strip().lower() == "sheet",
-                                extra=extra if dm_grid else None)
+                                extra=extra if dm_grid else None, pdf_people=pdf_people)
         if a.thread_pdf:
             # Carlos 11/28: every picture as ONE PDF in today's NDS Metrics thread.
             try:
