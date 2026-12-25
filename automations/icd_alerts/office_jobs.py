@@ -718,7 +718,8 @@ def _save(s: Dict) -> None:
 def _has_work() -> bool:
     """A login saved on this computer that office jobs use."""
     return bool(C.sterling_creds() or (C.APP_DIR / "zoho-profile").exists()
-                or (C.APP_DIR / "google-reviews-token.json").exists())
+                or (C.APP_DIR / "google-reviews-token.json").exists()
+                or (pathlib.Path.home() / ".carlos-sterling" / "login.json").exists())
 
 
 def due(now: Optional[dt.datetime] = None, state: Optional[Dict] = None,
@@ -818,6 +819,11 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # office's Sterling login -- to open each pending order and say
             # which searches are flagged. Read-only: live and dry are the
             # same walk; the Hub decides what, if anything, gets written.
+            if office_key in ("carlos", "carlos-b2batt"):
+                # Carlos's Sterling is his own, apart from this package's
+                # (2026-12-25): his login, his folder. Looks only.
+                from carlos_sterling import status as CS
+                return _stamp(CS.run_job(job.get("payload") or {}, log=log), live)
             from automations.icd_alerts import sterling_status
             res = sterling_status.run(job.get("payload") or {},
                                       office_key=office_key, log=log)

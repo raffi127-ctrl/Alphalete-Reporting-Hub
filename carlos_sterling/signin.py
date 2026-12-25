@@ -1,8 +1,9 @@
 """Carlos's own Sterling sign-in, on his office computer (the relay machine).
 
 SEPARATE FROM automations/icd_alerts/sterling_* ON PURPOSE (Carlos 2026-12-25):
-its own folder on the Mac, its own saved login, its own browser profile, and it
-is NOT in agent_files.txt, so no other office ever receives it. The click path
+its own folder on the Mac, its own saved login, its own browser profile. This
+file and status.py ride along in agent_files.txt so they reach his Mac with
+nobody there; office_jobs only ever calls them for his office. The click path
 was learned from sterling_send.py and is copied here, not imported, so a change
 to one never changes the other.
 

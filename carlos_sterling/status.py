@@ -1,19 +1,25 @@
 """Who has a background check on Carlos's Sterling? LOOKS ONLY, SENDS NOTHING.
 
-    status.py "Doe, Jane" "Roe, Richard"      one "Last, First" per person
+TWO WAYS IN
+  run_job()  a `bg_services` office job for Carlos's office (office_jobs.work).
+             Nobody is at the Mac: hidden browser, and if somebody is already
+             signed in with his User ID it stops and leaves them alone.
+  by hand    status.py "Doe, Jane" "Roe, Richard"
 
-Names come from the pasted line, never from this file: this repo is public.
-The report that leaves this Mac has the person's NUMBER on that line, not their
-name. The only thing it types into Sterling is the search box, and the only
-thing it clicks is nothing at all. Page facts learned from
-automations/icd_alerts/sterling_status.py, copied and kept apart.
+Names come from the private job or the typed line, never from this file: this
+repo is public. After signing in it only types in the search box. Page facts
+learned from automations/icd_alerts/sterling_status.py, copied and kept apart.
 """
 import json
 import re
 import sys
+import time
 import unicodedata
 
-import signin as S
+try:
+    from carlos_sterling import signin as S
+except ImportError:            # run by hand from its own folder
+    import signin as S
 
 DASHBOARD = "https://sterlingcheck.app/dashboard/#/dashboard/"
 SEARCH = "input#quickSearchTextbox"
@@ -78,6 +84,52 @@ def line(found):
     return "; ".join("%s%s (%s%s)" % (f["status"] or "?", ", " + f["result"] if f["result"] else "",
                                       f["created"], "" if f["fit"] == "full" else ", name only partly matches")
                      for f in found)
+
+
+OFFICES = ("carlos", "carlos-b2batt")
+BUDGET_S = 11 * 60             # the agent ends a whole tick at 20 minutes
+
+
+def run_job(payload, log=print):
+    """-> {'status': 'done'|'error', 'people': {'First Last': [orders]}}.
+    An empty list = searched, not on this Sterling. Never raises."""
+    people = [(str(p.get("first") or "").strip(), str(p.get("last") or "").strip())
+              for p in payload.get("people") or []]
+    people = [p for p in people if all(p)]
+    creds = S.load_creds()
+    if not people or not creds:
+        return {"status": "error", "error": "nobody in the job" if creds
+                else "no Sterling login saved on this computer"}
+    out, end = {}, time.time() + BUDGET_S
+    try:
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            ctx = p.chromium.launch_persistent_context(
+                str(S.PROFILE), headless=True, args=["--disable-sync"])
+            try:
+                page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                try:
+                    S.sign_in(page, creds, attended=False)
+                except Exception:
+                    S.snap(page, "job-stopped")
+                    raise
+                page = ctx.pages[-1]
+                for first, last in people:
+                    name = "%s %s" % (first, last)
+                    if time.time() > end:
+                        out[name] = "not looked at: ran out of time"
+                        continue
+                    try:
+                        out[name] = look_up(page, "%s, %s" % (last, first))
+                    except Exception as e:  # noqa: BLE001 -- one never stops the rest
+                        out[name] = "could not look: %s" % type(e).__name__
+            finally:
+                ctx.close()
+    except Exception as e:  # noqa: BLE001 -- a browser error can quote what was typed
+        why = str(e) if isinstance(e, S.Stop) else "unexpected %s" % type(e).__name__
+        return {"status": "error", "error": "Sterling: %s" % why, "people": out}
+    log("carlos sterling: looked up %d" % len(out))
+    return {"status": "done", "people": out}
 
 
 def main(argv=None):

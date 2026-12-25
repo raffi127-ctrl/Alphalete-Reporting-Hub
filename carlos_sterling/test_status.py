@@ -35,6 +35,28 @@ class Page(unittest.TestCase):
         self.assertEqual([(g["fit"], g["status"]) for g in got], [("full", "Pending Invite")])
 
 
+class Job(unittest.TestCase):
+    def go(self, **kw):
+        with mock.patch.object(T.S, "load_creds", return_value={"username": "u", "password": "p"}), \
+                mock.patch.object(T.S, "sign_in", **kw) as si, mock.patch.object(T.S, "snap"), \
+                mock.patch.object(T, "look_up", side_effect=[[{"status": "Pending Invite"}], ValueError()]), \
+                mock.patch("patchright.sync_api.sync_playwright"):
+            return si, T.run_job({"people": [{"first": "Jane", "last": "Doe"},
+                                             {"first": "Al", "last": "Roe"}]}, log=lambda m: None)
+
+    def test_answers_and_one_failure_does_not_stop_it(self):
+        si, r = self.go()
+        self.assertEqual(si.call_args[1], {"attended": False})
+        self.assertEqual(r["status"], "done")
+        self.assertEqual(r["people"]["Jane Doe"][0]["status"], "Pending Invite")
+        self.assertIn("ValueError", r["people"]["Al Roe"])
+
+    def test_someone_else_signed_in_stops_it(self):
+        _, r = self.go(side_effect=T.S.Stop("someone else is signed in"))
+        self.assertEqual(r["status"], "error")
+        self.assertIn("someone else", r["error"])
+
+
 class Report(unittest.TestCase):
     def test_no_names_leave_the_mac(self):
         with mock.patch.object(T.S, "load_creds", return_value={"username": "u", "password": "p"}), \
