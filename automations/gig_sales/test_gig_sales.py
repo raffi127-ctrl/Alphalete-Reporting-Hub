@@ -53,14 +53,14 @@ class GigSales(unittest.TestCase):
         g = G.grid({"Low": {(0, 300): 1}, "Top": {(0, 1000): 1, (1, 500): 1}})
         self.assertEqual([r[0] for r in g], ["Rep Name", "", "Top", "Low", "TOTAL"])
         self.assertTrue(all(len(r) == G.NCOLS for r in g))
-        self.assertEqual(g[-1][:7], ["TOTAL", 3, 1, "", 1, "", 1])
+        self.assertEqual(g[-1][:10], ["TOTAL", 3, 1, 1, 1, 1, "", 1, "", 1])
 
     def test_week_total_by_speed_does_not_double_the_total(self):
         g = G.grid({"Ana": {(0, 300): 1, (2, 300): 2, (5, 1000): 1}})
-        self.assertEqual(g[0][-3:], ["WEEK TOTAL", "", ""])
+        self.assertEqual(g[0][:6], ["Rep Name", "Total", "WEEK TOTAL", "", "", "Monday"])
         self.assertEqual(g[2][1], 4)
-        self.assertEqual(g[2][-3:], [3, "", 1])
-        self.assertEqual(g[-1][-3:], [3, "", 1])
+        self.assertEqual(g[2][2:5], [3, "", 1])
+        self.assertEqual(g[-1][2:5], [3, "", 1])
 
     def test_live_run_does_nothing_until_switched_on(self):
         with mock.patch.object(G, "LIVE", False), \

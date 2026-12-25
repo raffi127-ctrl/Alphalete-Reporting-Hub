@@ -17,7 +17,7 @@ or not. 5 GIG goes in the 1000 column. Internet Air has no speed, so it is out.
 A sale moved 100% on the
 'ATT Sales Transfers' form goes to the rep who got it, like on the Sales Board.
 Carlos's reps under Raf's code are out, same rule as the Sales Board.
-After Saturday, WEEK TOTAL is each rep's week by speed (Raf 2026-12-24: "how
+Before Monday, WEEK TOTAL is each rep's week by speed (Raf 2026-12-24: "how
 much they've sold that week of each speed").
 
 The week is the one holding YESTERDAY, so Monday still shows the finished week
@@ -65,13 +65,13 @@ SLACK_CHANNEL = "C068PH3RFSM"          # #alphalete-sales
 OUT_DIR = Path(__file__).resolve().parents[2] / "output" / "gig_sales"
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
-WEEK = len(DAYS)                       # the WEEK TOTAL block, after Saturday
-BLOCKS = DAYS + ("WEEK TOTAL",)
+WEEK = len(DAYS)                       # key of the WEEK TOTAL block
+BLOCKS = ((WEEK, "WEEK TOTAL"),) + tuple(enumerate(DAYS))   # left to right (Eve)
 SPEEDS = (300, 500, 1000)
 HEADS = ("300 MBPS", "500 MBPS", "1000 MBPS")
 STATE_PATH = Path.home() / ".config" / "recruiting-report" / "gig_sales_posted.json"
-FIRST_DAY_COL = 2                      # 0-based: col C, where Raf put Monday
-NCOLS = FIRST_DAY_COL + len(BLOCKS) * len(SPEEDS)
+FIRST_BLOCK_COL = 2                    # 0-based: col C
+NCOLS = FIRST_BLOCK_COL + len(BLOCKS) * len(SPEEDS)
 
 Counts = Dict[Tuple[int, int], int]    # {(weekday, speed): sold}
 
@@ -188,10 +188,10 @@ def display_names(sara: List[str], board: List[str]) -> Dict[str, str]:
 def grid(counts: Dict[str, Counts]) -> List[List]:
     """Everything on the tab: 2 header rows, reps (most sold first), TOTAL."""
     top, sub = ["Rep Name", "Total"], ["", ""]
-    for b in BLOCKS:
-        top += [b, "", ""]
+    for _k, head in BLOCKS:
+        top += [head, "", ""]
         sub += list(HEADS)
-    cells = [(d, s) for d in range(len(BLOCKS)) for s in SPEEDS]
+    cells = [(k, s) for k, _head in BLOCKS for s in SPEEDS]
     sold = {name: sum(c.values()) for name, c in counts.items()}
     counts = {name: {**c, **{(WEEK, s): n for s in SPEEDS
                              for n in [sum(c.get((d, s), 0) for d in range(WEEK))]
@@ -257,7 +257,7 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
         reqs.append({"mergeCells": {"range": rng(0, 2, c, c + 1),
                                     "mergeType": "MERGE_ALL"}})
     for d in range(len(BLOCKS)):
-        c0 = FIRST_DAY_COL + d * 3
+        c0 = FIRST_BLOCK_COL + d * 3
         reqs.append({"mergeCells": {"range": rng(0, 1, c0, c0 + 3),
                                     "mergeType": "MERGE_ALL"}})
         for i, s in enumerate(SPEEDS):
@@ -272,7 +272,7 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
     thick = {"style": "SOLID_MEDIUM", "color": _rgb("000000")}
     reqs.append({"updateBorders": {"range": rng(0, last, 0, NCOLS),
                                    "innerHorizontal": thin, "innerVertical": thin}})
-    for c0, c1 in [(0, 2)] + [(FIRST_DAY_COL + d * 3, FIRST_DAY_COL + d * 3 + 3)
+    for c0, c1 in [(0, 2)] + [(FIRST_BLOCK_COL + d * 3, FIRST_BLOCK_COL + d * 3 + 3)
                               for d in range(len(BLOCKS))]:
         reqs.append({"updateBorders": {"range": rng(0, last, c0, c1), "top": thick,
                                        "bottom": thick, "left": thick,
