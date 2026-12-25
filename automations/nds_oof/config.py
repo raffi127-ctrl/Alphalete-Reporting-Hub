@@ -40,6 +40,10 @@ SATURDAY_START, SATURDAY_STOP = (11, 45), (18, 0)    # 11:45-6:00 since 2026-11-
 # stop and slots are unchanged. Safe to leave old dates here.
 START_OVERRIDES = {"2026-10-30": (13, 30),
                    "2026-12-24": (12, 0)}   # Carlos 12/24: "People started knocking early today ... Like now"
+# One-off DAYS OFF: no board, gaps, no-dispo, GPS or call-outs that date
+# (Carlos 2026-12-25: "today you don't need to send out the knocks board, whos
+# not dispositioning etc. no ones really working today"). Safe to leave old dates.
+OFF_DAYS = {"2026-12-25"}
 # One-off TEXT-ONLY days, by date -> (start, stop). Opens the window on a day
 # that is normally off (Sunday) and sends ONLY the two texts: the knocks board
 # (plain one to ATT B2B Leaders, the last-30 test board to NEW A Players) and

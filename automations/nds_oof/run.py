@@ -52,6 +52,8 @@ def text_only(day: dt.date) -> bool:
 
 
 def _window(now: dt.datetime):
+    if now.date().isoformat() in getattr(C, "OFF_DAYS", ()):
+        return None                  # config.OFF_DAYS: nothing goes out today
     extra = getattr(C, "TEXT_ONLY_DAYS", {}).get(now.date().isoformat())
     if extra:                        # its own hours, Sunday included
         return extra
