@@ -240,8 +240,8 @@ def read_data(tab=None):
         for i in range(cap_start, len(vals)):
             name = (vals[i][0] if vals[i] else "").strip()
             low = name.lower()
-            if not name:
-                break                            # blank row ends the section
+            if not name or low == "total":
+                break                            # blank / Total row ends the section
             if low == "captain override":
                 if cur:
                     cap_by[cur] = _mk_row(vals[i], week_cols, year_cols, led_for(cur))

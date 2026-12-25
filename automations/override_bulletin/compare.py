@@ -152,6 +152,8 @@ def read_tab(ws, aliases):
             continue
         if low.startswith("credico overrides only"):
             break       # its owners repeat names from above; only the bot has it
+        if section == "cap" and low == "total":
+            continue    # a check line for Eve; only the bot's tab has it
         if low in _SUB_LABELS:
             if leader is None:                # a sub-row with no leader above it
                 continue

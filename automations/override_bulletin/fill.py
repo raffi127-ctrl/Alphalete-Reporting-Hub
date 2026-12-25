@@ -105,7 +105,7 @@ def read_captains(ws, aliases=None):
     for r in range(start + 1, len(vals)):
         name = (vals[r][0] if vals[r] else "").strip()
         low = name.lower()
-        if not name:
+        if not name or low == "total":          # the Total row closes the table
             break
         if low in _SUB_LABELS:
             if cur is None:
