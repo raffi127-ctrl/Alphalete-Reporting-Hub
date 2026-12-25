@@ -217,6 +217,7 @@ def _rgb(h: str) -> Dict[str, float]:
 
 
 BLUE, GREY, WHITE = "2E5496", "D9D9D9", "FFFFFF"
+BAND = "F3F3F3"                        # every other rep row (Eve)
 SPEED_HEAD = {300: "F4B183", 500: "FFD966", 1000: "A9D18E"}
 SPEED_CELL = {300: "FBE5D6", 500: "FFF2CC", 1000: "C6E0B4"}
 
@@ -237,6 +238,13 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
             "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,"
                       "verticalAlignment,wrapStrategy,textFormat)"}}
 
+    def band(c0, c1):
+        return [{"repeatCell": {
+            "range": rng(r, r + 1, c0, c1),
+            "cell": {"userEnteredFormat": {"backgroundColor": _rgb(BAND)}},
+            "fields": "userEnteredFormat.backgroundColor"}}
+            for r in range(3, last - 1, 2)]
+
     def width(c0, c1, px):
         return {"updateDimensionProperties": {
             "range": {"sheetId": sheet_id, "dimension": "COLUMNS",
@@ -253,6 +261,7 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
             paint(rng(last - 1, last, 0, NCOLS), GREY, bold=True, size=12),
             paint(rng(0, 2, 0, 2), BLUE, WHITE, True, 13),
             width(0, 1, 190), width(1, 2, 60), width(2, NCOLS, 58)]
+    reqs += band(0, 2)
     for c in (0, 1):
         reqs.append({"mergeCells": {"range": rng(0, 2, c, c + 1),
                                     "mergeType": "MERGE_ALL"}})
@@ -264,6 +273,7 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
             c = c0 + i
             reqs.append(paint(rng(1, 2, c, c + 1), SPEED_HEAD[s], bold=True, size=9))
             reqs.append(paint(rng(2, last - 1, c, c + 1), WHITE, bold=True, size=12))
+            reqs += band(c, c + 1)
             for r in range(2, last - 1):
                 if g[r][c] != "":
                     reqs.append(paint(rng(r, r + 1, c, c + 1), SPEED_CELL[s],
