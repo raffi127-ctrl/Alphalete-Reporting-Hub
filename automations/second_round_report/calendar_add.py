@@ -440,6 +440,24 @@ def do_sched2(page, p: Dict, slot: str, token: Optional[str] = None, from_day: O
                   % (slot, len(offered), " || ".join(a[-300:] for a in after)[:600] or "none"))
 
 
+def picker_day(text: str) -> Optional[dt.date]:
+    """The day a time-slot box's date field reads ("12/18/2026" or "12-18-2026")."""
+    m = re.match(r"^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*$", text or "")
+    return dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2))) if m else None
+
+
+def bob_steps(start: dt.date, shown: Optional[dt.date], today: dt.date) -> int:
+    """Next-day clicks from the day the Bring on Board box opened on to the start
+    day. The box opens on the calendar day it was opened from: a second round
+    from an older day hired now (12/25: Friday 12/18, "Time: Not Allowed", no
+    start times) has to be stepped from THAT day, not from today."""
+    frm = shown or today
+    n = (start - frm).days
+    if start < today or n < 0 or n > 60:
+        raise AddStop("cannot step the start date from %s to %s (today %s)" % (frm, start, today))
+    return n
+
+
 def do_bob(page, p: Dict, today: dt.date) -> str:
     st = _stage(page, p)
     if st["second"].get("n") != 1:
@@ -469,17 +487,19 @@ def do_bob(page, p: Dict, today: dt.date) -> str:
         raise AddStop("the Bring on Board box offers an email to send: %s" % dlg[-260:])
     page.locator("#interview3rdCompleted").check()
     page.locator("#broughtOnBoard").check()
-    _wait(page, lambda: page.locator(".ui-dialog:visible #s4_timeslot .timeslot-button").count() > 5, "the start date and time picker")
+    pick = ".ui-dialog:visible #s4_timeslot input.timeslot-datepicker"
+    _wait(page, lambda: page.locator(pick).count() == 1, "the start date and time picker")
     # no campaign, ever: ticking one enrolls the person and "sends a welcome email"
     if page.evaluate(_CAMPAIGNS_JS):
         raise AddStop("a Road Map campaign is ticked in the Bring on Board box")
     start = dt.date.fromisoformat(p["start_date"])
-    for _ in range((start - today).days):
+    for _ in range(bob_steps(start, picker_day(page.locator(pick).input_value()), today)):
         _one_visible(page, ".ui-dialog:visible #s4_timeslot .nav-button[data-nav-id='1']", "next day arrow").click()
         page.wait_for_timeout(1300)
-    shown = page.locator(".ui-dialog:visible #s4_timeslot input.timeslot-datepicker").input_value()
-    m = re.match(r"^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*$", shown or "")
-    if not m or dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2))) != start:
+    _wait(page, lambda: page.locator(".ui-dialog:visible #s4_timeslot .timeslot-button").count() > 5,
+          "the start times on %s" % start)
+    shown = page.locator(pick).input_value()
+    if picker_day(shown) != start:
         raise AddStop("the start date in the box reads %r, wanted %s" % (shown, start))
     _one_visible(page, ".ui-dialog:visible #s4_timeslot .timeslot-button[data-ts='%s']" % p["start_time"], "start time").click()
     page.wait_for_timeout(600)

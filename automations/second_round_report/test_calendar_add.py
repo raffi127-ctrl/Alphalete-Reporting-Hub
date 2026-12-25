@@ -152,3 +152,18 @@ def test_the_day_a_schedule_2nd_books_is_read_off_the_save():
     assert A.sched2_day(post) == "12-14-2026"
     assert A.sched2_day(post.replace("12%2F14", "12%2F12")) == "12-12-2026"
     assert A.sched2_day("method=saveShowUpAJAX&value=1") is None
+
+
+def test_the_start_date_is_stepped_from_the_day_the_box_opened_on():
+    xmas, start = dt.date(2026, 12, 25), dt.date(2026, 12, 28)
+    assert A.picker_day("12/18/2026") == dt.date(2026, 12, 18) and A.picker_day("12-18-2026") == dt.date(2026, 12, 18)
+    assert A.picker_day("") is None and A.picker_day("Friday") is None
+    assert A.bob_steps(start, dt.date(2026, 12, 18), xmas) == 10     # opened off last Friday's calendar (12/25)
+    assert A.bob_steps(start, xmas, xmas) == 3                       # opened off today's
+    assert A.bob_steps(start, None, xmas) == 3                       # no date read: count from today, as before
+    for shown, s in ((dt.date(2026, 12, 29), start), (xmas, dt.date(2026, 12, 24))):
+        try:
+            A.bob_steps(s, shown, xmas)
+        except A.AddStop:
+            continue
+        raise AssertionError("stepped backwards or into the past")
