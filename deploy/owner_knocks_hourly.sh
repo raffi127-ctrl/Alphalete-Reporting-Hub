@@ -10,6 +10,7 @@
 #   bash deploy/owner_knocks_hourly.sh --force
 set -u
 cd "$(dirname "$0")/.." || exit 1
+bash deploy/knocks_day_off.sh && exit 0      # no knock reports today (knocks_days_off.txt)
 
 if pgrep -f "automations.owner_knocks_hourly.run" > /dev/null 2>&1; then
     echo "[$(date)] owner-knocks-hourly SKIPPED — previous pass still running"

@@ -11,6 +11,7 @@
 #   bash deploy/rep_knock_breakdown.sh --dry-run --force
 set -u
 cd "$(dirname "$0")/.." || exit 1
+bash deploy/knocks_day_off.sh && exit 0      # no knock reports today (knocks_days_off.txt)
 
 if pgrep -f "automations.rep_knock_breakdown.run" > /dev/null 2>&1; then
     echo "[$(date)] rep-knock-breakdown SKIPPED — previous pass still running"

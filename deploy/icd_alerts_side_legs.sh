@@ -19,6 +19,7 @@
 
 VENV_PY="$1"; LOG_FILE="$2"; LOCK="$3"; shift 3
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+bash deploy/knocks_day_off.sh && exit 0      # no knock reports today (knocks_days_off.txt)
 
 t0=$(date +%s)
 "$VENV_PY" -m automations.icd_alerts.knocks_post "$@" >> "$LOG_FILE" 2>&1

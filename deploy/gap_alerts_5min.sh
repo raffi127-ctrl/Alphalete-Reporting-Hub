@@ -27,6 +27,7 @@
 
 set -u
 cd "$(dirname "$0")/.." || exit 1
+bash deploy/knocks_day_off.sh && exit 0      # no knock reports today (knocks_days_off.txt)
 
 DOW=$(date +%u)     # 1=Mon .. 7=Sun
 # One-off (Carlos 2026-10-04): this Sunday runs on Saturday's envelope. Keep in

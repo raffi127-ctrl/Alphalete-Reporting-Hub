@@ -18,6 +18,7 @@
 #          bash deploy/night_knocks.sh --notice-test --send --sample
 set -u
 cd "$(dirname "$0")/.." || exit 1
+bash deploy/knocks_day_off.sh && exit 0      # no knock reports today (knocks_days_off.txt)
 
 # One pass at a time. A wave takes minutes (one ownerville impersonation per
 # ICD) and the tick is five, so overlap is normal without this guard — and two

@@ -8,6 +8,7 @@
 # Manual preview (draws the PNG, posts nothing): bash deploy/spectrum_knocks_board.sh --tick
 set -u
 cd "$(dirname "$0")/.." || exit 1
+bash deploy/knocks_day_off.sh && exit 0      # no knock reports today (knocks_days_off.txt)
 if pgrep -f "automations.spectrum_knocks.board" > /dev/null 2>&1; then
     exit 0
 fi

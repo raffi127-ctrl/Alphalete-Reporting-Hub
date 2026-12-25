@@ -1,0 +1,5 @@
+# Days with NO knock reports: boards, gap lists and call-outs, every office.
+# One date per line, YYYY-MM-DD. They come back on their own the next day.
+# Read by the launchd wrappers in deploy/ that send knocks. Credit-check and
+# sales alerts are not covered by this list.
+2026-12-25

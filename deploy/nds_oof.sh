@@ -11,6 +11,7 @@
 #   bash deploy/nds_oof.sh --force
 set -u
 cd "$(dirname "$0")/.." || exit 1
+bash deploy/knocks_day_off.sh && exit 0      # no knock reports today (knocks_days_off.txt)
 
 # Overlap guard: a slow OwnerVille pass shouldn't be fought by the next tick
 # (the hourly and final can land close together at 6:00 / 6:30).

@@ -5,6 +5,7 @@
 # Manual: bash deploy/rep_knock_threads.sh --send --force   (no --send = dry-run)
 set -u
 cd "$(dirname "$0")/.." || exit 1
+bash deploy/knocks_day_off.sh && exit 0      # no knock reports today (knocks_days_off.txt)
 if pgrep -f "automations.rep_knock_threads.run" > /dev/null 2>&1; then
     exit 0
 fi
