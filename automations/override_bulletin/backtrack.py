@@ -63,6 +63,7 @@ from pathlib import Path
 from automations.override_bulletin import fill as F
 from automations.override_bulletin import pulls as P
 from automations.override_bulletin import run as R
+from automations.override_bulletin.sums import Sum, cell, is_bot_sum
 
 # Weeks to re-check each run. Eve 2026-08-07 raised this from 4 to 5: on 8/07 the
 # copy tab sat $19,896.56 below her hand-kept tab across 2026, and every stale
@@ -200,7 +201,7 @@ def raf_fresh_for_week(week_mdy, *, period_num=None, page=None, verbose=True):
             from automations.override_bulletin import profit_share as PS
             ps = PS.amounts_by_week(verbose=verbose).get(week_mdy)
             if ps:
-                spec = round(spec + ps, 2)
+                spec = Sum([spec, ps])
                 if verbose:
                     print("  + profit share {:,.2f} in {} special".format(ps, week_mdy))
         except Exception as e:  # noqa: BLE001
@@ -324,6 +325,9 @@ def drop_formula_cells(ws, changes, *, verbose=True):
     every planned write is checked against a FORMULA render first, and a formula
     cell is reported instead of written — a drifted formula is a human's call.
 
+    The bot's OWN sums (sums.is_bot_sum) are writable: they are this report's
+    numbers, just shown split.
+
     `changes` are (col_idx0, row1, name, old, new)."""
     try:
         forms = ws.get_values(value_render_option="FORMULA")
@@ -335,7 +339,8 @@ def drop_formula_cells(ws, changes, *, verbose=True):
     for ch in changes:
         c, r = ch[0], ch[1]
         raw = forms[r - 1][c] if (r - 1 < len(forms) and c < len(forms[r - 1])) else ""
-        (skipped if str(raw).startswith("=") else writable).append(ch)
+        (skipped if str(raw).startswith("=") and not is_bot_sum(raw)
+         else writable).append(ch)
     if skipped and verbose:
         print("\n⚠ {} cell(s) hold a FORMULA — left alone:".format(len(skipped)))
         for c, r, name, old, new in skipped:
@@ -433,7 +438,7 @@ def placed_credico(ws, *, aliases, page=None, verbose=True):
 
 
 def plan_week(ws, vals, week_mdy, roster, captains, regular, *, fresh=None,
-              credico=None):
+              credico=None, forms=None):
     """[(row, name, old, new)] cells whose value has drifted, plus [names] we
     couldn't source for this week.
 
@@ -454,6 +459,13 @@ def plan_week(ws, vals, week_mdy, roster, captains, regular, *, fresh=None,
         return [], [], [], None
     fresh = fresh or {}
     credico = credico or {}
+
+    def _show_split(row, new):
+        """Same total, but the cell is still a flat number: rewrite it as a sum."""
+        raw = forms[row - 1][col] if forms and row - 1 < len(forms) \
+            and col < len(forms[row - 1]) else ""
+        return isinstance(raw, (int, float)) and isinstance(cell(new), str)
+
     changes, unmatched, suspicious = [], [], []
     for key, (row, active, disp) in roster.items():
         if not active:
@@ -470,7 +482,7 @@ def plan_week(ws, vals, week_mdy, roster, captains, regular, *, fresh=None,
             capspec = (cap or 0) + (spc or 0)
         else:
             capspec = cap_special_on_sheet(vals, captains, key, col)
-        new = round(reg + capspec + (credico.get(key) or 0.0), 2)
+        new = Sum([reg, float(capspec), credico.get(key)])
         old = P._num_locale(vals[row - 1][col]) if (
             row - 1 < len(vals) and col < len(vals[row - 1])) else None
         # SAFETY GUARD: never let a re-pull ZERO a cell that holds a real value.
@@ -482,7 +494,7 @@ def plan_week(ws, vals, week_mdy, roster, captains, regular, *, fresh=None,
         if abs(new) < 1.0 and old is not None and abs(old) > 1.0:
             suspicious.append((disp, old, new))
             continue
-        if old is None or abs(new - old) > TOLERANCE:
+        if old is None or abs(new - old) > TOLERANCE or _show_split(row, new):
             changes.append((row, disp, old, new))
     # Section-2 Captain / Special sub-rows for everyone re-sourced this run.
     for key, comps in fresh.items():
@@ -499,9 +511,41 @@ def plan_week(ws, vals, week_mdy, roster, captains, regular, *, fresh=None,
             if abs(round(val, 2)) < 1.0 and old is not None and abs(old) > 1.0:
                 suspicious.append((label, old, val))
                 continue
-            if old is None or abs(round(val, 2) - old) > TOLERANCE:
-                changes.append((r, label, old, round(val, 2)))
+            if not isinstance(val, Sum):
+                val = round(val, 2)
+            if old is None or abs(val - old) > TOLERANCE or _show_split(r, val):
+                changes.append((r, label, old, val))
     return changes, unmatched, suspicious, col
+
+
+def _apply_changes(ws, all_changes, *, write, verbose=True):
+    """Write the planned (col, row, name, old, new) cells; returns those written."""
+    if not all_changes:
+        print("\nnothing drifted — every checked week still matches its source.")
+        return []
+    # A formula cell is never overwritten — checked BEFORE the dry-run report too,
+    # so a dry run says what would really happen rather than promising writes that
+    # the real run would skip.
+    writable, skipped = drop_formula_cells(ws, all_changes, verbose=verbose)
+    if not write:
+        print("\n[dry-run] would correct {} cell(s){}. Re-run with --write "
+              "(sandbox only).".format(
+                  len(writable),
+                  " and skip {} formula cell(s)".format(len(skipped)) if skipped else ""))
+        return writable
+    if ws.title == F.LIVE_TAB:
+        raise RuntimeError("refusing to write the live tab {!r} — sandbox only".format(
+            F.LIVE_TAB))
+    if not writable:
+        print("\nnothing writable — every drifted cell holds a formula.")
+        return []
+    ws.batch_update([{"range": "{}{}".format(F._col_letter(c), r), "values": [[cell(v)]]}
+                     for c, r, _n, _o, v in writable],
+                    value_input_option="USER_ENTERED")
+    print("\ncorrected {} cell(s) on {!r}{}".format(
+        len(writable), ws.title,
+        " ({} formula cell(s) left alone)".format(len(skipped)) if skipped else ""))
+    return writable
 
 
 def backtrack(*, tab=F.SANDBOX_TAB, weeks=DEFAULT_WEEKS, write=False, verbose=True,
@@ -515,6 +559,7 @@ def backtrack(*, tab=F.SANDBOX_TAB, weeks=DEFAULT_WEEKS, write=False, verbose=Tr
     roster = F.read_roster(ws, aliases)
     captains = F.read_captains(ws, aliases)
     vals = ws.get_all_values()
+    forms = ws.get_values(value_render_option="FORMULA")
     targets = R.sheet_weeks(ws)[:weeks]
     print("backtrack {} week(s) on {!r}: {}".format(
         len(targets), tab, ", ".join(targets)))
@@ -594,11 +639,11 @@ def backtrack(*, tab=F.SANDBOX_TAB, weeks=DEFAULT_WEEKS, write=False, verbose=Tr
 
             changes, unmatched, suspicious, col = plan_week(
                 ws, vals, wk, roster, captains, regular, fresh=fresh,
-                credico=credico_by_week.get(wk))
-            print("\n{} (from {}): {} cell(s) drifted".format(
+                credico=credico_by_week.get(wk), forms=forms)
+            print("\n{} (from {}): {} cell(s) to correct or show as a sum".format(
                 wk, " + ".join(used) or "?", len(changes)))
             for _row, name, old, new in changes:
-                print("    {:<28} {} -> {}".format(name[:28], old, new))
+                print("    {:<28} {} -> {}".format(name[:28], old, cell(new)))
             if suspicious:
                 # A real value re-pulled as ~0 = partial/wrong-period pull. NOT
                 # written; surfaced so a human (or the next clean pass) handles it.
@@ -610,39 +655,18 @@ def backtrack(*, tab=F.SANDBOX_TAB, weeks=DEFAULT_WEEKS, write=False, verbose=Tr
                     len(unmatched), ", ".join(unmatched)))
             all_changes += [(col, r, n, o, v) for r, n, o, v in changes]
 
+        # Corrections FIRST, late money second: the ledger pass re-reads the tab
+        # and adds on top. The other way round, a correction planned before the
+        # late money landed would overwrite it with the old total.
+        written = _apply_changes(ws, all_changes, write=write, verbose=verbose)
+
         # Late Credico / Carlos-Colten special: retried on EVERY backtrack, which
         # is the only pass that reliably runs once a week is filled.
         if ledger:
             ledger_reconcile(ws, aliases=aliases, roster=roster, captains=captains,
                              page=page, verbose=verbose, write=write,
                              led_rows=led_rows)
-
-    if not all_changes:
-        print("\nnothing drifted — every checked week still matches its source.")
-        return []
-    # A formula cell is never overwritten — checked BEFORE the dry-run report too,
-    # so a dry run says what would really happen rather than promising writes that
-    # the real run would skip.
-    writable, skipped = drop_formula_cells(ws, all_changes, verbose=verbose)
-    if not write:
-        print("\n[dry-run] would correct {} cell(s){}. Re-run with --write "
-              "(sandbox only).".format(
-                  len(writable),
-                  " and skip {} formula cell(s)".format(len(skipped)) if skipped else ""))
-        return writable
-    if ws.title == F.LIVE_TAB:
-        raise RuntimeError("refusing to write the live tab {!r} — sandbox only".format(
-            F.LIVE_TAB))
-    if not writable:
-        print("\nnothing writable — every drifted cell holds a formula.")
-        return []
-    ws.batch_update([{"range": "{}{}".format(F._col_letter(c), r), "values": [[v]]}
-                     for c, r, _n, _o, v in writable],
-                    value_input_option="USER_ENTERED")
-    print("\ncorrected {} cell(s) on {!r}{}".format(
-        len(writable), ws.title,
-        " ({} formula cell(s) left alone)".format(len(skipped)) if skipped else ""))
-    return writable
+    return written
 
 
 def main(argv=None):

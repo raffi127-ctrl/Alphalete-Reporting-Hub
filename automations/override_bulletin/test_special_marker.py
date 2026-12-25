@@ -25,6 +25,9 @@ class _WS:
     def __init__(self, rows):
         self._rows = rows
 
+    def get_values(self, value_render_option=None):
+        return self.get_all_values()
+
     def get_all_values(self):
         return self._rows
 
@@ -141,7 +144,7 @@ class SpecialAlsoLandsInAllOrgTest(unittest.TestCase):
         updates, _ = M.apply_placements(
             ws, [mk], roster={"colten wright": (2, True, "Colten Wright")},
             captains={"colten wright": {"total": 3, "captain": 4, "special": 5}})
-        self.assertIn({"range": "B2", "values": [[64779.31]]}, updates)
+        self.assertIn({"range": "B2", "values": [["=15377.11 + 49402.2"]]}, updates)
         self.assertIn({"range": "B5", "values": [[39293.2]]}, updates)
 
 

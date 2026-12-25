@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 
 from automations.override_bulletin.pulls import _norm_name
+from automations.override_bulletin.sums import Sum, cell
 
 LIVE_TAB = "Org Overrides Ongoing Report"
 SANDBOX_TAB = "Copy of Org Overrides Ongoing Report"
@@ -57,7 +58,10 @@ def rekey(d, aliases):
     out = {}
     for k, v in (d or {}).items():
         ck = canon(k, aliases)
-        out[ck] = round(out.get(ck, 0) + v, 2) if isinstance(v, (int, float)) else v
+        if isinstance(v, (int, float)) and ck in out:
+            v = Sum([out[ck], v]) if isinstance(v, Sum) or isinstance(out[ck], Sum) \
+                else round((out[ck] or 0) + v, 2)
+        out[ck] = v if isinstance(v, Sum) or not isinstance(v, (int, float)) else round(v, 2)
     return out
 
 
@@ -158,10 +162,17 @@ def assemble(week_mdy, roster, captains, *, regular, captain, special, ws=None,
         cap = captain.get(key)
         spc = special.get(key)
         # A source that couldn't re-supply this past week keeps what's on the sheet.
+        # It counts in the totals but is NOT written back: that would flatten a
+        # sum already in the cell into a plain number.
+        kept = set()
         if cap is None and rows.get("captain"):
             cap = _on_sheet(rows["captain"])
+            if cap is not None:
+                kept.add("captain")
         if spc is None and rows.get("special"):
             spc = _on_sheet(rows["special"])
+            if spc is not None:
+                kept.add("special")
         # ZERO-FILL THE CAPTAIN SUB-ROW, exactly like section 1 does below.
         # The VA's hand-kept tab NEVER leaves a Captain Override cell blank — a
         # captain who earned no bonus that week gets $0.00 (verified across the
@@ -186,9 +197,9 @@ def assemble(week_mdy, roster, captains, *, regular, captain, special, ws=None,
                 and key != canon("Rafael Hidalgo", aliases)):
             cap = 0.0
             zero_filled.append(disp_of(key))
-        if rows.get("captain") and cap is not None:
+        if rows.get("captain") and cap is not None and "captain" not in kept:
             section2[rows["captain"]] = cap
-        if rows.get("special") and spc is not None:
+        if rows.get("special") and spc is not None and "special" not in kept:
             section2[rows["special"]] = spc
         cap_special_total[key] = (cap or 0) + (spc or 0)
 
@@ -207,8 +218,8 @@ def assemble(week_mdy, roster, captains, *, regular, captain, special, ws=None,
             # that is how Hammad was silently losing $1,532.25 a week before the
             # ICD-Aliases wiring. A $0 here is a prompt to check, not a fact.
             unmatched.append(disp)
-        total = (reg or 0) + cap_special_total.get(key, 0)
-        section1[row] = round(total, 2)
+        # The captain/special goes in as ONE amount: the section-2 leader total.
+        section1[row] = Sum([reg, float(cap_special_total.get(key, 0))])
     # Same contract as the $0.00 above: a zero is written so the column matches
     # the VA's, and the name is ALWAYS reported so a name mismatch can't hide in
     # it. Suffixed so it reads differently from a missing ORG row.
@@ -313,13 +324,13 @@ def write_week(ws, section1, section2, *, week_label=None, dry_run=True):
         print(f"[dry-run] would write {len(cells)} cell(s) to column {col} "
               f"({ws.title!r}):")
         for row in sorted(cells)[:8]:
-            print(f"    {col}{row} = {cells[row]}")
+            print(f"    {col}{row} = {cell(cells[row])}")
         if len(cells) > 8:
             print(f"    … +{len(cells) - 8} more")
         return col
     if ws.title == LIVE_TAB:
         raise RuntimeError(f"refusing to write the live tab {LIVE_TAB!r} — sandbox only")
-    ws.batch_update([{"range": f"{col}{row}", "values": [[val]]}
+    ws.batch_update([{"range": f"{col}{row}", "values": [[cell(val)]]}
                      for row, val in cells.items()],
                     value_input_option="USER_ENTERED")
     return col

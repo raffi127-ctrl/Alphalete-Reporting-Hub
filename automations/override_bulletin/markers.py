@@ -25,6 +25,8 @@ from __future__ import annotations
 import re
 
 from automations.override_bulletin import fill as F
+from automations.override_bulletin.sums import (
+    Sum, cell, is_bot_sum, parts_of, replace_part)
 from automations.override_bulletin.pulls import _norm_name, _num_locale
 
 CREDICO = "credico"
@@ -338,7 +340,30 @@ def apply_placements(ws, to_place, *, roster, captains, dry_run=True):
     if not dry_run and ws.title == F.LIVE_TAB:
         raise RuntimeError(f"refusing to write the live tab {F.LIVE_TAB!r} — sandbox only")
     vals = ws.get_all_values()
+    forms = ws.get_values(value_render_option="FORMULA")
     updates, fmts, log = [], [], []
+    amounts = {}        # (row, col) -> amounts now in the cell, kept across
+                        # markers so two landing on one cell both count
+
+    def _val(r, c):
+        return (_num_locale(vals[r - 1][c]) or 0.0) if (
+            r - 1 < len(vals) and c < len(vals[r - 1])) else 0.0
+
+    def _parts(r, c):
+        if (r, c) not in amounts:
+            raw = forms[r - 1][c] if (
+                r - 1 < len(forms) and c < len(forms[r - 1])) else ""
+            amounts[(r, c)] = parts_of(raw, _val(r, c))
+        return amounts[(r, c)]
+
+    def _out(r, c, v):
+        # A formula somebody typed stays in their style (no spaces), so the
+        # backtrack keeps treating the cell as theirs.
+        raw = forms[r - 1][c] if (
+            r - 1 < len(forms) and c < len(forms[r - 1])) else ""
+        t = cell(v)
+        hand = str(raw).startswith("=") and not is_bot_sum(raw)
+        return t.replace(" ", "") if hand and isinstance(t, str) else t
     for mk in to_place:
         col_letter = F._col_letter(mk["col"])
         for owner, amt in mk["amounts"].items():
@@ -348,10 +373,9 @@ def apply_placements(ws, to_place, *, roster, captains, dry_run=True):
                     log.append(f"  ! {mk['period']} credico: {owner} not on the roster")
                     continue
                 row = hit[0]
-                cur = 0.0
-                if row - 1 < len(vals) and mk["col"] < len(vals[row - 1]):
-                    cur = _num_locale(vals[row - 1][mk["col"]]) or 0.0
-                new = round(cur + amt, 2)
+                cur = float(Sum(_parts(row, mk["col"])))
+                amounts[(row, mk["col"])] = _parts(row, mk["col"]) + [amt]
+                new = Sum(amounts[(row, mk["col"])])
                 log.append(f"  {mk['period']} credico {owner}: {cur} + {amt} = {new}")
             else:
                 caps = captains.get(owner) or {}
@@ -368,17 +392,18 @@ def apply_placements(ws, to_place, *, roster, captains, dry_run=True):
                 # whatever special the sub-row already held, net of it.
                 hit = roster.get(owner)
                 if hit:
-                    prev = 0.0
-                    if row - 1 < len(vals) and mk["col"] < len(vals[row - 1]):
-                        prev = _num_locale(vals[row - 1][mk["col"]]) or 0.0
+                    c = mk["col"]
+                    prev = _val(row, c)
                     r1 = hit[0]
-                    cur = 0.0
-                    if r1 - 1 < len(vals) and mk["col"] < len(vals[r1 - 1]):
-                        cur = _num_locale(vals[r1 - 1][mk["col"]]) or 0.0
-                    s1 = round(cur - prev + new, 2)
+                    cur = float(Sum(_parts(r1, c)))
+                    # captain + special is ONE amount in the ALL ORG cell
+                    capt = _val(caps["captain"], c) if caps.get("captain") else 0.0
+                    amounts[(r1, c)] = replace_part(
+                        _parts(r1, c), capt + prev, capt + new)
+                    s1 = Sum(amounts[(r1, c)])
                     log.append(f"  {mk['period']} ALL ORG {owner}: {cur} -> {s1}")
-                    updates.append({"range": f"{col_letter}{r1}", "values": [[s1]]})
-            updates.append({"range": f"{col_letter}{row}", "values": [[new]]})
+                    updates.append({"range": f"{col_letter}{r1}", "values": [[_out(r1, c, s1)]]})
+            updates.append({"range": f"{col_letter}{row}", "values": [[_out(row, mk["col"], new)]]})
         # marker goes black once its money is placed
         fmts.append({"range": f"{col_letter}{mk['row']}",
                      "format": {"textFormat": {"foregroundColor":
