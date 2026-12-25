@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 from typing import Dict, List, Optional, Sequence
 
 from automations.rc_contact_sync import config as C
@@ -73,6 +74,23 @@ CLOSER_ANYWHERE = ("thank", "gracias", "don't worry", "dont worry", "no worries"
                    "never mind", "nevermind", "all set", "i'm all set", "im all set")
 
 
+# ... unless the short text asks for something (12/25: "I'm available right now.
+# Thank you" answered an offer to call, "Yeah I will need help activating" --
+# both were hidden as sign-offs for the "thank" / "yeah" in them).
+ASKING_RE = re.compile(
+    r"\bavailable\b|\bhelp\b|\bneed\b|\bcall me\b|\bstill (?:not|no|don'?t|waiting|have)\b"
+    r"|\bnot working\b|\bdisponible\b|\bayud\w*|\bnecesit\w*|\bll[aá]m[ae]\w*", re.I)
+NOT_ASKING_RE = re.compile(
+    r"\b(?:no|don'?t|do not|didn'?t|won'?t) (?:\w+ )?(?:need|help)\b"
+    r"|\b(?:thanks?|thank you|gracias) (?:so much |a lot )?(?:for|por)\b[^.,!?]{0,20}\b(?:help|ayud\w*)"
+    r"|\bno (?:\w+ )?(?:necesit|ayud)\w*", re.I)
+
+
+def is_asking(body: str) -> bool:
+    """The text wants something from us, whatever polite word it carries."""
+    return bool(ASKING_RE.search(NOT_ASKING_RE.sub(" ", str(body or "").replace("\u2019", "'"))))
+
+
 def is_closer(body: str) -> bool:
     """A text that needs no answer: blank / picture, a tapback, a bare ok,
     or a short sign-off with no question in it."""
@@ -81,6 +99,8 @@ def is_closer(body: str) -> bool:
     if not b.strip(" .!") or b.startswith(_TAPBACKS):
         return True
     if "?" in b:                  # "Ok but when does it ship?" is a question
+        return False
+    if is_asking(b):
         return False
     if needs_no_reply(body):
         return True

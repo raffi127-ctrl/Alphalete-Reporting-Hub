@@ -151,5 +151,23 @@ class MatchesTest(unittest.TestCase):
         self.assertEqual([m["subject"] for m in got],
                          ["Your card shows Pending Valid Payment", "first bill is prorated"])
 
+
+class AskingTest(unittest.TestCase):
+    """12/25: two customers were hidden as sign-offs while asking for something."""
+    def test_asks_with_polite_words_stay_open(self):
+        for t in ("Hey Taylor I'm available right now. Thank you",
+                  "Yeah I will need help activating the new phone",
+                  "Ok it's still not working", "Gracias, necesito ayuda",
+                  "Yes please call me", "Estoy disponible, gracias"):
+            self.assertFalse(W.is_closer(t), t)
+
+    def test_real_sign_offs_stay_closed(self):
+        for t in ("I got it figured out, thank you!", "Yes thanks", "Okay, I will do that",
+                  "Thanks for your help", "Thank you for all the help", "Gracias por su ayuda",
+                  "We don't need anything, thank you", "No need, thanks", "I don\u2019t need help thanks",
+                  "Ya no necesito nada, gracias"):
+            self.assertTrue(W.is_closer(t), t)
+
+
 if __name__ == "__main__":
     unittest.main()
