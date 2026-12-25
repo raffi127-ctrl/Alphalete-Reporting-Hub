@@ -20,6 +20,7 @@ import sys
 
 from automations.override_bulletin import fill as F
 from automations.override_bulletin import markers as M
+from automations.override_bulletin import new_owner_rows as NR
 from automations.override_bulletin import pulls as P
 from automations.override_bulletin.pulls import _norm_name
 from automations.override_bulletin.sums import Sum
@@ -44,7 +45,39 @@ LEDGER_SPECIAL = "Special Override"   # needle refined to period at call time
 LEDGER_CREDICO = "Credico"
 
 
-def _scan_summary(page, out_dir, *, verbose=True, year=None):
+def period_year(week_mdy, period_num):
+    """Year of the retail period a week sits in. The two disagree around New Year:
+    12.27.26 can be in 2027-1, and 1.3.27 in 2026-13."""
+    m, _d, y = (int(x) for x in week_mdy.split("."))
+    y = 2000 + y if y < 100 else y
+    if period_num >= 12 and m == 1:
+        return y - 1
+    if period_num == 1 and m == 12:
+        return y + 1
+    return y
+
+
+def org_week_amounts(tables, week_header):
+    """{owner: regular} for one week, SUMMED over every period that carries it.
+
+    When Tableau changes period, the boundary week is published SPLIT in both
+    (12.6.26: most of it in period 13, a few dollars in 12). Eve 2026-12-25:
+    "hay que sumar las dos"."""
+    out, found = {}, False
+    for rows in tables:
+        try:
+            amts = P.parse_override_summary(rows, week_header)
+        except ValueError:
+            continue                       # this period does not carry the week
+        found = True
+        for k, v in amts.items():
+            out[k] = round(out.get(k, 0) + v, 2)
+    if not found:
+        raise ValueError(f"no period carries the week {week_header}")
+    return out
+
+
+def _scan_summary(page, out_dir, *, verbose=True, today=None):
     """Download the ORG Override Summary across a WINDOW of retail periods and
     return (weeks_newest_first, week_to_period, rows_by_period).
 
@@ -58,15 +91,12 @@ def _scan_summary(page, out_dir, *, verbose=True, year=None):
     (the month-derived period number was wrong for any spilled-over week)."""
     import datetime as _dt
     from automations.shared.tableau_patchright import download_crosstab_patchright
-    year = year or _dt.date.today().year
-    base = _dt.date.today().month
-    cands = []
-    for off in (1, 0, 2, -1, 3):          # current period, the next, then around
-        p = base + off
-        if 1 <= p <= 13 and p not in cands:
-            cands.append(p)
+    from automations.carlos_security_ledger.run import periods_around
+    # current period, the next, then around — crossing the year, so the first
+    # Friday of January still reads last year's 12 and 13
+    cands = periods_around(today or _dt.date.today(), (1, 0, 2, -1, 3))
     week_period, rows_by = {}, {}
-    for cand in cands:
+    for year, cand in cands:
         try:
             url = P._with_filter(P.ORG_SUMMARY_VIEW, "Period", f"Period {year}-{cand}")
             download_crosstab_patchright(url, P.ORG_SUMMARY_SHEET,
@@ -140,7 +170,7 @@ def resolve_target_week(source_weeks, ws):
 
 
 def pull_all(week_mdy, week_header, period_num, period_year, *, page=None,
-             verbose=True, aliases=None, org_rows=None, strict=True, failures=None):
+             verbose=True, aliases=None, org_tables=None, strict=True, failures=None):
     """Run every Lucy-1 pull for the week; return the flat dicts assemble() wants.
     `page` is a live tableau_session page (shared holder). Returns
     (regular, captain, special).
@@ -167,13 +197,14 @@ def pull_all(week_mdy, week_header, period_num, period_year, *, page=None,
     d = Path("output/override_bulletin/run")
     d.mkdir(parents=True, exist_ok=True)
 
-    if org_rows is None:
+    if not org_tables:
         regular = _pull("ORG override summary", lambda: P.regular_overrides(
             week_header, d / "org.csv",
             period=f"Period {period_year}-{period_num}",
             page=page, verbose=verbose)) or {}
     else:
-        regular = P.parse_override_summary(org_rows, week_header)
+        regular = _pull("ORG override summary", lambda: org_week_amounts(
+            org_tables, week_header)) or {}
     # Credico of this exact week (part of the regular component). Often not
     # published yet on the first fill, and a failed read never blocks it: the
     # backtrack adds it to the week once it can be read.
@@ -279,8 +310,7 @@ def run(week_mdy=None, *, tab=F.SANDBOX_TAB, write=False, verbose=True,
         # Phase 1 — scan a window of retail periods; the newest week across them
         # decides which week can be filled, and week_period says which period it
         # lives in (retail periods != calendar months — see _scan_summary).
-        src_weeks, week_period, rows_by = _scan_summary(page, dd, verbose=verbose,
-                                                        year=year)
+        src_weeks, week_period, rows_by = _scan_summary(page, dd, verbose=verbose)
         if week_mdy is None:
             week_mdy, why = resolve_target_week(src_weeks, ws)
             if week_mdy is None and force and src_weeks:
@@ -303,17 +333,26 @@ def run(week_mdy=None, *, tab=F.SANDBOX_TAB, write=False, verbose=True,
             # period-scoped pull (regular / raf-special / ledger); fall back to
             # the month only if the scan didn't place it.
             period_num = week_period.get(week_mdy, int(m))
-            org_rows = rows_by.get(period_num)
+            year = period_year(week_mdy, period_num)
             regular, captain, special = pull_all(
                 week_mdy, week_header, period_num=period_num,
                 period_year=str(year), page=page, verbose=verbose,
-                aliases=aliases, org_rows=org_rows)
+                aliases=aliases, org_tables=list(rows_by.values()))
     if held:
         print("HOLDING — nothing written, nothing published.")
         # A hold is the quiet pass to spend fixing weeks that have drifted.
         _do_backtrack(tab, backtrack_weeks, write, verbose)
         return None, None, "HOLD"
     print(f"pulls: regular={len(regular)}  captain={len(captain)}  special={len(special)}")
+
+    # A new owner's first override gives them a row. Then the rows are read AGAIN:
+    # they moved if one was added, or if somebody sorted the tab during the pulls.
+    try:
+        NR.sync(ws, regular, aliases=aliases, write=write)
+    except Exception as e:  # noqa: BLE001 — never blocks the fill
+        print(f"⚠ new owners not checked: {type(e).__name__}: {e}")
+    roster = F.read_roster(ws, aliases)
+    captains = F.read_captains(ws, aliases)
 
     section1, section2, unmatched = F.assemble(
         week_mdy, roster, captains,
@@ -387,6 +426,7 @@ def run(week_mdy=None, *, tab=F.SANDBOX_TAB, write=False, verbose=True,
             expl_col=P.LEDGER_EXPL_COL, amt_col=P.LEDGER_AMT_COL)
         if to_place:
             print(f"\nlate overrides landed ({len(to_place)}):")
+            roster, captains = F.read_roster(ws, aliases), F.read_captains(ws, aliases)
             M.apply_placements(ws, to_place, roster=roster, captains=captains,
                                dry_run=not write)
         for mk in pending:

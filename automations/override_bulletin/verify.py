@@ -116,13 +116,13 @@ def verify(week_mdy=None, *, tab=F.LIVE_TAB, verbose=True):
         # not 7). Without this the regular pull came back EMPTY and every row
         # read as a false mismatch (2026-07-24).
         _weeks, week_period, rows_by = R._scan_summary(
-            page, out_dir, verbose=verbose, year=year)
+            page, out_dir, verbose=verbose)
         period_num = week_period.get(week_mdy, int(m))
-        org_rows = rows_by.get(period_num)
+        year = R.period_year(week_mdy, period_num)
         regular, captain, special = R.pull_all(
             week_mdy, week_header, period_num=period_num, period_year=str(year),
             page=page, verbose=verbose, aliases=aliases,
-            org_rows=org_rows, strict=False, failures=failures)
+            org_tables=list(rows_by.values()), strict=False, failures=failures)
     print("pulls: regular={} captain={} special={}".format(
         len(regular), len(captain), len(special)))
 

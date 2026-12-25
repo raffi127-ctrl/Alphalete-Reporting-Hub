@@ -121,7 +121,13 @@ def regular_for_week(week_mdy, *, period=None, page=None, verbose=True, cache=No
 
     # Retail period FIRST, then the month-derived neighbours — de-duped, order
     # kept. A boundary week is split across two of them and must be summed.
-    cands = ([period] if period else []) + periods_for(week_mdy)
+    cands = []
+    if period:
+        cands.append(period)
+        n = int(period.rsplit("-", 1)[1])      # the other half: the period before
+        year = int(period.split()[1].split("-")[0])
+        cands.append("Period {}-{}".format(*((year, n - 1) if n > 1 else (year - 1, 13))))
+    cands += periods_for(week_mdy)
     combined, used = {}, []
     for period in dict.fromkeys(cands):
         if period not in cache:
@@ -445,11 +451,41 @@ def plan_week(ws, vals, week_mdy, roster, captains, regular, *, fresh=None,
     return changes, unmatched, suspicious, col
 
 
-def _apply_changes(ws, all_changes, *, write, verbose=True):
-    """Write the planned (col, row, name, old, new) cells; returns those written."""
+def follow_rows(changes, before, now):
+    """`changes` with each row moved to where its person is NOW.
+
+    The Tableau reads take minutes, and people sort the tab by amount meanwhile.
+    Writing by the row number read at the start puts everybody's money on
+    somebody else (it happened on 2026-12-25). `before`/`now` are column A."""
+    if before == now:
+        return list(changes)
+    out = []
+    for ch in changes:
+        r = ch[1]
+        label = before[r - 1].strip() if r - 1 < len(before) else ""
+        if r - 1 < len(now) and now[r - 1].strip() == label:
+            out.append(ch)
+            continue
+        at = [i for i, n in enumerate(now, 1) if label and n.strip() == label]
+        # A leader is on several tables: theirs is the first, the ALL ORG one.
+        first_table = next((i for i, n in enumerate(before, 1)
+                            if n.strip().lower() == "total"), 0)
+        if not at or r >= first_table:
+            raise RuntimeError("the tab's rows moved while reading and {!r} (row {}) "
+                               "can't be placed — nothing written".format(label, r))
+        out.append((ch[0], at[0]) + tuple(ch[2:]))
+    return out
+
+
+def _apply_changes(ws, all_changes, *, write, verbose=True, before=None):
+    """Write the planned (col, row, name, old, new) cells; returns those written.
+    `before` = column A when the changes were planned (see follow_rows)."""
     if not all_changes:
         print("\nnothing drifted — every checked week still matches its source.")
         return []
+    if before is not None:
+        all_changes = follow_rows(all_changes, before,
+                                  [(r[0] if r else "") for r in ws.get_all_values()])
     # A formula cell is never overwritten — checked BEFORE the dry-run report too,
     # so a dry run says what would really happen rather than promising writes that
     # the real run would skip.
@@ -517,9 +553,8 @@ def backtrack(*, tab=F.SANDBOX_TAB, weeks=DEFAULT_WEEKS, write=False, verbose=Tr
                 print("\n{}: its credico could not be read from Tableau nor from "
                       "the table — left alone (rebuilding would erase it)".format(wk))
                 continue
-            m, _d, y = wk.split(".")
-            wk_year = 2000 + int(y) if int(y) < 100 else int(y)
             per_num = week_period.get(wk)
+            wk_year = R.period_year(wk, per_num) if per_num else None
             retail_period = "Period {}-{}".format(wk_year, per_num) if per_num else None
             regular, used = regular_for_week(wk, period=retail_period, page=page,
                                              verbose=verbose, cache=cache)
@@ -586,13 +621,16 @@ def backtrack(*, tab=F.SANDBOX_TAB, weeks=DEFAULT_WEEKS, write=False, verbose=Tr
         # Corrections FIRST, late money second: the ledger pass re-reads the tab
         # and adds on top. The other way round, a correction planned before the
         # late money landed would overwrite it with the old total.
-        written = _apply_changes(ws, all_changes, write=write, verbose=verbose)
+        written = _apply_changes(ws, all_changes, write=write, verbose=verbose,
+                                 before=[(r[0] if r else "") for r in vals])
         CW.write_table(ws, credico_by_week, aliases=aliases, write=write)
 
         # Late Credico / Carlos-Colten special: retried on EVERY backtrack, which
         # is the only pass that reliably runs once a week is filled.
         if ledger:
-            ledger_reconcile(ws, aliases=aliases, roster=roster, captains=captains,
+            # Read again: the rows may have moved since the start of this pass.
+            ledger_reconcile(ws, aliases=aliases, roster=F.read_roster(ws, aliases),
+                             captains=F.read_captains(ws, aliases),
                              page=page, verbose=verbose, write=write)
     return written
 

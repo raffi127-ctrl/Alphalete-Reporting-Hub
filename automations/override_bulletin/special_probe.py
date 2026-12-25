@@ -80,7 +80,7 @@ def probe(*, weeks=DEFAULT_WEEKS, tab=None, verbose=True):
         # The retail period that actually CARRIES each week — never the month
         # guess; 7.19 lives in period 8 (see run._scan_summary).
         _src_weeks, week_period, _rows_by = R._scan_summary(
-            page, OUT_DIR, verbose=verbose, year=year)
+            page, OUT_DIR, verbose=verbose)
 
         # ONE download per PERIOD, not per week. Raf-wow's crosstab carries every
         # week of the period as its own column, so `raf_special_override` per week
@@ -123,7 +123,7 @@ def probe(*, weeks=DEFAULT_WEEKS, tab=None, verbose=True):
         captains = list(R.DD_CAPTAINS)
         for pnum in sorted({week_period.get(w, int(w.split(".")[0]))
                             for w in tab_weeks}, reverse=True):
-            per = f"Period {year}-{pnum}"
+            per = f"Period {R.period_year(by_period[pnum][0], pnum)}-{pnum}"
             try:
                 got, used = P._download_first_nonempty(
                     P.DD_DETAIL_VIEW, P.DD_DETAIL_SHEET,

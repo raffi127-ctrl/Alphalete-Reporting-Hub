@@ -260,3 +260,16 @@ with `send.py`. PNL-for-the-office posts right after (separate —
   and an unfilled week is refused outright.
 * Sends are recorded per week (`~/.config/recruiting-report/override_bulletin_last_sent.txt`)
   so the 25-minute launchd retries can't double-post to the whole org.
+
+## New owners (Eve 2026-12-25)
+
+First override of someone on the `New Owners` tab -> they get a row on the ALL ORG
+chart in that same fill (`new_owner_rows.py`), and the backtrack completes their
+earlier weeks. Money for a name that is on neither tab is only reported.
+
+## A week split across two periods (Eve 2026-12-25)
+
+When Tableau changes period, the boundary week is published in BOTH (12.6.26 is in
+2026-12 and 2026-13). Its real figure is the two summed. Both the Friday fill
+(`run.org_week_amounts`) and the backtrack (`regular_for_week`) sum them, also
+across the year (2026-13 and 2027-1).
