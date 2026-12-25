@@ -152,6 +152,14 @@ def is_split(t: Dict) -> bool:
     Mohammad); moving them paged Eve for nothing (form rows 345-351)."""
     return "split" in _clean(t.get("kind", "")).lower()
 
+def is_self(t: Dict) -> bool:
+    """Same person in both name boxes: the sale is already under their own
+    name, so there is nothing to transfer, whatever the quantity says. The
+    rep filled in the wrong form (Brandon Childs, 12/24, form row 458). A
+    Spectrum one is still a sale nobody else told us about -- see
+    own_spectrum()."""
+    return bool(_norm(t["to"])) and _norm(t["to"]) == _norm(t["from"])
+
 # Product wording on the form -> board column. Checked in order, first hit wins.
 PRODUCTS = (
     ("upgrade", "Int Up"),
@@ -405,7 +413,7 @@ def select(responses: List[Dict], day: dt.date, done: Dict[str, str],
     monday = day - dt.timedelta(days=day.weekday())
     todo, notes, late, seen = [], [], [], set()
     for t in responses:
-        if is_bonus(t["to"]) or is_split(t):
+        if is_bonus(t["to"]) or is_split(t) or is_self(t):
             continue
         if t["date"] is None:
             notes.append("form row %d: Date of Sale %r unreadable -- skipped"
@@ -440,6 +448,36 @@ def select(responses: List[Dict], day: dt.date, done: Dict[str, str],
             continue
         todo.append(t)
     return todo, notes, late
+
+
+def own_spectrum(responses: List[Dict], day: dt.date,
+                 done: Dict[str, str]) -> List[Dict]:
+    """Spectrum rows a rep sent in for their OWN sale, sold earlier in `day`'s
+    week. `day` itself is left out: Raf types Spectrum by hand and may not have
+    got to it yet."""
+    monday = day - dt.timedelta(days=day.weekday())
+    return [t for t in responses
+            if t["date"] is not None and monday <= t["date"] < day
+            and is_self(t) and is_spectrum(t) and not is_bonus(t["to"])
+            and not is_split(t) and key(t) not in done]
+
+
+def own_missing(grid, day: dt.date, rows: List[Dict],
+                alias_map: Optional[Dict[str, str]] = None) -> List[str]:
+    """A note for each own_spectrum() row whose rep has nothing on the board
+    that day. Never typed in from here: Raf could type it as well."""
+    cols = B.day_blocks(grid).get(day.strftime("%A")) or {}
+    names = fill.board_names(grid)
+    notes = []
+    for t in rows:
+        r, _why = _row_for(grid, t["to"], names, alias_map)
+        if r is not None and any(_num(B.cell(grid, r, c)) for c in cols.values()):
+            continue
+        notes.append("form row %d: %s sent in their OWN Spectrum sale (%s, sold %s) "
+                     "on the transfers form, and it is not on the board -- nothing "
+                     "to transfer, but the sale has to be typed in"
+                     % (t["row"], t["to"], t["product"], day.strftime("%m/%d")))
+    return notes
 
 
 # --- planning the board -----------------------------------------------------
@@ -860,8 +898,9 @@ def _run(day: dt.date, a) -> int:
 
     catchup = [t for t in late if t.get("catchup")]
     late = [t for t in late if not t.get("catchup")]
+    own = own_spectrum(responses, day, done)
     alias_map: Dict[str, str] = {}
-    if todo or catchup:
+    if todo or catchup or own:
         try:
             from automations.alphalete_sales_board import aliases
             alias_map = aliases.load()
@@ -892,6 +931,14 @@ def _run(day: dt.date, a) -> int:
         # A look-back note keeps its first wording, so alert() knows it.
         notes += n if retry else ["[catch-up %s] %s" % (d.strftime("%m/%d"), x)
                                   for x in n]
+
+    for d in sorted({t["date"] for t in own}):
+        try:
+            grid = fill.open_tab(d, gc).get_all_values()
+        except RuntimeError as e:
+            notes.append("own Spectrum sales %s: %s" % (d.isoformat(), e))
+            continue
+        notes += own_missing(grid, d, [t for t in own if t["date"] == d], alias_map)
 
     for t in moved:
         if t.get("already"):

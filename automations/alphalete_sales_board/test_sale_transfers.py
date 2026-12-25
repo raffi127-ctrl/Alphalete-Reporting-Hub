@@ -75,6 +75,30 @@ def test_split_with_a_new_start_moves_nothing():
     assert [t["row"] for t in todo] == [3] and notes == [] and late == [], (todo, notes)
 
 
+def test_transfer_to_yourself_moves_nothing_and_pages_nobody():
+    # Form row 458, 12/24: Brandon Childs in both boxes, quantity '-3 -1'.
+    head, row = _form(("Brandon Childs", "Brandon childs ", "9/16/2026",
+                       "Spectrum - INT, Spectrum - TV", "a", "1", ""))
+    row[10] = "-3 -1"
+    assert _todo([head, row]) == ([], [], [])
+    # Nor the days after, when the look-back reads the week again.
+    assert _todo([head, row], day=WED + dt.timedelta(days=1)) == ([], [], [])
+
+
+def test_own_spectrum_sale_missing_from_the_board_is_reported():
+    def rows(prod, day):
+        return T.own_spectrum(T.read_form(_form(
+            ("Brandon Childs", "brandon childs", "9/16/2026", prod, "a", "1", ""))), day, {})
+    nxt = WED + dt.timedelta(days=1)
+    own = rows("Spectrum - INT", nxt)
+    assert len(own) == 1
+    # The day being closed waits for Raf; AT&T comes in through the sweep.
+    assert rows("Spectrum - INT", WED) == [] and rows("ATT - New Internet", nxt) == []
+    notes = T.own_missing(_grid([_row("Brandon Childs")]), WED, own)
+    assert len(notes) == 1 and T.needs_person(notes[0]), notes
+    assert T.own_missing(_grid([_row("Brandon Childs", intr="1")]), WED, own) == []
+
+
 def test_only_the_closed_day_late_rows_listed():
     form = _form(("Ana Griffin", "Pranish Shrestha", "9/15/2026", "New Internet", "a", "1", ""),
                  ("Ana Griffin", "Pranish Shrestha", "9/17/2026", "New Internet", "b", "2", ""))
