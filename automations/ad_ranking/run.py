@@ -127,7 +127,20 @@ def gather(today: dt.date, starts_done: bool = False):
     idx = B.call_list_index(read_call_list(first))
     people = B.people_counts(people_rows, idx, ads, today, log=_log)
     ads = B.metrics(ads, funnel, people)
+    mark_down(ads, today)
     return ads, warnings(ads, today), spend_line(ads)
+
+
+def mark_down(ads, today: dt.date) -> None:
+    """a["down"] = True for a live ad Indeed is not showing: Flagged / Paused
+    (usually a payment hold), or on an account quiet_accounts names (paused by
+    Indeed). The page tints its title box light red (Carlos 2026-12-25: "if the
+    ad is down on this ad rankings page (if there's a billing issue), let's
+    highlight the ad title box in some light red")."""
+    quiet = {acct for acct, _n, _last in quiet_accounts(ads, today)}
+    for a in ads:
+        a["down"] = bool(a["live"] and (a["status"].lower() in ("flagged", "paused")
+                                        or a["account"] in quiet))
 
 
 def quiet_accounts(ads, today: dt.date):

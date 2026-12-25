@@ -16,6 +16,8 @@ The layout and colors are the ones Carlos settled on 2026-12-17:
     ... all the way in the far right"; "I don't know if I need to see the
     applicants and the first rounds booked ... show the cost per second round
     the same way that the top chart shows it");
+  * an ad Indeed is not showing (Flagged / Paused, or its account paused) gets
+    its title box tinted light red (2026-12-25), with a legend line;
   * a "Total / average" row under each table (2026-12-19: "under the tables,
     include a totals section or an average section, depending on what the column
     is"): counts and budget added up, costs and percents over all its ads.
@@ -58,6 +60,7 @@ table{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeri
 th{font-size:8.8px;font-weight:600;color:#5a6673;text-align:right;padding:3px 5px;border-bottom:1.5px solid #16202b;vertical-align:bottom;white-space:normal}
 th.l{text-align:left}td{padding:3.1px 5px;border-bottom:1px solid #e6ebf0;text-align:right;white-space:nowrap}
 td.ad{text-align:left;overflow:hidden;text-overflow:ellipsis;font-size:9.6px}td.ad span{color:#5a6673;margin-left:5px;font-size:9.2px}
+td.ad.dn{background:#fbe1dc}td.ad.dn span{color:#7c2410}b.dn{display:inline-block;background:#fbe1dc;color:#16202b;border-radius:3px;padding:0 6px;font-size:10px}
 td.n,th.n{text-align:center;color:#5a6673}td.k{font-weight:700;font-size:11px}
 td.sh i{font-style:normal;color:#5a6673;font-size:9px;margin-right:5px}td.z{color:#a3adb8}
 b.g,b.y,b.r,b.x{display:inline-block;min-width:33px;text-align:center;border-radius:3px;padding:0 4px;font-size:10px}
@@ -91,7 +94,8 @@ def _city(a: Dict) -> str:
 
 
 def _ad(a: Dict) -> str:
-    return '<td class="ad"><b>%s</b><span>%s, %s</span></td>' % (
+    return '<td class="ad%s"><b>%s</b><span>%s, %s</span></td>' % (
+        " dn" if a.get("down") else "",
         e(SHORT_TITLES.get(a["title"], a["title"])), e(a["account"]), e(_city(a)))
 
 
@@ -184,7 +188,8 @@ def page_html(ads: Sequence[Dict], now: dt.datetime, warnings: Sequence[str] = (
 %s
 <div class=lgs><div class=lg><u>2nds showed</u><b class=g>60%%+</b><b class=y>50-59%%</b><b class=r>under 50%%</b> &nbsp;Out of 2nds scheduled through yesterday.</div>
 <div class=lg><u>Hires booked of offered</u><b class=g>70%%+</b><b class=y>60-69%%</b><b class=r>under 60%%</b> &nbsp;Yesterday's offers may still book. &nbsp;<b class=x>Gray</b> fewer than 3 people.</div>
-<div class=lg><u>Showed / scheduled</u><b class=g>70%%+</b><b class=y>60-69%%</b><b class=r>under 60%%</b> &nbsp;First days that already came. Raf's floor is 60%%.%s</div></div>
+<div class=lg><u>Showed / scheduled</u><b class=g>70%%+</b><b class=y>60-69%%</b><b class=r>under 60%%</b> &nbsp;First days that already came. Raf's floor is 60%%.%s</div>
+<div class=lg><u>Ad is down</u><b class=dn>Ad title</b> &nbsp;Light red = Indeed is not showing it right now (payment hold, or the account is paused).</div></div>
 <h2>Your ads <small>a week old or more%s</small></h2>%s
 <h2>Too new to rank <small>under %d days old%s</small></h2>%s
 <h2>Raf pays for these <small>%s</small></h2>%s

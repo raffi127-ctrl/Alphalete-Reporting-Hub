@@ -281,6 +281,22 @@ class Page(unittest.TestCase):
             self.assertIn(want, html)
 
 
+class Down(unittest.TestCase):
+    def test_a_down_ad_gets_a_light_red_title_box(self):
+        a = ads()
+        by(a, "Kinetic")["last"] = dt.date(2026, 12, 15)        # account quiet = paused
+        RUN.mark_down(a, TODAY)
+        self.assertTrue(by(a, "Hawk")["down"])                    # Flagged
+        self.assertTrue(by(a, "Kinetic")["down"])
+        self.assertFalse(by(a, "Peak")["down"])
+        self.assertFalse(by(a, "Revolt")["down"])                 # closed is gray, not red
+        m = B.metrics(a, {}, {})
+        html = RN.page_html(m, dt.datetime(2026, 12, 18, 5, 20))
+        self.assertEqual(html.count('<td class="ad dn">'), 2)
+        self.assertIn('<td colspan="2" class="ad dn">', RN.table([by(m, "Hawk")], ranks=False))
+        self.assertIn("Ad is down", html)
+
+
 class Drop(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
