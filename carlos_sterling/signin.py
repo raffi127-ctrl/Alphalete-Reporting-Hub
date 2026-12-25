@@ -78,36 +78,43 @@ def _dialog(body):
 
 
 def ask(prompt, hidden=False):
-    return _dialog('display dialog %s default answer "" with title "Carlos Sterling" '
+    return _dialog('display dialog %s default answer "" with title "Carlos Setup" '
                    'buttons {"Cancel", "OK"} default button "OK"%s\n'
                    "return text returned of result"
                    % (_quote(prompt), " with hidden answer" if hidden else ""))
 
 
 def yes_no(prompt, yes, no):
-    return _dialog('display dialog %s with title "Carlos Sterling" buttons {%s, %s} '
+    return _dialog('display dialog %s with title "Carlos Setup" buttons {%s, %s} '
                    "default button 1\nreturn button returned of result"
                    % (_quote(prompt), _quote(no), _quote(yes))) == yes
 
 
+def tell(msg):
+    """A box with only OK. Waits until it is pressed."""
+    _dialog('display dialog %s with title "Carlos Setup" buttons {"OK"} default button 1'
+            % _quote(msg))
+
+
 # --- the saved login ---------------------------------------------------------
-def load_creds():
+def load_creds(path=None):
     try:
-        d = json.loads(CREDS.read_text())
+        d = json.loads((path or CREDS).read_text())
     except (OSError, ValueError):
         return {}
     return d if d.get("username") and d.get("password") else {}
 
 
-def save_creds(d):
-    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = CREDS.with_suffix(".new")
+def save_creds(d, path=None):
+    path = path or CREDS
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_suffix(".new")
     tmp.unlink(missing_ok=True)
     # Private from the first byte: created 0600, never chmod'ed afterwards.
     fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(d, f)
-    os.replace(str(tmp), str(CREDS))
+    os.replace(str(tmp), str(path))
 
 
 def ask_creds():
@@ -294,14 +301,14 @@ def run(creds, attended):
 
 
 # --- telling Carlos's Claude how it went -------------------------------------
-def report(summary):
+def report(summary, stage=STAGE):
     """One line on the sheet this Mac already reports to. No login, no names."""
     try:
         sys.path.insert(0, str(LUCY_APP))
         from automations.icd_alerts import config, relay
         mine = [r["office_key"] for r in config.enrollments()
                 if str(r["office_key"]).lower() in ("carlos", "carlos-b2batt")]
-        return bool(mine) and relay.report_fault(STAGE, summary, office_key=mine[0])
+        return bool(mine) and relay.report_fault(stage, summary, office_key=mine[0])
     except Exception:  # noqa: BLE001 -- the sign-in result matters, not the note
         return False
 
