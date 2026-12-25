@@ -36,7 +36,7 @@ def main():
     for name, mod, bring in (
             ("Sterling", S, "your Sterling User ID and password, and the Gmail app password"),
             ("Blue Ink", blueink, "your own Blue Ink email and password"),
-            ("Apex", apex, "your Apex user name and password, and your phone")):
+            ("Apex", apex, "your Apex user name and password")):
         S.say("\n%s" % name.upper())
         results.append((name, step(name, mod, bring)))
         S.say("  %s" % results[-1][1])

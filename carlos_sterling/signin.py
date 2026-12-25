@@ -127,9 +127,35 @@ def ask_creds():
               "It needs a Gmail app password (16 letters, from "
               "myaccount.google.com/apppasswords). Choose Later to type the code "
               "yourself today.", "Yes, I have one", "Later"):
-        d["gmail"] = ask("The Gmail address Sterling sends codes to:").strip()
-        d["gmail_app_password"] = ask("The Gmail app password:", hidden=True).replace(" ", "")
+        d.update(ask_gmail())
     return d
+
+
+def ask_gmail():
+    """Checked with Gmail before Sterling opens. {} = type codes by hand."""
+    while True:
+        address = ask("The Gmail address Sterling sends codes to:").strip()
+        # Google shows it as 4 groups, and copies odd spaces along with them.
+        word = re.sub(r"\s", "", ask(
+            "The 16-letter Gmail app password.\n\nNot your normal Gmail password:",
+            hidden=True))
+        if not re.fullmatch(r"[A-Za-z]{16}", word):
+            why = "An app password is exactly 16 letters. That was something else."
+        else:
+            box = imaplib.IMAP4_SSL("imap.gmail.com", timeout=30)
+            try:
+                box.login(address, word)
+                return {"gmail": address, "gmail_app_password": word}
+            except imaplib.IMAP4.error:
+                why = ("Gmail did not accept that. The app password has to be made "
+                       "while signed in to that same Gmail address.")
+            finally:
+                try:
+                    box.logout()
+                except Exception:  # noqa: BLE001
+                    pass
+        if not yes_no(why, "Try again", "Type codes myself"):
+            return {}
 
 
 # --- the emailed code --------------------------------------------------------
@@ -269,7 +295,13 @@ def sign_in(page, creds, attended):
         if not on_portal(page.url):
             if creds.get("gmail_app_password"):
                 say("  Getting the code from Gmail...")
-                code = gmail_code(creds["gmail"], creds["gmail_app_password"], since)
+                try:
+                    code = gmail_code(creds["gmail"], creds["gmail_app_password"], since)
+                except Exception as e:  # noqa: BLE001
+                    if not attended:
+                        raise Stop("could not get the code from Gmail (%s)" % type(e).__name__)
+                    code = ask("Gmail didn't give up the code. Type the 6 digits "
+                               "Sterling emailed you:").strip()
             elif attended:
                 code = ask("Sterling just emailed you a 6-digit code. Type it here:").strip()
             else:
