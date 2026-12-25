@@ -217,6 +217,7 @@ def _rgb(h: str) -> Dict[str, float]:
 
 
 BLUE, GREY, WHITE = "2E5496", "D9D9D9", "FFFFFF"
+WEEK_HEAD = "000000"                   # WEEK TOTAL stands apart from the days (Eve)
 BAND = "F3F3F3"                        # every other rep row (Eve)
 SPEED_HEAD = {300: "F4B183", 500: "FFD966", 1000: "A9D18E"}
 SPEED_CELL = {300: "FBE5D6", 500: "FFF2CC", 1000: "C6E0B4"}
@@ -265,8 +266,11 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
     for c in (0, 1):
         reqs.append({"mergeCells": {"range": rng(0, 2, c, c + 1),
                                     "mergeType": "MERGE_ALL"}})
-    for d in range(len(BLOCKS)):
+    for d, (key, _head) in enumerate(BLOCKS):
         c0 = FIRST_BLOCK_COL + d * 3
+        fill = SPEED_HEAD if key == WEEK else SPEED_CELL
+        if key == WEEK:
+            reqs.append(paint(rng(0, 1, c0, c0 + 3), WEEK_HEAD, WHITE, True, 13))
         reqs.append({"mergeCells": {"range": rng(0, 1, c0, c0 + 3),
                                     "mergeType": "MERGE_ALL"}})
         for i, s in enumerate(SPEEDS):
@@ -276,7 +280,7 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
             reqs += band(c, c + 1)
             for r in range(2, last - 1):
                 if g[r][c] != "":
-                    reqs.append(paint(rng(r, r + 1, c, c + 1), SPEED_CELL[s],
+                    reqs.append(paint(rng(r, r + 1, c, c + 1), fill[s],
                                       bold=True, size=12))
     thin = {"style": "SOLID", "color": _rgb("BFBFBF")}
     thick = {"style": "SOLID_MEDIUM", "color": _rgb("000000")}
@@ -287,6 +291,10 @@ def format_requests(sheet_id: int, g: List[List], old_rows: int) -> List[dict]:
         reqs.append({"updateBorders": {"range": rng(0, last, c0, c1), "top": thick,
                                        "bottom": thick, "left": thick,
                                        "right": thick}})
+    w0 = FIRST_BLOCK_COL + 3 * [k for k, _head in BLOCKS].index(WEEK)
+    heavy = {"style": "SOLID_THICK", "color": _rgb("000000")}
+    reqs.append({"updateBorders": {"range": rng(0, last, w0, w0 + 3), "top": heavy,
+                                   "bottom": heavy, "left": heavy, "right": heavy}})
     return reqs
 
 
