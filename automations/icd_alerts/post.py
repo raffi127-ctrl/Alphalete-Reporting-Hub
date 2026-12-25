@@ -3471,6 +3471,18 @@ def what_to_do(label: str, summary: str) -> str:
             "No ✅ within an hour? Paste it to Claude.")
 
 
+# INDEED NEWS GOES TO THE OWNER ALONE, per office (Carlos 2026-12-25: "all
+# these indeed updates you send to me megan and eve, moving forward send it
+# to me only"). The Octo stages are his Indeed accounts' billing holds and
+# lookups; billing_holds' "back live" notes follow the same rule. Every other
+# fault for his office still goes to the group DM.
+OWNER_ONLY_STAGES = {"carlos": {"octo-billing", "octo-lookup"}}
+
+
+def owner_only_stage(office_key: str, stage: str) -> bool:
+    return str(stage or "") in OWNER_ONLY_STAGES.get(str(office_key or ""), ())
+
+
 def office_must_act(summary: str) -> bool:
     """True for the "send this to <office>" faults -- the ones only the
     office can fix, which go to their group DM instead of the channel."""
@@ -4309,7 +4321,7 @@ def notify_faults(day: Optional[dt.date] = None, *, send: bool = False,
             dm_office_people(f["office"], "\n".join(
                 [fault_headline(label, f["stage"]), "> %s" % f["summary"],
                  "Only the office can fix this, on their office computer."]),
-                log=log)
+                log=log, owner_only=owner_only_stage(f["office"], f["stage"]))
             try:
                 tab.update_cell(f["rownum"], F_POSTED + 1, stamp)
             except Exception as e:  # noqa: BLE001
@@ -5487,7 +5499,8 @@ def _group_dm(user_ids: List[str], text: str) -> None:
                             unfurl_links=False, unfurl_media=False)
 
 
-def dm_office_people(office_key: str, text: str, *, log=print) -> List[str]:
+def dm_office_people(office_key: str, text: str, *, log=print,
+                     owner_only: bool = False) -> List[str]:
     """One group DM: the office's owner, whoever walks to their machine, and
     Megan + Eve. Returns the Slack ids it was addressed to.
 
@@ -5502,9 +5515,19 @@ def dm_office_people(office_key: str, text: str, *, log=print) -> List[str]:
     will not open the group.
 
     Never raises: the DM is the telling, never the work.
+
+    owner_only: the owner alone, in their own DM (see OWNER_ONLY_STAGES).
+    With no Slack id on record for the owner it falls back to the group, so
+    the news still reaches someone.
     """
     office = O.get(office_key)
     owner = getattr(office, "slack_user_id", "") or ""
+    if owner_only and owner:
+        try:
+            _dm(owner, text)
+        except Exception as e:  # noqa: BLE001
+            log("could not DM the owner of %s: %s" % (office_key, type(e).__name__))
+        return [owner]
     people = []
     for uid in [owner] + list(O.helpers_for(office_key)) + list(O.APPROVERS):
         if uid and uid not in people:

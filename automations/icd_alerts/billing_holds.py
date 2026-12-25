@@ -396,8 +396,10 @@ def run(day: Optional[dt.date] = None, *, send: bool = False, book=None, dash=No
 
 
 def _dm_office(office_key: str, text: str) -> None:
+    """Indeed news: to the owner alone where post.OWNER_ONLY_STAGES says so."""
     from automations.icd_alerts import post as P
-    P.dm_office_people(office_key, text)
+    P.dm_office_people(office_key, text,
+                       owner_only=P.owner_only_stage(office_key, "octo-billing"))
 
 
 def main(argv=None) -> int:
