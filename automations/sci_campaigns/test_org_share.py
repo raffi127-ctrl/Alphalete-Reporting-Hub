@@ -72,12 +72,19 @@ class OrgShareTest(unittest.TestCase):
         ups, _, _ = o.plan(t, o.read_board(board(), TODAY))
         self.assertNotIn("B6", [u["range"] for u in ups])
 
-    def test_brackets_in_a_label(self):
+    def test_reworded_labels(self):
         t = tab()
         o.add_labels(t)
         want = o.find_rows(t)
-        t[10][0] = "SCI (AT&T Fiber + ATT NDS + ATT SElling Wireles)"
+        t[9][0] = "ATT"                       # a heading typed over the block
+        for label in ("SCI (AT&T Fiber + ATT NDS + ATT SElling Wireles)",
+                      "SCI (Fiber + NDS + ATT Selling Wireless)"):
+            t[10][0] = label
+            self.assertEqual(o.find_rows(t), want)
+        t[11][0] = "Alphalete org total units"
+        t[12][0] = "Alphalete org % of SCI"
         self.assertEqual(o.find_rows(t), want)
+        self.assertEqual(o.add_labels(t), [])
 
     def test_message(self):
         t = tab()

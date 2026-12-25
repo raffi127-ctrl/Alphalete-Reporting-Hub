@@ -49,9 +49,7 @@ PROGRAM_SECTIONS = ("att fiber team", "att nds team")
 SCI_SECTIONS = PROGRAM_SECTIONS + ("b2b", "verizon")   # have a row on the tab
 OTHER_LABEL = ("Alphalete org units not in SCI "
                "(Retail, Just Energy, BOX, Spectrum)")
-OTHER_START = "alphalete org units not in sci"
 ALL_LABEL = "Alphalete org ALL campaigns total units"
-ALL_START = "alphalete org all campaigns"
 SCI_PROGRAM_ROWS = ("at&t fiber", "at&t nds", "at&t selling wireless")
 
 DM_USERS = "U045Z8N0ZQC"                    # Raf only, like his other Lucy DMs
@@ -75,31 +73,38 @@ class OrgWeek(NamedTuple):
     other: int          # everything else on the board
 
 
-def find_rows(grid: List[List[str]]) -> Rows:
-    """The five label rows, below 'Total Units'. Matched loosely, so fixing a
-    typo in a label does not break the fill."""
+def _label_rows(grid: List[List[str]]) -> Dict[str, int]:
+    """{field: row} for the labels below 'Total Units'. The team rewords them
+    by hand, so only the key words count, and which block a row is in: above
+    the 'SCI ...' row = all campaigns, below it = those programs only."""
     start = scf.total_row(grid)
     if start is None:
         raise KeyError(f"no {scf.TOTAL_ROW_LABEL!r} row on the tab")
     got: Dict[str, int] = {}
     for r in range(start, len(grid)):
-        # Brackets come and go in the hand-typed labels.
-        a = scf.norm(re.sub(r"[()]", " ", grid[r][0] if grid[r] else ""))
-        if a.startswith("alphalete org total units"):
-            key = "org_programs" if "only" in a else "org_total"
-        elif a.startswith("alphalete org %"):
-            key = "org_pct"
-        elif a.startswith(OTHER_START):
-            key = "other"
-        elif a.startswith(ALL_START):
-            key = "org_all"
-        elif a.startswith("sci at&t fiber"):
+        a = scf.norm(grid[r][0] if grid[r] else "")
+        below = "sci_programs" in got
+        if re.match(r"sci\b", a) and "%" not in a:
             key = "sci_programs"
-        elif a.startswith("% of alphalete org"):
-            key = "programs_pct"
+        elif "alphalete" not in a:
+            continue
+        elif "%" in a:
+            key = "programs_pct" if below else "org_pct"
+        elif "not in sci" in a:
+            key = "other"
+        elif "all campaigns" in a:
+            key = "org_all"
+        elif "total" in a:
+            key = "org_programs" if below else "org_total"
         else:
             continue
         got.setdefault(key, r + 1)
+    return got
+
+
+def find_rows(grid: List[List[str]]) -> Rows:
+    """Every label row, or a KeyError naming the ones that are missing."""
+    got = _label_rows(grid)
     missing = [f for f in Rows._fields if f not in got]
     if missing:
         raise KeyError(f"label row(s) not found below 'Total Units': {missing}")
@@ -109,16 +114,14 @@ def find_rows(grid: List[List[str]]) -> Rows:
 def add_labels(grid: List[List[str]]) -> List[dict]:
     """Put our two labels in the empty rows under the org %, the first time
     only. Edits `grid`; returns the cells to write."""
-    names = [scf.norm(r[0] if r else "") for r in grid]
-    at = next((i for i, n in enumerate(names)
-               if n.startswith("alphalete org %")), None)
-    if at is None:
+    got = _label_rows(grid)
+    if "org_pct" not in got:
         raise KeyError("no 'Alphalete org % of sales' row on the tab")
+    at = got["org_pct"] - 1
     out = []
-    for label, start in ((OTHER_LABEL, OTHER_START), (ALL_LABEL, ALL_START)):
-        have = next((i for i, n in enumerate(names) if n.startswith(start)), None)
-        if have is not None:
-            at = have
+    for label, key in ((OTHER_LABEL, "other"), (ALL_LABEL, "org_all")):
+        if key in got:
+            at = got[key] - 1
             continue
         at += 1
         if at >= len(grid) or any((c or "").strip() for c in grid[at]):
