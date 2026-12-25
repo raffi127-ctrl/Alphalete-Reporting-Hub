@@ -71,5 +71,28 @@ class Report(unittest.TestCase):
         self.assertIn("Pending Invite", str(told.call_args_list))
 
 
+class UpdateNow(unittest.TestCase):
+    def ask(self, took):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from automations.icd_alerts import selfupdate
+        from carlos_sterling import status
+        with tempfile.TemporaryDirectory() as t:
+            stamp = Path(t) / "stamp"
+            stamp.write_text("today")
+            with mock.patch.object(selfupdate, "STAMP", stamp), \
+                    mock.patch.object(selfupdate, "run", return_value=took) as ran:
+                got = status.run_job({"what": "update"}, log=lambda m: None)
+            return got, stamp.exists(), ran.call_count
+
+    def test_clears_its_own_stamp_and_updates_once(self):
+        got, stamped, ran = self.ask(True)
+        self.assertEqual((got["status"], stamped, ran), ("done", False, 1))
+
+    def test_nothing_replaced_is_not_called_done(self):
+        self.assertEqual(self.ask(False)[0]["status"], "error")
+
+
 if __name__ == "__main__":
     unittest.main()

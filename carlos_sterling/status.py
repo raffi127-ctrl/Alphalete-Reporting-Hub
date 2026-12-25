@@ -90,11 +90,31 @@ OFFICES = ("carlos", "carlos-b2batt")
 BUDGET_S = 11 * 60             # the agent ends a whole tick at 20 minutes
 
 
+def update_now(log=print):
+    """{"what": "update"}: this Mac takes the current files now, not overnight.
+    The agent's own checked updater, with only this Mac's once-a-day stamp
+    cleared. The shared release number is not touched, so no other office's
+    computer does anything. The next tick runs the new files."""
+    try:
+        from automations.icd_alerts import selfupdate
+        selfupdate.STAMP.unlink(missing_ok=True)
+        said = []
+        took = selfupdate.run(log=lambda m: said.append(str(m)[:200]))
+        for m in said:
+            log(m)
+        return {"status": "done" if took else "error", "updated": bool(took), "says": said[-3:],
+                "error": "" if took else "nothing was replaced"}
+    except Exception as e:  # noqa: BLE001 -- the Mac keeps the files it has
+        return {"status": "error", "error": "update: %s" % type(e).__name__}
+
+
 def run_job(payload, log=print):
     """-> {'status': 'done'|'error', 'people': {'First Last': [orders]}}.
     An empty list = searched, not on this Sterling. Never raises.
     {"what": "roadmap"} asks OwnerVille instead (roadmap.py): the relay only
     takes job kinds it knows, so both looks travel as `bg_services`."""
+    if payload.get("what") == "update":
+        return update_now(log)
     if payload.get("what") == "roadmap":
         from carlos_sterling import roadmap
         return roadmap.run_job(payload, log=log)
