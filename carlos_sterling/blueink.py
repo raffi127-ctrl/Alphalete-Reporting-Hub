@@ -50,7 +50,8 @@ def type_login(page, d):
 def open_browser(p, hidden):
     PROFILE.mkdir(parents=True, exist_ok=True)
     ctx = p.chromium.launch_persistent_context(
-        str(PROFILE), headless=hidden, args=["--disable-sync"])
+        str(PROFILE), headless=hidden, viewport={"width": 1440, "height": 1000},
+        args=["--window-size=1440,1000", "--disable-sync"])
     return ctx, (ctx.pages[0] if ctx.pages else ctx.new_page())
 
 

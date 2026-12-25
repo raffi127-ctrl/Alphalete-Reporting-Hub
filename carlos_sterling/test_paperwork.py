@@ -26,6 +26,42 @@ class Names(unittest.TestCase):
         self.assertEqual(W.envelopes("Sent Sort:Sent No Envelopes"), [])
 
 
+class BlueInk(unittest.TestCase):
+    def open(self, html, creds=None):
+        """Blue Ink behind its real address. -> what somebody's look-up returns."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from patchright.sync_api import sync_playwright
+        real = W.blueink.open_browser
+
+        def fake(p, hidden):
+            ctx, page = real(p, hidden)
+            ctx.route("**/*", lambda r: r.fulfill(status=200, content_type="text/html", body=html))
+            return ctx, page
+        with tempfile.TemporaryDirectory() as t, \
+                mock.patch.object(W.blueink, "PROFILE", Path(t) / "p"), \
+                mock.patch.object(W.blueink, "open_browser", fake), \
+                mock.patch.object(W.S, "load_creds", return_value=creds or {}), \
+                sync_playwright() as p:
+            ctx, page = W.open_blueink(p)
+            try:
+                return W.look_blueink(page, {"first": "Ana", "last": "Diaz", "email": "ana@x.com"})
+            finally:
+                ctx.close()
+
+    def test_wide_window_and_search(self):
+        page = """<html><style>@media (max-width:1300px){input{display:none}}</style><body>
+          <input placeholder="Search..." onkeydown="if(event.key=='Enter')
+            o.innerText = this.value=='ana@x.com' ? 'Completed Sort:Sent Complete12/9/26 Docs AD' : 'No Envelopes'">
+          <div id=o>Sent1/1/26 Someone Else</div></body></html>"""
+        self.assertEqual(self.open(page), {"ana@x.com": [["Complete", "12/9/26", "Docs AD"]]})
+
+    def test_signed_out_with_nothing_saved_says_so(self):
+        with self.assertRaisesRegex(W.S.Stop, "signed out"):
+            self.open("<html><body><input id=loginForm-email></body></html>")
+
+
 class Roster(unittest.TestCase):
     def test_search(self):
         from patchright.sync_api import sync_playwright

@@ -23,6 +23,7 @@ except ImportError:            # run by hand from its own folder
     from roadmap import words
 
 BUDGET_S = 8 * 60              # the agent ends a whole tick at 20 minutes
+LOOK = 2                       # sent back with each answer: which version of this file ran
 KEEP = 6                       # rows sent back per search
 NOBODY = "zzz-nobody-has-this@example.invalid"
 
@@ -58,7 +59,8 @@ def terms(p):
 
 
 # --- Blue Ink ----------------------------------------------------------------
-SEARCH = "input[placeholder='Search...']"
+DASHBOARD = blueink.URL + "dashboard/"
+SEARCH = "input[placeholder*='search' i]:visible"
 STATES = ("Draft|Sent|Completed|Complete|Pending|Started|New|Ready|Signed|"
           "Cancelled|Canceled|Declined|Expired|Failed|Voided")
 ROW = re.compile(r"\b(%s)(\d{1,2}/\d{1,2}/\d{2,4})\s*(.*?)(?=(?:%s)\d{1,2}/|"
@@ -73,8 +75,9 @@ def envelopes(text):
 
 
 def search_blueink(page, term):
-    page.fill(SEARCH, "")
-    page.type(SEARCH, term, delay=25)
+    box = page.locator(SEARCH).first
+    box.fill("")
+    box.press_sequentially(term, delay=25)
     page.keyboard.press("Enter")
     page.wait_for_timeout(2500)
     for _ in range(15):
@@ -98,24 +101,49 @@ def look_blueink(page, p):
     return got
 
 
+SEEN_JS = """() => JSON.stringify({
+  boxes: [...document.querySelectorAll('input')].map(i => i.type + ':' + (i.placeholder || i.name || i.id)).slice(0, 8),
+  says: (document.body.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 300)})"""
+
+
+def seen(page):
+    """Where it is standing, for a stop nobody is there to see. No box's contents."""
+    try:
+        return "%s %s" % (urlsplit(page.url).path, page.evaluate(SEEN_JS))
+    except Exception as e:  # noqa: BLE001
+        return "(page unreadable: %s)" % type(e).__name__
+
+
 def open_blueink(p):
     ctx, page = blueink.open_browser(p, hidden=True)
+    step = "opening it"
     try:
-        page.goto(blueink.URL, wait_until="domcontentloaded", timeout=60000)
-        if not blueink.wait_signed_in(page, 20):
+        page.goto(DASHBOARD, wait_until="domcontentloaded", timeout=60000)
+        # The search box is the proof of being in: the address says /dashboard
+        # for a moment even when signed out.
+        page.wait_for_selector(SEARCH + ", " + blueink.EMAIL_BOX, timeout=45000)
+        if not page.locator(SEARCH).count():
+            step = "signing in"
             d = S.load_creds(blueink.CREDS)
             if not d:
                 raise S.Stop("signed out, and no Blue Ink password is saved here")
             blueink.type_login(page, d)
             if not blueink.wait_signed_in(page, 45):
                 raise S.Stop("Blue Ink did not accept the login (tried once)")
-        page.wait_for_selector(SEARCH, timeout=45000)
+            step = "finding the search box"
+            page.goto(DASHBOARD, wait_until="domcontentloaded", timeout=60000)
+            page.wait_for_selector(SEARCH, timeout=45000)
+        step = "testing the search"
         if search_blueink(page, NOBODY):
             raise S.Stop("Blue Ink's search is not filtering, so it can't be trusted")
         return ctx, page
-    except BaseException:
+    except S.Stop:
         ctx.close()
         raise
+    except Exception as e:  # noqa: BLE001 -- its own words can quote what was typed
+        why = "%s while %s, at %s" % (type(e).__name__, step, seen(page))
+        ctx.close()
+        raise S.Stop(why) from None
 
 
 # --- Apex --------------------------------------------------------------------
@@ -222,7 +250,7 @@ def run_job(payload, log=print):
     people = [p for p in people if words(p["first"]) and words(p["last"])]
     if not people:
         return {"status": "error", "error": "nobody in the job"}
-    out, extra, end = {}, {}, time.time() + BUDGET_S
+    out, extra, end = {}, {"look": LOOK}, time.time() + BUDGET_S
     try:
         from patchright.sync_api import sync_playwright
         with sync_playwright() as pw:
