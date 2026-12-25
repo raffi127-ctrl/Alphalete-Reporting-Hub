@@ -9,7 +9,10 @@ import re
 import time
 from urllib.parse import urlsplit
 
-import signin as S
+try:
+    from carlos_sterling import signin as S
+except ImportError:            # run by hand from its own folder
+    import signin as S
 
 URL = "https://apex.herbjoyent.com/"
 CREDS = S.HOME / "apex-login.json"

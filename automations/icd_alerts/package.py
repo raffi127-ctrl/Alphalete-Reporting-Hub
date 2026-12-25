@@ -211,6 +211,9 @@ AGENT_FILES = [
     "carlos_sterling/signin.py",
     "carlos_sterling/status.py",
     "carlos_sterling/roadmap.py",
+    "carlos_sterling/apex.py",
+    "carlos_sterling/blueink.py",
+    "carlos_sterling/paperwork.py",
     "automations/icd_alerts/blueink_setup.py",
     # finish_setup's Leader In Calendar step (cb6a46b put it in agent_files.txt only).
     "automations/icd_alerts/leader_in_calendar.py",

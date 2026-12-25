@@ -1,6 +1,6 @@
 # The files that make up the Lucy Reports agent, one per line.
 # Generated from package.AGENT_FILES -- see test_knocks.UpdateScriptTests.
-# release: 2026.12.25.2
+# release: 2026.12.25.3
 automations/icd_alerts/__init__.py
 automations/icd_alerts/config.py
 automations/icd_alerts/relay.py
@@ -98,6 +98,9 @@ automations/icd_alerts/sterling_status.py
 carlos_sterling/signin.py
 carlos_sterling/status.py
 carlos_sterling/roadmap.py
+carlos_sterling/apex.py
+carlos_sterling/blueink.py
+carlos_sterling/paperwork.py
 automations/icd_alerts/blueink_setup.py
 automations/icd_alerts/leader_in_calendar.py
 automations/icd_alerts/pnl.py

@@ -98,6 +98,9 @@ def run_job(payload, log=print):
     if payload.get("what") == "roadmap":
         from carlos_sterling import roadmap
         return roadmap.run_job(payload, log=log)
+    if payload.get("what") in ("blueink", "apex"):
+        from carlos_sterling import paperwork
+        return paperwork.run_job(payload, log=log)
     people = [(str(p.get("first") or "").strip(), str(p.get("last") or "").strip())
               for p in payload.get("people") or []]
     people = [p for p in people if all(p)]

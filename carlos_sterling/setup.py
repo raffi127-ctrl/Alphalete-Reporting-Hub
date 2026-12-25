@@ -5,9 +5,12 @@ skipped, and one failing does not stop the next. SENDS NOTHING.
 """
 import sys
 
-import apex
-import blueink
-import signin as S
+try:
+    from carlos_sterling import apex, blueink, signin as S
+except ImportError:            # run by hand from its own folder
+    import apex
+    import blueink
+    import signin as S
 
 
 def step(name, mod, bring):

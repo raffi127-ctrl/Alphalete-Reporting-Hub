@@ -1,16 +1,11 @@
 """Blue Ink + Apex against pretend pages. No real login, nothing leaves the Mac."""
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import apex  # noqa: E402
-import blueink  # noqa: E402
-import setup  # noqa: E402
-import signin as S  # noqa: E402
+from carlos_sterling import apex, blueink, setup, signin as S
 
 
 class Apex(unittest.TestCase):

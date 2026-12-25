@@ -3,7 +3,10 @@
 Learned from automations/blueink_docs/auto_login.py, copied and kept apart.
 One try per run: a wrong password typed again and again locks the account.
 """
-import signin as S
+try:
+    from carlos_sterling import signin as S
+except ImportError:            # run by hand from its own folder
+    import signin as S
 
 URL = "https://secure.blueink.com/"
 CREDS = S.HOME / "blueink-login.json"
