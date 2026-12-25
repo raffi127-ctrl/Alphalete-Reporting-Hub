@@ -3,14 +3,14 @@
 Eve 2026-12-25: she checks the bot's tab week by week and wants to click a cell
 and see each amount in it, the way she types it on her own tab:
 
-    Special Override (Raf)  = payout + profit share          =27865 + 24246.02
+    Special Override (Raf)  = payout + profit share          =100 + 40.02
     ALL ORG row             = regular + captain/special + credico
 
 `Sum` is a float (the total), so every comparison and print works unchanged; it
 only turns into a formula at the write, through `cell()`.
 
 THE SPACES AROUND THE SIGN ARE THE BOT'S SIGNATURE. The backtrack never
-overwrites a formula a person typed (`=7650.62+4.14`, no spaces), but it must
+overwrites a formula a person typed (`=100.5+4.14`, no spaces), but it must
 still be able to correct its OWN sums, or every week would freeze at its first
 fill. `is_bot_sum` tells the two apart. Editing a bot sum by hand (`...+4.14`)
 breaks the pattern, so the edited cell is protected from then on.

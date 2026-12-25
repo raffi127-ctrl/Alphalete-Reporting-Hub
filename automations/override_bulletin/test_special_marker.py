@@ -148,18 +148,5 @@ class SpecialAlsoLandsInAllOrgTest(unittest.TestCase):
         self.assertIn({"range": "B5", "values": [[39293.2]]}, updates)
 
 
-class NextCredicoMarkerTest(unittest.TestCase):
-    WEEKS = ["11.22.26", "11.15.26", "11.8.26", "11.1.26", "10.25.26", "10.18.26"]
-
-    def test_five_weeks_after_the_last(self):
-        mks = [{"kind": M.CREDICO, "period": "P9-2026", "week": "10.18.26"}]
-        self.assertEqual(M.next_credico_marker(mks, self.WEEKS, "11.22.26"), "P10-2026")
-        self.assertIsNone(M.next_credico_marker(mks, self.WEEKS, "11.15.26"))
-
-    def test_december_rolls_to_january(self):
-        mks = [{"kind": M.CREDICO, "period": "P12-2026", "week": "10.18.26"}]
-        self.assertEqual(M.next_credico_marker(mks, self.WEEKS, "11.22.26"), "P1-2027")
-
-
 if __name__ == "__main__":
     unittest.main()

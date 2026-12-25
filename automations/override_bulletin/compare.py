@@ -150,6 +150,8 @@ def read_tab(ws, aliases):
         if "captain/special" in low:          # section-2 header
             section, leader = "cap", None
             continue
+        if low.startswith("credico overrides only"):
+            break       # its owners repeat names from above; only the bot has it
         if low in _SUB_LABELS:
             if leader is None:                # a sub-row with no leader above it
                 continue

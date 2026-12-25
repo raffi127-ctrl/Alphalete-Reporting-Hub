@@ -35,27 +35,27 @@ class FakeWs:
 
 
 HDR = ["ALL ORG OVERRIDES", "Active ICD", "12.6.26"]
-ROSTER = {"raf": (2, True, "Raf")}
-CAPS = {"raf": {"total": 4, "captain": 5, "special": 6}}
+ROSTER = {"ana": (2, True, "Ana")}
+CAPS = {"ana": {"total": 4, "captain": 5, "special": 6}}
 
 
-def sheet(top, special=63343.19):
-    return FakeWs([HDR, ["Raf", "YES", top], ["CAPTAIN/SPECIAL", "", ""],
-                   ["Raf", "", 86731.69], ["Captain Override", "", 23388.5],
+def sheet(top, special=350.25):
+    return FakeWs([HDR, ["Ana", "YES", top], ["CAPTAIN/SPECIAL", "", ""],
+                   ["Ana", "", 430.75], ["Captain Override", "", 80.5],
                    ["Special Override", "", special]])
 
 
 class Sums(unittest.TestCase):
     def test_cell(self):
-        self.assertEqual(cell(Sum([27865, 24246.02])), "=27865 + 24246.02")
+        self.assertEqual(cell(Sum([100, 40.02])), "=100 + 40.02")
         self.assertEqual(cell(Sum([10, 0, -2.5])), "=10 - 2.5")
         self.assertEqual(cell(Sum([5, None])), 5.0)
         self.assertEqual(cell(7), 7)
-        self.assertEqual(Sum([27865, 24246.02]), 52111.02)
+        self.assertEqual(Sum([100, 40.02]), 140.02)
 
     def test_only_the_bots_own_sums_are_rewritable(self):
-        self.assertTrue(is_bot_sum("=27865 + 24246.02"))
-        for hand in ("=27865+24246.02", "=27865 + 24246.02+4.14", "=8485.6",
+        self.assertTrue(is_bot_sum("=100 + 40.02"))
+        for hand in ("=100+40.02", "=100 + 40.02+4.14", "=85.6",
                      "=SUM(F2:F9)", "=F2 + F3", 5, ""):
             self.assertFalse(is_bot_sum(hand), hand)
         w, s = BT.drop_formula_cells(
@@ -69,47 +69,45 @@ class Sums(unittest.TestCase):
         self.assertEqual(replace_part([100], 0, 60), [100, 60])
 
     def test_rekey_keeps_the_split(self):
-        self.assertEqual(cell(F.rekey({"raf": Sum([1, 2])}, None)["raf"]), "=1 + 2")
+        self.assertEqual(cell(F.rekey({"ana": Sum([1, 2])}, None)["ana"]), "=1 + 2")
 
     def test_assemble(self):
         ws = sheet("", "")
         s1, s2, _ = F.assemble(
-            "12.6.26", ROSTER, CAPS, regular={"raf": 14308.22},
-            captain={"raf": 23388.5}, special={"raf": Sum([38040, 25303.19])}, ws=ws)
-        self.assertEqual(cell(s1[2]), "=14308.22 + 86731.69")
-        self.assertEqual(cell(s2[6]), "=38040 + 25303.19")
+            "12.6.26", ROSTER, CAPS, regular={"ana": 600.22},
+            captain={"ana": 80.5}, special={"ana": Sum([300, 50.25])}, ws=ws)
+        self.assertEqual(cell(s1[2]), "=600.22 + 430.75")
+        self.assertEqual(cell(s2[6]), "=300 + 50.25")
 
     def _plan(self, ws):
         return BT.plan_week(
-            ws, ws.vals, "12.6.26", ROSTER, CAPS, {"raf": 14308.22},
-            fresh={"raf": {"captain": None, "special": Sum([38040, 25303.19])}},
-            credico={"raf": 820.71}, forms=ws.forms)[0]
+            ws, ws.vals, "12.6.26", ROSTER, CAPS, {"ana": 600.22},
+            fresh={"ana": {"captain": None, "special": Sum([300, 50.25])}},
+            credico={"ana": 20.71}, forms=ws.forms)[0]
 
     def test_backtrack_turns_a_flat_total_into_its_sum(self):
-        self.assertEqual({r: cell(n) for r, _d, _o, n in self._plan(sheet(101860.62))},
-                         {2: "=14308.22 + 86731.69 + 820.71", 6: "=38040 + 25303.19"})
+        self.assertEqual({r: cell(n) for r, _d, _o, n in self._plan(sheet(1051.68))},
+                         {2: "=600.22 + 20.71 + 430.75", 6: "=300 + 50.25"})
 
     def test_backtrack_leaves_a_correct_sum_alone(self):
-        ws = sheet("=14308.22 + 86731.69 + 820.71", "=38040 + 25303.19")
+        ws = sheet("=600.22 + 430.75 + 20.71", "=300 + 50.25")
         self.assertEqual(self._plan(ws), [])
 
     def _place(self, ws, *kinds):
         with mock.patch("builtins.print"):
             M.apply_placements(ws, [
                 {"kind": k, "period": "P1-2026", "col": 2, "row": 9,
-                 "amounts": {"raf": a}} for k, a in kinds],
+                 "amounts": {"ana": a}} for k, a in kinds],
                 roster=ROSTER, captains=CAPS, dry_run=False)
         return {u["range"]: u["values"][0][0] for u in ws.sent}
 
-    def test_credico_and_special_on_the_same_cell_both_count(self):
-        ws = sheet("=1000 + 23388.5", "")
-        got = self._place(ws, (M.CREDICO, 50), (M.SPECIAL, 300))
-        self.assertEqual(got, {"C2": "=1000 + 23688.5 + 50", "C6": 300})
+    def test_late_special_replaces_the_captain_amount(self):
+        got = self._place(sheet("=1000 + 50 + 80.5", ""), (M.SPECIAL, 300))
+        self.assertEqual(got, {"C2": "=1000 + 50 + 380.5", "C6": 300})
 
-    def test_late_credico_on_a_hand_sum_stays_a_hand_sum(self):
-        self.assertEqual(self._place(sheet("=1000+23388.5"), (M.CREDICO, 50)),
-                         {"C2": "=1000+23388.5+50"})
-
+    def test_late_special_on_a_hand_sum_stays_a_hand_sum(self):
+        self.assertEqual(self._place(sheet("=1000+80.5", ""), (M.SPECIAL, 300)),
+                         {"C2": "=1000+380.5", "C6": 300})
 
 if __name__ == "__main__":
     unittest.main()

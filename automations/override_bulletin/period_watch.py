@@ -63,6 +63,8 @@ CADENCE_WINDOW = 8
 # problem — one week past it is.
 GRACE_WEEKS = 1
 
+# Credico left this check on 2026-12-25: it is read week by week now
+# (credico_weekly.py), so there is no period to wait for.
 _KIND_ES = {M.SPECIAL: "special override", M.CREDICO: "credico"}
 
 
@@ -118,7 +120,7 @@ def check(ws, *, ledger_rows=None, today=None, markers=None):
     all_marks = markers if markers is not None else M.read_markers(ws)
     vals = ws.get_all_values() if ledger_rows else None
     out = {}
-    for kind in (M.SPECIAL, M.CREDICO):
+    for kind in (M.SPECIAL,):
         marks = history(ws, kind, markers=all_marks)
         step, gaps = cadence(marks)
         last = marks[-1] if marks else None
@@ -185,7 +187,7 @@ def _print(res, *, had_ledger):
         print("  (sin ledger: sólo marcadores. Corré en Lucy 1 para saber si la "
               "plata ya está en Tableau.)")
     problems = 0
-    for kind in (M.SPECIAL, M.CREDICO):
+    for kind in (M.SPECIAL,):
         v = res[kind]
         print(f"\n  {_KIND_ES[kind].upper()}")
         if not v["last"]:

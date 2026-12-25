@@ -174,6 +174,20 @@ def pull_all(week_mdy, week_header, period_num, period_year, *, page=None,
             page=page, verbose=verbose)) or {}
     else:
         regular = P.parse_override_summary(org_rows, week_header)
+    # Credico of this exact week (part of the regular component). Often not
+    # published yet on the first fill, and a failed read never blocks it: the
+    # backtrack adds it to the week once it can be read.
+    credico = {}
+    try:
+        from automations.override_bulletin import credico_weekly as CW
+        credico = CW.for_week(week_mdy, page=page, verbose=verbose)
+        if M.credico_is_weekly(week_mdy) and not credico:
+            print(f"credico {week_mdy}: not published yet — the backtrack adds it")
+    except Exception as e:  # noqa: BLE001
+        msg = f"Credico weekly: {type(e).__name__}: {str(e).splitlines()[0][:160]}"
+        print(f"⚠ {msg} — the backtrack will add it")
+        if failures is not None:
+            failures.append(msg)
     raf_special = _pull("Raf special override", lambda: P.raf_special_override(
         week_header, d / "raf.csv", period=f"Period {period_num}",
         page=page, verbose=verbose))
@@ -210,7 +224,11 @@ def pull_all(week_mdy, week_header, period_num, period_year, *, page=None,
     # credico folds into the regular component (per FILL_SOURCES)
     # Rekey every source onto canonical names so a Tableau spelling matches the
     # sheet roster (e.g. 'HAMMAD HAQUE' -> 'Hammad Haque').
-    return (F.rekey(regular, aliases), F.rekey(captain, aliases),
+    regular = F.rekey(regular, aliases)
+    for k, v in F.rekey(credico, aliases).items():
+        # one amount: the owner's cell in the CREDICO OVERRIDES ONLY table
+        regular[k] = Sum([regular.get(k), float(v)])
+    return (regular, F.rekey(captain, aliases),
             F.rekey(special, aliases))
 
 
@@ -355,24 +373,10 @@ def run(week_mdy=None, *, tab=F.SANDBOX_TAB, write=False, verbose=True,
     except Exception as e:  # noqa: BLE001
         print(f"⚠ auto-marker skipped: {type(e).__name__}: {e}")
 
-    # ---- auto-set the CREDICO marker: next month's Credico belongs 5 weeks after
-    # the last one (Eve 2026-10-30). Same red-until-it-lands mechanism; without a
-    # marker the money is an orphan and never placed (P9-2026 was only on Eve's tab).
-    try:
-        wk_list = sheet_weeks(ws)                      # newest-first
-        nxt = M.next_credico_marker(M.read_markers(ws), wk_list, week_mdy)
-        if nxt and not M.has_marker(ws, M.CREDICO, nxt):
-            M.set_marker(ws, M.CREDICO, nxt, F.week_col(ws, week_mdy),
-                         dry_run=not write)
-            print(f"auto-set CREDICO marker {nxt} on {week_mdy} "
-                  f"({M.CREDICO_EVERY_WEEKS} weeks after the last one)")
-    except Exception as e:  # noqa: BLE001
-        print(f"⚠ credico auto-marker skipped: {type(e).__name__}: {e}")
-
-    # ---- late Special/Credico: place any PENDING period whose money has landed.
+    # ---- late Special: place any PENDING period whose money has landed.
     # Placement is never derived — the marker row says which week a period belongs
     # in; a period with no marker is reported, not guessed. The red->black flip
-    # makes this safe to re-run (Credico ADDS to an existing cell).
+    # makes this safe to re-run.
     try:
         from pathlib import Path as _P
         _d = _P("output/override_bulletin/run"); _d.mkdir(parents=True, exist_ok=True)

@@ -60,9 +60,20 @@ SPECIAL_LEDGER_OWNERS = ("colten wright", "carlos hidalgo")
 # Overrides - Credico'. Lowercase, compared against the lowered explanation.
 CREDICO_LABEL = "standard overrides - credico"
 
-# Credico lands every 5 weeks (Eve 2026-10-30, and the marker row agrees since
-# P5-2026: 5.31 -> 7.5 -> 8.9 -> 9.13 -> 10.18). Used to place the next marker.
-CREDICO_EVERY_WEEKS = 5
+# First sheet week whose Credico is read per week from the ORG OVERRIDE SUMMARY
+# (credico_weekly.py, Eve 2026-12-25). Before it, Credico was one monthly lump
+# with its own P#-YYYY marker row; that row is gone and its 2026 amounts live in
+# the CREDICO OVERRIDES ONLY table. The marker machinery below is Special only.
+CREDICO_WEEKLY_FROM = (2026, 11, 22)
+
+
+def credico_is_weekly(week):
+    """True when this sheet week's Credico comes from the weekly view."""
+    try:
+        m, d, y = (int(x) for x in week.split("."))
+    except (AttributeError, ValueError):
+        return False
+    return (2000 + y % 100, m, d) >= CREDICO_WEEKLY_FROM
 
 
 def _is_red(cell):
@@ -178,22 +189,6 @@ def set_marker(ws, kind, period, col, *, dry_run=True):
     return a1
 
 
-def next_credico_marker(markers, weeks, week_mdy):
-    """The Credico period whose marker belongs on `week_mdy`, or None.
-
-    `weeks` is the sheet's week labels newest-first. The newest Credico marker
-    P<n> sits at some week; CREDICO_EVERY_WEEKS newer than that is P<n+1> (Credico
-    is monthly: P12 is followed by P1 of the next year)."""
-    cred = [m for m in markers if m["kind"] == CREDICO and m["week"] in weeks]
-    if not cred or week_mdy not in weeks:
-        return None
-    last = min(cred, key=lambda m: weeks.index(m["week"]))      # newest = leftmost
-    if weeks.index(last["week"]) - weeks.index(week_mdy) != CREDICO_EVERY_WEEKS:
-        return None
-    n, year = (int(x) for x in _PERIOD.match(last["period"]).groups())
-    return f"P1-{year + 1}" if n >= 12 else f"P{n + 1}-{year}"
-
-
 def ledger_needles(kind, period):
     """Explanation substrings that identify this period's ledger rows.
 
@@ -281,7 +276,7 @@ def plan_placements(ws, ledger_rows, *, aliases=None, owner_col, expl_col, amt_c
     vals = ws.get_all_values()
     to_place, still_pending, held = [], [], []
     for mk in markers:
-        if not mk["pending"]:
+        if not mk["pending"] or mk["kind"] != SPECIAL:
             continue
         amts = amounts_for(ledger_rows, mk["kind"], mk["period"],
                            owner_col=owner_col, expl_col=expl_col, amt_col=amt_col)
@@ -301,10 +296,9 @@ def plan_placements(ws, ledger_rows, *, aliases=None, owner_col, expl_col, amt_c
             still_pending.append(mk)
     known = {(m["kind"], m["period"]) for m in markers}
     orphans = []
-    for kind in (CREDICO, SPECIAL):
-        for per in sorted(_periods_in_ledger(ledger_rows, kind, expl_col=expl_col)):
-            if (kind, per) not in known:
-                orphans.append({"kind": kind, "period": per})
+    for per in sorted(_periods_in_ledger(ledger_rows, SPECIAL, expl_col=expl_col)):
+        if (SPECIAL, per) not in known:
+            orphans.append({"kind": SPECIAL, "period": per})
     return to_place, still_pending, orphans, held
 
 
@@ -333,8 +327,7 @@ def _periods_in_ledger(rows, kind, *, expl_col):
 def apply_placements(ws, to_place, *, roster, captains, dry_run=True):
     """Write each landed period into its marked week, then flip the marker black.
 
-    Credico ADDS to the owner's existing weekly cell (it's part of the section-1
-    regular component); Special sets the captain's Special-Override sub-row. The
+    Sets the captain's Special-Override sub-row and their ALL ORG cell. The
     red->black flip is what makes this safe to re-run — a black marker is never
     reprocessed, so nothing is added twice."""
     if not dry_run and ws.title == F.LIVE_TAB:
@@ -367,42 +360,31 @@ def apply_placements(ws, to_place, *, roster, captains, dry_run=True):
     for mk in to_place:
         col_letter = F._col_letter(mk["col"])
         for owner, amt in mk["amounts"].items():
-            if mk["kind"] == CREDICO:
-                hit = roster.get(owner)
-                if not hit:
-                    log.append(f"  ! {mk['period']} credico: {owner} not on the roster")
-                    continue
-                row = hit[0]
-                cur = float(Sum(_parts(row, mk["col"])))
-                amounts[(row, mk["col"])] = _parts(row, mk["col"]) + [amt]
-                new = Sum(amounts[(row, mk["col"])])
-                log.append(f"  {mk['period']} credico {owner}: {cur} + {amt} = {new}")
-            else:
-                caps = captains.get(owner) or {}
-                row = caps.get("special")
-                if not row:
-                    log.append(f"  ! {mk['period']} special: no Special row for {owner}")
-                    continue
-                new = round(amt, 2)
-                log.append(f"  {mk['period']} special {owner}: = {new}")
-                # The ALL ORG cell carries regular + captain + special, so the
-                # special goes there too — without it the bulletin's year total
-                # stays short until a backtrack happens to rebuild that week
-                # (P10-2026 sat $39,637.05 short, 2026-10-30). Added on top of
-                # whatever special the sub-row already held, net of it.
-                hit = roster.get(owner)
-                if hit:
-                    c = mk["col"]
-                    prev = _val(row, c)
-                    r1 = hit[0]
-                    cur = float(Sum(_parts(r1, c)))
-                    # captain + special is ONE amount in the ALL ORG cell
-                    capt = _val(caps["captain"], c) if caps.get("captain") else 0.0
-                    amounts[(r1, c)] = replace_part(
-                        _parts(r1, c), capt + prev, capt + new)
-                    s1 = Sum(amounts[(r1, c)])
-                    log.append(f"  {mk['period']} ALL ORG {owner}: {cur} -> {s1}")
-                    updates.append({"range": f"{col_letter}{r1}", "values": [[_out(r1, c, s1)]]})
+            caps = captains.get(owner) or {}
+            row = caps.get("special")
+            if not row:
+                log.append(f"  ! {mk['period']} special: no Special row for {owner}")
+                continue
+            new = round(amt, 2)
+            log.append(f"  {mk['period']} special {owner}: = {new}")
+            # The ALL ORG cell carries regular + captain + special, so the
+            # special goes there too — without it the bulletin's year total
+            # stays short until a backtrack happens to rebuild that week
+            # (P10-2026 did, 2026-10-30). Added on top of
+            # whatever special the sub-row already held, net of it.
+            hit = roster.get(owner)
+            if hit:
+                c = mk["col"]
+                prev = _val(row, c)
+                r1 = hit[0]
+                cur = float(Sum(_parts(r1, c)))
+                # captain + special is ONE amount in the ALL ORG cell
+                capt = _val(caps["captain"], c) if caps.get("captain") else 0.0
+                amounts[(r1, c)] = replace_part(
+                    _parts(r1, c), capt + prev, capt + new)
+                s1 = Sum(amounts[(r1, c)])
+                log.append(f"  {mk['period']} ALL ORG {owner}: {cur} -> {s1}")
+                updates.append({"range": f"{col_letter}{r1}", "values": [[_out(r1, c, s1)]]})
             updates.append({"range": f"{col_letter}{row}", "values": [[_out(row, mk["col"], new)]]})
         # marker goes black once its money is placed
         fmts.append({"range": f"{col_letter}{mk['row']}",
