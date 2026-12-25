@@ -92,7 +92,12 @@ BUDGET_S = 11 * 60             # the agent ends a whole tick at 20 minutes
 
 def run_job(payload, log=print):
     """-> {'status': 'done'|'error', 'people': {'First Last': [orders]}}.
-    An empty list = searched, not on this Sterling. Never raises."""
+    An empty list = searched, not on this Sterling. Never raises.
+    {"what": "roadmap"} asks OwnerVille instead (roadmap.py): the relay only
+    takes job kinds it knows, so both looks travel as `bg_services`."""
+    if payload.get("what") == "roadmap":
+        from carlos_sterling import roadmap
+        return roadmap.run_job(payload, log=log)
     people = [(str(p.get("first") or "").strip(), str(p.get("last") or "").strip())
               for p in payload.get("people") or []]
     people = [p for p in people if all(p)]

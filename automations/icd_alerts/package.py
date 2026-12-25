@@ -210,6 +210,7 @@ AGENT_FILES = [
     # The same job for Carlos's own Sterling, his office only (2026-12-25).
     "carlos_sterling/signin.py",
     "carlos_sterling/status.py",
+    "carlos_sterling/roadmap.py",
     "automations/icd_alerts/blueink_setup.py",
     # finish_setup's Leader In Calendar step (cb6a46b put it in agent_files.txt only).
     "automations/icd_alerts/leader_in_calendar.py",
