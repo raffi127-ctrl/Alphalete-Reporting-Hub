@@ -1960,7 +1960,15 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         # injector, because Apex ships AngularJS with debug info off and
         # element.scope() therefore returns undefined.
         tax_bindings(page, log=log)
-        _set_through_ng_model(page, model, log=log)
+        # NOT _set_through_ng_model. Writing the view model by hand is what
+        # STOPS this tab saving. The display halves are filled above and
+        # Apex's own widget resolves each one into the ...ID the record
+        # holds; writing over those bindings afterwards left Save posting
+        # nothing at all, run after run. With this step gone a parallel
+        # session saw PUT /employees/bankinfo/<id> come back 200 and the
+        # record read back filled (2026-12-23). Leave Apex's own plumbing
+        # alone -- and note that skipping only the ID field was not enough,
+        # the whole step has to go.
         _use_the_employees_state(page, log=log)
         # AND WHAT ANGULAR MAKES OF IT, before anybody presses Save. The
         # Socials are named here too: they are typed with real keystrokes
@@ -2913,12 +2921,12 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         # never called done on the strength of having written something.
         if model_values and _set_through_kendo(page, model_values, log=log):
             pass
-        bound = bool(model_values) and _set_through_ng_model(
-            page, model_values, log=log)
-        if bound:
+        # Same again on the retry: handing the view model values by hand is
+        # the thing that breaks the save, so the retry no longer does it.
+        if model_values:
             _use_the_employees_state(page, log=log)
-        if bound or (model_values and _set_through_angular(
-                page, model_values, log=log)):
+        if model_values and _set_through_angular(
+                page, model_values, log=log):
             try:
                 page.click("[data-ans-save]", timeout=8000)
                 page.wait_for_timeout(2000)

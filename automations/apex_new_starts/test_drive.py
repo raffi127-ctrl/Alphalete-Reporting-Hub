@@ -2815,3 +2815,19 @@ def test_a_locked_record_explains_itself():
     assert "page.evaluate" in src and "click()" not in src, (
         "this one only reads")
     assert "why_read_only" in inspect.getsource(drive.set_status_active)
+
+
+def test_the_tax_tab_does_not_hand_write_the_view_model():
+    """Writing the view model by hand is what stopped this tab saving.
+
+    The display halves are filled first and Apex's own widget resolves each
+    into the ...ID the record holds. Writing over those bindings afterwards
+    left Save posting nothing, run after run. Skipping only the ID field was
+    not enough -- the whole step has to go.
+    """
+    import inspect
+    for fn in (drive.fill_tax, drive.save_tab):
+        src = inspect.getsource(fn)
+        # The call, not the word -- the comment above it names the step.
+        assert "_set_through_ng_model(" not in src, (
+            "%s is hand-writing the view model again" % fn.__name__)
