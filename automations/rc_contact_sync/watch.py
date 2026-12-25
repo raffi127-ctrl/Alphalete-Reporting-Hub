@@ -121,6 +121,15 @@ def find_reps(msgs: Sequence[dict], ours: set) -> set:
     return {s for s, o in seen.items() if len(o) >= 2}
 
 
+PHOTO_ONLY = "[sent a photo, no text]"
+
+
+def has_file(m: dict) -> bool:
+    """The text carried a picture or PDF (its own words are a text/plain part)."""
+    return any(not str(x.get("contentType") or "text/plain").startswith("text/")
+               for x in m.get("attachments") or [])
+
+
 def waiting(msgs: Sequence[dict], calls: Optional[Sequence[dict]], names: Dict[str, str],
             ours: set, reps: set) -> List[Dict]:
     """Everyone with unanswered contact that needs a reply, newest first:
@@ -155,6 +164,8 @@ def waiting(msgs: Sequence[dict], calls: Optional[Sequence[dict]], names: Dict[s
             if (not others or "taylor" in body.lower()) and not is_auto(body):
                 add(s, when, "text", body)
             continue
+        if not body.strip() and has_file(m):
+            body = PHOTO_ONLY         # a picture with no words is not a sign-off
         if not is_auto(body):
             add(s, when, "text", body)
     for c in calls or []:

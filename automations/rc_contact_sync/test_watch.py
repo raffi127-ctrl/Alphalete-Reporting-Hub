@@ -99,6 +99,15 @@ class Waiting(unittest.TestCase):
         self.assertEqual(run([msg("15:00", PAT, [US], "where do I track the phone"),
                               msg("15:10", PAT, [US], "Ok I see the tracking number")]), [])
 
+    def test_a_photo_with_no_words_does_not_close_the_question_before_it(self):
+        photo = dict(msg("15:01", PAT, [US], " "), attachments=[{"contentType": "text/plain"},
+                                                                {"contentType": "image/png"}])
+        got = run([msg("15:00", PAT, [US], "We got charged, I thought we didn't have to pay"), photo])
+        self.assertEqual([t[1] for t in got[0]["texts"]],
+                         ["We got charged, I thought we didn't have to pay", W.PHOTO_ONLY])
+        self.assertEqual(len(run([photo])), 1)
+        self.assertEqual(run([msg("15:00", PAT, [US], " ")]), [])       # blank, no picture
+
     def test_only_the_texts_that_need_a_reply_are_shown_newest_person_first(self):
         got = run([msg("12:00", SAM, [US], "Ok"), msg("13:00", SAM, [US], "When does it ship?"),
                    msg("15:00", PAT, [US], "My bill is wrong")])
