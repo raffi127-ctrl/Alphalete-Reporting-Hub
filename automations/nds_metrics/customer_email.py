@@ -367,7 +367,7 @@ HUB_TRIES = 3
 
 
 def open_hub_panel(page, url: str, open_panel, *, nav_timeout: int, log=print,
-                   tries: int = HUB_TRIES) -> None:
+                   tries: int = HUB_TRIES, tag: str = "[email]") -> None:
     """Load the Reporting Hub and open the Order History panel, `tries` times.
 
     A slow page load counts as a failed try, the same as a panel that won't
@@ -384,8 +384,8 @@ def open_hub_panel(page, url: str, open_panel, *, nav_timeout: int, log=print,
         except Exception as e:  # noqa: BLE001
             if attempt == tries:
                 raise
-            log("[email] panel did not open (try %d: %s) -- once more"
-                % (attempt, type(e).__name__))
+            log("%s panel did not open (try %d: %s) -- once more"
+                % (tag, attempt, type(e).__name__))
 
 
 def harvest(want: Dict[str, dict], today: dt.date, *, headless: bool = True,

@@ -162,6 +162,7 @@ def pull(start: dt.date, end: dt.date, *, headless: bool = True,
     from patchright.sync_api import sync_playwright
 
     from automations.alphalete_sales_board import config as AC
+    from automations.nds_metrics.customer_email import open_hub_panel
     from automations.rc_contact_sync import config as C
     from automations.rc_contact_sync import sara
     from automations.rc_contact_sync.status_probe import _export_csv
@@ -174,9 +175,12 @@ def pull(start: dt.date, end: dt.date, *, headless: bool = True,
             headless=headless, creds_hint=str(AC.CREDS_PATH), log=log)
         try:
             log("logged in as %s (Raf's dealer)" % cr["email"])
-            page.goto(base + C.HUB_PATH, wait_until="networkidle",
-                      timeout=C.NAV_TIMEOUT_MS)
-            sara.open_order_history_panel(page, log=log)
+            # RETRIED (Megan 2026-12-26): the panel sometimes doesn't open on
+            # the first load. At 5 AM that lost the whole pull, and with it
+            # the Gig Sales board; the same login opened it fine at 6:30.
+            open_hub_panel(page, base + C.HUB_PATH,
+                           sara.open_order_history_panel,
+                           nav_timeout=C.NAV_TIMEOUT_MS, log=log, tag=" ")
             sara._set_telerik_date(page, C.FIELD_START, start)
             sara._set_telerik_date(page, C.FIELD_END, end)
             # Customer Type: on CARLOS's dealer this must be forced to Both
