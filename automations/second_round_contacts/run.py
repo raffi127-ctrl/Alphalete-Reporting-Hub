@@ -226,6 +226,55 @@ def read_weeks(app, office: str, labels, weeks: List[dt.date],
     return out
 
 
+def interview_week(today: dt.date) -> List[dt.date]:
+    """Sunday..Saturday around `today`: every day column the report draws."""
+    sunday = today - dt.timedelta(days=(today.weekday() + 1) % 7)
+    return [sunday + dt.timedelta(days=i) for i in range(7)]
+
+
+def interview_days(app, offices: List[str], today: dt.date) -> Dict[str, dt.date]:
+    """{key: the day of their second round}, for this week's interviews.
+
+    "Second Interviews Booked" lists people on the day they were BOOKED;
+    "Total Second Interviews" on the day of the INTERVIEW. Somebody on two
+    days was moved, so the latest counts. A failed read RAISES."""
+    out: Dict[str, dt.date] = {}
+    for office in offices:
+        for _label, d, a in read_lists(app, office, (C.LABEL_HELD,),
+                                       interview_week(today)):
+            k = S.key_for(a)
+            if k not in out or d > out[k]:
+                out[k] = d
+    return out
+
+
+def confirm_days(app, owner: R.Owner, entries: Dict[str, dict],
+                 facts: Dict[str, dict], today: dt.date) -> bool:
+    """Put the real interview day on each tracked person, and flag in `facts`
+    whoever's day is still not known, so no rule judges them on the day they
+    were booked (Eve, 2026-12-26). False when the list could not be read:
+    the evening rule then removes nobody it has no day for."""
+    ok, days = True, {}
+    try:
+        days = interview_days(app, owner.offices, today)
+        _log("  %s: %d interview day(s) read for this week" % (owner.owner, len(days)))
+    except Exception as e:  # noqa: BLE001
+        ok = False
+        _log("  %s: interview days not read (%s) -- nobody is removed tonight "
+             "on the day they were only booked" % (owner.owner, type(e).__name__))
+    for k, f in facts.items():
+        e = entries.get(k) or {}
+        if e.get("status") != S.TRACKED:
+            continue
+        if k in days:
+            e["interview"] = e["second_round"] = days[k].isoformat()
+        # Read again every pass: with the list unread, a day saved earlier may
+        # have moved since.
+        if not e.get("interview") or not ok:
+            f["interview_unknown"] = True
+    return ok
+
+
 def read_offices(app, offices: List[str], labels, days: List[dt.date]):
     """(found, errors) across an owner's offices. For the ADDS only: one office
     this login cannot open must not stop the numbers from the other one."""
@@ -257,6 +306,11 @@ def plan_adds(found: List[Tuple[str, dt.date, dict]], phones: Dict[str, str],
             continue
         first_day[k] = d
         applicants.append(a)
+    # The interview day wins over the day they were booked; found is sorted,
+    # so somebody who was moved ends on the latest one.
+    for label, d, a in found:
+        if label == C.LABEL_HELD:
+            first_day[S.key_for(a)] = d
     rows = AC.plan(applicants, phones, emails)
     for r in rows:
         r["day"] = first_day.get(S.key_for(r["applicant"]))
@@ -323,7 +377,13 @@ def run_pass(owners: List[R.Owner], days: List[dt.date], *, write: bool,
                 if ws is not None and write:
                     R.stamp(ws, o, "SKIPPED: " + msg)
                 continue
-            found, errors = read_offices(app, o.offices, C.ADD_LABELS, days)
+            # The interviews still to come this week too, so a new card
+            # carries the day of the interview and not the day it was booked.
+            ahead = [d for d in interview_week(today) if d > max(days)] \
+                if today in days else []
+            found, errors = read_offices(app, o.offices, C.ADD_LABELS,
+                                         {C.LABEL_BOOKED: days,
+                                          C.LABEL_HELD: list(days) + ahead})
             failed += len(errors)
             if lookback:
                 back = lookback_keepers(lookback_found(app, o.offices, today), today)
@@ -620,6 +680,8 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
             try:
                 facts_all[account], seen_all[account] = gather_facts(
                     app, o.offices, keys, today)
+                if not confirm_days(app, o, entries, facts_all[account], today):
+                    failed += 1
             except WrongOffice:
                 _log("  %s: another job kept switching the office -- trying "
                      "this owner again at the end" % o.owner)
@@ -635,6 +697,9 @@ def run_audit(owners: List[R.Owner], *, write: bool, ownerville: bool = True,
             try:
                 facts_all[account], seen_all[account] = gather_facts(
                     app, offices, keys, today)
+                if not confirm_days(app, by_account[account], st[account],
+                                    facts_all[account], today):
+                    failed += 1
                 _log("  %s: read fine on the second try" % owner)
             except Exception as e:  # noqa: BLE001
                 _log("  %s: ApplicantStream read failed (%s) -- audit skipped for this owner" % (owner, type(e).__name__))

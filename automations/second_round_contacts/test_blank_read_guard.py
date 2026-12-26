@@ -91,6 +91,7 @@ def _audit_once(monkeypatch, restore_only):
     monkeypatch.setattr(RUN.S, "load",
                         lambda: {"a@x.com": {"p:5550100001": entry}})
     monkeypatch.setattr(RUN.S, "save", lambda st: None)
+    monkeypatch.setattr(RUN, "confirm_days", lambda *a, **k: True)
     monkeypatch.setattr(RUN, "gather_facts",
                         lambda *a, **k: ({"p:5550100001": {}},
                                          {C.EVENING_KEEPER}))
@@ -150,6 +151,7 @@ def _put_back_once(monkeypatch, on_phone):
              "owner": "Raf", "office": "11280"}
     monkeypatch.setattr(RUN.S, "load", lambda: {"a@x.com": {"p:2149895040": entry}})
     monkeypatch.setattr(RUN.S, "save", lambda st: None)
+    monkeypatch.setattr(RUN, "confirm_days", lambda *a, **k: True)
     monkeypatch.setattr(RUN, "gather_facts",
                         lambda *a, **k: ({"p:2149895040": {"bob": dt.date(2026, 11, 27)}},
                                          {C.EVENING_KEEPER}))
@@ -194,6 +196,7 @@ def _evening_blank_bob(monkeypatch, held):
     monkeypatch.setattr(RUN.S, "load",
                         lambda: {"a@x.com": {"p:5550100001": entry}})
     monkeypatch.setattr(RUN.S, "save", lambda st: None)
+    monkeypatch.setattr(RUN, "confirm_days", lambda *a, **k: True)
     monkeypatch.setattr(RUN, "gather_facts",
                         lambda *a, **k: ({"p:5550100001": {}}, {"offered"}))
     monkeypatch.setattr(RUN.K, "service", lambda a: object())
@@ -232,6 +235,7 @@ def _audit_with_office_switch(monkeypatch, wrong_times):
     monkeypatch.setattr(RUN.S, "load",
                         lambda: {"a@x.com": {"p:5550100001": entry}})
     monkeypatch.setattr(RUN.S, "save", lambda st: None)
+    monkeypatch.setattr(RUN, "confirm_days", lambda *a, **k: True)
     calls = []
 
     def gather(*a, **k):

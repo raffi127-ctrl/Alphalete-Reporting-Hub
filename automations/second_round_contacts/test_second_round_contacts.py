@@ -180,6 +180,7 @@ class KeeperMustHaveBeenRead(unittest.TestCase):
                 mock.patch.object(RUN.S, "load", return_value={"raf": {k: e}}), \
                 mock.patch.object(RUN.S, "save"), \
                 mock.patch.object(RUN, "gather_facts", return_value=({k: {}}, seen)), \
+                mock.patch.object(RUN, "interview_days", return_value={k: T}), \
                 mock.patch.object(RUN.K, "service", return_value=mock.Mock()), \
                 mock.patch.object(RUN.K, "ensure_group", return_value={"resourceName": "g/1"}), \
                 mock.patch.object(RUN.K, "still_exists", return_value=True), \
@@ -480,7 +481,7 @@ class Contacts(unittest.TestCase):
 
 
 class Planning(unittest.TestCase):
-    def test_earliest_day_wins_and_existing_skipped(self):
+    def test_interview_day_wins_and_existing_skipped(self):
         a = {"first_name": "Ana", "last_name": "Lopez", "phone": "2145550101", "email": ""}
         b = {"first_name": "Bo", "last_name": "Diaz", "phone": "", "email": "bo@x.com"}
         found = [(C.LABEL_HELD, dt.date(2026, 10, 30), a), (C.LABEL_BOOKED, dt.date(2026, 10, 28), a),
@@ -490,7 +491,8 @@ class Planning(unittest.TestCase):
         self.assertEqual(by["Ana"]["status"], "exists")
         self.assertEqual(by["Bo"]["status"], "add")
         self.assertEqual(by["Bo"]["day"], dt.date(2026, 10, 29))
-        self.assertEqual(by["Ana"]["day"], dt.date(2026, 10, 28))
+        # The interview day, not the day it was booked (2026-12-26).
+        self.assertEqual(by["Ana"]["day"], dt.date(2026, 10, 30))
 
 
 

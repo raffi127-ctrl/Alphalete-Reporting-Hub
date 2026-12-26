@@ -105,6 +105,9 @@ EVENING_LOOKBACK_DAYS = 1
 # people who mean nothing.
 EVENING_KEEPER = LABEL_BOB
 NOT_HIRED_DAYS = 7
+# The same rule while the interview day is NOT known, only the day it was
+# booked (2026-12-26): a week from the booking can fall before the interview.
+NOT_HIRED_UNKNOWN_DAYS = 14
 NO_SHOW_DAYS = 21
 BADGE_DAYS = 21
 AUDIT_LOOKBACK_DAYS = 35        # how far back the audit re-reads the report

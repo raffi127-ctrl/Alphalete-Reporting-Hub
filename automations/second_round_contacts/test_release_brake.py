@@ -57,6 +57,7 @@ def _setup(monkeypatch, ov_answers, ov_errors=(), obcl=frozenset(), recent=0):
         facts[k] = {"offered": started, "ns_sched": started, "ns_showed": started}
     monkeypatch.setattr(RUN.S, "load", lambda: {"o@x.com": entries})
     monkeypatch.setattr(RUN.S, "save", lambda st: None)
+    monkeypatch.setattr(RUN, "confirm_days", lambda *a, **k: True)
     monkeypatch.setattr(RUN, "gather_facts",
                         lambda *a, **k: (facts, {C.EVENING_KEEPER, "offered"}))
     monkeypatch.setattr(RUN.K, "service", lambda a: object())

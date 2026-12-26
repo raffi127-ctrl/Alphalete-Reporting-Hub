@@ -35,6 +35,12 @@ def evening_removal(entry: dict, facts: dict,
     sr = dt.date.fromisoformat(entry["second_round"])
     if not in_evening_window(sr, today):
         return None
+    # ONLY AFTER THE INTERVIEW (Eve, 2026-12-26). `second_round` starts out as
+    # the day it was BOOKED; judged on that, people came off the phone the
+    # night before their interview. run.confirm_days sets the real day, and
+    # until it has, nobody is taken out here.
+    if facts.get("interview_unknown"):
+        return None
     if facts.get("bob"):
         return None
     return "second round %s: not marked BOB by the end of the day" % sr
@@ -272,6 +278,8 @@ def decide(entry: dict, facts: dict, today: dt.date,
         if (today - sched).days >= C.NO_SHOW_DAYS:
             return DELETE, "new start never showed: scheduled %s, %d days ago" % (sched, (today - sched).days)
         return WAIT, "new start scheduled %s, waiting for the start" % sched
-    if (today - sr).days >= C.NOT_HIRED_DAYS:
+    limit = (C.NOT_HIRED_UNKNOWN_DAYS if facts.get("interview_unknown")
+             else C.NOT_HIRED_DAYS)
+    if (today - sr).days >= limit:
         return DELETE, "not hired / left as a message: second round %s, %d days ago" % (sr, (today - sr).days)
-    return WAIT, "second round %s, under a week" % sr
+    return WAIT, "second round %s, under %d days" % (sr, limit)
