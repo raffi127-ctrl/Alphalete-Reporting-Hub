@@ -812,3 +812,31 @@ class TestIncompleteNumbers(Base):
         v = self._judge({}, ["Retail NL looks half-loaded: 8 on Monday vs 69 "
                              "the Monday before"], 13)[self.fiber]
         self.assertTrue(v.send)
+
+
+class TestHoliday(unittest.TestCase):
+    """Eve 2026-12-26: Christmas sold almost nothing; Tableau was complete."""
+
+    def _short(self, today):
+        from automations.board_emails import auto_send as BA
+        half = TestIncompleteNumbers.HALF
+        with mock.patch.object(BA, "_org_grid", lambda: []), \
+                mock.patch.object(BA, "short_sections",
+                                  lambda *_a, **_k: list(half)):
+            return A.board_shortfalls(today)
+
+    def test_only_the_holiday_is_excused(self):
+        self.assertEqual(self._short(dt.date(2026, 12, 26)), [])
+        for day in (dt.date(2026, 12, 25), dt.date(2026, 12, 27)):
+            self.assertEqual(self._short(day), TestIncompleteNumbers.HALF)
+
+    def test_held_draft_is_rebuilt_once(self):
+        today = dt.date(2026, 12, 26)
+        key = next(c.key for c in config.CAPTAINS if c.flavor == "b2b")
+        state = {"short_held": [key]}
+        v = A.judge(today, [key], state=state, visual=_clean_visual,
+                    tableau=_no_tableau, short=lambda _t: [], verbose=False)
+        self.assertEqual(v[key].blocked, [])
+        self.assertIn(A.HOLIDAY_REBUILD, v[key].fixable)
+        self.assertIn(A.HOLIDAY_REBUILD, A.TABLEAU_REBUILDS)
+        self.assertEqual(state["short_held"], [])

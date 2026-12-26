@@ -115,13 +115,28 @@ FLAVOR_SECTION = {
 }
 BOARD_CAUGHT_UP = ("the board's numbers came in complete after the draft was "
                    "built — rebuilding it with them")
+# FERIADOS: días de NÚMEROS en que casi no se vende y el tablero queda bajo la
+# mitad sin que falte nada. 12/25/2026: Fiber 5, NDS 50, B2B 1; los dueños con
+# lectura de SaraPlus coincidían exacto (Eve 2026-12-26). Se anota la fecha
+# DESPUÉS de comprobarla, por eso son fechas sueltas y no una regla por año.
+# Solo capitanías: el Org email usa short_sections sin esto.
+HOLIDAYS = (dt.date(2026, 12, 25),)
+HOLIDAY_REBUILD = ("low numbers confirmed as the holiday, not missing data — "
+                   "rebuilt with the latest numbers")
 TABLEAU_REBUILDS = (TABLEAU_CAUGHT_UP, TABLEAU_DEADLINE_REBUILD,
-                    BOARD_CAUGHT_UP)
+                    BOARD_CAUGHT_UP, HOLIDAY_REBUILD)
+
+
+def is_holiday(today: dt.date) -> bool:
+    """`today` = día del envío; los números son del día anterior."""
+    return today - dt.timedelta(days=1) in HOLIDAYS
 
 
 def board_shortfalls(today: dt.date) -> List[str]:
     """Secciones del ORG Sales Board cuyo AYER se ve a medias. Si no se puede
     leer el board, no dice nada (la revisión visual igual mira el draft)."""
+    if is_holiday(today):
+        return []
     try:
         from automations.board_emails import auto_send as BA
         return BA.short_sections(BA._org_grid(), today - dt.timedelta(days=1))
@@ -455,7 +470,8 @@ SUNDAY EXCEPTION: when REPORT_DAY is a Sunday, a quiet day is normal — a blank
 or zero REPORT_DAY column is fine, and so is a Tableau table (the screenshots \
 with dropdown filters on top) that simply has NO REPORT_DAY column: Tableau \
 drops a day column when nobody has a row that day. Never treat that as a blocker \
-on a Sunday; at most mention it as minor.
+on a Sunday; at most mention it as minor. Christmas Day (12/25) gets this same \
+exception, on any weekday.
 Do not compare SALES with ACTIVATIONS: sales tables (Product Summary, Captain \
 Team units) and activation tables (Tableau "Captain Team Stats", activation \
 weeks) count different things on different days; a sales number on REPORT_DAY \
@@ -741,7 +757,8 @@ def judge(today: dt.date, keys: Sequence[str], *, state: dict,
             short_held.add(key)
         elif key in short_held:
             # Se completó DESPUÉS de armar: el draft tiene el dato a medias.
-            v.fixable.append(BOARD_CAUGHT_UP)
+            v.fixable.append(HOLIDAY_REBUILD if is_holiday(today)
+                             else BOARD_CAUGHT_UP)
             short_held.discard(key)
         if upstream_held and key in upstream_held:
             v.blocked.append(upstream_held[key])
