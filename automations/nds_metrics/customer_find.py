@@ -109,3 +109,134 @@ def search(terms: Sequence[str], log=print) -> int:
             ctx.close()
     print("=== done ===", flush=True)
     return 0
+
+
+# The wireless grid's two rows for one order: its header row, and the next row
+# (the nested table holding its lines).
+_ORDER_ROWS_JS = r"""(order) => {
+  document.querySelectorAll('[data-shot]').forEach(e => e.removeAttribute('data-shot'));
+  const rows = [...document.querySelectorAll("table[id*='WirelessDash'] tr")]
+    .filter(r => [...r.children].some(c => (c.innerText || c.textContent || '').trim() === order));
+  const row = rows[rows.length - 1];
+  if (!row) return 'order not on the grid';
+  row.setAttribute('data-shot', 'order');
+  const next = row.nextElementSibling;
+  if (!next) return 'no lines under the order';
+  next.setAttribute('data-shot', 'lines');
+  return next.offsetHeight > 0 ? 'open' : 'closed';
+}"""
+
+
+def line_facts(text: str) -> List[str]:
+    """'Line 3 | 555-010-1111 | Cancelled | iPhone' per line off a card's
+    Tracking Information blocks."""
+    out, cur = [], {}
+    ls = [" ".join(l.split()) for l in str(text or "").splitlines() if l.strip()]
+    keys = {"-Line:": "line", "Line Number:": "number", "Line Status:": "status", "Phone:": "phone", "Ship Date:": "ship"}
+    for i, l in enumerate(ls):
+        k = keys.get(l)
+        if not k or i + 1 >= len(ls):
+            continue
+        if k == "line":
+            if cur:
+                out.append(cur)
+            cur = {}
+        if cur or k == "line":
+            v = ls[i + 1]
+            cur.setdefault(k, "" if v.endswith(":") else v)
+    if cur:
+        out.append(cur)
+    return ["Line %s | %s | %s | %s | ship date %s" % tuple(c.get(k) or "-" for k in ("line", "number", "status", "phone", "ship"))
+            for c in out if c.get("number")]
+
+
+def shots(order_id: str, wireless_order: str, day, log=print) -> int:
+    """READ-ONLY pictures of one order, zipped into the private file-drop tab:
+    its rows on the Wireless grid (every line with its status), and the
+    customer card off Sales Order History. Carlos 2026-12-26: "what do you
+    see on sara plus. take a screenshot"."""
+    import io
+    import zipfile
+    from patchright.sync_api import sync_playwright
+    from automations.nds_metrics.customer_email import open_hub_panel
+    from automations.nds_metrics.run import NDS_SARA_CREDS, NDS_SARA_PROFILE, wait_for_profile
+    from automations.nds_tnc_check.run import _open_card
+    from automations.rc_contact_sync import config as RC, sara
+    from automations.rc_contact_sync.status_probe import _wireless_panel_dump
+    from automations.shared import lucy_send_file as L
+    quiet = lambda *a, **k: None  # noqa: E731
+    cr = json.loads(NDS_SARA_CREDS.read_text())
+    wait_for_profile(log=log)
+    pics = {}
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(
+            str(NDS_SARA_PROFILE), headless=True, args=["--disable-sync"],
+            viewport={"width": 1600, "height": 1000}, device_scale_factor=2)
+        try:
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            base = sara.login(page, cr["email"], cr["password"], log=log)
+            try:
+                page.goto(base + RC.HUB_PATH, wait_until="networkidle", timeout=RC.NAV_TIMEOUT_MS)
+                _wireless_panel_dump(page, day, day, quiet)
+                state = page.evaluate(_ORDER_ROWS_JS, wireless_order)
+                log("SHOT|wireless grid|%s" % state)
+                if state == "closed":
+                    page.click("[data-shot='order'] td:first-child input, [data-shot='order'] td:first-child a, "
+                               "[data-shot='order'] td:first-child button", timeout=15_000)
+                    page.wait_for_timeout(3000)
+                    state = page.evaluate(_ORDER_ROWS_JS, wireless_order)
+                    log("SHOT|wireless grid after opening the row|%s" % state)
+                for what in ("order", "lines"):
+                    el = page.locator("[data-shot='%s']" % what)
+                    if el.count():
+                        log("SHOT|%s|%s" % (what, mask(" | ".join(el.first.inner_text().split("\n")))[:900]))
+                        if el.first.is_visible():
+                            pics["grid-%s.png" % what] = el.first.screenshot()
+            except Exception as e:  # noqa: BLE001 -- the card may still work
+                log("SHOT|wireless grid|NOT TAKEN|%s: %s" % (type(e).__name__, str(e)[:300]))
+            try:
+                open_hub_panel(page, base + RC.HUB_PATH, sara.open_order_history_panel,
+                               nav_timeout=RC.NAV_TIMEOUT_MS, log=quiet)
+                sara._set_telerik_date(page, RC.FIELD_START, day)
+                sara._set_telerik_date(page, RC.FIELD_END, day)
+                sara._submit(page, log=quiet)
+                if page.evaluate("(o) => (document.getElementById('%s') || {innerText: ''}).innerText.includes(o)" % RC.GRID_DATA,
+                                 order_id):
+                    log("SHOT|card|%s" % _open_card(page, order_id, 0))
+                    card = None
+                    for _ in range(40):
+                        page.wait_for_timeout(700)
+                        for fr in page.frames:
+                            if fr != page.main_frame:
+                                txt = fr.evaluate("() => document.body ? document.body.innerText : ''") or ""
+                                if order_id in txt and "Line Status:" in txt:
+                                    card = (fr, txt)
+                        if card:
+                            break
+                    if card:
+                        page.wait_for_timeout(1500)
+                        for l in line_facts(card[1]):
+                            log("SHOT|card|" + l)
+                        pics["card.png"] = card[0].locator("body").screenshot()
+                    else:
+                        log("SHOT|card|NOT TAKEN|it never showed its lines")
+                else:
+                    log("SHOT|card|NOT TAKEN|%s is not on the %s page" % (order_id, day))
+            except Exception as e:  # noqa: BLE001
+                log("SHOT|card|NOT TAKEN|%s: %s" % (type(e).__name__, str(e)[:300]))
+        finally:
+            ctx.close()
+    if pics:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for n, b in pics.items():
+                z.writestr(n, b)
+        tmp = RC.CONFIG_DIR / "saraplus-shots.zip"
+        tmp.write_bytes(buf.getvalue())
+        try:
+            L.drop(str(tmp))
+        finally:
+            tmp.unlink()
+    log("SHOT|%d picture(s)|%s" % (len(pics), ", ".join(pics)))
+    print("=== done ===", flush=True)
+    return 0 if pics else 1

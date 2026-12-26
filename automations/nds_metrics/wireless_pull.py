@@ -683,11 +683,17 @@ def main(argv=None) -> int:
                          "and searches the saved feeds too")
     ap.add_argument("--reports", action="store_true",
                     help="with --find: look in Sales Order History and Activities instead")
+    ap.add_argument("--shot", default="", metavar="SARA_ORDER_ID,WIRELESS_ORDER,YYYY-MM-DD",
+                    help="READ-ONLY: pictures of one order's lines, into the private file-drop tab")
     ap.add_argument("--customers", action="store_true",
                     help="with --find: use SaraPlus's Customers search (phone numbers or SARA order ids)")
     ap.add_argument("--who", default="", help="with --reports: also list this agent's Activities rows")
     a = ap.parse_args(argv)
     today = dt.date.today()
+    if a.shot:
+        from automations.nds_metrics import customer_find
+        oid, wo, day = [x.strip() for x in a.shot.split(",")]
+        return customer_find.shots(oid, wo, dt.date.fromisoformat(day))
     if a.find:
         from automations.nds_metrics.run import NDS_SINCE
         if a.customers:
