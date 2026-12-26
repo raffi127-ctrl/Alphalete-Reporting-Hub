@@ -42,7 +42,11 @@ PRESETS = {
     ),
 }
 
-SAVE_RX = re.compile(r"^\s*(save|update)(\s+template)?(\s+changes)?\s*$", re.I)
+# The edit view has its own two buttons; the page also carries hidden modal
+# "Save changes" buttons that belong to other dialogs (seen 2026-12-25) —
+# never click those. Keep an activated template activated.
+SAVE_LABEL = {"Activated": "Save and Activate SMS Message",
+              "Not Activated": "Save SMS Message"}
 
 
 def _edit_links(page):
@@ -56,17 +60,18 @@ def _edit_links(page):
             .filter(e => /:$/.test((e.innerText||'').trim()) && (e.innerText||'').length < 60);
           els.forEach((a, i) => {
             if ((a.innerText||'').trim() !== 'Edit') return;
-            let name = '', n = a;
+            let name = '', state = '', n = a;
             for (let hops = 0; hops < 12 && n; hops++) {
               n = n.parentElement; if (!n) break;
               const t = (n.innerText||''); const st = t.search(/\\b(Not Activated|Activated)\\b/);
               if (st > 0) { const lines = t.slice(0, st).split(/\\n/).map(x => x.trim()).filter(Boolean);
-                            name = lines.length ? lines[lines.length - 1] : ''; break; }
+                            name = lines.length ? lines[lines.length - 1] : '';
+                            state = /^Not Activated/.test(t.slice(st)) ? 'Not Activated' : 'Activated'; break; }
             }
             let best = '', bestPos = -1; const pos = a.getBoundingClientRect().top + window.scrollY;
             heads.forEach(h => { const hp = h.getBoundingClientRect().top + window.scrollY;
               if (hp <= pos && hp > bestPos) { bestPos = hp; best = (h.innerText||'').trim(); } });
-            out.push({i, head: best.replace(/:$/,''), name});
+            out.push({i, head: best.replace(/:$/,''), name, state});
           });
           return out;
         }""")
@@ -82,10 +87,11 @@ def _open_edit(page, rqst, section, template):
         print(f"STOP: expected exactly one Edit for {section!r}/{template!r}, "
               f"found {len(hits)}", flush=True)
         return False
+    print(f"list page shows {template!r} as: {hits[0]['state']}", flush=True)
     page.evaluate("(i) => [...document.querySelectorAll('a,button')][i].click()",
                   hits[0]["i"])
     page.wait_for_timeout(3000)
-    return True
+    return hits[0]["state"]
 
 
 def _find_box(page, expect):
@@ -125,7 +131,8 @@ def main(argv=None):
         page.wait_for_timeout(1500)
         rqst = _rqst(page)
         print(f"office {P['office']} — template {P['section']!r} / {P['template']!r}", flush=True)
-        if not _open_edit(page, rqst, P["section"], P["template"]):
+        state = _open_edit(page, rqst, P["section"], P["template"])
+        if not state:
             return 2
         fr, k, old = _find_box(page, P["expect_old"])
         if fr is None:
@@ -138,25 +145,29 @@ def main(argv=None):
             return 2
         c = _controls(fr)
         print(f"current text: {old}\nboxes: {c['boxes']}\nbuttons: {c['buttons']}", flush=True)
-        saves = [b for b in c["buttons"] if SAVE_RX.match(b)]
+        label = SAVE_LABEL.get(state)
+        sel = "button,input[type=submit],input[type=button],a.btn"
+        btn = fr.locator(sel).filter(has_text=re.compile(rf"^\s*{re.escape(label)}\s*$"))
+        if btn.count() == 0:
+            btn = fr.locator(f"input[value='{label}']")
+        vis = [i for i in range(btn.count()) if btn.nth(i).is_visible()]
         if not args.save:
-            print(f"LOOK ONLY — would fill box #{k} and click {saves!r}. Nothing changed.", flush=True)
+            print(f"LOOK ONLY — would fill box #{k} and click {label!r} "
+                  f"({len(vis)} visible match). Nothing changed.", flush=True)
             return 0
-        if len(set(saves)) != 1:
-            print(f"STOP: need exactly one Save/Update button, saw {saves!r}; nothing changed.", flush=True)
+        if len(vis) != 1:
+            print(f"STOP: need exactly one visible {label!r} button, saw {len(vis)}; nothing changed.", flush=True)
             return 2
         fr.locator("textarea").nth(k).fill(P["new"])
         fr.wait_for_timeout(500)
-        label = saves[0]
-        btn = fr.locator("button,input[type=submit],input[type=button],a.btn").filter(
-            has_text=re.compile(rf"^\s*{re.escape(label)}\s*$", re.I))
-        if btn.count() == 0:
-            btn = fr.locator(f"input[value='{label}']")
-        btn.first.click(no_wait_after=True)
+        btn.nth(vis[0]).click(no_wait_after=True)
         page.wait_for_timeout(4000)
         # verify by reopening
-        if not _open_edit(page, rqst, P["section"], P["template"]):
+        state2 = _open_edit(page, rqst, P["section"], P["template"])
+        if not state2:
             return 2
+        if state2 != state:
+            print(f"WARNING: template state changed {state!r} -> {state2!r}", flush=True)
         fr3, k3, now = _find_box(page, P["new"][:40])
         if fr3 is None:
             print("CHECK FAILED — reopened template does not show the new wording.", flush=True)
