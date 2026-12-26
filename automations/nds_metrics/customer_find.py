@@ -202,13 +202,22 @@ def shots(order_id: str, wireless_order: str, day, log=print) -> int:
                 sara._submit(page, log=quiet)
                 if page.evaluate("(o) => (document.getElementById('%s') || {innerText: ''}).innerText.includes(o)" % RC.GRID_DATA,
                                  order_id):
+                    log("SHOT|history row|" + mask(page.evaluate(
+                        """(c) => { const r = [...document.querySelectorAll('#' + c.gid + ' tbody > tr')]
+                             .find(x => (x.innerText || '').includes(c.oid));
+                             return r ? [...r.querySelectorAll('td')].map(d => (d.innerText || '').trim())
+                               .filter(Boolean).join(' | ') : 'none'; }""",
+                        {"gid": RC.GRID_DATA, "oid": order_id}))[:900])
                     log("SHOT|card|%s" % _open_card(page, order_id, 0))
                     card = None
                     for _ in range(40):
                         page.wait_for_timeout(700)
                         for fr in page.frames:
                             if fr != page.main_frame:
-                                txt = fr.evaluate("() => document.body ? document.body.innerText : ''") or ""
+                                try:
+                                    txt = fr.evaluate("() => document.body ? document.body.innerText : ''") or ""
+                                except Exception:  # noqa: BLE001 -- the card is still loading
+                                    continue
                                 if order_id in txt and "Line Status:" in txt:
                                     card = (fr, txt)
                         if card:
@@ -217,6 +226,10 @@ def shots(order_id: str, wireless_order: str, day, log=print) -> int:
                         page.wait_for_timeout(1500)
                         for l in line_facts(card[1]):
                             log("SHOT|card|" + l)
+                        ls = [" ".join(x.split()) for x in card[1].splitlines() if x.strip()]
+                        for i, l in enumerate(ls):
+                            if re.search(r"(?i)cancel|status|note|comment|tracking number|order (id|number|date)", l):
+                                log("SHOT|card says|" + mask(" ".join(ls[i:i + 2]))[:300])
                         pics["card.png"] = card[0].locator("body").screenshot()
                     else:
                         log("SHOT|card|NOT TAKEN|it never showed its lines")

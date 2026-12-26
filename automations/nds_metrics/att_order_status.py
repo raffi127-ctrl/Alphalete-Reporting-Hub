@@ -448,7 +448,8 @@ def _last4(phone) -> str:
 
 
 OUTLINE_RE = re.compile(r"^(shipped|delivered|ordered) on:|^line \d+:|tracking:|back ?order|pending|"
-                        r"on the way|arrived|iphone|galaxy|pixel", re.I)
+                        r"on the way|arrived|iphone|galaxy|pixel|cancel|payment|processing|"
+                        r"action (needed|required)|order (status|total)|preparing|expected|estimated", re.I)
 
 
 def page_outline(text: str) -> List[str]:

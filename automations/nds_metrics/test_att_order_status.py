@@ -359,6 +359,13 @@ class Summaries(unittest.TestCase):
         self.assertEqual(s["lines"], [])
 
 
+class PageOutline(unittest.TestCase):
+    def test_a_cancelled_line_or_payment_note_is_shown(self):
+        from automations.nds_metrics.att_order_status import page_outline
+        page = "Hi there\nOrdered on: Dec 18\niPhone 18 Pro\nThis item was canceled\nPayment needed\nme@example.com cancel"
+        self.assertEqual(page_outline(page), ["Ordered on: Dec 18", "iPhone 18 Pro", "This item was canceled", "Payment needed"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
