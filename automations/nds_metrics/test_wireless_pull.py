@@ -154,6 +154,17 @@ class FindNumbers(unittest.TestCase):
         self.assertEqual(got["5550103333"], [])
 
 
+class RowsWith(unittest.TestCase):
+    """--find --reports: a number in any column, or an agent's rows"""
+
+    def test_number_agent_and_neither(self):
+        heads = ["Order ID", "Agent Name", "Phone"]
+        rows = [["1", "Ana Lopez", "(555) 010-1111"], ["2", "Bo Diaz", ""], ["3", "Cy Reed", "555-010-9999"]]
+        got = WP.rows_with(heads, rows, ["5550101111"], who="bo d")
+        self.assertEqual([(n, d["Order ID"]) for n, d in got], [("5550101111", "1"), ("who", "2")])
+        self.assertNotIn("Phone", got[1][1])
+
+
 class ResolveOrderRows(unittest.TestCase):
     """11/19: SaraPlus marks an order that needs fixing with a 'Resolve Order'
     button cell in front of the customer. The row was read as a line with no

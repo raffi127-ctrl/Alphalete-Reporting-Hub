@@ -569,6 +569,83 @@ def find(numbers, since: dt.date, log=print) -> int:
     return 0
 
 
+def rows_with(headers, rows, numbers, who: str = ""):
+    """Report rows carrying one of `numbers` in any cell, or (`who`) that
+    text in any cell. -> [(number or 'who', {header: value} non-empty)]"""
+    out = []
+    for r in rows:
+        digs = [_DIGITS.sub("", str(c or "")) for c in r]
+        hit = [n for n in numbers if any(n in d for d in digs)]
+        if not hit and who and any(who.lower() in str(c or "").lower() for c in r):
+            hit = ["who"]
+        d = {(h or "col %d" % i): r[i] for i, h in enumerate(headers) if i < len(r) and r[i]}
+        out += [(h, d) for h in hit]
+    return out
+
+
+def find_reports(numbers, since: dt.date, who: str = "", log=print) -> int:
+    """`--find ... --reports`: READ-ONLY. The same question put to the two
+    Detail Reports the wireless grid does not cover: Sales Order History and
+    Activities (visits that never became an order). `who` also lists that
+    agent's Activities rows."""
+    import json as _json
+    from patchright.sync_api import sync_playwright
+    from automations.nds_metrics.run import wait_for_profile
+    from automations.rc_contact_sync import config as RC, sara
+    from automations.rc_contact_sync.status_probe import _raw_grid
+    from automations.sara_activities import read as ACT
+    today = dt.date.today()
+    quiet = lambda *a, **k: None  # noqa: E731
+    cr = _json.loads(NDS_SARA_CREDS.read_text())
+    wait_for_profile(log=log)
+    failed = 0
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(
+            str(NDS_SARA_PROFILE), headless=True, args=["--disable-sync"],
+            viewport={"width": 1600, "height": 1000})
+        try:
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            base = sara.login(page, cr["email"], cr["password"], log=log)
+            todo = windows(since, today, 14)
+            while todo:
+                s, e = todo.pop(0)
+                try:
+                    heads, rows, how = ACT.read_range(page, base, s, e, log=quiet)
+                    log("FIND|activities %s..%s|%d row(s) by %s|cols %s" % (s, e, len(rows), how, ", ".join(heads)[:300]))
+                    for n, d in rows_with(heads, rows, numbers, who):
+                        log("FIND|%s|activities|%s" % (n, "; ".join("%s=%s" % kv for kv in d.items())[:600]))
+                except Exception as x:  # noqa: BLE001 -- say so and keep looking
+                    failed += 1
+                    log("FIND|activities %s..%s|NOT READ|%s: %s" % (s, e, type(x).__name__, str(x)[:300]))
+                    break               # the panel is not there: no point in the other windows
+            page.goto(base + RC.HUB_PATH, wait_until="networkidle", timeout=RC.NAV_TIMEOUT_MS)
+            sara.open_order_history_panel(page, log=quiet)
+            todo = windows(since, today, 5)
+            while todo:
+                s, e = todo.pop(0)
+                try:
+                    sara._set_telerik_date(page, RC.FIELD_START, s)
+                    sara._set_telerik_date(page, RC.FIELD_END, e)
+                    sara._submit(page, log=quiet)
+                    raw = _raw_grid(page)
+                    if raw.get("missing"):
+                        raise RuntimeError("no grid: " + raw["missing"])
+                    rows = [r for r in raw["rows"] if len([c for c in r if c]) > 3]
+                    if len(rows) >= 50 and e > s:      # may be a full page: look again in halves
+                        todo[:0] = windows(s, e, ((e - s).days + 2) // 2)
+                    log("FIND|order history %s..%s|%d row(s)" % (s, e, len(rows)))
+                    for n, d in rows_with(raw["headers"], rows, numbers):
+                        log("FIND|%s|order history|%s" % (n, "; ".join("%s=%s" % kv for kv in d.items())[:900]))
+                except Exception as x:  # noqa: BLE001
+                    failed += 1
+                    log("FIND|order history %s..%s|NOT READ|%s: %s" % (s, e, type(x).__name__, str(x)[:200]))
+        finally:
+            ctx.close()
+    log("FIND|reports finished|%d window(s) not read" % failed)
+    print("=== done ===", flush=True)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="nds_wireless_pull")
     ap.add_argument("--days", type=int, default=31)
@@ -581,6 +658,9 @@ def main(argv=None) -> int:
     ap.add_argument("--find", default="", metavar="PHONE[,PHONE...]",
                     help="READ-ONLY: is anyone's order carrying these numbers? Pulls back to --since "
                          "and searches the saved feeds too")
+    ap.add_argument("--reports", action="store_true",
+                    help="with --find: look in Sales Order History and Activities instead")
+    ap.add_argument("--who", default="", help="with --reports: also list this agent's Activities rows")
     a = ap.parse_args(argv)
     today = dt.date.today()
     if a.find:
@@ -589,7 +669,8 @@ def main(argv=None) -> int:
         bad = [n for n in numbers if len(n) != 10]
         if bad:
             ap.error("not a 10-digit phone number: %s" % ", ".join(bad))
-        return find(numbers, dt.date.fromisoformat(a.since) if a.since else NDS_SINCE)
+        since = dt.date.fromisoformat(a.since) if a.since else NDS_SINCE
+        return find_reports(numbers, since, a.who) if a.reports else find(numbers, since)
     if a.audit:
         from automations.nds_metrics.run import NDS_SINCE
         since = dt.date.fromisoformat(a.since) if a.since else NDS_SINCE
