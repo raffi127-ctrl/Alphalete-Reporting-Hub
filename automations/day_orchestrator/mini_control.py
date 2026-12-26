@@ -6120,20 +6120,38 @@ def _action_push_posted_state(args: str) -> tuple[bool, str]:
     have = [d for d in POSTED_STATE_DIRS if (out / d).is_dir()]
     if not have:
         return False, "no _posted state on this machine — nothing to push"
-    buf = io.BytesIO()
-    n = 0
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        for d in have:
-            for f in sorted((out / d).glob("*.json")):
+    # SPLIT ACROSS ROWS (2026-12-26): 59 offices' files outgrew one Sheet cell
+    # (49,884 chars), and the only other way was SSH from inside the office.
+    # Every part is a complete archive, so set_posted_state needs no change and
+    # the parts can land in any order.
+    def pack(files):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            for d, f in files:
                 tar.add(str(f), arcname=f"{d}/{f.name}")
-                n += 1
-    payload = base64.b64encode(buf.getvalue()).decode("ascii")
-    if len(payload) > _POSTED_STATE_MAX_CHARS:
-        return False, (f"state is {len(payload)} chars — too big for one Sheet "
-                       "cell; copy it by hand")
-    enqueue("set_posted_state", payload, by=f"push from {_machine_profile()}",
-            machine=target, auto=True)
-    return True, f"queued {n} file(s) from {', '.join(have)} onto '{target}' ({len(payload)} chars)"
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    def parts(files):
+        payload = pack(files)
+        if len(payload) <= _POSTED_STATE_MAX_CHARS:
+            return [payload]
+        if len(files) == 1:
+            raise ValueError(f"{files[0][1].name} alone is {len(payload)} chars")
+        mid = len(files) // 2
+        return parts(files[:mid]) + parts(files[mid:])
+
+    files = [(d, f) for d in have for f in sorted((out / d).glob("*.json"))]
+    if not files:
+        return False, "no _posted files on this machine — nothing to push"
+    try:
+        payloads = parts(files)      # all packed before anything is queued
+    except ValueError as e:
+        return False, f"{e} — too big for one Sheet cell; copy it by hand"
+    for payload in payloads:
+        enqueue("set_posted_state", payload, by=f"push from {_machine_profile()}",
+                machine=target, auto=True)
+    return True, (f"queued {len(files)} file(s) from {', '.join(have)} onto "
+                  f"'{target}' in {len(payloads)} part(s)")
 
 
 def _action_set_posted_state(args: str) -> tuple[bool, str]:

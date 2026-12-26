@@ -61,6 +61,43 @@ class RoundTrip(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("refused", msg)
 
+    def _push(self, src):
+        sent = []
+        with mock.patch.object(MC, "REPO_ROOT", src), \
+                mock.patch.object(MC, "_this_box", return_value="Lucy 4"), \
+                mock.patch.object(MC, "_machine_profile", return_value="Lucy 4"), \
+                mock.patch.object(MC, "enqueue", side_effect=lambda a, p, **k: sent.append(p)):
+            ok, msg = MC._action_push_posted_state("Lucy 5")
+        return ok, msg, sent
+
+    def test_too_much_for_one_cell_goes_in_parts_and_all_of_it_lands(self):
+        src, dst = _root(), _root()
+        want = {}
+        for i in range(40):
+            f = src / f"output/canceled_orders/_posted/office{i}.json"
+            want[f.name] = base64.b64encode(os.urandom(1500)).decode()
+            f.write_text(want[f.name])
+        ok, msg, sent = self._push(src)
+        self.assertTrue(ok, msg)
+        self.assertGreater(len(sent), 1)
+        self.assertTrue(all(len(p) <= MC._POSTED_STATE_MAX_CHARS for p in sent))
+        with mock.patch.object(MC, "REPO_ROOT", dst):
+            for p in reversed(sent):
+                ok, msg = MC._action_set_posted_state(p)
+                self.assertTrue(ok, msg)
+        got = {f.name: f.read_text()
+               for f in (dst / "output/canceled_orders/_posted").glob("*.json")}
+        self.assertEqual(got, want)
+
+    def test_one_file_too_big_queues_nothing(self):
+        src = _root()
+        (src / "output/canceled_orders/_posted/a.json").write_text("{}")
+        (src / "output/canceled_orders/_posted/big.json").write_text(
+            base64.b64encode(os.urandom(60000)).decode())
+        ok, _msg, sent = self._push(src)
+        self.assertFalse(ok)
+        self.assertEqual(sent, [])
+
     def test_never_to_itself(self):
         with mock.patch.object(MC, "_this_box", return_value="Lucy 4"):
             self.assertFalse(MC._action_push_posted_state("Lucy 4")[0])
