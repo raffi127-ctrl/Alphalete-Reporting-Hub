@@ -13472,7 +13472,7 @@
   },
   "rashad_metrics": {
    "order": 30.04,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "_disabled_reason": "BUILDING 2026-06-28. 4 of 7 metrics wired (order_log, canceled_orders, disconnects, sales_6plus) via the org-wide-pull → filter-to-Rashad pattern. Posts AS Lucy by reusing the SAME Slack token path as daily_metrics (no separate token — on the mini that file is Lucy). Remaining 3 are FLAGGED, each needs a Tableau asset that doesn't exist: ongoing_cancel (a Rashad/org-wide cancel-rates view — current RafExpanded is Raf-only computed), churn (a Rashad churn view — INTLocalOffice bakes owner=Raf; also sheet-coupled, needs a Rashad tab or direct-render), knocks_gaps (Rashad's rep roster — Disposition-by-Rep has no owner column). Flip true only after a clean dry-run of the 4 wired on the mini + Megan's go-ahead (and the 3 flagged either built or accepted as omitted).",
    "display_name": "Rashad's Daily Metrics (#elevate-sales)",
@@ -13511,7 +13511,7 @@
   },
   "aya_metrics": {
    "order": 26.1,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Aya's Daily Metrics (#indelible-sales)",
    "source_type": "tableau",
@@ -14272,7 +14272,7 @@
   },
   "cyrus_metrics": {
    "order": 30.05,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Cyrus's Daily Metrics (#ambient-sales-1)",
    "source_type": "tableau",
@@ -14314,7 +14314,7 @@
   },
   "hammad_metrics": {
    "order": 26.11,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Hammad's Daily Metrics (#elite-prime-sales)",
    "source_type": "tableau",
@@ -14356,7 +14356,7 @@
   },
   "kash_metrics": {
    "order": 30.06,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Kash's Daily Metrics (#palace-sales)",
    "source_type": "tableau",
@@ -14398,7 +14398,7 @@
   },
   "salik_metrics": {
    "order": 26.12,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Salik's Daily Metrics (#elite-prime-sales)",
    "source_type": "tableau",
@@ -14481,7 +14481,7 @@
   },
   "nii_metrics": {
    "order": 26.13,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Nii's Daily Metrics (nii-teiko-tagoe-office)",
    "source_type": "tableau",
@@ -21293,7 +21293,7 @@
   },
   "jacob_metrics": {
    "order": 30.13,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Jacob's Daily Metrics (rockstar-world-sales)",
    "source_type": "tableau",
@@ -21332,7 +21332,7 @@
   },
   "jenny_metrics": {
    "order": 26.23,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Jenny's Daily Metrics (figspire)",
    "source_type": "tableau",
@@ -21371,7 +21371,7 @@
   },
   "tre_metrics": {
    "order": 30.15,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Tre's Daily Metrics",
    "source_type": "tableau",
@@ -22544,7 +22544,7 @@
   },
   "omar_metrics": {
    "order": 26.18,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Omar's Daily Metrics (kalkan-marketing)",
    "source_type": "tableau",
@@ -23052,7 +23052,7 @@
   },
   "sahil_metrics": {
    "order": 26.21,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Sahil's Daily Metrics (mcoast-sales)",
    "source_type": "tableau",
@@ -23091,7 +23091,7 @@
   },
   "starr_metrics": {
    "order": 34.03,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Starr's Daily Metrics (nova-sales)",
    "source_type": "tableau",
@@ -23130,7 +23130,7 @@
   },
   "nigel_metrics": {
    "order": 34.05,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Nigel's Daily Metrics (channel from ECO sign-up)",
    "source_type": "tableau",
@@ -23247,7 +23247,7 @@
   },
   "oren_metrics": {
    "order": 30.0,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Oren's Daily Metrics",
    "source_type": "tableau",
@@ -23286,7 +23286,7 @@
   },
   "miguel_metrics": {
    "order": 34.06,
-   "machine": "Lucy 4",
+   "machine": "Lucy 5",
    "on_scheduler": true,
    "display_name": "Miguel's Daily Metrics",
    "source_type": "tableau",
@@ -23814,7 +23814,7 @@
   },
   "emiliano_metrics": {
    "order": 34.07,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Emiliano's Daily Metrics",
    "source_type": "tableau",
@@ -23853,7 +23853,7 @@
   },
   "natalia_metrics": {
    "order": 34.08,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Natalia's Daily Metrics",
    "source_type": "tableau",
@@ -23892,7 +23892,7 @@
   },
   "hasan_metrics": {
    "order": 36.997,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Hasan's Daily Metrics (channel from ECO sign-up)",
    "source_type": "tableau",
@@ -24009,7 +24009,7 @@
   },
   "vincent_metrics": {
    "order": 36.999,
-   "machine": "Lucy 4",
+   "machine": "Lucy 6",
    "on_scheduler": true,
    "display_name": "Vincent's Daily Metrics (rsc-sales)",
    "source_type": "tableau",

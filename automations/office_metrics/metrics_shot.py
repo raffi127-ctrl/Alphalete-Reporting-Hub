@@ -171,7 +171,9 @@ def _slug(owner: str) -> str:
 # picture on disk, kept shooting everyone else's, and died before posting it
 # (Tableau Metrics dropped on daily_metrics + salik_metrics every morning from
 # 2026-11-03). Stop in time to post; the next office resumes off the same cache.
-CAPTURE_BUDGET_S = 12 * 60
+# 12 -> 15 min 2026-12-26: Lucy 4 keeps 20 offices after the split, about 14 min
+# of pictures, so one sign-in covers them. Still 5 min under the runner's limit.
+CAPTURE_BUDGET_S = 15 * 60
 
 
 def own_first(owner: str, owners: list[str]) -> list[str]:
