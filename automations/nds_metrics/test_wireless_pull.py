@@ -138,6 +138,22 @@ class FeedTrace(unittest.TestCase):
         self.assertIn("near #000 CLAUDIA MURILLO", text)
 
 
+class FindNumbers(unittest.TestCase):
+    """--find: is anyone's order carrying this number?"""
+
+    def test_line_account_phone_other_cell_and_nowhere(self):
+        line = ["1", "port", "555-010-1111", "iPhone 18", "555-010-1111", "Unlimited", "Port Approved",
+                "", "", "", "Approved"]
+        html = "<table>" + "".join(_tr(r) for r in (NEW_HDR, NEW_ROW, LINE_HDR, line,
+                                                    ["note", "moved from (555) 010-2222"])) + "</table>"
+        got = WP.find_numbers(html.encode(), ["5550101111", "6824140118", "5550102222", "5550103333"])
+        self.assertEqual([w for w, _ in got["5550101111"]], ["line"])
+        self.assertEqual(got["5550101111"][0][1]["wireless_order"], "99-617030141596672")
+        self.assertEqual([w for w, _ in got["6824140118"]], ["account phone"])
+        self.assertEqual(got["5550102222"], [("other cell", {})])
+        self.assertEqual(got["5550103333"], [])
+
+
 class ResolveOrderRows(unittest.TestCase):
     """11/19: SaraPlus marks an order that needs fixing with a 'Resolve Order'
     button cell in front of the customer. The row was read as a line with no

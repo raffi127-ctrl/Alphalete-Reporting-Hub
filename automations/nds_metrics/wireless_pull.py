@@ -520,6 +520,55 @@ def audit(since: dt.date, log=print) -> int:
     return 0
 
 
+def find_numbers(data: bytes, numbers, log=lambda *_: None):
+    """Where each phone number shows up in one wireless feed. -> {number:
+    [(where, order/line dict)]}: 'line' = the number being ported in or
+    added, 'account phone' = the order's contact phone, 'other cell' = it is
+    in the page but under neither (dict empty). [] = nowhere in the feed."""
+    orders, lines = parse(data, log=log)
+    txt = data.decode("utf-8-sig", errors="replace")
+    out = {}
+    for n in numbers:
+        hits = [("line", l) for l in lines if n in (_digits(l.get("line_phone")), line_number(l))]
+        hits += [("account phone", o) for o in orders if _digits(o.get("phone")) == n]
+        if not hits and re.search(r"(?<!\d)1?\(?%s\)?[\s.\-]*%s[\s.\-]*%s(?!\d)" % (n[:3], n[3:6], n[6:]), txt):
+            hits = [("other cell", {})]
+        out[n] = hits
+    return out
+
+
+def find(numbers, since: dt.date, log=print) -> int:
+    """`--find`: READ-ONLY. Has anyone put these phone numbers on an order?
+    Looks in a fresh SaraPlus wireless pull back to `since` and in every
+    daily feed already saved on this machine (an order that has since left
+    SaraPlus is still in those). Carlos 2026-12-26: "on sara plus check if
+    any one has tried to port these numbers over"."""
+    today = dt.date.today()
+    data = pull(since, today, log=log)
+    orders, lines = parse(data, log=lambda *_: None)
+    log(f"FIND|pulled {since}..{today}|{len(orders)} order(s)|{len(lines)} line(s)")
+    feeds = [("SaraPlus now", data)]
+    feeds += [(f.name, f.read_bytes()) for f in sorted(OUT_DIR.glob("nds_wireless_*.html"), reverse=True)]
+    log(f"FIND|{len(feeds) - 1} saved feed(s) also searched")
+    seen = {n: set() for n in numbers}
+    for name, blob in feeds:
+        for n, hits in find_numbers(blob, numbers).items():
+            for where, d in hits:
+                row = "|".join(str(x or "-") for x in (
+                    n, where, d.get("customer"), "ordered " + str(d.get("order_date") or "-"),
+                    d.get("wireless_order"), "L" + str(d.get("line_no") or "-"), d.get("line_type"),
+                    d.get("line_status") or d.get("order_status"), "port " + str(d.get("port_status") or "-"),
+                    "sp " + str(d.get("rep") or "-")))
+                if row not in seen[n]:
+                    seen[n].add(row)
+                    log(f"FIND|{row}|in {name}")
+    for n in numbers:
+        if not seen[n]:
+            log(f"FIND|{n}|NOT FOUND in any feed")
+    print("=== done ===", flush=True)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="nds_wireless_pull")
     ap.add_argument("--days", type=int, default=31)
@@ -529,8 +578,18 @@ def main(argv=None) -> int:
                     help="READ-ONLY: pull back to --since into its own file and list every line "
                          "whose SaraPlus status the NDS Order Log does not show")
     ap.add_argument("--since", default="", help="with --audit: YYYY-MM-DD (default: NDS_SINCE)")
+    ap.add_argument("--find", default="", metavar="PHONE[,PHONE...]",
+                    help="READ-ONLY: is anyone's order carrying these numbers? Pulls back to --since "
+                         "and searches the saved feeds too")
     a = ap.parse_args(argv)
     today = dt.date.today()
+    if a.find:
+        from automations.nds_metrics.run import NDS_SINCE
+        numbers = [_digits(n) for n in a.find.split(",") if n.strip()]
+        bad = [n for n in numbers if len(n) != 10]
+        if bad:
+            ap.error("not a 10-digit phone number: %s" % ", ".join(bad))
+        return find(numbers, dt.date.fromisoformat(a.since) if a.since else NDS_SINCE)
     if a.audit:
         from automations.nds_metrics.run import NDS_SINCE
         since = dt.date.fromisoformat(a.since) if a.since else NDS_SINCE
