@@ -422,6 +422,28 @@
    "timeout_minutes": 40,
    "verify": null
   },
+  "reception_contacts_check_dry": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "Build run (Eve 2026-12-26, Raf: an applicant's number came up under another person's name): READ-ONLY, compares the names on alphaletereception cards with ApplicantStream second rounds + the OBCL, lists wrong names and imported cards with no phone. Prints to the log only. Runs only through `lucy rerun`. The daily, DMing entry goes in once Eve OKs this output.",
+   "machine": "Lucy 1",
+   "display_name": "Reception contacts check (dry run)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.reception_contacts_check.run"
+   ],
+   "base_args": [
+    "--dry-run"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 30,
+   "verify": null
+  },
   "reception_contacts_backfill": {
    "on_scheduler": true,
    "_note": "Eve 2026-11-28 (Raf: reps on the Sales Board with no number on reception's phone): every day, each rep on the two newest weekly tabs of the Alphalete SALES BOARD 2025 who is ACTIVE in OwnerVille and whose phone/email is not on alphaletereception gets a card (note protects it from the monthly cleanup). Lucy 1 = reception contacts token + OwnerVille. Stops above 60 adds. DMs Eve what it added / what to check by hand.",
