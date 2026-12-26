@@ -583,6 +583,19 @@ def rows_with(headers, rows, numbers, who: str = ""):
     return out
 
 
+def dates_shown(headers, rows):
+    """The order dates a Sales Order History page really holds, oldest first
+    (so a window that did not take is caught, not read as an answer)."""
+    i = next((i for i, h in enumerate(headers) if str(h).strip().lower() == "order date"), None)
+    out = set()
+    for r in rows:
+        m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{2,4})", str(r[i])) if i is not None and i < len(r) else None
+        if m:
+            mo, d, y = (int(x) for x in m.groups())
+            out.add(dt.date(y + 2000 if y < 100 else y, mo, d))
+    return sorted(out)
+
+
 def find_reports(numbers, since: dt.date, who: str = "", log=print) -> int:
     """`--find ... --reports`: READ-ONLY. The same question put to the two
     Detail Reports the wireless grid does not cover: Sales Order History and
@@ -590,6 +603,7 @@ def find_reports(numbers, since: dt.date, who: str = "", log=print) -> int:
     agent's Activities rows."""
     import json as _json
     from patchright.sync_api import sync_playwright
+    from automations.nds_metrics.customer_email import open_hub_panel
     from automations.nds_metrics.run import wait_for_profile
     from automations.rc_contact_sync import config as RC, sara
     from automations.rc_contact_sync.status_probe import _raw_grid
@@ -611,19 +625,24 @@ def find_reports(numbers, since: dt.date, who: str = "", log=print) -> int:
                 s, e = todo.pop(0)
                 try:
                     heads, rows, how = ACT.read_range(page, base, s, e, log=quiet)
-                    log("FIND|activities %s..%s|%d row(s) by %s|cols %s" % (s, e, len(rows), how, ", ".join(heads)[:300]))
+                    log("FIND|activities %s..%s|%d row(s) by %s|cols %s" % (s, e, len(rows), how, ", ".join(h for h in heads if h)))
+                    blank = [h for i, h in enumerate(heads) if h and not any(i < len(r) and r[i] for r in rows)]
+                    log("FIND|activities columns with nothing in them|%s" % (", ".join(blank) or "none"))
                     for n, d in rows_with(heads, rows, numbers, who):
                         log("FIND|%s|activities|%s" % (n, "; ".join("%s=%s" % kv for kv in d.items())[:600]))
                 except Exception as x:  # noqa: BLE001 -- say so and keep looking
                     failed += 1
                     log("FIND|activities %s..%s|NOT READ|%s: %s" % (s, e, type(x).__name__, str(x)[:300]))
                     break               # the panel is not there: no point in the other windows
-            page.goto(base + RC.HUB_PATH, wait_until="networkidle", timeout=RC.NAV_TIMEOUT_MS)
-            sara.open_order_history_panel(page, log=quiet)
-            todo = windows(since, today, 5)
+            todo = windows(since, today, 7)
             while todo:
                 s, e = todo.pop(0)
                 try:
+                    # Re-opened for every window: once the grid is up, new
+                    # dates + Submit leave it as it was (customer_email 11/11;
+                    # again here 12/26, 27 rows for all 14 windows).
+                    open_hub_panel(page, base + RC.HUB_PATH, sara.open_order_history_panel,
+                                   nav_timeout=RC.NAV_TIMEOUT_MS, log=quiet)
                     sara._set_telerik_date(page, RC.FIELD_START, s)
                     sara._set_telerik_date(page, RC.FIELD_END, e)
                     sara._submit(page, log=quiet)
@@ -631,7 +650,11 @@ def find_reports(numbers, since: dt.date, who: str = "", log=print) -> int:
                     if raw.get("missing"):
                         raise RuntimeError("no grid: " + raw["missing"])
                     rows = [r for r in raw["rows"] if len([c for c in r if c]) > 3]
-                    if len(rows) >= 50 and e > s:      # may be a full page: look again in halves
+                    shown = dates_shown(raw["headers"], rows)
+                    if rows and (not shown or shown[0] < s or shown[-1] > e):
+                        raise RuntimeError("the grid ignored the dates: it shows %s" % (
+                            "%s..%s" % (shown[0], shown[-1]) if shown else "no order dates"))
+                    if len(rows) >= 100 and e > s:      # may be a full page: look again in halves
                         todo[:0] = windows(s, e, ((e - s).days + 2) // 2)
                     log("FIND|order history %s..%s|%d row(s)" % (s, e, len(rows)))
                     for n, d in rows_with(raw["headers"], rows, numbers):

@@ -165,6 +165,13 @@ class RowsWith(unittest.TestCase):
         self.assertNotIn("Phone", got[1][1])
 
 
+class DatesShown(unittest.TestCase):
+    def test_reads_the_order_date_column_only(self):
+        got = WP.dates_shown(["Order ID", "Order Date"], [["1", "12/19/2026 1:27 PM"], ["2", "12/9/26"], ["3", ""]])
+        self.assertEqual([d.isoformat() for d in got], ["2026-12-09", "2026-12-19"])
+        self.assertEqual(WP.dates_shown(["Order ID"], [["1"]]), [])
+
+
 class ResolveOrderRows(unittest.TestCase):
     """11/19: SaraPlus marks an order that needs fixing with a 'Resolve Order'
     button cell in front of the customer. The row was read as a line with no
