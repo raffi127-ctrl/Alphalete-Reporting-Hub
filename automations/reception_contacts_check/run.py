@@ -49,6 +49,7 @@ from automations.applicant_contacts.extract import phone10, pretty_phone
 ACCOUNT = "alphaletereception@gmail.com"
 STATE = Path(__file__).resolve().parents[2] / "output" / "reception_contacts_check" / "told.json"
 MAX_LINES = 25
+PLACEHOLDERS = {"1111111111", "0000000000"}   # typed when there is no number
 WEEKS = 5        # a start on the OBCL often had the second round weeks ago
 _TAG = re.compile(r"\((?:2R|Wk)\b[^)]*\)", re.I)
 
@@ -65,6 +66,8 @@ def tokens(name: str) -> List[str]:
 def _alike(a: str, b: str) -> bool:
     if a == b:
         return True
+    if min(len(a), len(b)) == 1 and a[0] == b[0]:
+        return True                          # an initial: "Reyes" / "R."
     if min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)):
         return True
     if min(len(a), len(b)) >= 3 and a[:3] == b[:3]:
@@ -87,7 +90,8 @@ def to_card(p: dict, groups: Dict[str, str]) -> dict:
               for m in p.get("memberships") or []]
     return {"id": p.get("resourceName", ""),
             "name": ((p.get("names") or [{}])[0].get("displayName") or "").strip(),
-            "phones": sorted({phone10(x.get("value", "")) for x in p.get("phoneNumbers") or []} - {""}),
+            "phones": sorted({phone10(x.get("value", "")) for x in p.get("phoneNumbers") or []}
+                             - {""} - PLACEHOLDERS),
             "raw_phone": bool(p.get("phoneNumbers")),
             "emails": sorted({(x.get("value") or "").strip(" .,;").lower()
                               for x in p.get("emailAddresses") or []} - {""}),

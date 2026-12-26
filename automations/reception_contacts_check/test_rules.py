@@ -100,6 +100,14 @@ class Obcl(unittest.TestCase):
         self.assertEqual(self.fields(self.p(), self.p("Oscar Reyes", email="o@example.com"), self.p()), [])
 
 
+class Noise(unittest.TestCase):
+    def test_initial_and_placeholder(self):
+        self.assertTrue(R.same_name("Dana Reyes", "Dana R."))
+        c = R.to_card({"names": [{"displayName": "Oscar Whitfield"}],
+                       "phoneNumbers": [{"value": "1111111111"}, {"value": "9155550102"}]}, {})
+        self.assertEqual(c["phones"], ["9155550102"])
+
+
 class NoPhone(unittest.TestCase):
     def test_only_imported(self):
         cards = [card("A", imported="Imported on 1/2", id="a"), card("B", id="b"),
