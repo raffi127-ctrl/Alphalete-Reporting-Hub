@@ -1824,6 +1824,26 @@
    "timeout_minutes": 20,
    "machine": "Lucy 2"
   },
+  "as_template_set": {
+   "on_scheduler": false,
+   "_note": "Change ONE saved ApplicantStream SMS template to wording Carlos approved (2026-12-25: his office's 'On Hold 1'). `lucy rerun as_template_set --preset onhold_callback` looks only; add `--save` to change it (checks the old wording first, verifies after). Wording lives in PRESETS in the module.",
+   "display_name": "AS template set (approved wording)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.as_template_set.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 15,
+   "machine": "Lucy 2"
+  },
   "install_mind_map_agent": {
    "on_scheduler": false,
    "_note": "One-shot installer for com.alphalete.mind-map-daily on Lucy 1 (6:00am daily; deploy/sales_board_mind_map_daily.sh -> python -m automations.sales_board_mind_map.run). `lucy update` then `lucy rerun install_mind_map_agent` on the Lucy 1 control tab.",
