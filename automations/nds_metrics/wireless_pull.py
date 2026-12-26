@@ -683,11 +683,17 @@ def main(argv=None) -> int:
                          "and searches the saved feeds too")
     ap.add_argument("--reports", action="store_true",
                     help="with --find: look in Sales Order History and Activities instead")
+    ap.add_argument("--customers", action="store_true",
+                    help="with --find: use SaraPlus's Customers search (phone numbers or SARA order ids)")
     ap.add_argument("--who", default="", help="with --reports: also list this agent's Activities rows")
     a = ap.parse_args(argv)
     today = dt.date.today()
     if a.find:
         from automations.nds_metrics.run import NDS_SINCE
+        if a.customers:
+            from automations.nds_metrics import customer_find
+            terms = [n.strip().upper() for n in a.find.split(",") if n.strip()]
+            return customer_find.search([t if re.match(r"[A-Z]", t) else _digits(t) for t in terms])
         numbers = [_digits(n) for n in a.find.split(",") if n.strip()]
         bad = [n for n in numbers if len(n) != 10]
         if bad:
