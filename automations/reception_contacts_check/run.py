@@ -5,8 +5,8 @@ Two people's cards had been joined into one, and no job noticed: every writer
 stops at "that phone is already saved" and never looks at the name on it.
 
 READ-ONLY on contacts and ApplicantStream. It DMs Eve, once per problem:
-  * WRONG NAME: a phone from ApplicantStream (second rounds of this week and
-    last, Raf's offices on the `2R Contacts` tab) or from this week's / next
+  * WRONG NAME: a phone from ApplicantStream (second rounds of the last
+    WEEKS weeks, Raf's offices on the `2R Contacts` tab) or from this week's / next
     week's OBCL sits on a card whose first name is somebody else's. The first
     name decides: a shared last name is not enough (a parent's card).
   * WRONG EMAIL: the number and the name match but the card has another
@@ -15,8 +15,11 @@ READ-ONLY on contacts and ApplicantStream. It DMs Eve, once per problem:
   * NO PHONE: an imported card with no phone number on it, so a call from that
     person shows no name (12/24's import: 20 cards, email only).
 
-ApplicantStream is the source. The OBCL only fills in new starts who are not
-on ApplicantStream's list for those two weeks (an older second round).
+  * OBCL vs APPLICANTSTREAM (Eve, 2026-12-26): the same person with another
+    phone, email or name on the OBCL than on ApplicantStream.
+
+ApplicantStream is the source. Against the contacts, the OBCL only fills in new starts who are not
+on ApplicantStream's list for those weeks (an older second round).
 
     python -m automations.reception_contacts_check.run --dry-run  # prints only
     python -m automations.reception_contacts_check.run            # DM what is new
@@ -46,6 +49,7 @@ from automations.applicant_contacts.extract import phone10, pretty_phone
 ACCOUNT = "alphaletereception@gmail.com"
 STATE = Path(__file__).resolve().parents[2] / "output" / "reception_contacts_check" / "told.json"
 MAX_LINES = 25
+WEEKS = 5        # a start on the OBCL often had the second round weeks ago
 _TAG = re.compile(r"\((?:2R|Wk)\b[^)]*\)", re.I)
 
 
@@ -154,41 +158,97 @@ def wrong_emails(people: List[dict], cards: List[dict]) -> List[dict]:
     return out
 
 
+def same_name(a: str, b: str) -> bool:
+    """First AND last name agree (both sides are typed by the team, so a
+    different last name is worth a look here)."""
+    x, y = tokens(a), tokens(b)
+    if not x or not y:
+        return True
+    return same_person(a, b) and (any(_alike(x[-1], t) for t in y)
+                                  or any(_alike(y[-1], t) for t in x))
+
+
+def obcl_diffs(obcl: List[dict], stream: List[dict]) -> Tuple[List[dict], int]:
+    """([differences], how many OBCL people ApplicantStream's list has). The
+    person is found by phone, else email, else the exact full name. Several
+    ApplicantStream rows for one person: any of them agreeing is enough."""
+    def mail(p):
+        return (p.get("email") or "").strip(" .,;").lower()
+
+    out, found, seen = [], 0, set()
+    for o in obcl:
+        em = mail(o)
+        rows = [a for a in stream if o["phone"] and a["phone"] == o["phone"]]
+        # A phone two people share: the row with the right name is the person.
+        rows = [a for a in rows if same_person(o["name"], a["name"])] or rows
+        rows = rows or [a for a in stream if em and mail(a) == em]
+        rows = rows or [a for a in stream if len(tokens(o["name"])) > 1
+                        and tokens(a["name"]) == tokens(o["name"])]
+        if not rows:
+            continue
+        found += 1
+        diffs = []
+        if not any(same_name(o["name"], a["name"]) for a in rows):
+            diffs.append(("name", o["name"], rows[0]["name"]))
+        for field, mine, theirs in (("phone", o["phone"], [a["phone"] for a in rows]),
+                                    ("email", em, [mail(a) for a in rows])):
+            theirs = sorted(set(theirs) - {""})
+            if mine != "" and theirs and mine not in theirs:
+                diffs.append((field, mine, ", ".join(theirs)))
+            elif mine == "" and theirs:
+                diffs.append((field, "", ", ".join(theirs)))
+        for field, mine, theirs in diffs:
+            key = "obcl|%s|%s|%s|%s" % (field, " ".join(tokens(o["name"])), mine, theirs)
+            if key not in seen:
+                seen.add(key)
+                out.append({"key": key, "name": o["name"], "field": field,
+                            "obcl": mine, "stream": theirs})
+    return out, found
+
+
 def no_phone_cards(cards: List[dict]) -> List[dict]:
     return [{"key": "nophone|" + c["id"], "name": c["name"], "imported": c["imported"]}
             for c in cards if c["imported"] and not c["raw_phone"]]
 
 
-def message(wrong: List[dict], empty: List[dict], mails: List[dict] = ()) -> str:
+def message(wrong: List[dict], empty: List[dict], mails: List[dict] = (),
+            obcl: List[dict] = (), limit: int = MAX_LINES) -> str:
     lines = ["*Reception contacts check* (alphaletereception)"]
     if wrong:
         lines.append("*Wrong name on the number: %d*" % len(wrong))
-        for w in wrong[:MAX_LINES]:
+        for w in wrong[:limit]:
             lines.append("• %s is *%s* in %s, but the contact says *%s*%s" % (
                 pretty_phone(w["phone"]), w["name"], w["where"], w["card"],
                 " (that card has more than one number, maybe two people joined)" if w["joined"] else ""))
-        if len(wrong) > MAX_LINES:
-            lines.append("• and %d more in the log" % (len(wrong) - MAX_LINES))
+        if len(wrong) > limit:
+            lines.append("• and %d more in the log" % (len(wrong) - limit))
     if mails:
         lines.append("*Email doesn't match: %d*" % len(mails))
-        for m in mails[:MAX_LINES]:
+        for m in mails[:limit]:
             if m["kind"] == "other":
                 lines.append("• *%s*: %s in %s, but that email is on *%s*'s contact"
                              % (m["name"], m["email"], m["where"], m["card"]))
             else:
                 lines.append("• *%s*: %s in %s, the contact has %s"
                              % (m["name"], m["email"], m["where"], m["has"] or "no email"))
-        if len(mails) > MAX_LINES:
-            lines.append("• and %d more in the log" % (len(mails) - MAX_LINES))
+        if len(mails) > limit:
+            lines.append("• and %d more in the log" % (len(mails) - limit))
+    if obcl:
+        lines.append("*OBCL doesn't match ApplicantStream: %d*" % len(obcl))
+        for d in obcl[:limit]:
+            lines.append("• *%s*, %s: OBCL has %s, ApplicantStream has %s"
+                         % (d["name"], d["field"], d["obcl"] or "nothing", d["stream"]))
+        if len(obcl) > limit:
+            lines.append("• and %d more in the log" % (len(obcl) - limit))
     if empty:
         by: Dict[str, List[str]] = {}
         for e in empty:
             by.setdefault(e["imported"], []).append(e["name"])
         lines.append("*Imported with no phone number: %d*" % len(empty))
         for label, names in sorted(by.items()):
-            lines.append("• %s: %s%s" % (label, ", ".join(names[:MAX_LINES]),
-                                          " and %d more" % (len(names) - MAX_LINES)
-                                          if len(names) > MAX_LINES else ""))
+            lines.append("• %s: %s%s" % (label, ", ".join(names[:limit]),
+                                          " and %d more" % (len(names) - limit)
+                                          if len(names) > limit else ""))
     lines.append("_Nothing was changed._")
     return "\n".join(lines)
 
@@ -228,7 +288,7 @@ def read_appstream(today: dt.date) -> Tuple[List[dict], List[str]]:
     if not offices:
         raise RuntimeError("no row for %s on the 2R Contacts tab" % ACCOUNT)
     this = week_start_of(today)
-    weeks = [this - dt.timedelta(days=7), this]
+    weeks = [this - dt.timedelta(days=7 * i) for i in reversed(range(WEEKS))]
     out, errors = [], []
     with session() as app:
         for office in offices:
@@ -252,6 +312,7 @@ def main(argv=None) -> int:
 
     today = dt.date.today()
     people: List[dict] = []
+    diffs: List[dict] = []
     errors: List[str] = []
     if not args.no_appstream:
         try:
@@ -262,14 +323,19 @@ def main(argv=None) -> int:
         except Exception as e:  # noqa: BLE001
             errors.append("ApplicantStream: %s: %s" % (type(e).__name__, str(e)[:160]))
     try:
-        people = fill_in(people, read_obcl(today))
+        obcl = read_obcl(today)
+        diffs, found = obcl_diffs(obcl, people)
+        if people:
+            print("OBCL people found on ApplicantStream: %d of %d" % (found, len(obcl)))
+        people = fill_in(people, obcl)
     except Exception as e:  # noqa: BLE001
         errors.append("OBCL: %s: %s" % (type(e).__name__, str(e)[:160]))
     cards = read_cards(cw._service(ACCOUNT), cw)
     wrong, empty = wrong_names(people, cards), no_phone_cards(cards)
     mails = wrong_emails(people, cards)
-    print("contacts: %d | wrong name: %d | wrong email: %d | no phone: %d"
-          % (len(cards), len(wrong), len(mails), len(empty)))
+    print("contacts: %d | wrong name: %d | wrong email: %d | no phone: %d "
+          "| OBCL vs ApplicantStream: %d"
+          % (len(cards), len(wrong), len(mails), len(empty), len(diffs)))
 
     try:
         told = set(json.loads(STATE.read_text(encoding="utf-8")))
@@ -278,16 +344,17 @@ def main(argv=None) -> int:
     new_w = [w for w in wrong if w["key"] not in told]
     new_e = [e for e in empty if e["key"] not in told]
     new_m = [m for m in mails if m["key"] not in told]
-    if new_w or new_e or new_m:
-        text = message(new_w, new_e, new_m)
-        print(text)
+    new_d = [d for d in diffs if d["key"] not in told]
+    if new_w or new_e or new_m or new_d:
+        text = message(new_w, new_e, new_m, new_d)
+        print(message(new_w, new_e, new_m, new_d, limit=100000))   # the log has them all
         if not args.dry_run:
             from automations.reception_contacts_backfill.run import EVE
             from automations.shared import slack_metrics_post as sp
             # Remembered only after the DM went out; a failed DM raises.
             sp._client().chat_postMessage(channel=EVE, text=text)
             STATE.parent.mkdir(parents=True, exist_ok=True)
-            STATE.write_text(json.dumps(sorted(told | {x["key"] for x in new_w + new_e + new_m})),
+            STATE.write_text(json.dumps(sorted(told | {x["key"] for x in new_w + new_e + new_m + new_d})),
                              encoding="utf-8")
     else:
         print("nothing new")

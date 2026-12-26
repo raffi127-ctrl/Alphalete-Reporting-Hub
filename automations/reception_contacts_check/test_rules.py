@@ -74,6 +74,32 @@ class Sources(unittest.TestCase):
         self.assertEqual(R.fill_in([a], [same_phone, same_mail, new]), [a, new])
 
 
+class Obcl(unittest.TestCase):
+    def fields(self, o, *stream):
+        return [d["field"] for d in R.obcl_diffs([o], list(stream))[0]]
+
+    def p(self, name="Dana Reyes", phone="2145550101", email="dana@example.com"):
+        return dict(person(name, phone), email=email)
+
+    def test_agrees_or_not_found(self):
+        self.assertEqual(self.fields(self.p(), self.p(email="old@example.com"), self.p()), [])
+        self.assertEqual(R.obcl_diffs([self.p()], [self.p("Al Po", "2145550199", "al@example.com")]),
+                         ([], 0))
+
+    def test_each_field(self):
+        self.assertEqual(self.fields(self.p(email="dnaa@example.com"), self.p()), ["email"])
+        self.assertEqual(self.fields(self.p(phone="2145550110"), self.p()), ["phone"])
+        self.assertEqual(self.fields(self.p("Dana Whitfield"), self.p()), ["name"])
+        self.assertEqual(self.fields(self.p(phone=""), self.p()), ["phone"])
+
+    def test_found_by_name(self):
+        self.assertEqual(self.fields(self.p(phone="2145550110", email="x@example.com"), self.p()),
+                         ["phone", "email"])
+
+    def test_shared_phone_takes_the_right_person(self):
+        self.assertEqual(self.fields(self.p(), self.p("Oscar Reyes", email="o@example.com"), self.p()), [])
+
+
 class NoPhone(unittest.TestCase):
     def test_only_imported(self):
         cards = [card("A", imported="Imported on 1/2", id="a"), card("B", id="b"),
