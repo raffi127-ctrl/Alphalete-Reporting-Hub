@@ -1844,6 +1844,26 @@
    "timeout_minutes": 15,
    "machine": "Lucy 2"
   },
+  "as_settings_probe": {
+   "on_scheduler": false,
+   "_note": "READ-ONLY probe (Carlos 2026-12-25): read every Settings / AI / Call List / SMS page for an option that stops call-list status texts going to people already texting the AI. goto only, no clicks or saves. Output tab 'AS Settings Probe <office>' on the control sheet. `lucy rerun as_settings_probe --office 11580 --owner \"Carlos Hidalgo\"`.",
+   "display_name": "AS settings probe (read-only)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.as_settings_probe.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 25,
+   "machine": "Lucy 2"
+  },
   "install_mind_map_agent": {
    "on_scheduler": false,
    "_note": "One-shot installer for com.alphalete.mind-map-daily on Lucy 1 (6:00am daily; deploy/sales_board_mind_map_daily.sh -> python -m automations.sales_board_mind_map.run). `lucy update` then `lucy rerun install_mind_map_agent` on the Lucy 1 control tab.",
