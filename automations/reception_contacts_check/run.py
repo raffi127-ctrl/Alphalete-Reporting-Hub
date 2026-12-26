@@ -206,9 +206,23 @@ def obcl_diffs(obcl: List[dict], stream: List[dict]) -> Tuple[List[dict], int]:
     return out, found
 
 
-def no_phone_cards(cards: List[dict]) -> List[dict]:
-    return [{"key": "nophone|" + c["id"], "name": c["name"], "imported": c["imported"]}
-            for c in cards if c["imported"] and not c["raw_phone"]]
+def no_phone_cards(cards: List[dict], people: List[dict] = ()) -> List[dict]:
+    """Imported cards with no number, each with the number the source has for
+    that same email AND name, when there is exactly one."""
+    by_email: Dict[str, List[dict]] = {}
+    for p in people:
+        em = (p.get("email") or "").strip(" .,;").lower()
+        if em and p["phone"]:
+            by_email.setdefault(em, []).append(p)
+    out = []
+    for c in cards:
+        if not c["imported"] or c["raw_phone"]:
+            continue
+        nums = {p["phone"] for em in c["emails"] for p in by_email.get(em, [])
+                if same_person(p["name"], c["name"])}
+        out.append({"key": "nophone|" + c["id"], "name": c["name"], "imported": c["imported"],
+                    "phone": nums.pop() if len(nums) == 1 else ""})
+    return out
 
 
 def message(wrong: List[dict], empty: List[dict], mails: List[dict] = (),
@@ -243,7 +257,8 @@ def message(wrong: List[dict], empty: List[dict], mails: List[dict] = (),
     if empty:
         by: Dict[str, List[str]] = {}
         for e in empty:
-            by.setdefault(e["imported"], []).append(e["name"])
+            by.setdefault(e["imported"], []).append(
+                e["name"] + (" (should be %s)" % pretty_phone(e["phone"]) if e["phone"] else ""))
         lines.append("*Imported with no phone number: %d*" % len(empty))
         for label, names in sorted(by.items()):
             lines.append("• %s: %s%s" % (label, ", ".join(names[:limit]),
@@ -331,7 +346,7 @@ def main(argv=None) -> int:
     except Exception as e:  # noqa: BLE001
         errors.append("OBCL: %s: %s" % (type(e).__name__, str(e)[:160]))
     cards = read_cards(cw._service(ACCOUNT), cw)
-    wrong, empty = wrong_names(people, cards), no_phone_cards(cards)
+    wrong, empty = wrong_names(people, cards), no_phone_cards(cards, people)
     mails = wrong_emails(people, cards)
     print("contacts: %d | wrong name: %d | wrong email: %d | no phone: %d "
           "| OBCL vs ApplicantStream: %d"

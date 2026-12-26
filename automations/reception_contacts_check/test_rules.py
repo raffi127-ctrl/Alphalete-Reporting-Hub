@@ -106,6 +106,14 @@ class NoPhone(unittest.TestCase):
                  card("C", ["2145550101"], imported="Imported on 1/2", id="c")]
         self.assertEqual([e["name"] for e in R.no_phone_cards(cards)], ["A"])
 
+    def test_number_found_by_email_and_name(self):
+        c = card("Dana Reyes", imported="Imported on 1/2", emails=["dana@example.com"])
+        p = dict(person("Dana Reyes"), email="Dana@example.com")
+        self.assertEqual(R.no_phone_cards([c], [p])[0]["phone"], "2145550101")
+        self.assertIn("(214) 555-0101", R.message([], R.no_phone_cards([c], [p])))
+        other = dict(p, name="Oscar Whitfield")
+        self.assertEqual(R.no_phone_cards([c], [other])[0]["phone"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
