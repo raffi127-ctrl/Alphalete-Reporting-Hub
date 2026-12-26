@@ -86,6 +86,19 @@ class SalesVerification:
     references: Dict[str, str]         # column -> Credico's description
 
 
+def _approval_shares(weeks: List[Week]) -> None:
+    """'Appr. %' as a share of the rep's lines, whichever way Credico sent it.
+    December 2026: the column carries the approved COUNT, so 8 of 9 lines read
+    800% on the Verizon Sales Board. A share is never above 1, so one value
+    above 1 anywhere in the file means the whole file is counts."""
+    reps = [r for w in weeks for r in w.reps]
+    if not any(r.vals.get("Appr. %", 0) > 1 for r in reps):
+        return
+    for r in reps:
+        if "Appr. %" in r.vals:
+            r.vals["Appr. %"] = min(r.vals["Appr. %"] / r.lines, 1.0) if r.lines else 0.0
+
+
 def read_sales_verification(path: Path) -> SalesVerification:
     path = Path(path)
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
@@ -130,6 +143,7 @@ def read_sales_verification(path: Path) -> SalesVerification:
     if not weeks:
         raise ValueError(f"{path.name}: no 'Week Ending' blocks in 'Sales by Week'")
     weeks.sort(key=lambda w: w.end, reverse=True)
+    _approval_shares(weeks)
 
     # Overview: header row = the one holding 'Week End Date'
     ov_rows = _rows(names["Overview"])
