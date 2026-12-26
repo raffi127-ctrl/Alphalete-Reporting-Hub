@@ -366,6 +366,14 @@ class PageOutline(unittest.TestCase):
         self.assertEqual(page_outline(page), ["Ordered on: Dec 18", "iPhone 18 Pro", "This item was canceled", "Payment needed"])
 
 
+class BlankCustomerHeading(unittest.TestCase):
+    def test_only_a_blank_right_after_line_status_is_named(self):
+        from automations.nds_metrics.att_order_status import name_blank_customer as n
+        self.assertEqual(n(["Line", "Line Status", " ", "Device"]), ["Line", "Line Status", "Customer", "Device"])
+        self.assertEqual(n(["Line Status", "Device", ""]), ["Line Status", "Device", ""])
+        self.assertEqual(n(["Line Status", "", "Customer"]), ["Line Status", "", "Customer"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -230,7 +230,30 @@ def shots(order_id: str, wireless_order: str, day, log=print) -> int:
                         for i, l in enumerate(ls):
                             if re.search(r"(?i)cancel|status|note|comment|tracking number|order (id|number|date)", l):
                                 log("SHOT|card says|" + mask(" ".join(ls[i:i + 2]))[:300])
+                        at = next((i for i, l in enumerate(ls) if "Date Noted By Type" in l or l == "Date"), None)
+                        for l in (ls[at:at + 60] if at is not None else []):
+                            log("SHOT|note|" + mask(l)[:700])
                         pics["card.png"] = card[0].locator("body").screenshot()
+                        # the order's own history, a read-only view (never the
+                        # Summary Email button beside it: that one sends)
+                        before = {f.url for f in page.frames}
+                        said = card[0].evaluate(
+                            """() => { const e = [...document.querySelectorAll('a, button, input, span')]
+                                 .find(x => /^order history$/i.test((x.innerText || x.value || '').trim()));
+                                 if (!e) return 'no Order History button'; e.click(); return 'clicked'; }""")
+                        log("SHOT|order history|" + said)
+                        page.wait_for_timeout(6000)
+                        for fr in [f for pg in ctx.pages for f in pg.frames]:
+                            try:
+                                txt = fr.evaluate("() => document.body ? document.body.innerText : ''") or ""
+                            except Exception:  # noqa: BLE001
+                                continue
+                            old = set(ls) if fr == card[0] else set()
+                            if fr == card[0] or fr.url not in before:
+                                new = [" ".join(x.split()) for x in txt.splitlines() if x.strip()]
+                                for l in [x for x in new if x not in old][:80]:
+                                    log("SHOT|order history says|" + mask(l)[:400])
+                        pics["history.png"] = ctx.pages[-1].screenshot()
                     else:
                         log("SHOT|card|NOT TAKEN|it never showed its lines")
                 else:

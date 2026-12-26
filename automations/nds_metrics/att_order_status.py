@@ -125,6 +125,17 @@ def _hdr(header: Sequence[str]) -> Dict[str, int]:
     return {_norm(h).lower(): i for i, h in enumerate(header)}
 
 
+def name_blank_customer(header: Sequence[str]) -> List[str]:
+    """For --probe: the header with its Customer heading put back when someone
+    blanked it on the tab (12/26: ' ' right after Line Status). In memory only."""
+    out = list(header)
+    cols = _hdr(out)
+    i = cols.get("line status")
+    if "customer" not in cols and i is not None and i + 1 < len(out) and not _norm(out[i + 1]):
+        out[i + 1] = "Customer"
+    return out
+
+
 def _cell(row: Sequence[str], cols: Dict[str, int], name: str) -> str:
     i = cols.get(name.lower())
     return _norm(row[i]) if i is not None and i < len(row) else ""
@@ -1270,6 +1281,8 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
         save_notes(notes_on_tab(rows))      # a tab from before 12/10 still has the column
     rows = with_notes(rows)
     header = rows[0]
+    if probe:
+        header = rows[0] = name_blank_customer(header)
     # the status column follows the notes first (lines no longer in Shipped
     # keep their last note; a weak status beside a real reading is lifted)
     if probe:
@@ -1420,6 +1433,12 @@ def run(today: Optional[dt.date] = None, *, live: bool = False, limit: Optional[
                             pass
                         continue
                     read += 1
+                    if probe:       # the page itself, to look at
+                        from automations.rc_contact_sync.status_probe import _upload_shot
+                        try:
+                            _upload_shot(page.screenshot(full_page=True), SHOT_TAB, log=log)
+                        except Exception as e:  # noqa: BLE001
+                            log("    (page shot not uploaded: %s)" % type(e).__name__)
                     carrier = []
                     for n in (s.get("trackings") or [])[:3]:
                         if n.startswith("1Z"):
