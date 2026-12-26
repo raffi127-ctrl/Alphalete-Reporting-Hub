@@ -143,7 +143,26 @@ def _client():
     from automations.shared import slack_metrics_post as smp
     cl = smp._client()
     cl.timeout = SLACK_TIMEOUT_S
+    wait_when_limited(cl)
     return cl
+
+
+# Christmas 2026: ~30 offices read in one evening pass, Slack answered
+# "ratelimited" and 14 offices stopped before posting anything. A 429 means
+# Slack did NOT process the call, so sending it again can't double-post.
+RATE_LIMIT_TRIES = 6
+
+
+def wait_when_limited(cl) -> None:
+    """Wait the seconds Slack asks for (Retry-After) and send the call again.
+    A new list, not an append: slack_metrics_post hands every client in the
+    process the same one, and this patience is only for the ad photos."""
+    from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
+    handlers = getattr(cl, "retry_handlers", None)
+    if isinstance(handlers, list) and not any(
+            isinstance(h, RateLimitErrorRetryHandler) for h in handlers):
+        cl.retry_handlers = handlers + [
+            RateLimitErrorRetryHandler(max_retry_count=RATE_LIMIT_TRIES)]
 
 
 def _day_bounds(day: dt.date):

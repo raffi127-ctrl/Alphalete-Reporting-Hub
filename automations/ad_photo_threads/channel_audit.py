@@ -335,20 +335,10 @@ def message(day: dt.date, rows: List[Dict[str, object]], again: bool = False) ->
     return "\n".join(lines)
 
 
-def _wait_when_limited(cl) -> None:
-    """Haytham 12/18: Slack said "ratelimited" once and he went RED. Wait the
-    seconds Slack asks for and read again instead."""
-    from slack_sdk.http_retry.builtin_handlers import RateLimitErrorRetryHandler
-    handlers = getattr(cl, "retry_handlers", None)
-    if isinstance(handlers, list) and not any(
-            isinstance(h, RateLimitErrorRetryHandler) for h in handlers):
-        handlers.append(RateLimitErrorRetryHandler(max_retry_count=6))
-
-
 def run(day: dt.date, *, only: Optional[str] = None, cl=None,
         again: bool = False) -> Dict[str, object]:
     cl = cl or collect._client()
-    _wait_when_limited(cl)
+    collect.wait_when_limited(cl)    # Haytham 12/18: one "ratelimited" and he went RED
     offices = [config.office(only)] if only else [o for o in config.OFFICES if o.get("live")]
     rows = []
     for o in offices:

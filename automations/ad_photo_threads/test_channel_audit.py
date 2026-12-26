@@ -145,10 +145,10 @@ class RateLimit(unittest.TestCase):
     def test_waits_once(self):
         class Cl:
             retry_handlers = []
-        ca._wait_when_limited(Cl)
-        ca._wait_when_limited(Cl)
+        collect.wait_when_limited(Cl)
+        collect.wait_when_limited(Cl)
         self.assertEqual(len(Cl.retry_handlers), 1)
-        ca._wait_when_limited(object())      # a stand-in without handlers is fine
+        collect.wait_when_limited(object())      # a stand-in without handlers is fine
 
 
 class RedoNight(unittest.TestCase):
