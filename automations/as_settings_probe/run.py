@@ -39,6 +39,7 @@ def main(argv=None):
     ap.add_argument("--office", default="11580")
     ap.add_argument("--owner", default="Carlos Hidalgo")
     ap.add_argument("--max-pages", type=int, default=45)
+    ap.add_argument("--full", default="", help="comma list of p= numbers to dump in full (still read-only)")
     args = ap.parse_args(argv)
     rows = []
 
@@ -103,6 +104,10 @@ def main(argv=None):
                     emit("  CTL " + c)
                 for x in list(dict.fromkeys(hits))[:60]:
                     emit("  TXT " + x)
+                if p in [x.strip() for x in args.full.split(",") if x.strip()]:
+                    for x in lines:
+                        if x and not re.search(r"\(#\d+ - |\+1 \(\d{3}\)", x):
+                            emit("  FULL " + x[:400])
     tab = f"AS Settings Probe {args.office}"
     sh = _fill._client().open_by_key(CONTROL_SHEET_ID)
     try:
