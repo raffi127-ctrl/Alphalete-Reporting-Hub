@@ -10,12 +10,16 @@
 # 8pm and delay every stuck-report alert with it, which
 # test_schedule_config.py blocks on purpose.
 #
-# TWO STEPS, IN ORDER:
+# THREE STEPS, IN ORDER:
 #   1. the ADDS pass  -- any second round marked since 11:30 lands in the
 #      owner's reception contacts.
 #   2. the CLEANUP    -- `--audit --evening`: a second round that happened
 #      TODAY and was marked neither "Second Interviews Showed Up" nor
 #      "Offered Job From Second Round" comes back out. They are not coming.
+#
+#   3. the AUDITOR    -- reception_contacts_check: what is saved against
+#      ApplicantStream (Eve, 2026-12-26). It only looks, and DMs Eve what
+#      doesn't match. Same check as after the 6am and 11:30 loads.
 #
 # THE CLEANUP ONLY EVER RUNS IN THE EVENING. At 6am and 11:30 a blank means
 # nobody has marked it yet, which is the same rule the onboarding board lives
@@ -93,7 +97,17 @@ CLEAN=$?
 [ "$CLEAN" -eq 142 ] && echo "[$(date)] step 2 hit its ${STEP_CAP_S}s cap" >> "$LOG_FILE"
 echo "--- step 2 exit=$CLEAN ---" >> "$LOG_FILE"
 
+echo "--- step 3: auditor (saved contacts vs ApplicantStream) ---" >> "$LOG_FILE"
+DRY=()
+[ "$MODE" = "write" ] || DRY=(--dry-run)
+perl -e 'alarm shift; exec @ARGV' 2700 \
+    "$VENV_PY" -u -m automations.reception_contacts_check.run --evening \
+    ${DRY[@]+"${DRY[@]}"} >> "$LOG_FILE" 2>&1
+AUD=$?
+echo "--- step 3 exit=$AUD ---" >> "$LOG_FILE"
+
 ST=0
+[ "$AUD" -ne 0 ] && ST="$AUD"
 [ "$ADD" -ne 0 ] && ST="$ADD"
 [ "$CLEAN" -ne 0 ] && ST="$CLEAN"
 echo "[$(date)] evening pass finished exit=$ST" >> "$LOG_FILE"

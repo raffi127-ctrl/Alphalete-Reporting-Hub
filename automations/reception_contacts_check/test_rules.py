@@ -123,5 +123,47 @@ class NoPhone(unittest.TestCase):
         self.assertEqual(R.no_phone_cards([c], [other])[0]["phone"], "")
 
 
+class Phones(unittest.TestCase):
+    P = dict(person("Dana Reyes"), email="dana@example.com")
+
+    def test_differs(self):
+        c = card("Dana Reyes", ["2145550188"], emails=["dana@example.com"])
+        got = R.wrong_phones([self.P], [c])
+        self.assertEqual([(g["phone"], g["has"]) for g in got], [("2145550101", ["2145550188"])])
+        self.assertIn("(214) 555-0188", R.message([], [], phones=got))
+
+    def test_quiet(self):
+        ok = card("Dana Reyes", ["2145550101"], emails=["dana@example.com"])
+        other = card("Oscar Whitfield", ["2145550188"], emails=["dana@example.com"])
+        old = card("Dana Reyes", ["2145550188"], emails=["dana@example.com"])
+        for cards, people in (([ok], [self.P]), ([other], [self.P]), ([ok, old], [self.P]),
+                              ([old], [self.P, dict(self.P, phone="2145550188")])):
+            self.assertEqual(R.wrong_phones(people, cards), [])
+
+
+class NoCard(unittest.TestCase):
+    A = dict(person("Dana Reyes"), email="Dana@example.com", when="12/27")
+
+    def test_saved_by_phone_or_email_is_quiet(self):
+        self.assertEqual(R.no_card([self.A], [card("D", ["2145550101"])]), [])
+        self.assertEqual(R.no_card([self.A], [card("D", emails=["dana@example.com"])]), [])
+
+    def test_told_once(self):
+        got = R.no_card([self.A, self.A], [])
+        self.assertEqual(len(got), 1)
+        self.assertIn("2nd round 12/27", R.message([], [], missing=got))
+
+    def test_evening_starts_tomorrow(self):
+        import datetime as dt
+        from unittest import mock
+        from automations.second_round_contacts import run as RUN
+        today, asked = dt.date(2026, 12, 23), []
+        with mock.patch.object(RUN, "read_lists", lambda a, o, l, days: asked.append(days) or []):
+            R.read_coming(None, ["1"], today, today)
+            R.read_coming(None, ["1"], today + dt.timedelta(days=1), today)
+        self.assertEqual([d[0].day for d in asked], [23, 24])
+        self.assertEqual([d[-1].day for d in asked], [26, 26])
+
+
 if __name__ == "__main__":
     unittest.main()

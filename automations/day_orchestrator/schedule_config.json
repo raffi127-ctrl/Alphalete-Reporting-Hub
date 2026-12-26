@@ -422,9 +422,42 @@
    "timeout_minutes": 40,
    "verify": null
   },
+  "reception_contacts_check_am": {
+   "on_scheduler": true,
+   "_note": "Eve 2026-12-26 (Raf: an applicant's number came up under another person's name). READ-ONLY auditor after every second-round load (6:00 = this one, 11:30 = reception_contacts_check, 7pm = step 3 of deploy/second_round_contacts_evening.sh): alphaletereception cards and Raf's OBCL against ApplicantStream (second rounds of the last 5 weeks, Raf's offices on the '2R Contacts' tab). DMs Eve only what is new: wrong name, email that differs, OBCL that differs, phone that differs, second rounds still ahead with no card, imported cards with no phone. The team's own import (around 1 PM) is seen by the 7pm one. Lucy 1 = reception contacts token + AppStream.",
+   "machine": "Lucy 1",
+   "display_name": "Reception contacts check (vs ApplicantStream, 6am load)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.reception_contacts_check.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    "not_before": "06:00"
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "after": [
+    "second_round_contacts",
+    "second_round_contacts_audit"
+   ],
+   "timeout_minutes": 45,
+   "verify": null
+  },
   "reception_contacts_check": {
    "on_scheduler": true,
-   "_note": "Eve 2026-12-26 (Raf: an applicant's number came up under another person's name). READ-ONLY, daily: alphaletereception cards and Raf's OBCL against ApplicantStream (second rounds of the last 5 weeks, Raf's offices on the '2R Contacts' tab). DMs Eve only what is new: wrong name, email that differs, OBCL that differs, imported cards with no phone. 14:10 CT = after the 11:30 second-round load and the team's own import (around 1 PM), before the 15:30 LinkedIn pass. Lucy 1 = reception contacts token + AppStream.",
+   "_note": "Eve 2026-12-26 (Raf: an applicant's number came up under another person's name). READ-ONLY auditor after every second-round load (6:00 = reception_contacts_check_am, 11:30 = this one, 7pm = step 3 of deploy/second_round_contacts_evening.sh): alphaletereception cards and Raf's OBCL against ApplicantStream (second rounds of the last 5 weeks, Raf's offices on the '2R Contacts' tab). DMs Eve only what is new: wrong name, email that differs, OBCL that differs, phone that differs, second rounds still ahead with no card, imported cards with no phone. The team's own import (around 1 PM) is seen by the 7pm one. Lucy 1 = reception contacts token + AppStream.",
    "machine": "Lucy 1",
    "display_name": "Reception contacts check (vs ApplicantStream)",
    "source_type": "appstream",
@@ -443,11 +476,14 @@
      5,
      6
     ],
-    "not_before": "14:10"
+    "not_before": "11:30"
    },
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
+   "after": [
+    "second_round_contacts_pm"
+   ],
    "timeout_minutes": 45,
    "verify": null
   },
