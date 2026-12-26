@@ -66,6 +66,13 @@ MIN_HAND_ROLLCALL_MENTIONS = 5
 
 ANCHOR_PATTERN = re.compile(r"new starts scheduled for monday", re.I)
 
+# How many days BEFORE Friday the post may go up. A holiday Friday moves it
+# earlier: Aisha posted on Thu 2026-12-24 because Friday was Christmas, the
+# lookup only accepted Friday, and that Saturday's texts never went out. Three
+# days reaches Tuesday -- the same window screenshot_roster reads the image
+# from -- and can never reach last Friday's post, seven days back.
+ANCHOR_DAYS_EARLY = 3
+
 # "Sent", "sent x4", "Sentttttt x3", "Sent (Sosa)", "sent them all", plus the
 # "Done" / "Done!" some leaders reply instead of "Sent" (Megan 2026-07-26: count
 # those too -- Tiffani wrote "Done!" on the 7/27 week and got nudged again
@@ -107,7 +114,10 @@ def _strip(text: str) -> str:
 
 def find_anchor(client, channel: str, friday: dt.date, lookback: int = 200,
                 poster: Optional[str] = None) -> Optional[dict]:
-    """The 'New Starts Scheduled for Monday' post from `friday`.
+    """The 'New Starts Scheduled for Monday' post for the week of `friday`.
+
+    Friday's post wins. Only when there is none does an earlier one count, up
+    to ANCHOR_DAYS_EARLY days back (a holiday week), nearest day to Friday first.
 
     Since the week of 8/24 there are TWO same-titled Friday posts — one per
     funnel (see FUNNELS). With `poster` given, only that author's post counts;
@@ -125,15 +135,15 @@ def find_anchor(client, channel: str, friday: dt.date, lookback: int = 200,
         if msg.get("subtype"):
             continue
         when = dt.datetime.fromtimestamp(float(msg["ts"])).date()
-        if when != friday:
+        if not 0 <= (friday - when).days <= ANCHOR_DAYS_EARLY:
             continue
         if poster and msg.get("user") != poster:
             continue
         if ANCHOR_PATTERN.search(_strip(msg.get("text", ""))):
-            matches.append(msg)
+            matches.append((friday - when, float(msg["ts"]), msg))
     if not matches:
         return None
-    return min(matches, key=lambda m: float(m["ts"]))
+    return min(matches, key=lambda m: m[:2])[2]
 
 
 # Aisha's intro line above the copy/paste script.
@@ -203,8 +213,11 @@ def find_roll_call(replies: List[dict], anchor_ts: str) -> Optional[dict]:
     # Sent. Missing a real hand-typed roll call is the cheap failure (Lucy
     # posts her own); mistaking a stray tag for one silences the whole week.
     anchor_dt = dt.datetime.fromtimestamp(float(anchor_ts))
-    saturday = dt.datetime.combine(anchor_dt.date() + dt.timedelta(days=1),
-                                   dt.time.min)
+    # The Saturday AFTER the anchor, not "the next day": the anchor can go up
+    # before Friday in a holiday week (ANCHOR_DAYS_EARLY).
+    to_saturday = (5 - anchor_dt.weekday()) % 7 or 7
+    saturday = dt.datetime.combine(
+        anchor_dt.date() + dt.timedelta(days=to_saturday), dt.time.min)
     for msg in replies:
         if msg["ts"] == anchor_ts:
             continue
@@ -239,10 +252,10 @@ def read_thread(friday: Optional[dt.date] = None, channel: str = CHANNEL_ID,
     anchor = find_anchor(client, channel, friday, poster=poster)
     if anchor is None:
         raise RuntimeError(
-            "No 'New Starts Scheduled for Monday' post found in {} on {}{}. "
-            "It goes up Friday afternoon -- check the channel before "
+            "No 'New Starts Scheduled for Monday' post found in {} for Friday {} "
+            "(or up to {} days before){}. It goes up Friday afternoon -- check the channel before "
             "re-running.".format(
-                channel, friday.isoformat(),
+                channel, friday.isoformat(), ANCHOR_DAYS_EARLY,
                 " by <@{}>".format(poster) if poster else "")
         )
 

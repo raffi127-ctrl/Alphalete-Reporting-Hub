@@ -327,9 +327,14 @@ def main(argv=None) -> int:
                          "tags leaders who have no new start. Check the output "
                          "before posting with this on.")
     ap.add_argument("--live", action="store_true", help="actually post to Slack")
-    ap.add_argument("--dry-run", action="store_true", default=True,
-                    help="print only (default)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="print only (default); beats --live")
     args = ap.parse_args(argv)
+    # The schedule entries carry --live, and a rerun APPENDS its flags, so
+    # `lucy rerun new_start_sat_texts --dry-run` arrives with both. It used to
+    # send for real.
+    if args.dry_run:
+        args.live = False
 
     # Each LIVE pass publishes to the Hub run feed so the New-Start Follow-Up
     # card's pill climbs as the Saturday passes land (Sat 4 -> green, Sun 1 ->
