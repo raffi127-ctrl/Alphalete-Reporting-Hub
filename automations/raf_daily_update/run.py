@@ -449,15 +449,19 @@ def _harvest_with_retry(day: dt.date, office_id: str) -> List[dict]:
     """harvest, once more after a minute if an AppStream page timed out.
     10/26 5pm: Retention Details (p=701) missed its 30s load once, Raf's run
     died before writing or posting, and Omar's run three minutes later on the
-    same console loaded fine. A slow page is worth one retry; anything else
-    (or a second timeout) still fails the run and raises the alert."""
+    same console loaded fine. 12/25 5:30pm: the login itself didn't go through
+    for Vincent, and Rashad's a minute later did. Both are worth one retry;
+    anything else (or a second failure) still fails the run and alerts."""
     try:
         return harvest(day, office_id)
     except Exception as e:  # noqa: BLE001
-        if "Timeout" not in type(e).__name__:
+        slow = "Timeout" in type(e).__name__
+        no_login = "never rendered #searchMC" in str(e)
+        if not (slow or no_login):
             raise
-        log(f"  !! AppStream page timed out ({e.__class__.__name__}) — "
-            "retrying once in 60s")
+        log("  !! AppStream %s (%s) — retrying once in 60s" % (
+            "page timed out" if slow else "login didn't go through",
+            type(e).__name__))
         import time
         time.sleep(60)
         return harvest(day, office_id)

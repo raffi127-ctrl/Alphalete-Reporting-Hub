@@ -175,6 +175,7 @@ def _raised_before_sending(exc) -> bool:
 
 
 _RETRY_HANDLERS = None
+UPLOAD_CONNECT_RETRIES = 4
 
 
 def _retry_handlers():
@@ -221,6 +222,23 @@ def _recording_client_class():
                 except Exception:  # noqa: BLE001 — never break a send
                     pass
                 return resp
+
+            def _upload_file(self, **kw):
+                """The picture's bytes, sent to files.slack.com. slack_sdk does
+                this one step outside its retry handlers, so a connection that
+                never opened lost the whole post (vincent_metrics 2026-12-26,
+                ABP %: "[Errno 60]" in do_handshake). Same narrow rule as
+                _NeverConnectedRetryHandler; nothing shows in the channel until
+                files.completeUploadExternal, so it can't double-post."""
+                for n in range(UPLOAD_CONNECT_RETRIES + 1):
+                    try:
+                        return super()._upload_file(**kw)
+                    except Exception as e:  # noqa: BLE001 — re-raised unless safe
+                        if n >= UPLOAD_CONNECT_RETRIES or not _never_reached_slack(e):
+                            raise
+                        print("  Slack upload never connected (%s) — trying again"
+                              % e, flush=True)
+                        time.sleep(2 ** n)
 
         _RECORDING_CLIENT = _RecordingWebClient
     return _RECORDING_CLIENT
