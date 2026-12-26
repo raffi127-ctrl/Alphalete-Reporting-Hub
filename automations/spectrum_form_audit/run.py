@@ -9,7 +9,7 @@ or closes on any day of the week shows up on the next run. Starts Mon 11/30
 Two posts a day, one thread per day in #alphalete-sales:
   morning  who's missing forms (tags the rep) + forms the board doesn't show
   --night  the follow-up: still missing, or "we're good"
-Raf + Twaddle are tagged on every reply.
+Twaddle is tagged on every reply.
 
 Usage:
   python -m automations.spectrum_form_audit.run                 # DRY RUN (prints)
@@ -43,8 +43,7 @@ START = dt.date(2026, 11, 30)          # Raf: "start this Monday and forward"
 CHANNEL = "C068PH3RFSM"                # #alphalete-sales (where the wrap-ups go)
 EVE_SELF_DM = "D087ZGE2B0F"            # previews only
 TITLE = ":memo: Spectrum Web Form Audit"
-WATCHERS = ["U045Z8N0ZQC",             # Rafael Hidalgo
-            "U048V0YA5FC"]             # Dylan Twaddle
+WATCHERS = ["U048V0YA5FC"]             # Dylan Twaddle (Raf asked off, 2026-12-26)
 TZ = "America/Chicago"
 
 REPO = Path(__file__).resolve().parents[2]

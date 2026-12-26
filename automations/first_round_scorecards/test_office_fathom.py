@@ -4,6 +4,7 @@
 """
 import datetime as dt
 import unittest
+from unittest import mock
 
 from automations.first_round_scorecards import office_post as op
 
@@ -68,6 +69,10 @@ class FathomLinks(unittest.TestCase):
         self.assertIn("<@U05TRK2LV33>", live)
         self.assertNotIn("<@", op.head_text("Isaiah Revelle", DAY, sample=True))
         self.assertNotIn("<@", op.head_text("Carlos Hidalgo", DAY))
+        with mock.patch.dict(op.FATHOM_LINKS, {"Rafael Hidalgo": "U045Z8N0ZQC"}):
+            raf = op.head_text("Rafael Hidalgo", DAY)             # asked off, 2026-12-26
+        self.assertNotIn("<@", raf)
+        self.assertIn("recordings are in the thread", raf)
         # restyle finds the thread by its first line: unchanged
         self.assertEqual(live.split("\n")[0], op.head_text("Carlos Hidalgo", DAY)
                          .replace("Carlos Hidalgo", "Isaiah Revelle"))

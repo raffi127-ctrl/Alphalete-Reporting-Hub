@@ -39,6 +39,8 @@ CHANNEL_ALIASES = {"hammad haque": "Salik Mallick"}
 EXTRA_CHANNELS = {
     "Valeria Tristan": "C0C70G1ENPK",     # Eve 2026-11-16
 }
+# Owners who asked not to be tagged on their own thread (EXTRA_TAGS still are).
+NO_TAG = {"Rafael Hidalgo"}     # Raf 2026-12-26: "Can I stop getting tagged"
 # Extra people tagged next to the owner on their thread's list reply.
 # Raf 2026-11-19: "can we tag @tiff to this every post please".
 EXTRA_TAGS = {
@@ -255,7 +257,7 @@ def post(client, owner_plan: dict, pdfs: dict, list_text, month_png: Path | None
         tag = slack_tag(owner, recs.get(owner))
         if not tag.startswith("<@"):
             tag = slack_tag(name)
-        tag = " ".join([tag] + ["<@%s>" % u for u in extra_tags(owner, today)])
+        tag = " ".join(([] if owner in NO_TAG or name in NO_TAG else [tag]) + ["<@%s>" % u for u in extra_tags(owner, today)])
         if test_to:
             tag = "*%s* (test: would tag %s)" % (owner, tag.replace("<@", "").replace(">", ""))
         head = "*%s* — %s" % (TITLE, _day_label(today.isoformat(), long=True))
@@ -265,7 +267,7 @@ def post(client, owner_plan: dict, pdfs: dict, list_text, month_png: Path | None
         ts = parent["ts"]
         time.sleep(PAUSE_S)
         client.chat_postMessage(channel=where, thread_ts=ts, unfurl_links=False,
-                                text="%s\n\n%s" % (tag, list_text(owner)))
+                                text=("%s\n\n%s" % (tag, list_text(owner))).strip())
         time.sleep(PAUSE_S)
         uploads = [{"file": str(p), "filename": p.name,
                     "title": "%s · 2nd Round Scorecards (%d)" % (_day_label(d), n)}

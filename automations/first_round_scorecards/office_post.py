@@ -155,6 +155,8 @@ OFFICE_PDF = True
 # run.py keeps each posted grade here (run._day_rows), on the Lucy that grades
 DAY_ROWS_DIR = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "day_rows"
 PDF_DIR = Path(__file__).resolve().parents[2] / "output" / "first_round_scorecards" / "pdf_office"
+# Owners who asked not to be tagged; their thread keeps the recording links.
+NO_TAG = {"Rafael Hidalgo"}          # Raf 2026-12-26: "Can I stop getting tagged"
 # Eve 2026-12-02: every owner, not just Isaiah. IDs from resources/owner-slack-ids.md
 # (Eve confirmed Blue, Juan, Ellen, Mercy and Dana the same day). Left out on
 # purpose: Andre Burton (Eve: office probably closed, no tag).
@@ -290,6 +292,8 @@ def head_text(office: str, day: dt.date, *, sample: bool = False) -> str:
     uid = FATHOM_LINKS.get(office)
     if not uid:
         return title
+    if office in NO_TAG:
+        return f"{title}\nToday's interview recordings are in the thread 🎥"
     who = f"@{office}" if sample else f"<@{uid}>"
     return f"{title}\n{who} today's interview recordings are in the thread 🎥"
 

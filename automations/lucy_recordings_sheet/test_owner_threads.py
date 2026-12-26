@@ -128,15 +128,16 @@ class Post(unittest.TestCase):
         self.assertIn("Lucy Second Round Scorecards", parent["text"])
         reply = c.calls[1][1]
         self.assertEqual(reply["thread_ts"], "111.1")
-        self.assertTrue(reply["text"].startswith("<@U045Z8N0ZQC>"))
+        self.assertIn("LIST Rafael Hidalgo", reply["text"])
         files = c.calls[2][1]
         self.assertEqual(len(files["file_uploads"]), 1)
         self.assertIn("Mon, Nov 16", files["file_uploads"][0]["title"])
 
-    def test_raf_thread_also_tags_tiff(self):
+    def test_raf_thread_tags_tiff_not_raf(self):
         c = FakeClient()
         self._post(c)
-        self.assertTrue(c.calls[1][1]["text"].startswith("<@U045Z8N0ZQC> <@U0B9924FHCL>"))
+        self.assertTrue(c.calls[1][1]["text"].startswith("<@U0B9924FHCL>"))
+        self.assertNotIn("U045Z8N0ZQC", c.calls[1][1]["text"])
 
     def test_other_owners_get_no_extra_tag(self):
         self.plan = {"Frank Matos": {"2026-11-16": [rec("U1", "2026-11-16T09:00:00")]}}
@@ -144,6 +145,7 @@ class Post(unittest.TestCase):
         c = FakeClient()
         self._post(c)
         self.assertNotIn("U0B9924FHCL", c.calls[1][1]["text"])
+        self.assertTrue(c.calls[1][1]["text"].startswith("<@"))     # the owner still is
 
     def test_cody_gets_no_morning_thread_night_post_instead(self):
         self.plan = {"Cody Cannon": {"2026-11-16": [rec("U1", "2026-11-16T09:00:00")]}}

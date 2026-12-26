@@ -387,7 +387,7 @@ def render(res: Result, *, tags: Dict[str, str], watchers: List[str],
            form_url: str, night: bool = False,
            fixed_since_morning: Iterable[str] = ()) -> str:
     """The Slack reply. `tags`: clean rep name -> Slack id (missing ones are
-    shown in bold instead). `watchers`: ids tagged at the bottom (Raf, Twaddle).
+    shown in bold instead). `watchers`: ids tagged at the bottom (Twaddle).
     """
     lines: List[str] = []
     when = "Night check" if night else "Morning check"
