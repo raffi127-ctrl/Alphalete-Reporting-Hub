@@ -1463,6 +1463,70 @@ def run_once(log=print) -> int:
     return answered
 
 
+# WHY THIS COMPUTER IS NOT ASKING FOR WORK, said out loud where we can read
+# it. 2026-12-26: Raf's box filed its push-health probe at 9:14, answered its
+# Sterling probe at 9:05, and still had not been OFFERED an apex_week job
+# queued at 9:17 -- `offered_at` empty, nothing dropped. From our side a box
+# that never asks and a box that asks and is offered nothing look identical,
+# and four explanations in a row were wrong (asleep, the board lock, the
+# resume push, the hours gate) because every one of them was a guess about a
+# machine we could not see. This probe ends that: it says, from inside the
+# tick, whether the ask happened and what the ask decided. Quiet (never
+# posted) -- read off the ICD Faults tab, like push health.
+ASK_STAGE = "probe-office-jobs"
+ASK_HEALTH_EVERY_MINUTES = 15
+
+# The lines worth carrying back out of the agent's own log. "skipped" is the
+# one that matters: run.py wraps this module's tick in a bare `except` that
+# logs "office jobs skipped: <type>" and swallows the rest, so a crash in here
+# is invisible from our side -- which is exactly the hole being closed.
+_LOG_KEYS = ("office jobs", "job", "skipped", "Error", "error", "Traceback",
+             "apex", "relay")
+
+
+def _agent_log_tail(n: int = 24) -> list:
+    """The tail of THIS computer's agent log, filtered. Never raises."""
+    try:
+        lines = C.LOG_PATH.read_text(errors="replace").splitlines()[-600:]
+    except Exception:  # noqa: BLE001
+        return []
+    keep = [l.strip() for l in lines if any(k in l for k in _LOG_KEYS)]
+    return [l[:160] for l in keep[-n:]]
+
+
+def _say_why(state: Dict, asked: bool, why: str, log=print,
+             now: Optional[dt.datetime] = None, err: str = "") -> None:
+    """File the quiet probe. BEST EFFORT -- never raises, never blocks a tick."""
+    now = now or dt.datetime.now()
+    try:
+        last = dt.datetime.fromisoformat(state.get("ask_health_at") or "")
+        if not err and (now - last) < dt.timedelta(
+                minutes=ASK_HEALTH_EVERY_MINUTES):
+            return
+    except ValueError:
+        pass
+    last_ask = float(state.get("last_ask") or 0)
+    body = {
+        "asked": asked,
+        "why": why,
+        "has_work": _has_work(),
+        "every_min": ASK_EVERY_MINUTES if _has_work() else IDLE_ASK_MINUTES,
+        "since_last_ask_min": (round((time.time() - last_ask) / 60, 1)
+                               if last_ask else None),
+        "in_hours": HOURS[0] <= now.hour < HOURS[1],
+        "hours": list(HOURS),
+        "error": err,
+        "log_tail": _agent_log_tail(),
+    }
+    state["ask_health_at"] = now.isoformat(timespec="seconds")
+    _save(state)
+    try:
+        from automations.icd_alerts import relay as R
+        R.report_fault(ASK_STAGE, "office jobs ask", json.dumps(body), log=log)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def maybe_run(log=print) -> bool:
     """Called from every agent tick. Cheap when nothing is due."""
     if os.environ.get("LUCY_NO_OFFICE_JOBS"):
@@ -1479,10 +1543,23 @@ def maybe_run(log=print) -> bool:
     # every office hammering the relay.
     state = _load()
     if not due(state=state, every=ASK_EVERY_MINUTES if _has_work() else IDLE_ASK_MINUTES):
+        _say_why(state, False, "not due yet", log=log)
         return False
     state["last_ask"] = time.time()
     _save(state)
-    run_once(log=log)
+    # THE ASK ITSELF, reported when it throws. run.py catches this module's
+    # exceptions and logs only the type name to a file on the office's own
+    # computer, so without this a crash in run_once is silence from our side.
+    try:
+        run_once(log=log)
+    except BaseException as e:  # noqa: BLE001 -- reported, then re-raised
+        import traceback
+        _say_why(state, True, "the ask raised", log=log,
+                 err="%s: %s | %s" % (type(e).__name__, str(e)[:200],
+                                      " <- ".join(
+                                          traceback.format_exc().splitlines()[-4:])[:400]))
+        raise
+    _say_why(state, True, "asked", log=log)
     return True
 
 

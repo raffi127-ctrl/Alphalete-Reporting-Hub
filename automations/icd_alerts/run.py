@@ -1125,6 +1125,24 @@ def _main(argv=None) -> int:
             office_jobs.maybe_run(log=_log)
         except Exception as e:  # noqa: BLE001 — never lose a sweep to this
             _log("office jobs skipped: %s" % type(e).__name__)
+            # AND SAY SO WHERE WE CAN READ IT. The line above goes to a log on
+            # the office's own computer, which we cannot open; for a whole
+            # morning on 2026-12-26 a box that was plainly alive simply never
+            # took a queued job, and this handler is the one place that would
+            # have known why. An import error in office_jobs lands here too,
+            # before any probe inside it can run.
+            try:
+                import json as _json
+                R.report_fault(
+                    "probe-office-jobs", "office jobs ask",
+                    _json.dumps({"asked": False, "why": "the tick raised",
+                                "error": "%s: %s" % (type(e).__name__,
+                                                     str(e)[:200]),
+                                "trace": " <- ".join(
+                                    traceback.format_exc().splitlines()[-4:])[:400]}),
+                    log=_log)
+            except Exception:  # noqa: BLE001 -- a reporter must never break a sweep
+                pass
 
         # THIS OFFICE'S ONBOARDING BOARD, hourly 6am-8pm, plus the no-shows
         # walk once a night. Ahead of the gate like headshots and the push:
