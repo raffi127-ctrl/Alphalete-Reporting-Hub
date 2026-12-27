@@ -23,10 +23,7 @@ CONFIG_DIR = Path.home() / ".config" / "recruiting-report"
 # Carlos's guest reps and this report wants everybody.
 from automations.rc_contact_sync.status_probe import CONTROL_SHEET  # noqa: E402
 TAB = "Raf All Orders"
-# A pull is good for ~a day — the 4am refresh already holds all of yesterday's
-# orders. Past this the run refuses the data loudly rather than posting
-# week-old names. Mirrors raf_guest.MAX_AGE_H.
-MAX_AGE_H = 26
+# Only a pull made the same day as the run counts (customers.all_customers).
 # How wide Lucy 1 pulls. A few days of Order Date so a daily run always has
 # yesterday in full; the run then filters to the day it cares about.
 PULL_WINDOW_DAYS = 7

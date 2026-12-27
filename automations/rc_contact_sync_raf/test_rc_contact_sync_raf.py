@@ -313,5 +313,42 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(s["Rep Q"], (1, 1))
 
 
+
+class TestPullMustBeFromToday(unittest.TestCase):
+    """12/26: the 5 AM pull failed and the check read the day before's, 24h
+    old, and said "no orders" for a day that had one."""
+
+    def _run(self, pulled):
+        from automations.rc_contact_sync_raf import run as R
+        env = _env(_csv([ROW], FIELDS))
+        env["pulled"] = pulled
+        with mock.patch.object(CU, "_fetch", return_value=env), \
+                mock.patch.object(R, "post_missing") as post, \
+                mock.patch.object(R, "_token_and_identity") as token, \
+                mock.patch.object(R, "_manifest") as manifest:
+            rc = R.run(dt.date(2026, 12, 25), dry_run=False,
+                       log=lambda *a: None)
+        return rc, post, token, manifest
+
+    def test_yesterdays_pull_stops_and_alerts(self):
+        day = dt.date.today() - dt.timedelta(days=1)
+        # 23:59 is always under 26h old in the morning: the old rule took it.
+        for pulled in (day.isoformat() + "T23:59:00", "", "garbage"):
+            rc, post, token, manifest = self._run(pulled)
+            self.assertEqual(rc, 1)
+            post.assert_not_called()
+            token.assert_not_called()
+            self.assertTrue(manifest.call_args.args[0])   # a failed part = alert
+            self.assertIn("rc_contact_sync_raf_pull",
+                          manifest.call_args.kwargs["note"])
+
+    def test_todays_pull_with_no_orders_is_still_clean(self):
+        rc, post, _, manifest = self._run(
+            dt.date.today().isoformat() + "T00:00:01")
+        self.assertEqual(rc, 0)
+        post.assert_not_called()
+        self.assertEqual(manifest.call_args.args[0], [])
+
+
 if __name__ == "__main__":
     unittest.main()

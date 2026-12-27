@@ -53,20 +53,21 @@ def all_customers(since: dt.date, until: dt.date,
                   log=print) -> List[Dict[str, str]]:
     """Every order under Raf's code with Order Date in [since, until], shaped
     like sara.scrape()'s rows (day = the ORDER date). Raises when the envelope
-    is missing or stale — the caller decides whether that sinks the run."""
+    is missing or not from today — the caller decides whether that sinks the run."""
     env = _fetch(log=log)
     if not env:
         raise RuntimeError(
             "no Raf all-orders pull on the control sheet (tab %r) — run "
             "`python -m automations.rc_contact_sync_raf.pull_raf --pull` on "
             "Lucy 1 first" % C.TAB)
-    age = _age_hours(env)
-    if age is None or age > C.MAX_AGE_H:
+    # TODAY'S pull or nothing. The old rule took anything under 26h, so when
+    # the 5 AM pull failed on 12/26 this read the day before's 5 AM one, which
+    # ends before that day's sales, and reported "no orders" (Megan 2026-12-26).
+    if str(env.get("pulled", ""))[:10] != dt.date.today().isoformat():
         raise RuntimeError(
-            "the Raf all-orders pull is STALE (%s, %sh old > %dh) — re-run "
-            "pull_raf on Lucy 1 before trusting it"
-            % (env.get("pulled"), "?" if age is None else round(age, 1),
-               C.MAX_AGE_H))
+            "today's SaraPlus pull didn't land (last one %s) — run "
+            "rc_contact_sync_raf_pull on Lucy 1, then rc_contact_sync_raf"
+            % (env.get("pulled") or "unknown"))
     data = base64.b64decode(env.get("csv", "") or "")
     reader = csv.DictReader(io.StringIO(
         data.decode("utf-8-sig", errors="replace")))
