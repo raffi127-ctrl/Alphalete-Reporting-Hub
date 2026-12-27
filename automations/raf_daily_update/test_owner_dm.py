@@ -37,10 +37,13 @@ class Run(unittest.TestCase):
         self.client.conversations_open.return_value = {"channel": {"id": "G1"}}
         self.up = mock.Mock(return_value={"ok": True})
         self.focus = mock.Mock(return_value=Path("focus.png"))
+        self.inter = mock.Mock(side_effect=lambda o, d, out: (
+            "*%s* \u2014 Interviewers Report" % o, Path("i.png")))
         for p in (mock.patch.object(OD, "STATE", Path(tmp.name) / "s.json"),
                   mock.patch.object(OD.DU, "OUT_DIR", Path(tmp.name)),
                   mock.patch.object(OD.time, "sleep"),
                   mock.patch.object(OD, "focus_picture", self.focus),
+                  mock.patch.object(OD.INT, "report", self.inter),
                   mock.patch("automations.shared.slack_metrics_post._client",
                              return_value=self.client),
                   mock.patch("automations.shared.slack_metrics_post."
@@ -59,29 +62,30 @@ class Run(unittest.TestCase):
         self.assertTrue(all(c.kwargs["refill"] is False
                             for c in self.focus.call_args_list))
 
-    def test_both_reports_for_both_offices_once_raf_only(self):
+    def test_all_reports_for_both_offices_once_raf_only(self):
         self.assertEqual(self.go(lambda d, o: [cand("A", bob="BOB")], "--post"), 0)
         said = [c.kwargs["comment"] for c in self.up.call_args_list]
         self.assertEqual([s.split("*")[1] for s in said],
-                         ["Vincent Dodson"] * 2 + ["Rashad Reed"] * 2)
+                         ["Vincent Dodson"] * 3 + ["Rashad Reed"] * 3)
         self.assertIn("Daily Recruiting Report", said[1])
+        self.assertIn("Interviewers Report", said[2])
         self.assertEqual(self.client.chat_postMessage.call_count, 1)
         self.client.conversations_open.assert_called_with(users="U045Z8N0ZQC")
         self.go(lambda d, o: [cand("A")], "--post")
-        self.assertEqual(self.up.call_count, 4)
+        self.assertEqual(self.up.call_count, 6)
 
     def test_one_failure_sends_the_rest_and_rerun_sends_the_missing(self):
         self.focus.side_effect = [Path("f.png"), RuntimeError("stale")]
         self.assertEqual(self.go(lambda d, o: [cand("A")], "--post"), 1)
-        self.assertEqual(self.up.call_count, 3)
+        self.assertEqual(self.up.call_count, 5)
         self.focus.side_effect = None
         self.assertEqual(self.go(lambda d, o: [cand("B")], "--post"), 0)
-        self.assertEqual(self.up.call_count, 4)
+        self.assertEqual(self.up.call_count, 6)
         self.assertEqual(self.client.chat_postMessage.call_count, 1)  # one header
 
     def test_nobody_showed_is_text_not_a_blank_picture(self):
         self.go(lambda d, o: [cand("A", show="No Show")], "--post")
-        self.assertEqual(self.up.call_count, 2)                # the two reports
+        self.assertEqual(self.up.call_count, 4)                # the other reports
         self.assertEqual(self.client.chat_postMessage.call_count, 3)
 
 

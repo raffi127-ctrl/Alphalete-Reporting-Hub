@@ -1,5 +1,5 @@
-"""Raf's DM: the Daily Update + Daily Recruiting Report of the offices he
-follows, twice a day.
+"""Raf's DM: the Daily Update + Daily Recruiting Report + Interviewers Report of
+the offices he follows, twice a day.
 
 Raf, #lucy-projects 2026-12-22: "Can I get a daily update slack DM'd to [me]
 for Vincent and Rashad's recruiting? Every day at 5:30pm and 4:00am please?"
@@ -18,6 +18,10 @@ actually". The second one is the office's section of the Daily Focus workbook
 7 PM post uses. That tab is only refilled at 4 AM and 6:30 PM, so each send
 refills these offices' sections first; a section that can't be refilled is not
 sent (an old picture would read as today's).
+
+Raf, 2026-12-27: "When Lucy sends me the daily focus report can we also have
+her send me the interviewers report please? Same communication cadence". The
+third one is the interviewers' weekly boxes off Camila's web (interviewers.py).
 
 No 2nd rounds are held on Sundays, so there is no Sunday 5:30 PM / Monday 4 AM.
 
@@ -40,6 +44,7 @@ import json
 import time
 from typing import Dict, List, Optional, Tuple
 
+from automations.raf_daily_update import interviewers as INT
 from automations.raf_daily_update import layout as L
 from automations.raf_daily_update import offices as OFF
 from automations.raf_daily_update import run as DU
@@ -163,6 +168,15 @@ def main(argv=None) -> int:
                 log("  !! %s Daily Recruiting Report failed (%s: %s)"
                     % (owner, type(e).__name__, e))
                 failed.append("%s Daily Recruiting Report" % owner)
+        if "%s|%s-interviewers" % (base, key) not in sent:
+            try:
+                text, image = INT.report(owner, day,
+                                         DU.OUT_DIR / (stem + "_interviewers.png"))
+                ready.append((key + "-interviewers", text, image))
+            except Exception as e:  # noqa: BLE001
+                log("  !! %s Interviewers Report failed (%s: %s)"
+                    % (owner, type(e).__name__, e))
+                failed.append("%s Interviewers Report" % owner)
     for _k, text, image in ready:
         log("  %s | image: %s" % (text, image))
 
