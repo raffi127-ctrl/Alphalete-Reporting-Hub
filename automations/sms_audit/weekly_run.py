@@ -29,7 +29,11 @@ except Exception:
     pass
 
 REPO = Path(__file__).resolve().parents[2]
-OFFICES = ["11280", "23965", "24065", "11580"]
+# 23965 (Raf's 2nd funnel, then "Algemar Kennel El Paso") came off 2026-12-26:
+# Algemar recruits in his own office 24362 since the week of 12/7, and an empty
+# office fails the texts pull every Saturday. Its tab and past weeks stay in the
+# sheet; `--office 23965` still pulls it by hand.
+OFFICES = ["11280", "24065", "11580"]
 # (module, args, what breaks without it)
 PULLS = [
     ("automations.sms_thread_dump.run", ["--bookings-only"],
