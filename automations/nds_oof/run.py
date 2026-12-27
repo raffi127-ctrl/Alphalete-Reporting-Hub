@@ -51,6 +51,11 @@ def text_only(day: dt.date) -> bool:
     return day.isoformat() in getattr(C, "TEXT_ONLY_DAYS", {})
 
 
+def text_day_alerts(day: dt.date) -> bool:
+    """A config.TEXT_DAY_ALERTS date: no-dispo + GPS texts go out too."""
+    return day.isoformat() in getattr(C, "TEXT_DAY_ALERTS", ())
+
+
 def _window(now: dt.datetime):
     if now.date().isoformat() in getattr(C, "OFF_DAYS", ()):
         return None                  # config.OFF_DAYS: nothing goes out today
@@ -989,9 +994,10 @@ def weekly_board(saturday: dt.date, *, send: bool,
 def no_dispo_slot(now: dt.datetime) -> Optional[str]:
     """'HH:MM' of the NO_DISPO_SLOTS slot `now` sits in (within the grace), on
     a NO_DISPO_WEEKDAYS day; None otherwise."""
-    if now.weekday() not in C.NO_DISPO_WEEKDAYS:
+    extra = text_day_alerts(now.date())
+    if now.weekday() not in C.NO_DISPO_WEEKDAYS and not extra:
         return None
-    slots = C.NO_DISPO_SAT_SLOTS if now.weekday() == 5 else C.NO_DISPO_SLOTS
+    slots = C.NO_DISPO_SAT_SLOTS if (now.weekday() == 5 or extra) else C.NO_DISPO_SLOTS
     for h, m in slots:
         slot = now.replace(hour=h, minute=m, second=0, microsecond=0)
         if 0 <= (now - slot).total_seconds() < C.NO_DISPO_SLOT_GRACE_MIN * 60:
@@ -1161,7 +1167,8 @@ def tick(*, send: bool, force: bool, board: bool, headless: bool = True,
     # A "No dispositions from" slot is a reason to pull on its own: the 3:15
     # tick on 2026-11-06 found neither board nor gaps due (the 3:00 tick had
     # run late, after its wait for Raf's share) and skipped the check.
-    nd_slot = None if txt_only else no_dispo_slot(now)
+    alerts_ok = (not txt_only) or text_day_alerts(today)
+    nd_slot = no_dispo_slot(now) if alerts_ok else None
     want_nodispo = bool(nd_slot) and state.get("no_dispo_slot") != "%s %s" % (today.isoformat(), nd_slot)
     if not want_board and not want_gaps and not want_nodispo:
         _log("nothing due at %s" % _clock(now))
@@ -1224,7 +1231,7 @@ def tick(*, send: bool, force: bool, board: bool, headless: bool = True,
     elif want_board and not board_rows:
         _log("board: no rows on the grid -- not drawn (never post blank)")
     callout = "" if (no_gaps or txt_only) else _callout(over, today, now, send=send)
-    no_dispo = "" if (grid_failed or txt_only) else _no_dispo_message(
+    no_dispo = "" if (grid_failed or not alerts_ok) else _no_dispo_message(
         today, now, rows, state, send=send and C.NO_DISPO_SEND)
 
     _log("timing: board drawn %.0fs into the tick" % (_time.time() - t0))
@@ -1234,7 +1241,7 @@ def tick(*, send: bool, force: bool, board: bool, headless: bool = True,
         # row. AFTER the board and the gaps are out (2026-11-19): the 3:30
         # tick had its board drawn 83s in and then sat behind this check until
         # 296s -- three and a half minutes of a finished board not posted.
-        if want_board and C.GPS_ALERTS and not txt_only:
+        if want_board and C.GPS_ALERTS and alerts_ok:
             try:
                 gps_check(today, now, state, send=send, headless=headless)
             except Exception as e:  # noqa: BLE001 -- the board is already out

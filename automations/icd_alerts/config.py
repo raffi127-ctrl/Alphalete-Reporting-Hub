@@ -801,12 +801,13 @@ def _selling_end(now: dt.datetime):
 #   raf           -- Raf 2026-12-20 (a Sunday, via Megan): "his lucy turned on
 #                    today for knock boards / sales until 7:30" Central. The
 #                    boards' half of this is offices.EXTRA_FIELD_DAYS.
-EXTRA_SELLING_DATES = {"carlos-b2batt": {"2026-11-22"},
+EXTRA_SELLING_DATES = {"carlos-b2batt": {"2026-11-22", "2026-12-27"},
                        "raf": {"2026-12-20"}}
 # When a one-off day STOPS, per office key -> ISO date -> (hour, minute). Left
 # out, the date runs to the weekday end. After it the machine goes back to
 # reading sales quietly, the same as any evening.
-EXTRA_SELLING_END = {"raf": {"2026-12-20": (19, 30)}}
+EXTRA_SELLING_END = {"raf": {"2026-12-20": (19, 30)},
+                     "carlos-b2batt": {"2026-12-27": (17, 0)}}   # Carlos: "the end time can be 5"
 
 
 def _extra_selling_day(now: dt.datetime) -> bool:
@@ -831,7 +832,7 @@ def _enrolled_for(table: dict, now: dt.datetime) -> bool:
 #   raf -- Carlos 2026-11-22: his reps knocking on Raf's Ownerville today
 #          (the '... GP' names) belong on the NDS knocks board, which reads
 #          them off Raf's relay row. Raf's rooms get nothing new.
-EXTRA_KNOCKS_DATES = {"raf": {"2026-11-22"}}
+EXTRA_KNOCKS_DATES = {"raf": {"2026-11-22", "2026-12-27"}}   # 12/27: GP reps onto the NDS board
 
 
 def extra_knocks_day(now: Optional[dt.datetime] = None) -> bool:

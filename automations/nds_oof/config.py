@@ -51,7 +51,13 @@ OFF_DAYS = {"2026-12-25"}
 # GPS alerts, no weekly board. Carlos 2026-11-22 (a Sunday): "Can you have the
 # knocks board and 15 min gaps be sent via text today until 530pm". Safe to
 # leave old dates here.
-TEXT_ONLY_DAYS = {"2026-11-22": ((12, 0), (17, 30))}
+TEXT_ONLY_DAYS = {"2026-11-22": ((12, 0), (17, 30)),
+                  "2026-12-27": ((12, 0), (17, 0))}
+# Text-only days that ALSO send the other Mon-Sat texts: no-dispo (Saturday
+# slots) + GPS alerts. Carlos 2026-12-27 (a Sunday): "start sending out the text
+# automations that you would normally send out Monday through Saturday ...
+# the end time can be 5". Safe to leave old dates here.
+TEXT_DAY_ALERTS = {"2026-12-27"}
 
 # First Knock colours on the board (Sebastian 2026-10-21, OK'd by Eve): this
 # crew starts at 2:00, not Raf's 1:30 -- green up to 2:00, gray 2:01-2:29, red
