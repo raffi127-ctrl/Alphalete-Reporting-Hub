@@ -46,7 +46,7 @@ START_OVERRIDES = {"2026-10-30": (13, 30),
 # (Sun 12/27 = 5:00, "People are really only working until 5 today"). The
 # header names the end time. Carlos's NDS board only.
 PROJECT_END_WEEKDAY, PROJECT_END_SAT = (20, 30), (18, 0)
-PROJECT_END_OVERRIDES = {"2026-12-27": (17, 0)}
+PROJECT_END_OVERRIDES = {"2026-12-27": (18, 0)}   # Carlos 12/27: "Knocks by 6 not 5"
 
 # One-off DAYS OFF: no board, gaps, no-dispo, GPS or call-outs that date
 # (Carlos 2026-12-25: "today you don't need to send out the knocks board, whos
