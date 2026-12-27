@@ -19966,7 +19966,7 @@
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
-   "timeout_minutes": 25,
+   "timeout_minutes": 75,
    "verify": null,
    "report_id": "linkedin-2nd-round-contacts"
   },
