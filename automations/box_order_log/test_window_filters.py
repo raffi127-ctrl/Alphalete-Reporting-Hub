@@ -296,6 +296,97 @@ class DropdownReleaseTest(unittest.TestCase):
 
 
 
+class CoverLoc(Loc):
+    def evaluate(self, js):
+        assert "remove" in js
+        n = self._one()
+        n.parent.kids.remove(n)
+
+    def nth(self, i):
+        return CoverLoc(self.nodes[i:i + 1], self.page)
+
+
+class ApplyViz(Viz):
+    """Owner & Office, live 12/27: the tick is a draft until Apply, Escape on a
+    draft cancels it, and the open menu lays a `.tab-glass` cover over the view.
+
+    cover: what takes it down. 'escape', 'click', or 'nothing' (stuck)."""
+
+    def __init__(self, *, cover="escape", **kw):
+        super().__init__(field="Owner & Office", value="ROSHAN AHMAD", **kw)
+        self.cover, self.draft, self.applied = cover, None, False
+        self.escaped_on_draft = False
+
+    def open_menu(self):
+        if self.opened:
+            return
+        super().open_menu()
+        Node(cls=["tab-button"], text="Cancel", parent=self.menu)
+        Node(cls=["tab-button"], text="Apply", parent=self.menu)
+        Node(cls=["tab-glass", "clear-glass"], parent=self.root)
+
+    def set_value(self, text):
+        self.draft = text
+
+    def close_menu(self):
+        self.escaped_on_draft |= not self.applied
+        super().close_menu()
+        if self.cover == "escape":
+            self.drop_covers()
+
+    def covers(self):
+        return [k for k in self.root.kids if "tab-glass" in k.cls]
+
+    def drop_covers(self):
+        self.root.kids = [k for k in self.root.kids if "tab-glass" not in k.cls]
+
+    def locator(self, sel):
+        got = super().locator(sel)
+        return CoverLoc(got.nodes, got.page) if sel == ".tab-glass" else got
+
+
+class ApplyPage(Page):
+    def click(self, node):
+        if "tab-button" in node.cls and node.text == "Apply":
+            self.viz.applied = True
+            self.viz.combo.text = self.viz.draft
+        elif "tab-glass" in node.cls:
+            if self.viz.cover == "click":
+                self.viz.drop_covers()
+        else:
+            super().click(node)
+
+
+class MenuCoverTest(unittest.TestCase):
+    """2026-12-27: Apply set the filter and left the menu open, and its cover
+    swallowed the Download click on all three tries, at 7:00 and at 8:30."""
+
+    def _release(self, cover):
+        viz = ApplyViz(cover=cover)
+        page = ApplyPage(viz)
+        Page.current = page
+        got = window.release_owner_filter(page, viz, verbose=False)
+        self.assertEqual(got, {"Owner & Office": "released"})
+        self.assertEqual(viz.combo.text, "(All)")
+        self.assertEqual(viz.covers(), [], "a cover left up blocks Download")
+        self.assertFalse(viz.escaped_on_draft, "Escape before Apply cancels it")
+
+    def test_escape_takes_the_cover_down(self):
+        self._release("escape")
+
+    def test_a_cover_that_ignores_escape_is_clicked_away(self):
+        self._release("click")
+
+    def test_a_cover_that_ignores_everything_is_removed(self):
+        self._release("nothing")
+
+    def test_clearing_never_raises(self):
+        class Broken:
+            def __getattr__(self, _name):
+                raise RuntimeError("page closed")
+        window._clear_menu_cover(Broken(), Broken(), verbose=False)
+
+
 class HookOrderTest(unittest.TestCase):
     """2026-09-16: the saved window (12/9-20/9) held no sales, so the ID
     dropdowns listed nothing — no (All) to tick — and every pull aborted before

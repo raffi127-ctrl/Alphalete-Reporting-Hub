@@ -362,6 +362,46 @@ def _apply_button(viz):
     return None
 
 
+def _clear_menu_cover(page, viz, verbose: bool = True) -> None:
+    """Close an open filter menu and take down the cover it leaves behind.
+
+    While a menu is open Tableau lays an invisible `div.tab-glass` over the
+    whole view. Apply commits the filter but does not close the menu, so the
+    next click, the toolbar's Download, was intercepted for its full 30s on all
+    three tries: Ryan's Box thread failed twice on 2026-12-27, and on 12/26 the
+    pull only landed on the try where the filter already read (All) and no menu
+    was opened. Same cover, same cure as org_sales_board.je_pull's
+    _close_dropdown: Escape, then force-click each cover, then remove what is
+    left. ONLY call this once the filter is applied: on an unapplied menu
+    Escape is Cancel. Best-effort, never raises."""
+    try:
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(600)
+    except Exception:                                       # noqa: BLE001
+        pass
+    try:
+        for _ in range(2):
+            covers = viz.locator(".tab-glass")
+            n = covers.count()
+            if not n:
+                return
+            for i in reversed(range(n)):        # topmost (last) first
+                try:
+                    covers.nth(i).click(timeout=3_000, force=True)
+                except Exception:                           # noqa: BLE001
+                    pass
+            page.wait_for_timeout(400)
+        covers = viz.locator(".tab-glass")
+        n = covers.count()
+        for i in reversed(range(n)):
+            covers.nth(i).evaluate("el => el.remove()")
+        if n and verbose:
+            print("  -> removed {} leftover menu cover(s) so Download can be "
+                  "clicked".format(n), flush=True)
+    except Exception:                                       # noqa: BLE001
+        pass
+
+
 def _release_dropdown(page, viz, field: str, verbose: bool,
                       settle_ms: int = 15_000) -> str:
     """Open `field`'s dropdown and tick '(All)'.
@@ -444,6 +484,9 @@ def _release_dropdown(page, viz, field: str, verbose: bool,
                                   flush=True)
                         return "stuck"
                     page.wait_for_timeout(settle_ms)
+                    # Close it BEFORE reading the value, so the verdict is
+                    # about the view the download is going to see.
+                    _clear_menu_cover(page, viz, verbose=verbose)
                     now = _text(combo)
                     ok = _is_all(now)
                     if verbose:
