@@ -1068,6 +1068,45 @@ def no_dispo_names(names: List[str], rows: List[Dict]) -> List[str]:
                  % (name, G._rep(rows[cands[0]])))
             if _knocks(rows[cands[0]]) > 0:
                 has.add(name)
+    # SHORT NAMES ON RAF'S OWNERVILLE (Carlos 2026-12-27: "A lot of people are
+    # on RAFs today. Are you check in his when you say no dispos"): his rows
+    # read 'Isadora GP', 'Jacob O GP', 'John E GP', 'andrew GP' -- first name,
+    # maybe a last initial, then the tag -- so 'Jacob Ortega' never matched and
+    # was texted as no dispos while knocking. With the tag off, a row whose
+    # first name is the rep's and whose other words are the rep's words or
+    # their initials is that rep -- only when it is the ONE such row for the
+    # ONE such rep.
+    def _short(r):
+        from automations.nds_oof import config as _C
+        n = G._plain(G._rep(r))
+        for host, guest in (getattr(_C, "BORROWED_TAGGED", None) or {}).values():
+            for t in sorted(G.tags(host, guest), key=len, reverse=True):
+                if n.endswith(" " + t):
+                    n = n[: -len(t) - 1].strip()
+                    break
+        return n.split()
+
+    def _fits(row_toks, name):
+        nt = G._plain(name).split()
+        if not row_toks or not nt or row_toks[0] != nt[0]:
+            return False
+        rest = nt[1:]
+        return all(t in rest or (len(t) == 1 and any(x[:1] == t for x in rest))
+                   for t in row_toks[1:])
+
+    still = [n for n in missing if n not in has]
+    short = {i: _short(r) for i, r in enumerate(rows) if i not in taken}
+    for name in still:
+        cands = [i for i, toks in short.items() if _fits(toks, name)]
+        if len(cands) != 1:
+            continue
+        i = cands[0]
+        if sum(1 for n in still if _fits(short[i], n)) != 1:
+            continue
+        del short[i]
+        _log("no-dispo: %s taken as %s (short name)" % (name, G._rep(rows[i])))
+        if _knocks(rows[i]) > 0:
+            has.add(name)
     return [n for n in names if n not in has]
 
 

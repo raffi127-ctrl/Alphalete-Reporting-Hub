@@ -175,5 +175,29 @@ class SlotPulls(unittest.TestCase):
             self.assertEqual(R.tick(send=False, force=False, board=False, now=now), 0)
 
 
+class RafShortNames(unittest.TestCase):
+    """Carlos 2026-12-27: reps on Raf's Ownerville read 'Jacob O GP' there."""
+
+    def _rows(self, *names):
+        from automations.total_knocks import guests as G
+        return [{G.COL_REP: n, "Total Knocks": 4} for n in names]
+
+    def test_short_gp_names_count_as_dispositioned(self):
+        rows = self._rows("Isadora GP", "Jacob O GP", "John E GP", "andrew GP")
+        names = ["Isadora Bazan Puga", "Jacob Ortega", "John Anthony Escobedo",
+                 "Andrew De La Torre", "Eduardo Alvarez"]
+        self.assertEqual(R.no_dispo_names(names, rows), ["Eduardo Alvarez"])
+
+    def test_two_reps_one_short_row_stays_missing(self):
+        rows = self._rows("Jacob GP")
+        self.assertEqual(R.no_dispo_names(["Jacob Ortega", "Jacob Smith"], rows),
+                         ["Jacob Ortega", "Jacob Smith"])
+
+    def test_wrong_initial_is_not_them(self):
+        rows = self._rows("John X GP")
+        self.assertEqual(R.no_dispo_names(["John Anthony Escobedo"], rows),
+                         ["John Anthony Escobedo"])
+
+
 if __name__ == "__main__":
     unittest.main()
