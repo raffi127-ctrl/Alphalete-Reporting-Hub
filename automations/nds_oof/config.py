@@ -40,6 +40,14 @@ SATURDAY_START, SATURDAY_STOP = (11, 45), (18, 0)    # 11:45-6:00 since 2026-11-
 # stop and slots are unchanged. Safe to leave old dates here.
 START_OVERRIDES = {"2026-10-30": (13, 30),
                    "2026-12-24": (12, 0)}   # Carlos 12/24: "People started knocking early today ... Like now"
+# "Knocks by 8:30" column, right after Avg Doors / Rep (Carlos 2026-12-27):
+# each rep's knocks so far + their Avg Knocks / Hr x the time left until the
+# crew's end time. Weekdays 8:30, Saturday 6:00; a date here has its own end
+# (Sun 12/27 = 5:00, "People are really only working until 5 today"). The
+# header names the end time. Carlos's NDS board only.
+PROJECT_END_WEEKDAY, PROJECT_END_SAT = (20, 30), (18, 0)
+PROJECT_END_OVERRIDES = {"2026-12-27": (17, 0)}
+
 # One-off DAYS OFF: no board, gaps, no-dispo, GPS or call-outs that date
 # (Carlos 2026-12-25: "today you don't need to send out the knocks board, whos
 # not dispositioning etc. no ones really working today"). Safe to leave old dates.

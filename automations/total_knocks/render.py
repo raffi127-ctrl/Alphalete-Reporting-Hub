@@ -1306,6 +1306,7 @@ def render_total_knocks(target: dt.date, *, tab: str = TAB_PROD,
                         credit_checks: "dict[str, int] | None" = None,
                         extra_columns: "dict | None" = None,
                         end_columns: "dict | None" = None,
+                        doors_columns: "dict | None" = None,
                         display_names: "dict | None" = None,
                         shade_columns: "tuple" = (),
                         rate_columns: bool = True,
@@ -1549,6 +1550,14 @@ def render_total_knocks(target: dt.date, *, tab: str = TAB_PROD,
         # mins" on the NDS board. {column name: {rep: value}}.
         _insert_extra_columns(cols, disp, table, extra_columns,
                               n_extra=len(extra_rows), bands=bands)
+    if doors_columns:
+        # Same shape as extra_columns, but right after Avg Doors / Rep (Carlos
+        # 2026-12-27: "To the right of ... average doors per rep ... knocks
+        # by 8:30" on his NDS board). Falls back to after Total Knocks when
+        # the board has no Doors / Rep column.
+        _insert_extra_columns(cols, disp, table, doors_columns,
+                              n_extra=len(extra_rows), bands=bands,
+                              after=COL_DOORS_PER_REP)
     if end_columns:
         # Same shape as extra_columns, but at the FAR RIGHT of the board, in
         # the caller's order — Midspire's consumer tallies (Megan 2026-11-15:
@@ -2088,7 +2097,8 @@ END_COLUMN_SHADE = ((14, 92, 104), (224, 242, 244), (17, 118, 132))
 def _insert_extra_columns(cols: list, disp: list, table: list,
                           extra: dict, *, n_extra: int,
                           bands: "dict | None" = None,
-                          at_end: bool = False) -> None:
+                          at_end: bool = False,
+                          after: "str | None" = None) -> None:
     """Put each {name: {rep: value}} of `extra` into `cols`/`disp`/`table`
     IN PLACE, right after Total Knocks (after the rate columns have gone in,
     so the new column sits between Total Knocks and Avg Knocks / Hr).
@@ -2107,6 +2117,7 @@ def _insert_extra_columns(cols: list, disp: list, table: list,
         for k, v in mapping.items():
             by_key[_apps_key(k)] = by_key.get(_apps_key(k), 0) + int(v or 0)
         at = (len(cols) if at_end
+              else cols.index(after) + 1 if (after and after in cols)
               else cols.index(COL_TOTAL_KNOCKS) + 1 if COL_TOTAL_KNOCKS in cols
               else len(cols))
         values: list = []
@@ -2748,7 +2759,8 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
                          teams=None,
                          kpis: "dict | None" = None,
                          extra_columns: "dict | None" = None,
-                         end_columns: "dict | None" = None
+                         end_columns: "dict | None" = None,
+                         doors_columns: "dict | None" = None
                          ) -> "tuple[list[Path], str]":
     """Every board this row shape deserves, in post order: ([paths], shape).
 
@@ -2801,7 +2813,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
             extra_totals=extra_totals,
             base_cols=ENERGYWELL_KNOCKS_COLUMNS,
             out_cols=ENERGYWELL_KNOCKS_HEADERS, teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns)], shape)
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns)], shape)
     elif shape in (SHAPE_B2B_ATT, SHAPE_B2B_BOX):
         # Through the SAME renderer as every other shape, for the reason the
         # Energy Wells and wireless shapes were moved here: the shape decides
@@ -2833,7 +2845,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
             first_knock_green_at=first_knock_green_at, sort_by=sort_by,
             title_suffix=title_suffix, end=end, date_text=date_text,
             base_cols=base, out_cols=out, teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns,
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns,
             end_columns=end_columns, display_names=names or None,
             shade_columns=shade,
             hide_columns=B2B_HIDDEN_COLUMNS)], shape)
@@ -2847,7 +2859,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
             title_suffix=title_suffix, end=end, date_text=date_text,
             base_cols=VERIZON_KNOCKS_COLUMNS,
             out_cols=VERIZON_KNOCKS_HEADERS, teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns,
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns,
             # NO GAPS ON VERIZON (Megan 2026-11-07: "We should remove gaps &
             # total gaps"). Optix records no knock times; the Lucy Optix
             # extension times First/Last Knock itself off its 10-minute reads,
@@ -2877,7 +2889,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
             extra_totals=extra_totals,
             base_cols=WIRELESS_KNOCKS_COLUMNS,
             out_cols=WIRELESS_KNOCKS_HEADERS, teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns)], shape)
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns)], shape)
     else:
         return ([render_total_knocks(target, rows=rows, out_dir=out_dir,
                                      rate_columns=rate_columns,
@@ -2888,7 +2900,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
                                      date_text=date_text,
                                      extra_totals=extra_totals,
                                      teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns)], shape)
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns)], shape)
     if not needs_time_gaps(shape):
         return ([first], shape)
     gaps = render_time_gaps(target, rows=rows, out_dir=out_dir,

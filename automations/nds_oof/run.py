@@ -742,16 +742,54 @@ def board_kpis() -> Dict:
             "first_knock": knock_kpis.Scale(gh * 60 + gm, rh * 60 + rm)}
 
 
+def project_end(now: dt.datetime):
+    """(hour, minute) the crew stops today, for the Knocks by column."""
+    once = getattr(C, "PROJECT_END_OVERRIDES", {}).get(now.date().isoformat())
+    if once:
+        return once
+    return C.PROJECT_END_SAT if _wd(now) == 5 else C.PROJECT_END_WEEKDAY
+
+
+def projected_column(rows: List[Dict], now: dt.datetime) -> Dict[str, Dict[str, int]]:
+    """{'Knocks by 8:30': {rep: knocks so far + Avg Knocks / Hr x hours left}}.
+    The rate is the board's own (knocks / first-to-last knock span); a rep
+    with no rate yet (one knock) keeps their count. Past the end time the
+    column is just the knocks."""
+    from automations.total_knocks import pull as knocks
+    from automations.total_knocks import render as KR
+    eh, em = project_end(now)
+    end = now.replace(hour=eh, minute=em, second=0, microsecond=0)
+    left_h = max(0.0, (end - now).total_seconds() / 3600.0)
+    out: Dict[str, int] = {}
+    for r in rows:
+        rep = str(r.get(knocks.COL_REP, "") or "").strip()
+        if not rep:
+            continue
+        n = _knocks(r)
+        first = KR._knock_time_key(str(r.get(knocks.COL_FIRST_KNOCK, "") or ""))
+        last = KR._knock_time_key(str(r.get(knocks.COL_LAST_KNOCK, "") or ""))
+        rate = (n / ((last - first) / 60.0)
+                if (n and first < last < 24 * 60) else 0.0)
+        out[rep] = int(round(n + rate * left_h))
+    label = "Knocks by %d:%02d" % (eh % 12 or 12, em)
+    return {label: out}
+
+
 def render_board(rows: List[Dict], today: dt.date, now: dt.datetime, out_dir: Path,
                  extra_columns: Optional[Dict] = None) -> List[Path]:
     from automations.total_knocks import render as knocks_render
     out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        doors_columns = projected_column(rows, now)
+    except Exception as e:  # noqa: BLE001 -- the board goes out without it
+        _log("board: knocks-by column skipped (%s: %s)" % (type(e).__name__, e))
+        doors_columns = None
     pngs, shape = knocks_render.render_knocks_boards(
         today, rows=rows, out_dir=out_dir,
         title_suffix="%s — Carlos" % C.TEAM,
         date_text="%s — %s" % (today.strftime("%a %m/%d"), _clock(now)),
         rate_columns=True, sort_by="knocks", kpis=board_kpis(),
-        extra_columns=extra_columns)
+        extra_columns=extra_columns, doors_columns=doors_columns)
     _log("board: %s (%s)" % (", ".join(p.name for p in pngs), shape))
     return list(pngs)
 
