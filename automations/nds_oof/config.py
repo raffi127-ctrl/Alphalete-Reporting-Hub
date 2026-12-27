@@ -99,7 +99,7 @@ KIND_WEEK = "nds_week"
 # b2b_dispositions TEXT_ROUTES. Off = one board everywhere, as before.
 KIND_BOARD_30 = "nds_board_30"
 BOARD_30_TEST = True
-BOARD_30_COL = "Knocks Last 30 Min"
+BOARD_30_COL = "Knocks Since Last Board"   # was "Knocks Last 30 Min" (Carlos 12/27: "knocks since last screenshot")
 # The Mon–Sat combined board (weekly_knock_dispositions, row key below) on
 # Saturday, right after the last board of the day (Carlos 2026-10-26).
 WEEK_ROW_KEY = "Carlos Hidalgo (NDS)"

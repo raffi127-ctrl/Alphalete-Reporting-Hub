@@ -1551,13 +1551,14 @@ def render_total_knocks(target: dt.date, *, tab: str = TAB_PROD,
         _insert_extra_columns(cols, disp, table, extra_columns,
                               n_extra=len(extra_rows), bands=bands)
     if doors_columns:
-        # Same shape as extra_columns, but right after Avg Doors / Rep (Carlos
-        # 2026-12-27: "To the right of ... average doors per rep ... knocks
-        # by 8:30" on his NDS board). Falls back to after Total Knocks when
-        # the board has no Doors / Rep column.
+        # Same shape as extra_columns, but right after Avg Knocks / Hr, i.e.
+        # just in front of Avg Doors / Rep (Carlos 2026-12-27: "knocks by
+        # 8:30" on his NDS board, then "move it ... one to the left" so Avg
+        # Doors / Rep sits after it). Falls back to after Total Knocks when
+        # the board has no Knocks / Hr column.
         _insert_extra_columns(cols, disp, table, doors_columns,
                               n_extra=len(extra_rows), bands=bands,
-                              after=COL_DOORS_PER_REP)
+                              after=COL_KNOCKS_PER_HR)
     if end_columns:
         # Same shape as extra_columns, but at the FAR RIGHT of the board, in
         # the caller's order — Midspire's consumer tallies (Megan 2026-11-15:

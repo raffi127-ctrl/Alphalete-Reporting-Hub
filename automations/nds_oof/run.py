@@ -1285,15 +1285,20 @@ def tick(*, send: bool, force: bool, board: bool, headless: bool = True,
     body = gaps_text(over, now) if want_gaps else ""
     # The picture's rows: the borrowed reps carry "(as of H:MM)".
     shown_rows, relabel = with_as_of(board_rows) if want_board else (board_rows, {})
-    pngs = render_board(shown_rows, today, now, out_dir) if (want_board and board_rows) else []
-    pngs30: List[Path] = []
-    if want_board and board_rows and C.BOARD_30_TEST:
+    since_cols = None
+    if want_board and board_rows:
         since = knocks_since_last(board_rows, state, today)
         _log("board-30: since last board -> %s"
              % ", ".join("%s %d" % (k, v) for k, v in sorted(since.items(), key=lambda kv: -kv[1])[:12]))
+        since_cols = {C.BOARD_30_COL: {relabel.get(k, k): v for k, v in since.items()}}
+    # The plain board carries knocks-since-last-board too (Carlos 2026-12-27:
+    # "add in a column of how many knocks since last screenshot").
+    pngs = (render_board(shown_rows, today, now, out_dir, extra_columns=since_cols)
+            if (want_board and board_rows) else [])
+    pngs30: List[Path] = []
+    if want_board and board_rows and C.BOARD_30_TEST:
         pngs30 = render_board(shown_rows, today, now, out_dir / "last30",
-                              extra_columns={C.BOARD_30_COL: {
-                                  relabel.get(k, k): v for k, v in since.items()}})
+                              extra_columns=since_cols)
         # Its OWN file name: the plain board is total_knocks_<day>.png too,
         # and the text sender stages pictures by basename -- same name,
         # one picture wins, and the test board could go out as the plain one.
