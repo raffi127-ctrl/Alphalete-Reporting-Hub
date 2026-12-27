@@ -52,14 +52,14 @@ class DeliveryTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def _tick(self, results, fail_keys=()):
+    def _tick(self, results, fail_keys=(), slot=EOD):
         def fake_post(path, **kw):
             if any(f"{k} " in kw["file_name"].lower() for k in fail_keys):
                 raise RuntimeError("files.completeUploadExternal failed")
         with mock.patch.object(intraday, "build", lambda s, j, logfn: results), \
              mock.patch("automations.shared.slack_metrics_post"
                         ".post_reply_with_image", fake_post):
-            return intraday.run_slot(EOD, [object()], dry_run=False,
+            return intraday.run_slot(slot, [object()], dry_run=False,
                                      logfn=lambda m: None)
 
     def test_a_board_that_raised_on_upload_is_not_marked_done(self):
@@ -95,6 +95,39 @@ class DeliveryTest(unittest.TestCase):
         self._tick([rec("salik", png=None, rows=[])])
         m = rm.read_manifest(intraday.MANIFEST_ID)
         self.assertEqual((m["failed"], m["succeeded"]), ([], ["salik:eod"]))
+
+    def test_no_knocks_at_end_of_day_is_not_read_again(self):
+        """12/26: Nii read clean and empty, was re-read, and a stalled
+        OwnerVille page turned the answer into a red ticket."""
+        sat = dt.date(2026, 12, 26)      # fixed: nothing is ever due on a Sunday
+        rc = self._tick([rec("nii", png=None, rows=[], day=sat)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.markers, ["nii:eod:2026-12-26"])
+        office = mock.Mock(key="nii")
+        nine = dt.datetime.combine(sat, dt.time(21, 20))
+        with mock.patch.object(schedule, "local_now", lambda o, n: nine), \
+             mock.patch.object(schedule, "slots_for", lambda o: (EOD,)):
+            self.assertTrue(schedule.due(nine, [office], done=set()))
+            self.assertEqual(
+                schedule.due(nine, [office], done=set(self.markers)), [])
+
+    def test_an_office_that_was_never_read_is_still_retried_and_red(self):
+        rc = self._tick([rec("nii", png=None, rows=[],
+                             error=RuntimeError("table never loaded"))])
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.markers, [])
+        self.assertEqual(rm.read_manifest(intraday.MANIFEST_ID)["failed"],
+                         ["nii:eod"])
+
+    def test_waiting_on_the_owners_access_is_still_retried(self):
+        self._tick([rec("omar", png=None, rows=[], error=RuntimeError(
+            "ov access request pending"))])
+        self.assertEqual(self.markers, [])
+
+    def test_an_empty_office_mid_day_is_read_again(self):
+        self._tick([rec("cody", png=None, rows=[])],
+                   slot=schedule.SLOTS_BY_KEY["first"])
+        self.assertEqual(self.markers, [])
 
     def test_a_dry_run_writes_nothing(self):
         with mock.patch.object(intraday, "build",

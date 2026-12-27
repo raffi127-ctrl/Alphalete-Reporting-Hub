@@ -607,6 +607,27 @@ def record_delivery(slot, results, *, logfn=print) -> None:
         logfn(f"[knocks] ⚠ delivery manifest not written: {type(e).__name__}: {e}")
 
 
+# The slots that read a FINISHED day. An office that read clean with no knocks
+# here is done, the same as one whose board posted.
+#
+# WHY (12/26, ticket failure-knocks_intraday): Nii and Vincent had no knocks, so
+# no board, so no marker, and the 60-minute End of Day window re-read them every
+# few minutes. OwnerVille's Office Access page stalled on some of those extra
+# reads, and each stall overwrote the good "no knocks" with FAILED — a red
+# ticket over a night when every board owed had posted.
+#
+# NOT the 2 PM / 5:15 PM / hourly slots: there the day is still going, and an
+# office empty on one tick can have knocks on the next.
+FINAL_SLOTS = ("eod", "h21")
+
+
+def verified_empty(rec: dict) -> bool:
+    """The pull WORKED and the office logged nothing. An error, or an access
+    request still waiting on the owner, is not an answer."""
+    return (rec.get("error") is None and rec.get("png") is None
+            and not rec.get("rows"))
+
+
 def run_slot(slot, jobs_in, *, dry_run: bool, logfn=print) -> int:
     """One slot, the offices due for it. Markers are recorded per office, so a
     single office failing is retried next tick without re-posting the ten that
@@ -615,7 +636,10 @@ def run_slot(slot, jobs_in, *, dry_run: bool, logfn=print) -> int:
     A marker means THE BOARD LANDED, not "it rendered". Until 2026-09-15 this
     marked every rendered office, so a post that raised (Joseph, 9/14,
     files.completeUploadExternal) was marked done and never retried inside
-    GRACE_MIN — the retry this docstring promised never happened."""
+    GRACE_MIN — the retry this docstring promised never happened.
+
+    AT END OF DAY A CLEAN "NO KNOCKS" IS ALSO AN ANSWER (2026-12-27): see
+    FINAL_SLOTS."""
     if not jobs_in:
         return 0
     results = build(slot, jobs_in, logfn=logfn)
@@ -623,7 +647,8 @@ def run_slot(slot, jobs_in, *, dry_run: bool, logfn=print) -> int:
     rc |= post_guests(results, slot, dry_run=dry_run, logfn=logfn)
     if not dry_run:
         for rec in results:
-            if rec.get("posted"):
+            if rec.get("posted") or (slot.key in FINAL_SLOTS
+                                     and verified_empty(rec)):
                 record_marker(f"{rec['key']}:{slot.key}:{rec['day'].isoformat()}")
         record_delivery(slot, results, logfn=logfn)
     return rc
