@@ -32,6 +32,7 @@ from typing import Dict, List, Optional, Sequence
 
 VANTURA_SHEET_ID = "1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY"
 TAB = "NDS Order Log"
+ALERT_ID = "nds_order_log_tab"
 # Carlos 2026-11-15: "we shouldn't be removing anything past 60 days" -- no
 # line ever ages off the tab (DAYS_KEPT was 60 until then; the oldest line is
 # 10/19, nothing had reached it). A number here restores the age-off by Order
@@ -526,18 +527,71 @@ def device_model(line: dict) -> str:
     return str(line.get("line_phone") or "")
 
 
-def remap(row: Sequence[str], header: Sequence[str]) -> List[str]:
-    """A row off the live tab, laid out by ITS header, in today's HEADERS
-    order (missing columns blank). A tab from before 2026-11-09 has no
-    "Phone #" and its "Device" column holds the phone number: that value
-    moves to "Phone #" and "Device" starts blank until the feed fills it."""
-    names = [" ".join(str(h).split()) for h in header]
-    at = {n: i for i, n in enumerate(names)}
+def _columns(header: Sequence[str]) -> Dict[str, int]:
+    """{today's name for the column: its index} off the live tab's header,
+    with the columns that were renamed since under their new name."""
+    at = {" ".join(str(h).split()): i for i, h in enumerate(header)}
     if "Phone #" not in at and "Device" in at:
         at["Phone #"] = at.pop("Device")
     # 2026-11-29: "Disconnect Date" became "Cancel / Disconnect Date"
     if "Cancel / Disconnect Date" not in at and "Disconnect Date" in at:
         at["Cancel / Disconnect Date"] = at.pop("Disconnect Date")
+    return at
+
+
+def lost_columns(values: Sequence[Sequence[str]]) -> List[str]:
+    """What a rewrite would wipe because a heading was changed on the tab:
+    one line per column with data under a heading we don't know, while one of
+    ours is missing. [] = safe to rewrite.
+
+    12/26: somebody blanked "Customer" (L1). The rewrite finds columns by
+    heading, so the next morning's would have emptied that column on every
+    row older than the feed. A column that is new in HEADERS is missing too,
+    but nothing unknown holds data then, so that still goes through."""
+    if not values:
+        return []
+    at = _columns(values[0])
+    missing = [h for h in HEADERS if h not in at]
+    if not missing:
+        return []
+    out = []
+    for i in range(max(len(r) for r in values)):
+        name = " ".join(str(values[0][i]).split()) if i < len(values[0]) else ""
+        if name and at.get(name, i) == i and (name in HEADERS or i in (at.get(h) for h in HEADERS)):
+            continue
+        n = sum(1 for r in values[1:] if i < len(r) and str(r[i]).strip())
+        if n:
+            out.append("column %s is headed %s but has %d filled row(s); missing heading: %s"
+                       % (_col_letter(i), repr(name) if name else "(blank)", n, ", ".join(missing)))
+    return out
+
+
+def _col_letter(i: int) -> str:
+    out, i = "", i + 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        out = chr(65 + r) + out
+    return out
+
+
+def _tell_headings(bad: Sequence[str]) -> None:
+    """Open an alert for changed headings; close it once a rewrite is clean.
+    Said from here because the morning thread's run only prints a tab error."""
+    from automations.shared import section_drop_alert as _sda
+    if not bad:
+        _sda.resolved(ALERT_ID)
+        return
+    _sda.alert(report_id=ALERT_ID, failed=list(bad), kind="heading", remediation={
+        "reason": "A heading in row 1 of the NDS Order Log tab was changed, so the tab was left as it was.",
+        "fix": "Type the missing heading back in row 1, then `lucy rerun nds_order_log_tab`."})
+
+
+def remap(row: Sequence[str], header: Sequence[str]) -> List[str]:
+    """A row off the live tab, laid out by ITS header, in today's HEADERS
+    order (missing columns blank). A tab from before 2026-11-09 has no
+    "Phone #" and its "Device" column holds the phone number: that value
+    moves to "Phone #" and "Device" starts blank until the feed fills it."""
+    at = _columns(header)
     out = []
     for h in HEADERS:
         i = at.get(h)
@@ -1056,6 +1110,12 @@ def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
         att_order_status.save_notes(readings)      # before the column goes; an error here stops the rewrite
         log("[nds] NDS Order Log tab: Shipping Notes column removed, %d reading(s) saved to %s"
             % (len(readings), att_order_status.NOTES_FILE.name))
+    bad = lost_columns(prior)
+    if bad:
+        if not sheet_id:
+            _tell_headings(bad)
+        raise RuntimeError("NDS Order Log tab: a heading was changed, tab left as it was -- %s"
+                           % "; ".join(bad))
     result = merge(prior[1:] if prior else [], lines, today=today,
                    existing_header=prior[0] if prior else None, zip_of=zip_of,
                    zip_lookup=zip_lookup, email_of=email_of, email_lookup=email_lookup,
@@ -1099,6 +1159,8 @@ def push(lines: Sequence[dict], *, today: Optional[dt.date] = None,
         activation_week_tab.lay_down(sh, log=log)
     except Exception as e:  # noqa: BLE001 -- never fails the order log itself
         log("[nds] NDS Activation by WE: not refreshed (%s: %s)" % (type(e).__name__, str(e)[:160]))
+    if not sheet_id:
+        _tell_headings([])
     log("[nds] NDS Order Log tab: %d line(s) on the tab (+%d new, %d changed, %d aged out)"
         % (len(rows), result["added"], result["changed"], result["aged_out"]))
     for what in result.get("strays_removed") or ():

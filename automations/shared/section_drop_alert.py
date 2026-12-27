@@ -87,6 +87,18 @@ def _muted(path: Path) -> bool:
 #   fix     default *Fix:* line when the caller passes no remediation
 #   tail    closing line: what the reader is left with
 _KINDS = {
+    # A HEADING somebody changed on a sheet, so the rewrite that finds columns by
+    # heading left the tab alone (nds_order_log_tab, 2026-12-26). Not 'finding':
+    # that one says nothing is missing and nothing needs a re-run; here the tab
+    # did not get today's update and does need one.
+    "heading": {
+        "what": "changed column heading",
+        "headline": "🚨 *{report_id}* stopped on {n} {what}{s} — {tail}",
+        "tail_headline": "the tab was left as it was.",
+        "label": "Changed",
+        "fix": "type the missing heading back in row 1, then re-run `{report_id}`.",
+        "tail": "Nothing was erased, but the tab did not get today's update.",
+    },
     # THE WHOLE THREAD IS MISSING — not a section of a live thread, the entire
     # post. 'section' was wrong for this: its closing line reads "The thread is
     # live but incomplete", which sends the reader looking for a thread that was
