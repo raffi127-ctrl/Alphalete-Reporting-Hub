@@ -246,7 +246,12 @@ def main(argv=None) -> int:
     ap.add_argument("--tab", action="append", default=[], help="only this owner tab")
     ap.add_argument("--all", action="store_true", help="needed with --live to write every tab")
     ap.add_argument("--live", action="store_true", help="write (default: dry run)")
+    ap.add_argument("--dry-run", action="store_true", help="never write, even with --live")
     args = ap.parse_args(argv)
+    args.live = args.live and not args.dry_run
+    if not args.live:                          # a rehearsal must not turn the Hub card green
+        from automations.shared import hub_autopublish
+        hub_autopublish.nothing_to_report()
     if args.live and not (args.tab or args.all):
         ap.error("--live needs --tab or --all")
     today = dt.date.today()
