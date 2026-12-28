@@ -169,5 +169,19 @@ class AskingTest(unittest.TestCase):
             self.assertTrue(W.is_closer(t), t)
 
 
+class Recordings(unittest.TestCase):
+    def test_only_calls_with_audio_count_as_recorded(self):
+        got = W.recording_summary([
+            {"startTime": "a", "result": "Accepted", "duration": 60,
+             "recording": {"type": "Automatic", "contentUri": "https://example.test/1"}},
+            {"startTime": "b", "result": "Call connected", "duration": 5},
+            {"startTime": "c", "result": "Missed"}])
+        self.assertEqual((got["calls"], got["answered"]), (3, 2))
+        self.assertEqual(got["recorded"], [("a", "Automatic", 60, "https://example.test/1")])
+
+    def test_no_calls(self):
+        self.assertEqual(W.recording_summary([]), {"calls": 0, "answered": 0, "recorded": []})
+
+
 if __name__ == "__main__":
     unittest.main()

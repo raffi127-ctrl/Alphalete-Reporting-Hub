@@ -521,6 +521,58 @@ def grep(phrases: Sequence[str], since: dt.date, log=print) -> int:
     return 0
 
 
+def recording_summary(records: Sequence[dict]) -> Dict[str, object]:
+    """Of these call-log records, which were answered and which RingCentral
+    kept audio for. `recorded` holds (start, type, seconds, contentUri)."""
+    answered = [r for r in records if (r.get("result") or "") in ("Accepted", "Call connected")]
+    recorded = [(r.get("startTime") or "", (r.get("recording") or {}).get("type") or "?",
+                 r.get("duration") or 0, (r.get("recording") or {}).get("contentUri") or "")
+                for r in records if r.get("recording")]
+    return {"calls": len(records), "answered": len(answered), "recorded": recorded}
+
+
+def recordings(since: dt.date, log=print) -> int:
+    """Can the line's calls be listened to? Counts the calls RingCentral kept
+    a recording of and tries to open the newest one. No names, numbers or
+    audio are printed or saved. Reads only."""
+    import requests
+    creds = C.rc_creds()
+    info = RC.token_info(creds)
+    RC.assert_identity(RC.identity(info), creds.get("expected_owner_id") or C.RC_OWNER_ID)
+    watch_info = RC.token_info(creds, jwt=creds["watch_jwt"]) if creds.get("watch_jwt") else info
+    token = watch_info["access_token"]
+    log("app permissions: %s" % (watch_info.get("scope") or "?"))
+    start = dt.datetime.combine(since, dt.time.min).astimezone().astimezone(dt.timezone.utc)
+    records: List[dict] = []
+    page = 1
+    while True:
+        data = RC._get(token, "/restapi/v1.0/account/~/extension/%s/call-log" % creds["watch_extension_id"],
+                       {"type": "Voice", "view": "Detailed", "perPage": 250, "page": page,
+                        "dateFrom": start.strftime("%Y-%m-%dT%H:%M:%SZ")})
+        records += data.get("records", [])
+        if not data.get("navigation", {}).get("nextPage"):
+            break
+        page += 1
+    got = recording_summary(records)
+    log("%d call(s) since %s, %d answered, %d with a recording"
+        % (got["calls"], since, got["answered"], len(got["recorded"])))
+    for when, kind, secs, _uri in sorted(got["recorded"])[-20:]:
+        log("  %s  %s  %ss" % (when, kind, secs))
+    uris = [x[3] for x in sorted(got["recorded"]) if x[3]]
+    if uris:
+        r = RC._authed(requests.get, uris[-1], token, timeout=60)
+        log("opening the newest recording -> %s, %s, %d bytes%s" % (
+            r.status_code, r.headers.get("Content-Type", "?"), len(r.content),
+            "" if r.ok else ": " + r.text[:300]))
+    try:
+        import mlx_whisper  # noqa: F401
+        log("Whisper is on this Mac")
+    except ImportError:
+        log("Whisper is NOT on this Mac")
+    print("=== done ===", flush=True)
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="rc_watch", description=__doc__.split("\n")[0])
     ap.add_argument("--post", action="store_true", help="post to Slack (default: preview)")
@@ -540,7 +592,12 @@ def main(argv=None) -> int:
                     help="with --detail: zip the pictures/PDFs the texts carried into the file-drop tab")
     ap.add_argument("--grep", default="", metavar="WORDS|WORDS",
                     help="instead: every text since --since that says one of these (| between them)")
+    ap.add_argument("--recordings", action="store_true",
+                    help="instead: which of the line's calls have a recording, and can we open one (reads only)")
     a = ap.parse_args(argv)
+    if a.recordings:
+        return recordings(dt.date.fromisoformat(a.since) if a.since
+                          else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS))
     if a.grep:
         return grep(a.grep.split("|"), dt.date.fromisoformat(a.since) if a.since
                     else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS))
