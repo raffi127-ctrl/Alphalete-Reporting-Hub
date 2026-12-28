@@ -86,6 +86,13 @@ def match_name(sara_name: str, board_names: List[str],
         return None, "%r matches %d rows" % (sara_name, len(exact))
 
     want_toks = want.split()
+    if len(want_toks) > 1:
+        # Every word of the name on ONE row beats a shared last name: 'Rayner
+        # Ramirez' is 'Rayner Ramirez Delgado', not 'Yuliza Ramirez' (12/24).
+        whole = [b for b in board_names
+                 if set(want_toks) <= set(_norm_name(b).split())]
+        if len(whole) == 1:
+            return whole[0], "matched on name tokens: %r" % whole[0]
     if want_toks:
         last = want_toks[-1]
         by_last = [b for b in board_names if _norm_name(b).split()[-1:] == [last]]
