@@ -1093,13 +1093,26 @@ def no_dispo_names(names: List[str], rows: List[Dict]) -> List[str]:
     # A roster nickname against Ownerville's legal name ("Nick Smedra" vs
     # "Nicholas Paul Smedra", 2026-11-07): when exactly ONE unclaimed row
     # shares the surname, that row is the rep. Two or none: still missing.
+    def _short(r):
+        from automations.nds_oof import config as _C
+        n = G._plain(G._rep(r))
+        for host, guest in (getattr(_C, "BORROWED_TAGGED", None) or {}).values():
+            for t in sorted(G.tags(host, guest), key=len, reverse=True):
+                if n.endswith(" " + t):
+                    n = n[: -len(t) - 1].strip()
+                    break
+        return n.split()
+
     taken = set(claimed)
+    # Surname read with Carlos's tag taken off, so Raf's 'Anette Climaco GP'
+    # is Climaco, not GP (2026-12-28: roster 'Annett Michell Climaco' was
+    # texted as no dispos with 22 knocks on Raf's Ownerville).
     for name in missing:
         last = (G._plain(name).split() or [""])[-1]
         if not last:
             continue
         cands = [i for i, r in enumerate(rows)
-                 if i not in taken and (G._plain(G._rep(r)).split() or [""])[-1] == last]
+                 if i not in taken and (_short(r) or [""])[-1] == last]
         if len(cands) == 1:
             taken.add(cands[0])
             _log("no-dispo: %s taken as %s (same surname, only one)"
@@ -1114,16 +1127,6 @@ def no_dispo_names(names: List[str], rows: List[Dict]) -> List[str]:
     # first name is the rep's and whose other words are the rep's words or
     # their initials is that rep -- only when it is the ONE such row for the
     # ONE such rep.
-    def _short(r):
-        from automations.nds_oof import config as _C
-        n = G._plain(G._rep(r))
-        for host, guest in (getattr(_C, "BORROWED_TAGGED", None) or {}).values():
-            for t in sorted(G.tags(host, guest), key=len, reverse=True):
-                if n.endswith(" " + t):
-                    n = n[: -len(t) - 1].strip()
-                    break
-        return n.split()
-
     def _fits(row_toks, name):
         nt = G._plain(name).split()
         if not row_toks or not nt or row_toks[0] != nt[0]:

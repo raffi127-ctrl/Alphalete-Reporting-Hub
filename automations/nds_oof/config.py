@@ -127,7 +127,8 @@ WEEK_MONDAY_THREAD = "NDS Metrics"
 # Carlos 2026-11-17: "annett and bri are on rafs ownerville" -- Brianna joins
 # the standing list (she was only picked up on days she rode with Cinthya).
 BORROWED_ROWS = {"rafael": ["Cinthya Reyes", "Anette Climaco",       # Raf's rows read "Anette Climaco GP",
-                            "Brianna Belen Contreras"]}              # "Brianna Belen GP"
+                            "Brianna Belen Contreras",               # "Brianna Belen GP"
+                            "Amir Vaca"]}                            # 12/28: on Raf's with no GP tag
 # Carlos 2026-11-14: "the people in Cynthia's car ride, those people are going
 # to be on Raf's ownerville today, and the rest of them you'll see on my
 # ownerville". So whoever rides with these leaders on the Stations car-ride

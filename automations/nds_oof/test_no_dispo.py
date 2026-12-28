@@ -198,6 +198,17 @@ class RafShortNames(unittest.TestCase):
         self.assertEqual(R.no_dispo_names(["John Anthony Escobedo"], rows),
                          ["John Anthony Escobedo"])
 
+    def test_tagged_row_spelled_differently_matches_on_surname(self):
+        # 12/28: 'Anette Climaco GP' (22 knocks) vs roster 'Annett Michell Climaco'
+        rows = self._rows("Anette Climaco GP", "Tacey Smith GP")
+        self.assertEqual(R.no_dispo_names(["Annett Michell Climaco", "Fernando Salazar"], rows),
+                         ["Fernando Salazar"])
+
+    def test_two_tagged_rows_same_surname_stays_missing(self):
+        rows = self._rows("Anette Climaco GP", "Maria Climaco GP")
+        self.assertEqual(R.no_dispo_names(["Annett Michell Climaco"], rows),
+                         ["Annett Michell Climaco"])
+
 
 if __name__ == "__main__":
     unittest.main()
