@@ -1046,6 +1046,14 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # release is what made this take days.
             if payload.get("probe_create"):
                 args.append("--probe-create")
+            # THE SAME-DAY ADD. The day is carried by the job so the caller
+            # decides it, not the box's own clock: a run that starts at 23:58
+            # and a box an hour off must still mean the day that was asked
+            # for. "today" is accepted and resolved on the box, for a timer
+            # that fires daily and has no day to put in (2026-12-28).
+            started_on = str(payload.get("started_on") or "").strip()
+            if started_on:
+                args += ["--started-on", started_on]
             root = pathlib.Path(__file__).resolve().parents[2]
             kw: Dict = {"cwd": str(root), "stdin": _sp.DEVNULL}
             if os.name == "nt":

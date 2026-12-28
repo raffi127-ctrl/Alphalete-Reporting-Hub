@@ -63,6 +63,24 @@ class Starter:
     source: str = "onboarding board"
 
 
+def _board_day(text) -> Optional[dt.date]:
+    """A board date cell -> a date, or None. NEVER raises.
+
+    The board writes m/d/Y. A cell that holds anything else -- a word, a
+    half-typed date, a blank -- comes back None so the caller falls back
+    rather than putting a guess on a payroll record.
+    """
+    said = str(text or "").strip().split()[:1]
+    if not said:
+        return None
+    for fmt in ("%m/%d/%Y", "%Y-%m-%d", "%m/%d/%y"):
+        try:
+            return dt.datetime.strptime(said[0], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def from_the_board(rows: List[Dict], log=print) -> List[Dict]:
     """The OBCL board's week -> who goes to Apex, in the shape `starters` reads.
 
@@ -87,8 +105,13 @@ def from_the_board(rows: List[Dict], log=print) -> List[Dict]:
       * removed -- "you should only add those then NOT removed from the OBCL"
         (Megan, 2026-11-11). An Apex record is payroll with no undo.
 
-    Phone as the calendar gave it: digits, last ten. No `started`: the hire
-    date stays the week's Monday, exactly what the calendar read produced.
+    Phone as the calendar gave it: digits, last ten.
+
+    EACH PERSON'S OWN START DAY. This used to carry no `started`, so every
+    record on a week took the week's MONDAY as its hire date -- wrong for
+    anybody who began later in the week, on a payroll record with no undo.
+    The board's own `Start` cell is carried instead, and `starters` still
+    falls back to the Monday for a row that has none.
     """
     from automations.icd_onboarding import board as B
     out, seen = [], set()
@@ -130,7 +153,8 @@ def from_the_board(rows: List[Dict], log=print) -> List[Dict]:
             continue
         seen.add(key)
         out.append({"first_name": first, "last_name": last, "email": email,
-                    "phone": phone})
+                    "phone": phone, "started": _board_day(r.get(B.START)),
+                    "showed_up_on": _board_day(r.get(B.SHOWED_UP))})
     log("  on the board this week: %d turned up and are still on; %d removed, "
         "%d marked no show, %d not marked yet" % (len(out), removed, no_show,
                                                   blank))
@@ -422,7 +446,8 @@ def _fold(text) -> str:
 def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = "",
              live: bool = False, log=print, genders: Dict = None,
              preview: bool = False, office_settings: Dict = None,
-             create_new=(), only=(), ssn_i9_ok=()) -> Dict:
+             create_new=(), only=(), ssn_i9_ok=(),
+             started_on: Optional[dt.date] = None) -> Dict:
     """The whole job. Returns a result dict; raises nothing the caller must
     catch for correctness (office_jobs also guards, belt and braces).
 
@@ -439,7 +464,27 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
         return _result(monday, status="error", live=live,
                        error="could not read the onboarding board: %s: %s"
                              % (type(e).__name__, str(e)[:300]))
-    people = starters(from_the_board(board_rows, log=log), day=monday)
+    picked = from_the_board(board_rows, log=log)
+    # THE DAY THEY START, not the Thursday after it (Megan, 2026-12-28: "we
+    # should add them to apex the same day they start going forward so them
+    # being terminated in apex shouldn't be a thing").
+    #
+    # WHY THE DAY MATTERS AT ALL. The add used to run Thursday or Friday of
+    # the first week (run.GOOD_DAYS), days after people began. Anybody let go
+    # in between reached Apex already terminated in OwnerVille, and Apex keeps
+    # such a record read-only -- maintained through TeleMapper, no Status
+    # buttons -- so there was no way to set them Active from here afterwards.
+    # Adding on the start day puts the record in before that can happen.
+    #
+    # `Start` first, the day they were ticked in as a fallback: a row whose
+    # Start cell is empty still started on the day somebody marked them here.
+    if started_on is not None:
+        before = len(picked)
+        picked = [p for p in picked
+                  if (p.get("started") or p.get("showed_up_on")) == started_on]
+        log("  starting %s: %d of %d on the board"
+            % (started_on.isoformat(), len(picked), before))
+    people = starters(picked, day=monday)
     # ONE PERSON, WHEN ONE PERSON IS WHAT IS MISSING. Megan, 2026-12-16:
     # "why are we running all of them when we know just one is missing".
     # A week is thirty-odd people and forty minutes; a name that is already
@@ -1564,6 +1609,11 @@ def main(argv=None) -> int:
                          'let through on the I-9\'s number. Per-name on '
                          'purpose: there is no blanket "the I-9 always wins", '
                          'because an I-9 can be the wrong page.')
+    ap.add_argument("--started-on", default="", dest="started_on",
+                    help="only the people who START on this day (YYYY-MM-DD), "
+                         'or "today". This is how the same-day add runs: the '
+                         "week is still read off the board, then narrowed to "
+                         "the day. Left out, the whole week goes as before.")
     ap.add_argument("--office-settings", default="", dest="office_settings",
                     help="this office's enrolment answers as JSON, for a "
                          "machine with no Google access (see apex_values)")
@@ -1666,11 +1716,26 @@ def _from_args(args, log=print) -> Dict:
             return {"status": "error", "refused": True,
                     "error": "refused: --ssn-i9-ok is not a JSON list. "
                              "Nothing was opened."}
+    started_on = None
+    said = str(getattr(args, "started_on", "") or "").strip()
+    if said:
+        if said.lower() == "today":
+            started_on = dt.date.today()
+        else:
+            try:
+                started_on = dt.date.fromisoformat(said)
+            except ValueError:
+                # REFUSED, NOT GUESSED. A day nobody can read would otherwise
+                # narrow the week to NOBODY and report a clean run.
+                return {"status": "error", "refused": True,
+                        "error": "refused: --started-on is not a date "
+                                 "(YYYY-MM-DD) or \"today\". Nothing was "
+                                 "opened."}
     return run_week(start, office_appstream=args.office,
                     office_key=args.office_key, live=args.live,
                     genders=genders, preview=args.preview, log=log,
                     office_settings=settings, create_new=fresh,
-                    only=picked, ssn_i9_ok=ssn_ok)
+                    only=picked, ssn_i9_ok=ssn_ok, started_on=started_on)
 
 
 def roster_status(names, office_key: str = "raf", log=print) -> Dict:

@@ -58,8 +58,14 @@ WEEK = "Week of"
 #: late.
 START_TIME = "Start Time"
 
+#: THE DAY THIS PERSON STARTS, which is not the week's Monday. A week's
+#: board holds people who start on different days, and until 2026-12-28 the
+#: Apex record took the Monday for all of them -- a hire date that is wrong
+#: for anybody who began later in the week, on a payroll record with no undo.
+START = "Start"
+
 IDENTITY: Sequence[str] = (WEEK, "Name", "Last Name", "Email", "Phone",
-                           "Start", START_TIME)
+                           START, START_TIME)
 
 
 # The ICD's own column, and the only one on the chart that needs a person.

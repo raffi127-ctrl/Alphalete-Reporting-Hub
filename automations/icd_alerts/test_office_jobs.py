@@ -206,3 +206,28 @@ class ReadOnlyApexAskTests(unittest.TestCase):
         cmd, _ = self._run("apex_week", {"week_start": "2026-12-14"})
         self.assertIn("--live", cmd)
         self.assertNotIn("--roster-status", cmd)
+
+
+class SameDayAddTests(ReadOnlyApexAskTests):
+    """The start day travels WITH the job, not off the box's clock.
+
+    Megan, 2026-12-28: "we should add them to apex the same day they start
+    going forward so them being terminated in apex shouldn't be a thing".
+    A run that starts at 23:58, or a box an hour off, must still mean the
+    day that was asked for.
+    """
+
+    def test_the_day_is_carried_to_the_box(self):
+        cmd, _ = self._run("apex_week", {"week_start": "2026-12-14",
+                                         "started_on": "2026-12-16"})
+        self.assertIn("--started-on", cmd)
+        self.assertEqual(cmd[cmd.index("--started-on") + 1], "2026-12-16")
+
+    def test_today_is_passed_through_for_a_daily_timer(self):
+        cmd, _ = self._run("apex_week", {"week_start": "2026-12-14",
+                                         "started_on": "today"})
+        self.assertEqual(cmd[cmd.index("--started-on") + 1], "today")
+
+    def test_no_day_asked_for_leaves_the_whole_week_alone(self):
+        cmd, _ = self._run("apex_week", {"week_start": "2026-12-14"})
+        self.assertNotIn("--started-on", cmd)

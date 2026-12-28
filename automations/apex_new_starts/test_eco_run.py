@@ -99,10 +99,15 @@ def test_only_people_who_turned_up_go():
 
 
 def test_a_board_row_comes_out_the_way_the_calendar_gave_it():
+    """Plus the two days the row itself carries (2026-12-28): `started` is
+    the person's own start day, blank here because this fixture has no
+    Start cell, and `showed_up_on` is the day they were ticked in. The
+    hire date still falls back to the week's Monday without a Start."""
     [r] = eco_run.from_the_board([_board("Ada", "Fournier")],
                                  log=lambda *a: None)
     assert r == {"first_name": "Ada", "last_name": "Fournier",
-                 "email": "ada@example.com", "phone": "5550100001"}
+                 "email": "ada@example.com", "phone": "5550100001",
+                 "started": None, "showed_up_on": dt.date(2026, 11, 2)}
     [p] = eco_run.starters([r], day=MONDAY)
     assert p.name == "Ada Fournier" and p.hire_date == MONDAY
 
@@ -1503,3 +1508,56 @@ def test_a_person_counts_as_added_only_when_every_tab_actually_saved():
         "a walked tab is not a saved tab; check `saved`, as supervised does")
     assert "if t not in walked" not in src, (
         "membership in `walked` is back; that is the bug, not the test")
+
+
+# --- the same-day add (Megan, 2026-12-28) -------------------------------
+
+def test_board_day_reads_the_board_and_never_raises():
+    assert eco_run._board_day("12/16/2026") == dt.date(2026, 12, 16)
+    assert eco_run._board_day("2026-12-16") == dt.date(2026, 12, 16)
+    assert eco_run._board_day("12/16/2026 9:00") == dt.date(2026, 12, 16)
+    for junk in ("", None, "Yes", "No Show", "12/", "next week"):
+        assert eco_run._board_day(junk) is None
+
+
+def test_each_person_carries_their_own_start_day():
+    """NOT THE WEEK'S MONDAY. A week holds people who start on different
+    days, and the hire date used to be the Monday for all of them -- wrong
+    on a payroll record with no undo for anybody who began later."""
+    row = _board("Ada", "Fournier", showed="12/16/2026")
+    row[B.START] = "12/16/2026"
+    [got] = eco_run.from_the_board([row], log=lambda *a: None)
+    assert got["started"] == dt.date(2026, 12, 16)
+    [st] = eco_run.starters([got], day=dt.date(2026, 12, 14))
+    assert st.hire_date == dt.date(2026, 12, 16)
+
+
+def test_a_blank_start_cell_still_falls_back_to_the_monday():
+    """A row with no Start is not a row with no hire date."""
+    row = _board("Ada", "Fournier", showed="12/16/2026")
+    [got] = eco_run.from_the_board([row], log=lambda *a: None)
+    assert got["started"] is None
+    [st] = eco_run.starters([got], day=dt.date(2026, 12, 14))
+    assert st.hire_date == dt.date(2026, 12, 14)
+
+
+def test_the_day_they_were_ticked_in_is_the_fallback_for_the_filter():
+    """`Start` first, `Showed Up` second: a row whose Start cell is empty
+    still started on the day somebody marked them here."""
+    row = _board("Ada", "Fournier", showed="12/16/2026")
+    [got] = eco_run.from_the_board([row], log=lambda *a: None)
+    assert got["showed_up_on"] == dt.date(2026, 12, 16)
+
+
+def test_started_on_refuses_a_day_it_cannot_read():
+    """A day nobody can read would narrow the week to NOBODY and then
+    report a clean run with no one added."""
+    import argparse
+    args = argparse.Namespace(
+        office="11280", office_key="raf", week="2026-12-14", live=False,
+        genders="", preview=False, office_settings="", create_new="",
+        only="", ssn_i9_ok="", probe_create=False, roster_status="",
+        answer_job="", started_on="tuesday-ish")
+    out = eco_run._from_args(args, log=lambda *a, **k: None)
+    assert out.get("refused") is True
+    assert "--started-on" in out.get("error", "")
