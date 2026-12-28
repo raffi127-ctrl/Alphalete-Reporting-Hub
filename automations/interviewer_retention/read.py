@@ -90,6 +90,18 @@ def parse_day(raw: List[List[str]]) -> Dict[str, List[Dict]]:
     return out
 
 
+def _is_test(key: str) -> bool:
+    """'Test Test': a made-up applicant, never counted."""
+    return bool(key) and all(re.fullmatch(r"test(er|ing)?\d*", w) for w in key.split())
+
+
+def _before(firsts: List, d: dt.date, day) -> List:
+    """The 1st rounds a 2nd round on `d` can belong to: earlier days, or the
+    same day when there is no earlier one (12/28: 1st + 2nd both 11/18, both
+    typed that way on the tracker; the read was dropping the 2nd round)."""
+    return [x for x in firsts if day(x) < d] or [x for x in firsts if day(x) == d]
+
+
 def build(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
           today: Optional[dt.date] = None) -> Tuple[List[bx.Interview], Counter, List[str]]:
     """(interviews, unknown Done By names, 2nd rounds with no 1st round found)."""
@@ -108,7 +120,7 @@ def build(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
     for d, p in parsed.items():
         for r in p["first"]:
             got = fc.first_round(r["show"], r["action"], r["fus"])
-            if got is None:
+            if got is None or _is_test(r["key"]):
                 continue
             q, a, b = got
             rec = {"interviewer": who(r["done_by"]), "date1": d, "qualify": q, "answer": a, "booked": b}
@@ -117,7 +129,9 @@ def build(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
     rows2 = []
     for d, p in parsed.items():
         for r in p["second"]:
-            before = [x for x in firsts.get(r["key"], []) if x[0] < d]
+            if _is_test(r["key"]):
+                continue
+            before = _before(firsts.get(r["key"], []), d, lambda x: x[0])
             if not before:
                 orphans.append(f"{d:%m/%d} {r['name']}")
                 continue
@@ -179,7 +193,7 @@ def build_people(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
     for d, p in parsed.items():
         for r in p["first"]:
             got = fc.first_round(r["show"], r["action"], r["fus"])
-            if got is None:
+            if got is None or _is_test(r["key"]):
                 continue
             try:
                 who = fc.interviewer(r["done_by"], names)
@@ -194,7 +208,7 @@ def build_people(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
         by_key.setdefault(p["key"], []).append(p)
     for d, p in parsed.items():
         for r in p["second"]:
-            mine = [x for x in by_key.get(r["key"], []) if x["date1"] < d]
+            mine = _before(by_key.get(r["key"], []), d, lambda x: x["date1"])
             if not mine:
                 continue
             row = max(mine, key=lambda x: x["date1"])

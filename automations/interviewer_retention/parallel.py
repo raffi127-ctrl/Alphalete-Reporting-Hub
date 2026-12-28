@@ -81,6 +81,7 @@ LUMP = {"Done By blank in AppStream": "have no interviewer in AppStream (Done By
         "Not typed in the tracker": "are in AppStream but not typed in the tracker yet",
         "Not in AppStream as showing up that day": "are in the tracker but didn't show up in AppStream that day",
         "Star Rating": "have a different star rating", "Ad Title": "have a different ad title",
+        "Date 1st Rd": "have a different 1st-round date",
         "Date 2nd Rd": "have a different 2nd-round date"}
 # the Qualify patterns, in words
 QUALIFY_WORDS = {
@@ -304,7 +305,9 @@ def day_breakdown(drows: List[List], n: Dict[str, int], d: dt.date, names: Dict[
                 else:                               # a later step AppStream hasn't got yet
                     r2.append(_missing_detail({k: (t, "")}, ())[0] if k != "Date 2nd Rd" else f"2nd round {t}")
                 continue
-            if k == "Date 2nd Rd":
+            if k == "Date 1st Rd":
+                asks.append(f"1st round {a} or {t}?")
+            elif k == "Date 2nd Rd":
                 asks.append(f"2nd round {a} or {t}?")
             elif k in ("Answer Call", "Booked to 2nd", "Star Rating"):
                 asks.append(f"{a} or {t}?")
@@ -414,13 +417,13 @@ def _run(a, now: dt.datetime, day: dt.date) -> None:
     # Megan 11/29: "see what isn't the same" -- person by person, on our copy
     from automations.interviewer_retention import diffs as df
     lo, hi = got["anchor"] - dt.timedelta(days=6), min(day, got["anchor"] - dt.timedelta(days=1))
-    drows, n = df.differences(got["people"], df.typed_rows(grid, lo, hi), lo, hi)
+    drows, n = df.differences(got["people"], df.wide_rows(grid, lo, hi), lo, hi)
     df.write_tab(wr.TEST_COPY, drows, n,
                  f"{got['tab']}: AppStream vs Camila's tracker, Mon {lo.month}/{lo.day} to {hi:%a} {hi.month}/{hi.day}")
     totals = {b: (cmp._tot(got["boxes"][b], b), cmp._tot(theirs[b], b)) for b in ck.BLOCKS}
     text = summary(a.office, got["owner"], lo, hi, totals, drows, n, got["flags"], names)
     # 12/4 Megan: the day's names under the DM, grouped by what to fix
-    day_rows, day_n = df.differences(got["people"], df.typed_rows(grid, hi, hi), hi, hi)
+    day_rows, day_n = df.differences(got["people"], df.wide_rows(grid, hi, hi), hi, hi)
     reply = day_breakdown(day_rows, day_n, hi, names)
     print(text)
     print("\n--- thread ---\n" + reply)

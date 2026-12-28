@@ -106,7 +106,7 @@ def main(argv=None) -> int:
             grid = tr.grid(got["owner"], names)
             typed = ck.interviews(grid)
         lo, hi = sun - dt.timedelta(days=6), sun - dt.timedelta(days=1)
-        drows, n = df.differences(got["people"], df.typed_rows(grid, lo, hi), lo, hi)
+        drows, n = df.differences(got["people"], df.wide_rows(grid, lo, hi), lo, hi)
         theirs = bx.week(typed, sun)
         row = [f"{lo.month}/{lo.day} to {hi.month}/{hi.day}", n["both"], n["same"],
                round(100 * n["same"] / n["both"]) if n["both"] else "", n["not_typed"], n["not_in_appstream"]]

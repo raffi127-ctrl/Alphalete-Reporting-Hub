@@ -38,6 +38,7 @@ FIELDS = [("interviewer", "1st round interviewer", "Interviewer"), ("qualify", "
           ("date2", "date 2nd rd", "Date 2nd Rd"), ("show2", "showed up to 2nd round", "Showed Up 2nd"),
           ("offered", "offered positon", "Offered"), ("bob", "bob", "BOB"),
           ("ad", "ad title", "Ad Title"), ("rating", "star rating", "Star Rating")]
+DAY_SHIFT = 4          # same person, 1st round logged up to this many days apart (12/11 vs 12/14)
 HEADER = ["Date 1st Rd", "Applicant", "What's different", "AppStream says", "Typed says",
           "Interviewer (AppStream)", "Interviewer (typed)"]
 
@@ -60,6 +61,11 @@ def typed_rows(grid, lo: dt.date, hi: dt.date) -> Dict[Tuple[str, dt.date], Dict
     return out
 
 
+def wide_rows(grid, lo: dt.date, hi: dt.date) -> Dict[Tuple[str, dt.date], Dict]:
+    span = dt.timedelta(days=DAY_SHIFT)
+    return typed_rows(grid, lo - span, hi + span)
+
+
 def _show(v) -> str:
     if isinstance(v, dt.date):
         return f"{v.month}/{v.day}"
@@ -79,11 +85,28 @@ def _pair_spellings(mine: Dict, typed: Dict) -> Dict:
         if best[0] >= 0.85:
             pairs[ka] = best[1]
             only_t.discard(best[1])
+            continue
+        # same first name that day and the rest nearly the same ('Shahab' / 'Shabah'),
+        # or one name is the other plus an extra last name ('Cindy Hurtado Garcia')
+        a = ka[0].split()
+        close = [kt for kt in only_t if kt[1] == ka[1] and len(a) > 1 and len(kt[0].split()) > 1
+                 and kt[0].split()[0] == a[0]
+                 and (set(a) <= set(kt[0].split()) or set(kt[0].split()) <= set(a)
+                      or difflib.SequenceMatcher(None, ka[0], kt[0]).ratio() >= 0.8)]
+        if len(close) != 1:                       # the exact same name on a nearby day
+            near = [kt for kt in only_t if kt[0] == ka[0] and abs((kt[1] - ka[1]).days) <= DAY_SHIFT]
+            close = sorted(near, key=lambda kt: abs((kt[1] - ka[1]).days))[:1]
+        if close:
+            pairs[ka] = close[0]
+            only_t.discard(close[0])
     return pairs
 
 
 def differences(people: List[Dict], typed: Dict, lo: dt.date, hi: dt.date) -> Tuple[List[List], Dict[str, int]]:
-    mine = {(p["key"], p["date1"]): p for p in people if lo <= p["date1"] <= hi}
+    """`typed` may reach DAY_SHIFT days past lo..hi (wide_rows) so a person logged
+    on another day still pairs up; only lo..hi is reported, by AppStream's day."""
+    span = dt.timedelta(days=DAY_SHIFT)
+    mine = {(p["key"], p["date1"]): p for p in people if lo - span <= p["date1"] <= hi + span}
     typed = dict(typed)
     for ka, kt in _pair_spellings(mine, typed).items():
         t = typed.pop(kt)
@@ -93,6 +116,8 @@ def differences(people: List[Dict], typed: Dict, lo: dt.date, hi: dt.date) -> Tu
     for key in sorted(set(mine) | set(typed), key=lambda k: (k[1], k[0])):
         a, t = mine.get(key), typed.get(key)
         d = key[1]
+        if not lo <= d <= hi:
+            continue
         if a and not t:
             n["not_typed"] += 1
             rows.append([f"{d.month}/{d.day}", a["name"], "Not typed in the tracker",
@@ -104,7 +129,7 @@ def differences(people: List[Dict], typed: Dict, lo: dt.date, hi: dt.date) -> Tu
                          f"{t['qualify'] or '-'} · {t['answer'] or '-'}", "", t["interviewer"]])
             continue
         n["both"] += 1
-        diff = []
+        diff = [] if t["date1"] == d else [("Date 1st Rd", _show(d), _show(t["date1"]))]
         # a name typed with a typo ('Thierman-' for Thieman) is the same person and
         # a MATCH, not a difference (Megan 12/3: "we should just match that")
         for k, _, label in FIELDS:
@@ -163,7 +188,7 @@ def main(argv=None) -> int:
     grid = tr.grid(tab, fc.load_names(a.office))
     people = rd.build_people(rd.load_cache(a.office), fc.load_names(a.office))
     rd.add_ads(people, rd.load_lists(a.office))
-    rows, n = differences(people, typed_rows(grid, lo, hi), lo, hi)
+    rows, n = differences(people, wide_rows(grid, lo, hi), lo, hi)
     title = f"{tab}: AppStream vs typed, Mon {lo.month}/{lo.day} to Sat {hi.month}/{hi.day}"
     print(title); print(n)
     for r in rows[:15]:
