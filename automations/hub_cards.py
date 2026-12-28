@@ -809,7 +809,7 @@ AUTOMATED_REPORTS = [
     # Project card: https://claude.ai/artifact/UP4JrLoKyHLDN3H2RtRHfg#interviewer-retention-sheet
     {
         "id": "interviewer-retention-test",
-        "name": "Interviewer Retention \u2014 test week (AppStream vs ARS, Raf)",
+        "name": "Interviewer Retention \u2014 test week (AppStream vs Camila's tracker, Raf)",
         "category": "\U0001F3AF Recruiting",
         "creator": "Megan & Claude",
         "emoji": "\U0001F9EA",
@@ -834,11 +834,11 @@ AUTOMATED_REPORTS = [
             "A **test run** of filling Raf's ARS sheet (office 11280) straight "
             "from **ApplicantStream**, instead of the interviewers typing it. "
             "Every evening it fills a **test copy** of his tab and compares it "
-            "with what the interviewers typed on the real one."
+            "with what the interviewers logged in **Camila's web tracker**."
             "\n\n"
             "Megan gets one DM with the week's numbers side by side, and the "
             "copy's **Differences** tab lists every applicant who doesn't match. "
-            "The real ARS tab is never touched."
+            "The tracker and the real ARS tab are never touched."
         ),
         "breakdown": (
             "WHAT IT DOES\n"
@@ -849,7 +849,8 @@ AUTOMATED_REPORTS = [
             "**\u2022** Fills the three boxes (Qualified, Answered / Booked, 2nd "
             "Round Showed) as plain numbers, week total next to the name, and "
             "each person's row, on the TEST COPY only.\n"
-            "**\u2022** Compares with the interviewers' typed rows and writes the "
+            "**\u2022** Compares with Camila's tracker (ARS Interview Tracker - "
+            "data \u2192 Interviews, Raf's rows) and writes the "
             "**Differences** tab, then DMs Megan.\n"
             "\n"
             "WHAT TO WATCH\n"

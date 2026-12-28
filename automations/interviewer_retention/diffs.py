@@ -1,12 +1,15 @@
 """What isn't the same this week: AppStream vs what the interviewers typed.
 
+Since 2026-12-28 the typed side is Camila's web tracker (tracker.py), not the
+ARS tab: the interviewers stopped typing on the ARS tabs around 12/7.
+
 Megan 2026-11-29: "I want to run it this week on our own sheet to see what
 isn't the same from theirs." One row per applicant whose row differs, on a
 "Differences" tab of OUR test copy (rewritten every run; the interviewers'
-real tab is only read). Three kinds:
-  * typed on the ARS tab, but a field differs   -> which field, AppStream vs typed
-  * in AppStream, never typed on the ARS tab    -> "Not typed"
-  * typed on the ARS tab, not in AppStream      -> "Not in AppStream"
+tracker is only read). Three kinds:
+  * typed in the tracker, but a field differs   -> which field, AppStream vs typed
+  * in AppStream, never typed in the tracker   -> "Not typed"
+  * typed in the tracker, not in AppStream      -> "Not in AppStream"
 A name typed with a small typo is paired with its AppStream person and is not
 a difference (Megan 12/3: "we should just match that").
 A blank Done By in AppStream is listed as its own difference, never guessed.
@@ -92,7 +95,7 @@ def differences(people: List[Dict], typed: Dict, lo: dt.date, hi: dt.date) -> Tu
         d = key[1]
         if a and not t:
             n["not_typed"] += 1
-            rows.append([f"{d.month}/{d.day}", a["name"], "Not typed on the ARS tab",
+            rows.append([f"{d.month}/{d.day}", a["name"], "Not typed in the tracker",
                          f"{a['qualify']} · {a['answer'] or '-'} · {a['booked'] or '-'}", "", a["interviewer"], ""])
             continue
         if t and not a:
@@ -153,11 +156,11 @@ def main(argv=None) -> int:
     from automations.interviewer_retention import offices as of
     from automations.interviewer_retention import read as rd
     from automations.interviewer_retention import write as wr
-    from automations.recruiting_report.fill import open_by_key
+    from automations.interviewer_retention import tracker as tr
     anchor = dt.date.fromisoformat(a.week)
     lo, hi = anchor - dt.timedelta(days=6), anchor - dt.timedelta(days=1)
-    _, wb_id, tab = of.ars_tab(of.owner_of(a.office))
-    grid = open_by_key(wb_id).worksheet(tab).get_all_values(value_render_option="UNFORMATTED_VALUE")
+    tab = of.owner_of(a.office)
+    grid = tr.grid(tab, fc.load_names(a.office))
     people = rd.build_people(rd.load_cache(a.office), fc.load_names(a.office))
     rd.add_ads(people, rd.load_lists(a.office))
     rows, n = differences(people, typed_rows(grid, lo, hi), lo, hi)

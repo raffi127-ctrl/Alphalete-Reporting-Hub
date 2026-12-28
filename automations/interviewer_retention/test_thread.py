@@ -13,8 +13,8 @@ D = dt.date(2026, 12, 3)
 NAMES = {"Victoria Bustillo": "Victoria", "Ludmila Alvarellos": "Ludmila"}
 ROWS = [  # the Differences tab's shape: date, name, what, AppStream, typed, int (AppStream), int (typed)
     ["12/3", "Amy Dimas", "Done By blank in AppStream", "(blank)", "Violeta", NOT_MARKED, "Violeta"],
-    ["12/3", "Ryan Stallmer", "Not typed on the ARS tab", "Qualify · - · -", "", NOT_MARKED, ""],
-    ["12/3", "Justin Nettles", "Not typed on the ARS tab", "Qualify · - · -", "", "Mavi", ""],
+    ["12/3", "Ryan Stallmer", "Not typed in the tracker", "Qualify · - · -", "", NOT_MARKED, ""],
+    ["12/3", "Justin Nettles", "Not typed in the tracker", "Qualify · - · -", "", "Mavi", ""],
     ["12/3", "Shiksha Pandey", "Done By blank in AppStream", "(blank)", "Rafaela", NOT_MARKED, "Rafaela"],
     ["12/3", "Shiksha Pandey", "Star Rating", "(blank)", "3 Star", NOT_MARKED, "Rafaela"],
     ["12/3", "Jett Santos", "Qualify", "Qualify", "Disqualify - Declined", "Victoria", "Victoria"],
@@ -45,7 +45,7 @@ class DayBreakdown(unittest.TestCase):
         self.assertEqual(heads, ['*_1. NOT Marked "Done By" in AppStream_*',
                                  "*_2. NO star rating in AppStream (skip a duplicate AppStream won't let you save)_*",
                                  '*_3. Said no IN the interview? Click "Decline" in AppStream '
-                                 '("Declined Next Round" = said no when we called back)_*', "*_4. Missing from the sheet_*",
+                                 '("Declined Next Round" = said no when we called back)_*', "*_4. Missing from the tracker_*",
                                  "*_5. Which one is right?_*"])
 
     def test_names_land_where_they_belong(self):

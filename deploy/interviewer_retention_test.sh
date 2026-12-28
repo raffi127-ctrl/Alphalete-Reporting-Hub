@@ -2,8 +2,8 @@
 # Interviewer Retention -- the side-by-side TEST WEEK (card step 4.2; Megan
 # 2026-11-27: "run it for the next week and make sure it matches", "Lucy first").
 # Once a day, Mon-Sat after 7:00 PM CT, Lucy fills the TEST COPY of Raf's ARS
-# tab from AppStream, compares the week so far with what the interviewers typed
-# on the real tab (read only), and DMs Megan, only Megan, the summary.
+# tab from AppStream, compares the week so far with Camila's web tracker (read
+# only; the ARS tab until 12/11), and DMs Megan, only Megan, the summary.
 # Ticks every 30 min (com.alphalete.interviewer-retention-test.plist) on Lucy 3;
 # the clock gate and the "already done today" check are in parallel.py (--due)
 # and run before AppStream is opened, so an idle tick costs nothing.

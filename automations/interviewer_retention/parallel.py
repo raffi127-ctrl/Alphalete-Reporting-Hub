@@ -8,11 +8,11 @@ Each evening, Mon-Sat after 7:00 PM Central (the interviewers have typed the
 day by then), once a day:
   1. fills the TEST COPY's week from AppStream (run.fill_week), so the copy
      always shows what the automation would have written;
-  2. compares this week so far: AppStream vs what the interviewers typed on
-     the REAL ARS tab (read only, never written);
-  3. sends Megan and Camila a short summary in one Lucy group DM (11/27:
-     previews go to Megan alone, never a test channel; 12/1 Megan: "I also want
-     that dm of discrepancies to be sent to both Camila and I"). It leads with
+  2. compares this week so far: AppStream vs what the interviewers typed in
+     Camila's web tracker (tracker.py; read only). It was the real ARS tab
+     until 12/11; they stopped typing there (Megan 12/28: "use her sheet");
+  3. DMs Megan a short summary. The restart (12/28) goes to Megan alone;
+     Camila and Perla were on it 12/1-12/11 and go back in TO on her word. It leads with
      what doesn't match and the biggest reasons why (12/1: "too hard to
      understand at a glance where the discrepancies are").
   4. in the thread under it: that day's people by name, grouped by what to
@@ -48,7 +48,7 @@ AFTER = dt.time(19, 0)
 MEGAN = "U04G5HJBGFN"                      # resources/owner-slack-ids.md
 CAMILA = "U07FWSYP3NV"                     # Camila Hornos Kraschinsky (ARS reports)
 PERLA = "U07R68ZGHT6"                      # Perla Falabella (Megan 12/1: "add perla to the DM")
-TO = [MEGAN, CAMILA, PERLA]
+TO = [MEGAN]                               # the 12/28 restart; add CAMILA, PERLA when Megan says
 LEDGER = rd.OUT_DIR / "parallel_done.json"
 COPY_URL = f"https://docs.google.com/spreadsheets/d/{wr.TEST_COPY}/edit"
 
@@ -78,8 +78,8 @@ LINES = [("qualified", "Q", "Qualified"), ("qualified", "Di", "Disqualified"), (
 # Differences-tab kinds counted as one reason each, said in plain words
 # (12/1 Megan: "I still don't understand the reasons")
 LUMP = {"Done By blank in AppStream": "have no interviewer in AppStream (Done By left blank)",
-        "Not typed on the ARS tab": "are in AppStream but not typed on the sheet yet",
-        "Not in AppStream as showing up that day": "are on the sheet but didn't show up in AppStream that day",
+        "Not typed in the tracker": "are in AppStream but not typed in the tracker yet",
+        "Not in AppStream as showing up that day": "are in the tracker but didn't show up in AppStream that day",
         "Star Rating": "have a different star rating", "Ad Title": "have a different ad title",
         "Date 2nd Rd": "have a different 2nd-round date"}
 # the Qualify patterns, in words
@@ -88,19 +88,19 @@ QUALIFY_WORDS = {
     # Not Booked; "everyone should use that one, if they are not, I'll talk with the team"
     # Camila 12/4: said no IN the 1st interview = Declined is right; then AppStream
     # needs the *Decline* click, not "Declined Next Round" (= a no when called back)
-    ("Qualify", "Disqualify - Declined"): "are *Declined Next Round* in AppStream but *Declined* on the sheet. "
+    ("Qualify", "Disqualify - Declined"): "are *Declined Next Round* in AppStream but *Declined* in the tracker. "
                                           "Said no in the interview = click *Decline* in AppStream",
-    ("Disqualify", "Disqualify - Declined"): "AppStream says *Disqualified*, the sheet says *Declined*",
-    ("Disqualify - Declined", "Disqualify"): "AppStream says *Declined*, the sheet says *Disqualified*",
-    ("Qualify", "Disqualify"): "AppStream says *Qualified*, the sheet says *Disqualified*",
-    ("Disqualify", "Qualify"): "AppStream says *Disqualified*, the sheet says *Qualified*",
+    ("Disqualify", "Disqualify - Declined"): "AppStream says *Disqualified*, the tracker says *Declined*",
+    ("Disqualify - Declined", "Disqualify"): "AppStream says *Declined*, the tracker says *Disqualified*",
+    ("Qualify", "Disqualify"): "AppStream says *Qualified*, the tracker says *Disqualified*",
+    ("Disqualify", "Qualify"): "AppStream says *Disqualified*, the tracker says *Qualified*",
 }
 ORDER = {label: i for i, (_, _, label) in enumerate(__import__(
     "automations.interviewer_retention.diffs", fromlist=["FIELDS"]).FIELDS)}   # the sheet's column order
 QUIET_FLAGS = ("Not on the interviewer list", "interviews with Done By left blank")   # already a reason
 # Megan 12/3: "can we pinpoint who isn't marking if they did the interview?" -- a blank
-# Done By names the interviewer the sheet has; blank on BOTH sides is its own line
-NOBODY = "have no interviewer anywhere: Done By blank in AppStream, and not typed on the sheet"
+# Done By names the interviewer the tracker has; blank on BOTH sides is its own line
+NOBODY = "have no interviewer anywhere: Done By blank in AppStream, and not typed in the tracker"
 
 
 def _empty(v: str) -> bool:
@@ -118,20 +118,20 @@ def _say(diffs: List[tuple]) -> str:
     sheet_said_no = bool(q) and q[1].startswith("Disqualify")
     for w, a, t in diffs:
         if w == "Qualify":
-            parts.append(QUALIFY_WORDS.get((a, t), f"AppStream says *{a}*, the sheet says *{t}*"))
+            parts.append(QUALIFY_WORDS.get((a, t), f"AppStream says *{a}*, the tracker says *{t}*"))
         elif _empty(t):
             if not (sheet_said_no and w in ("Answer Call", "Booked to 2nd")):   # not asked after a No
                 sheet_blank.append((w, a))
         elif _empty(a):
             app_blank.append(w)
         else:
-            parts.append(f"{w}: AppStream says *{a}*, the sheet says *{t}*")
+            parts.append(f"{w}: AppStream says *{a}*, the tracker says *{t}*")
     if sheet_blank:
         if len(sheet_blank) == 1:
             w, a = sheet_blank[0]
-            parts.append(f"AppStream says *{a}*, the sheet left {w} blank")
+            parts.append(f"AppStream says *{a}*, the tracker left {w} blank")
         else:
-            parts.append(f"the sheet left {_and([w for w, _ in sheet_blank])} blank")
+            parts.append(f"the tracker left {_and([w for w, _ in sheet_blank])} blank")
     if app_blank:
         parts.append(f"AppStream has no {_and(app_blank)}")
     return "; ".join(parts)
@@ -149,7 +149,7 @@ def reasons(drows: List[List], names: Dict[str, str], top: int = 5) -> List[str]
     typed_by: Counter = Counter()
     for r in drows:
         when, who, what, a, t = r[0], r[1], r[2], r[3], r[4]
-        if what == "Not typed on the ARS tab" and len(r) > 5 and r[5] == fc.NOT_MARKED:
+        if what == "Not typed in the tracker" and len(r) > 5 and r[5] == fc.NOT_MARKED:
             lumps[NOBODY].add((when, who))
             continue
         if what == "Done By blank in AppStream":
@@ -158,12 +158,12 @@ def reasons(drows: List[List], names: Dict[str, str], top: int = 5) -> List[str]
             lumps[LUMP[what]].add((when, who))
         elif what == "Interviewer" and a not in known:
             lumps[f"were interviewed by *{a}*, who isn't on our name list yet"
-                  + (f" (the sheet calls her *{t}*)" if not _empty(t) else "")].add((when, who))
+                  + (f" (the tracker calls them *{t}*)" if not _empty(t) else "")].add((when, who))
         else:
             fields[(when, who)].append((what, a, t))
     blank = LUMP["Done By blank in AppStream"]
-    if blank in lumps and typed_by:                 # who the sheet says ran them
-        lumps[blank + ". The sheet says: " + ", ".join(
+    if blank in lumps and typed_by:                 # who the tracker says ran them
+        lumps[blank + ". The tracker says: " + ", ".join(
             f"*{k} {v}*" if i == 0 else f"{k} {v}" for i, (k, v) in enumerate(typed_by.most_common()))
               ] = lumps.pop(blank)
     groups: Dict[str, set] = dict(lumps)
@@ -194,10 +194,10 @@ def summary(office: str, owner: str, lo: dt.date, hi: dt.date, totals: Dict, dro
     off.sort(key=lambda x: -abs(x[1] - x[2]))
     both = n["both"]
     lines = [f":test_tube: *Interviewer Retention test* \u00b7 {owner} ({office}) \u00b7 {when}",
-             f"*{n['same']} of {both} people match the sheet exactly.* {n['differ']} don't."]
+             f"*{n['same']} of {both} people match the tracker exactly.* {n['differ']} don't."]
     if off:
         lines.append("")
-        lines.append(":x: *Different*  (AppStream vs sheet)")
+        lines.append(":x: *Different*  (AppStream vs Camila's tracker)")
         lines += [f"\u2022 {label}: *{a}* vs *{t}*" for label, a, t in off]
     if same:
         lines.append(":white_check_mark: *Same:* " + " \u00b7 ".join(same))
@@ -209,7 +209,7 @@ def summary(office: str, owner: str, lo: dt.date, hi: dt.date, totals: Dict, dro
     extra = [f for f in flags if not f.startswith(QUIET_FLAGS) and QUIET_FLAGS[1] not in f]
     lines += [f":warning: {f}" for f in extra]
     lines.append("")
-    lines.append(f"<{COPY_URL}|Every person: the 'Differences' tab>  (the real ARS tab is not touched)")
+    lines.append(f"<{COPY_URL}|Every person: the 'Differences' tab>  (Camila's tracker is only read)")
     return "\n".join(lines)
 
 
@@ -221,14 +221,14 @@ DAY_HEADS = [("doneby", 'NOT Marked "Done By" in AppStream'),
              ("round2", "NO 2nd-round result in AppStream"),
              ("declined", 'Said no IN the interview? Click "Decline" in AppStream '
                           '("Declined Next Round" = said no when we called back)'),
-             ("missing", "Missing from the sheet"),
+             ("missing", "Missing from the tracker"),
              ("which", "Which one is right?")]
 WORD = {"Qualify": "Qualified", "Disqualify": "Disqualified", "Disqualify - Declined": "Declined"}
 QUIET = ("Ad Title",)                       # wording only; stays on the Differences tab
 
 
 def _missing_detail(dd: Dict[str, tuple], skip: tuple) -> List[str]:
-    """What AppStream has that the sheet left blank, in a few words."""
+    """What AppStream has that the tracker left blank, in a few words."""
     got = {k: a for k, (a, t) in dd.items() if k not in skip and not _empty(a) and _empty(t)}
     out = []
     if "Answer Call" in got:
@@ -265,14 +265,14 @@ def day_breakdown(drows: List[List], n: Dict[str, int], d: dt.date, names: Dict[
     doneby, which = [], OrderedDict()               # which: question text -> [names]
     for name, p in people.items():
         dd, a_int, t_int = p["dd"], p["a_int"], p["t_int"]
-        if "Not typed on the ARS tab" in dd:
+        if "Not typed in the tracker" in dd:
             if a_int == fc.NOT_MARKED:
                 doneby.append(("", name))
             else:
                 sec["missing"].append(f"{name} ({a_int})")
             continue
         if "Not in AppStream as showing up that day" in dd:
-            which.setdefault("on the sheet, but not in AppStream as showing up that day", []).append(name)
+            which.setdefault("in the tracker, but not in AppStream as showing up that day", []).append(name)
             continue
         who = t_int if not _empty(t_int) else ("" if a_int == fc.NOT_MARKED else a_int)
         tag = f" ({who})" if who else ""
@@ -294,7 +294,7 @@ def day_breakdown(drows: List[List], n: Dict[str, int], d: dt.date, names: Dict[
                     asks.insert(0, f"{a} or {t}?")
                 continue
             if _empty(t):
-                continue                            # sheet blank: "Missing from the sheet" below
+                continue                            # sheet blank: "Missing from the tracker" below
             if _empty(a):
                 if k == "Star Rating":
                     sec["star"].append(f"{name}{tag}")
@@ -336,7 +336,7 @@ def day_breakdown(drows: List[List], n: Dict[str, int], d: dt.date, names: Dict[
 
 
 def dm_megan(text: str, reply: str = "") -> str:
-    """One group DM with Megan, Camila and Perla; if Slack won't open the group,
+    """One DM to everyone in TO; if Slack won't open the group,
     each gets her own DM (same text), so nobody silently misses it. `reply`
     goes in the thread under it (12/4: the day's names). A failed reply raises,
     so the run shows as failed instead of looking delivered."""
@@ -405,20 +405,19 @@ def _record(*, ok: bool, note: str, day: dt.date) -> None:
 
 def _run(a, now: dt.datetime, day: dt.date) -> None:
     got = runner.fill_week(a.office, day, sheet=wr.TEST_COPY, dry_run=False, show=lambda *x: None)
-    from automations.recruiting_report.fill import _retry, open_by_key   # Lucy 3 hits the read quota
-    real = _retry(_retry(open_by_key, got["wb_id"]).worksheet, got["tab"])
-    grid = _retry(real.get_all_values, value_render_option="UNFORMATTED_VALUE")
+    from automations.interviewer_retention import from_calendar as fc
+    from automations.interviewer_retention import tracker as tr
+    names = fc.load_names(a.office)
+    grid = tr.grid(got["owner"], names)
     typed = ck.interviews(grid)
     theirs = bx.week(typed, got["anchor"])
     # Megan 11/29: "see what isn't the same" -- person by person, on our copy
     from automations.interviewer_retention import diffs as df
-    from automations.interviewer_retention import from_calendar as fc
     lo, hi = got["anchor"] - dt.timedelta(days=6), min(day, got["anchor"] - dt.timedelta(days=1))
     drows, n = df.differences(got["people"], df.typed_rows(grid, lo, hi), lo, hi)
     df.write_tab(wr.TEST_COPY, drows, n,
-                 f"{got['tab']}: AppStream vs typed, Mon {lo.month}/{lo.day} to {hi:%a} {hi.month}/{hi.day}")
+                 f"{got['tab']}: AppStream vs Camila's tracker, Mon {lo.month}/{lo.day} to {hi:%a} {hi.month}/{hi.day}")
     totals = {b: (cmp._tot(got["boxes"][b], b), cmp._tot(theirs[b], b)) for b in ck.BLOCKS}
-    names = fc.load_names(a.office)
     text = summary(a.office, got["owner"], lo, hi, totals, drows, n, got["flags"], names)
     # 12/4 Megan: the day's names under the DM, grouped by what to fix
     day_rows, day_n = df.differences(got["people"], df.typed_rows(grid, hi, hi), hi, hi)
@@ -427,7 +426,7 @@ def _run(a, now: dt.datetime, day: dt.date) -> None:
     print("\n--- thread ---\n" + reply)
     if a.dm:
         dm_megan(text, reply)
-        print("sent to Megan, Camila and Perla (+ the day's names in the thread)")
+        print("sent to Megan (+ the day's names in the thread)")
     if a.due:
         _mark(now.date())
 

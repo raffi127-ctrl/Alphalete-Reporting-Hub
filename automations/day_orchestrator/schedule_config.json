@@ -1583,7 +1583,7 @@
   "interviewer_retention_test": {
    "on_scheduler": false,
    "hand_run_only": true,
-   "_note": "Interviewer Retention TEST WEEK (card step 4.2; Megan 11/27 'run it for the next week and make sure it matches', 'Lucy first'). Fills the TEST COPY of Raf's ARS tab from AppStream (never the real tab), compares the week so far with what the interviewers typed, DMs Megan only. The real clock is deploy/interviewer_retention_test.sh (LaunchAgent com.alphalete.interviewer-retention-test on Lucy 3, every 30 min, runs once after 7:00 PM CT Mon-Sat). This entry is the hand-run handle (prints, no DM). READ-ONLY on AppStream.",
+   "_note": "Interviewer Retention TEST WEEK (card step 4.2; Megan 11/27 'run it for the next week and make sure it matches', 'Lucy first'). Fills the TEST COPY of Raf's ARS tab from AppStream (never the real tab), compares the week so far with Camila's web tracker (since 12/28; the ARS tab went stale 12/7), DMs Megan only. The real clock is deploy/interviewer_retention_test.sh (LaunchAgent com.alphalete.interviewer-retention-test on Lucy 3, every 30 min, runs once after 7:00 PM CT Mon-Sat). This entry is the hand-run handle (prints, no DM). READ-ONLY on AppStream.",
    "display_name": "Interviewer Retention — test week (Raf, test copy)",
    "source_type": "appstream",
    "data_sources": [],

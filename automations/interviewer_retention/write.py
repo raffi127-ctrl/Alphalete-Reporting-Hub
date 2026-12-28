@@ -186,15 +186,18 @@ def plan_add_box(grid, formulas, sheet_id: int, anchor: dt.date) -> Tuple[List[D
     numbers in the copy are overwritten by plan_week right after, so a
     copied formula never survives. Refuses if the rows below aren't empty."""
     cols, labels, nxt = ck.layout(grid)
-    prev = anchor - dt.timedelta(days=7)
-    k = next((r for r in labels if ck._date(grid[r][cols[0]]) == prev), None)
-    if k is None:
-        raise LookupError(f"no {prev:%m/%d} box to copy the {anchor:%m/%d} box from")
+    # the newest box before this week: normally last week's, but the test was off
+    # 12/11-12/28, so there can be weeks with no box in between
+    older = [(ck._date(grid[r][cols[0]]), r) for r in labels
+             if ck._date(grid[r][cols[0]]) and ck._date(grid[r][cols[0]]) < anchor]
+    if not older:
+        raise LookupError(f"no earlier box to copy the {anchor:%m/%d} box from")
+    k = max(older)[1]
     before = [r for r in labels if r < k]
     step = k - before[-1] if before else 16
-    new = k + step
     last = max(max(_slots(formulas, k, c, nxt[c] or len(grid[k])) or [k + 1]) for c in cols)
     span = last - k
+    new = k + max(step, span + 2)       # a box that grew (12/13: 18 people) needs more than the usual gap
     reqs = []
     for c in cols:
         c_end = nxt[c] or len(grid[k])

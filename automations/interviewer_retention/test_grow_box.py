@@ -54,5 +54,20 @@ class GrowBox(unittest.TestCase):
         self.assertEqual(wr.plan_grow_box(g, g, 7, ANCHOR, {b: _people(2) for b in ck.BLOCKS}), [])
 
 
+class AddBox(unittest.TestCase):
+    """The first run after 12/28: the last box is 12/13's, and it had grown."""
+    def test_weeks_with_no_box_and_a_grown_box(self):
+        g = _grid()
+        g[6:6] = [["P", 1, 1] * 3 for _ in range(4)]         # last box now fills rows 4-9
+        reqs, new = wr.plan_add_box(g, g, 7, ANCHOR + dt.timedelta(days=28))
+        last = max(i for i, r in enumerate(g) if any(r))
+        self.assertGreater(new, last + 1)                    # a blank row between, nothing overlapped
+        self.assertEqual(reqs[0]["copyPaste"]["source"]["startRowIndex"], 2)
+
+    def test_no_earlier_box_refuses(self):
+        with self.assertRaises(LookupError):
+            wr.plan_add_box(_grid(), _grid(), 7, ANCHOR)
+
+
 if __name__ == "__main__":
     unittest.main()
