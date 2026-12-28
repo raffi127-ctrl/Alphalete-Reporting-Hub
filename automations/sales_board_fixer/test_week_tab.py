@@ -226,6 +226,16 @@ class LiveTabTest(unittest.TestCase):
         self.assertEqual((cells["C4"], cells["D4"]), ("=SUM(D4,F4,H4)", "=E4"))
         self.assertNotIn("C5", cells)
 
+    def test_letters_over_apps_only_go_when_the_board_asks(self):
+        v = [["", "", "", "MON", "Monday"], ["", "", "", "28", ""], ["#", "WE 1/1-1/7", "Apps", "Apps", "Int"]]
+        v += [["1", "Rep %d" % r, "0", "0", ""] for r in range(4, 9)] + [["", "TOTALS", "0", "0", "0"]]
+        f = [list(r) for r in v]
+        for r in range(4, 9):
+            f[r - 1][3] = "=E%d" % r
+        f[4][3] = "X"
+        self.assertNotIn("D5", W.typed_over(v, f))
+        self.assertEqual(W.typed_over(v, f, True).get("D5"), "=E5")
+
     def test_lanes_read_the_new_tab_down_to_its_last_rep(self):
         self.assertEqual(
             W.stale_ref("=FILTER('Sales Board'!B4:B138,'Sales Board'!$C$4:$C$138>9)",

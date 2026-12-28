@@ -308,10 +308,11 @@ def untitled_day_cols(values) -> List[int]:
     return [c0 + k for c0 in starts.values() for k in range(1, n)]
 
 
-def typed_over(values, formulas) -> Dict[str, str]:
+def typed_over(values, formulas, text: bool = False) -> Dict[str, str]:
     """{A1: formula}: numbers typed over the Apps and RUNNING WEEK formulas of
     the rep rows. On last week's tab they are only wrong; carried into a new
-    week they keep last week's sales on it (Vincent's, 2026-12-11)."""
+    week they keep last week's sales on it (Vincent's, 2026-12-11). `text` =
+    letters too ("clear_apps_text": Willie's people type X over Apps)."""
     first, last = K.block_rows(values)
     cols = {c for b in K.day_blocks(values).values() for h, c in b.items() if h in ("apps", "units")}
     cols |= set(totals_cols(values).get(RUNNING, {}).values())
@@ -325,12 +326,14 @@ def typed_over(values, formulas) -> Dict[str, str]:
         if pats.count(top) * 2 <= last - first + 1:      # not a formula column
             continue
         for r in range(first, last + 1):
-            if K._typed_number(_cell(formulas, r, c)):
+            f = str(_cell(formulas, r, c)).strip()
+            if K._typed_number(f) or (text and f and not f.startswith("=")):
                 out[K.col_letter(c) + str(r)] = K.denormalize(top, r)
     return out
 
 
-def plan(values, formulas, raw, monday: dt.date, status_cap: int = 5) -> Dict[str, object]:
+def plan(values, formulas, raw, monday: dt.date, status_cap: int = 5,
+         apps_text: bool = False) -> Dict[str, object]:
     """{A1: new value} for the copy of last week's tab. values/formulas/raw =
     the old tab (formatted / FORMULA / UNFORMATTED_VALUE)."""
     out: Dict[str, object] = {}
@@ -343,7 +346,7 @@ def plan(values, formulas, raw, monday: dt.date, status_cap: int = 5) -> Dict[st
             out[K.col_letter(c) + str(r)] = text
     lay = K.layout(values)
     first, last = K.block_rows(values)
-    out.update(typed_over(values, formulas))
+    out.update(typed_over(values, formulas, apps_text))
 
     # the typed day cells start blank: the board's own Monday columns, minus
     # Apps (a formula that stays); columns past Sunday are not day cells
@@ -734,7 +737,8 @@ def roll_live(sh, today: dt.date, apply: bool, o: dict) -> int:
               % (live, (this - dt.timedelta(days=7)).day))
         return 2
     formulas = ws.get_all_values(value_render_option="FORMULA")
-    cells = plan(values, formulas, raw, this, int(o.get("status_cap", 5)))
+    cells = plan(values, formulas, raw, this, int(o.get("status_cap", 5)),
+                 bool(o.get("clear_apps_text")))
     up = new_starts(values, formulas, raw, cells)
     name = archive_name(o["tab_name"], closed)
     print("  %r: becomes %r, closed week kept as %r, then %d cells for the new week: %d day cells blank, Monday = %d"
@@ -929,7 +933,8 @@ def roll(sh, today: dt.date, apply: bool, o: Optional[dict] = None) -> int:
         print("  '%s' does not read as a sales board -- not copying it" % src["title"])
         return 2
     monday = want - dt.timedelta(days=6)
-    cells = plan(values, formulas, raw, monday, int(o.get("status_cap", 5)))
+    cells = plan(values, formulas, raw, monday, int(o.get("status_cap", 5)),
+                 bool(o.get("clear_apps_text")))
     up = new_starts(values, formulas, raw, cells)
     name = tab_name(want, nm)
     if name in {s["properties"]["title"] for s in meta["sheets"]}:
