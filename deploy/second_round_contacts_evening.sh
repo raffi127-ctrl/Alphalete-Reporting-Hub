@@ -100,7 +100,7 @@ echo "--- step 2 exit=$CLEAN ---" >> "$LOG_FILE"
 echo "--- step 3: auditor (saved contacts vs ApplicantStream) ---" >> "$LOG_FILE"
 DRY=()
 [ "$MODE" = "write" ] || DRY=(--dry-run)
-perl -e 'alarm shift; exec @ARGV' 2700 \
+perl -e 'alarm shift; exec @ARGV' 4500 \
     "$VENV_PY" -u -m automations.reception_contacts_check.run --evening \
     ${DRY[@]+"${DRY[@]}"} >> "$LOG_FILE" 2>&1
 AUD=$?

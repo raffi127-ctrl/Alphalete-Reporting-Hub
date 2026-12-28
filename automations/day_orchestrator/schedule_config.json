@@ -452,7 +452,7 @@
     "second_round_contacts",
     "second_round_contacts_audit"
    ],
-   "timeout_minutes": 45,
+   "timeout_minutes": 75,
    "verify": null
   },
   "reception_contacts_check": {
@@ -484,7 +484,7 @@
    "after": [
     "second_round_contacts_pm"
    ],
-   "timeout_minutes": 45,
+   "timeout_minutes": 75,
    "verify": null
   },
   "reception_contacts_check_dry": {
@@ -506,7 +506,7 @@
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
-   "timeout_minutes": 30,
+   "timeout_minutes": 75,
    "verify": null
   },
   "reception_contacts_backfill": {

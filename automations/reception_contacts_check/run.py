@@ -42,6 +42,7 @@ import datetime as dt
 import difflib
 import json
 import re
+import subprocess
 import sys
 import time
 import unicodedata
@@ -367,28 +368,64 @@ def read_coming(app, offices: List[str], first: dt.date, today: dt.date) -> List
             if a.get("phone") or a.get("email")]
 
 
-def read_all(reads) -> List[str]:
-    """Run [(what, read)]; one that fails doesn't stop the rest. WrongOffice =
-    another job on this Lucy was switching the office (12/27/2026, 7pm: all
-    three reads): wait once, then those again. Returns what stayed unread."""
+# The hourly retention feed walks every office (~25 min from :07) on the same
+# login, and the office is ONE per login: nothing here can be read meanwhile.
+OFFICE_WALKER = "automations.second_round_retention.run"
+WALKER_WAIT_S = 30 * 60      # for the whole run, not per wait
+WALKER_LOOK_S = 30
+
+
+def walker_running() -> bool:
+    """Is the hourly retention feed running on this machine? False where it
+    can't be told (no pgrep on Windows, where it never runs)."""
+    try:
+        return subprocess.run(["pgrep", "-f", OFFICE_WALKER], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return False
+
+
+def wait_for_walker(left: float) -> float:
+    """Wait until the feed is done, at most `left` seconds. Returns what is left."""
+    if left > 0 and walker_running():
+        print("the hourly retention feed is switching offices: waiting for it", flush=True)
+        while left > 0 and walker_running():
+            time.sleep(WALKER_LOOK_S)
+            left -= WALKER_LOOK_S
+        print("retention feed %s" % ("still running, reading anyway" if walker_running()
+                                     else "finished"), flush=True)
+    return left
+
+
+def read_all(session, reads) -> List[str]:
+    """Run [(what, read(app))]; one that fails doesn't stop the rest. WrongOffice
+    = another job on this Lucy was switching the office (12/27/2026, 7pm: all
+    three reads): wait once, then those again. Returns what stayed unread.
+
+    Every wait is with the session CLOSED, so nobody queues behind it."""
     from automations.second_round_contacts.run import WRONG_OFFICE_WAIT_S, WrongOffice
     errors, later = [], []
-    for what, read in reads:
-        try:
-            read()
-        except WrongOffice:
-            later.append((what, read))
-        except Exception as e:  # noqa: BLE001 -- the other reads still count
-            errors.append("%s: %s" % (what, type(e).__name__))
-    if later:
-        print("another job is switching the office: waiting %ds, then %d read(s) again"
-              % (WRONG_OFFICE_WAIT_S, len(later)))
-        time.sleep(WRONG_OFFICE_WAIT_S)
-    for what, read in later:
-        try:
-            read()
-        except Exception as e:  # noqa: BLE001
-            errors.append("%s: %s" % (what, type(e).__name__))
+    left = wait_for_walker(WALKER_WAIT_S)
+    with session() as app:
+        for what, read in reads:
+            try:
+                read(app)
+            except WrongOffice:
+                later.append((what, read))
+            except Exception as e:  # noqa: BLE001 -- the other reads still count
+                errors.append("%s: %s" % (what, type(e).__name__))
+    if not later:
+        return errors
+    print("another job is switching the office: waiting %ds, then %d read(s) again"
+          % (WRONG_OFFICE_WAIT_S, len(later)), flush=True)
+    time.sleep(WRONG_OFFICE_WAIT_S)
+    wait_for_walker(left)
+    with session() as app:
+        for what, read in later:
+            try:
+                read(app)
+            except Exception as e:  # noqa: BLE001
+                errors.append("%s: %s" % (what, type(e).__name__))
     return errors
 
 
@@ -416,9 +453,8 @@ def read_appstream(today: dt.date, evening: bool = False) -> Tuple[List[dict], L
     def ahead(app):
         coming.extend(read_coming(app, offices, today + dt.timedelta(days=int(evening)), today))
 
-    with session() as app:
-        errors = read_all([("ApplicantStream %s" % o, lambda o=o: held(app, o)) for o in offices]
-                          + [("second rounds coming up", lambda: ahead(app))])
+    errors = read_all(session, [("ApplicantStream %s" % o, lambda app, o=o: held(app, o))
+                                for o in offices] + [("second rounds coming up", ahead)])
     return out, coming, errors
 
 
@@ -464,6 +500,8 @@ def main(argv=None) -> int:
         told = set(json.loads(STATE.read_text(encoding="utf-8")))
     except FileNotFoundError:
         told = set()
+    if args.dry_run:
+        told = set()                         # a preview lists everything
     new_w = [w for w in wrong if w["key"] not in told]
     new_e = [e for e in empty if e["key"] not in told]
     new_m = [m for m in mails if m["key"] not in told]
