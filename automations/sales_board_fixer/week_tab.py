@@ -289,6 +289,25 @@ def lost_headers(values) -> Dict[Tuple[int, int], str]:
     return out
 
 
+def untitled_day_cols(values) -> List[int]:
+    """The day columns of a board whose days only say 'Apps' (Jacob Dover's:
+    no 'Int'..'Roll Call' under any day). Without titles nothing went blank and
+    W.E 1/3/27 opened with last week's sales on it (2026-12-28). Read by place:
+    everything after Apps, as wide as Monday's block. [] when Monday has titles."""
+    lay = K.layout(values)
+    if set(K.day_blocks(values).get("Monday", {})) - {"apps", "units"}:
+        return []
+    starts: Dict[int, int] = {}
+    for c in range(1, len(values[lay.day_row - 1]) + 1):
+        off = DAY_ABBR.get(str(_cell(values, lay.day_row, c)).strip().upper())
+        if off is not None:
+            starts.setdefault(off, c)
+    if not (0 in starts and 1 in starts):
+        return []
+    n = starts[1] - starts[0]
+    return [c0 + k for c0 in starts.values() for k in range(1, n)]
+
+
 def typed_over(values, formulas) -> Dict[str, str]:
     """{A1: formula}: numbers typed over the Apps and RUNNING WEEK formulas of
     the rep rows. On last week's tab they are only wrong; carried into a new
@@ -337,6 +356,10 @@ def plan(values, formulas, raw, monday: dt.date, status_cap: int = 5) -> Dict[st
             for r in range(first, last + 1):
                 if _typed(formulas, r, c) and str(_cell(formulas, r, c)).strip():
                     out[K.col_letter(c) + str(r)] = ""
+    for c in untitled_day_cols(values):
+        for r in range(first, last + 1):
+            if _typed(formulas, r, c) and str(_cell(formulas, r, c)).strip():
+                out[K.col_letter(c) + str(r)] = ""
 
     # last week's totals <- running, prior <- last (rep rows + TOTALS row)
     banner = values[lay.day_row - 1] if lay.day_row - 1 < len(values) else []

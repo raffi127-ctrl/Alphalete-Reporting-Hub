@@ -53,6 +53,24 @@ class PlanTest(unittest.TestCase):
         self.assertNotIn("M2", self.cells)       # Sunday's date is a formula
 
 
+class UntitledDaysTest(unittest.TestCase):
+    """Jacob Dover's board: the days only say 'Apps' (2026-12-28)."""
+
+    def test_last_weeks_sales_do_not_stay_on_the_new_week(self):
+        v, f, r = board()
+        for g in (v, f, r):
+            g[0] = BANNER[:8] + ["MON", "", "", "", "TUE", "", "", "", "Trainer"]
+            g[2] = SUB[:8] + ["Apps", "", "", "", "Apps", "", "", "", "REP"]
+        cells = W.plan(v, f, r, dt.date(2026, 11, 2))
+        for a1 in ("J4", "K4", "L4", "N4", "P4"):
+            self.assertEqual(cells.get(a1), "", a1)
+        for a1 in ("I4", "M4", "Q4", "J3"):  # Apps, trainer, the empty titles
+            self.assertNotIn(a1, cells, a1)
+
+    def test_a_board_with_titles_is_read_by_title(self):
+        self.assertEqual(W.untitled_day_cols(board()[0]), [])
+
+
 class FieldStatusTest(unittest.TestCase):
     def test_one_week_further(self):
         self.assertEqual(W.next_week_status("1st Wk"), "2nd Wk")
