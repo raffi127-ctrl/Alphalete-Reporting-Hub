@@ -89,9 +89,10 @@ def build(out: Path):
     from automations.org_sales_board.screenshot_email import _export_png, _access_token
     sh = R._client().open_by_key(R.RAF)
     ws = sh.worksheet(R.TAB)
-    m = ws.get(f"{R.col(R.BOX)}1:{R.col(R.BOX + 1)}20", value_render_option="UNFORMATTED_VALUE")
-    nrows = next(i for i, r in enumerate(m, start=1) if r and str(r[0]).strip() == "Total")
-    we, total = str(m[0][1]), m[nrows - 1][1]
+    m = ws.get(f"{R.col(R.BOX)}1:{R.col(R.BOX + 1)}60", value_render_option="UNFORMATTED_VALUE")
+    tr = next(i for i, r in enumerate(m, start=1) if r and str(r[0]).strip() == "Total")
+    nrows = max(i for i, r in enumerate(m, start=1) if r and str(r[0]).strip())   # Payroll etc. sit under the Total
+    we, total = str(m[0][1]), m[tr - 1][1]
     cats = ws.get("E2:E5000", value_render_option="UNFORMATTED_VALUE")
     uns = sum(1 for r in cats if r and str(r[0]).strip() == R.UNS)
     rng = f"{R.col(R.BOX)}1:{R.col(R.BOX + 8)}{nrows}"

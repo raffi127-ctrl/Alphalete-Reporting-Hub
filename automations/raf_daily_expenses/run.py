@@ -65,6 +65,7 @@ MISC_CAT, PAY_CAT, UNS = 'Raf MISC / Personal', 'Payroll & Fees', 'Unsorted (che
 DEL = 'To Delete'      # Maud 2026-12-15: rows she checks, then deletes by hand (red, like Unsorted)
 # Maud's mock rows first (same order), then the extra ones so the day total adds up
 CATS = [REC, LO, PROMO, OWN, OWN_SEC, MISC_CAT, PAY_CAT, UNS]
+BELOW = (PAY_CAT, DEL, UNS)      # Maud 2026-12-28: listed UNDER the weekly Total and not counted in it
 MISC = {'FOOD', 'SHOPPING', 'CAR & GAS', 'GROCERY STORES', 'PERSONAL EXPENSES', 'AMEX PERSONAL EXPENSES'}
 PAY = {'PAYROLL', 'DIRECT DEPOSITS', 'BANK FEES', 'LTD'}
 DROP = {'REMOVE', 'SAVINGS', 'OVERRIDES', 'ARS', 'REVENUE - STR C', 'EXPENSES - STR C'}
@@ -407,23 +408,29 @@ def week_table(weeks, show_uns, cats_all=CATS):
     """Maud 2026-12-08: the weeks sit SIDE BY SIDE from col M: Category | WE 12.6 | Mon..Sun | WE 11.29 |
     Mon..Sun ... (newest week first). The 'WE m.d' column is the week total; its 7 days right after it
     are a column group, so a week folds to just its total. All SUMIFS over the list.
-    Returns (values, number of columns, number of rows)."""
+    Maud 2026-12-28: Total = the rows above it only; the BELOW rows come after it, with no total of their own.
+    Returns (values, number of columns, number of rows, sheet row of the Total)."""
     cats = cats_all if show_uns else [c for c in cats_all if c != UNS]
+    above = [c for c in cats if c not in BELOW]
+    tr = len(above) + 2
     D, E, F = '$D$2:$D$5000', '$E$2:$E$5000', '$F$2:$F$5000'
     hdr = ['Category']
-    body = [[c] for c in cats] + [['Total']]
+    body = [[c] for c in above] + [['Total']] + [[c] for c in cats if c in BELOW]
     for k, we in enumerate(weeks):
         tc = BOX + 1 + 8 * k
         days = [we - dt.timedelta(days=6 - i) for i in range(7)]
         hdr += [f'WE {we.month}.{we.day}'] + [f'{d:%A} {d.month}.{d.day}' for d in days]
         for r, row in enumerate(body, start=2):
             row.append(f'=SUM({col(tc + 1)}{r}:{col(tc + 7)}{r})')
-            if r < len(body) + 1:
-                row += [f'=SUMIFS({D},{E},$M{r},{F},DATE({d.year},{d.month},{d.day}))' for d in days]
-            else:
-                row += [f'=SUMIFS({D},{F},DATE({d.year},{d.month},{d.day}))' for d in days]
+            if r == tr:
+                row += [f'=SUM({col(tc + 1 + i)}2:{col(tc + 1 + i)}{tr - 1})' for i in range(7)]
+                continue
+            for d in days:
+                on = f'{F},DATE({d.year},{d.month},{d.day})'
+                # a row with no category yet counts as Unsorted, so it can't drop out of the table unseen
+                row.append(f'=SUMIFS({D},{E},$M{r},{on})' + (f'+SUMIFS({D},{E},"",{on})' if row[0] == UNS else ''))
     vals = [hdr] + body
-    return vals, len(hdr), len(vals)
+    return vals, len(hdr), len(vals), tr
 
 
 GRAY, WHITE = {'red': .93, 'green': .93, 'blue': .93}, {'red': 1, 'green': 1, 'blue': 1}
@@ -533,8 +540,8 @@ def main(argv=None):
     while we >= min(first, since):
         weeks.append(we); we -= dt.timedelta(days=7)
     uns_weeks = {d + dt.timedelta(days=6 - d.weekday()) for d in
-                 (serial_date(r[5]) for r in allrows if r[4] == UNS and isinstance(r[5], (int, float)))}
-    # a category someone typed by hand (e.g. Maud's 'Zelles to Reps') gets its own row, so the rows add up to the Total
+                 (serial_date(r[5]) for r in allrows if str(r[4]).strip() in ('', UNS) and isinstance(r[5], (int, float)))}
+    # a category someone typed by hand (e.g. Maud's 'Zelles to Reps') gets its own row, so the Total counts it
     known = {c.lower() for c in CATS}; extra = []
     for r in allrows:
         c = str(r[4]).strip()
@@ -542,7 +549,7 @@ def main(argv=None):
     extra = [c for c in extra if c != DEL]
     cats_all = [c for c in CATS if c not in (PAY_CAT, UNS)] + sorted(extra) + [PAY_CAT, DEL, UNS]
     if not any(str(r[4]).strip() == DEL for r in allrows): cats_all.remove(DEL)   # its weekly row only when there are some
-    box, ncols, nrows = week_table(weeks, bool(uns_weeks), cats_all)
+    box, ncols, nrows, tr = week_table(weeks, bool(uns_weeks), cats_all)
     print(f'{len(new)} new row(s), {len(rows or [])} already on the tab; weeks {", ".join(f"{w.month}/{w.day}" for w in weeks)}')
     if dry:
         for r in new[:15]: print('  ', r[:6])
@@ -621,7 +628,6 @@ def main(argv=None):
                                                 'wrapStrategy': 'WRAP'}, 'backgroundColor,textFormat,horizontalAlignment,wrapStrategy'))
     req.append(fmt(rc(0, nrows, BOX, BOX + 1), {'textFormat': {'bold': True}}, 'textFormat'))
     req.append(fmt(rc(0, 1, BOX, BOX + 1), {'backgroundColor': navy, 'textFormat': {'bold': True, 'foregroundColor': rgb(1, 1, 1)}}, 'backgroundColor,textFormat'))
-    req.append(fmt(rc(nrows - 1, nrows, BOX, BOX + ncols), {'backgroundColor': yel, 'textFormat': {'bold': True}}, 'backgroundColor,textFormat'))
     req.append({'updateSheetProperties': {'properties': {'sheetId': gid, 'gridProperties': {'columnGroupControlAfter': False}},
                                           'fields': 'gridProperties.columnGroupControlAfter'}})
     # Maud 2026-12-07: borders on the list and on every weekly box
@@ -636,7 +642,7 @@ def main(argv=None):
         tc = BOX + 1 + 8 * k
         req.append(fmt(rc(0, 1, tc, tc + 1), {'backgroundColor': navy, 'textFormat': {'bold': True, 'fontSize': 11, 'foregroundColor': rgb(1, 1, 1)}},
                        'backgroundColor,textFormat'))
-        req.append(fmt(rc(1, nrows - 1, tc, tc + 1), {'backgroundColor': wk, 'textFormat': {'bold': True}}, 'backgroundColor,textFormat'))
+        req.append(fmt(rc(1, nrows, tc, tc + 1), {'backgroundColor': wk, 'textFormat': {'bold': True}}, 'backgroundColor,textFormat'))
         req.append({'updateBorders': {'range': rc(0, nrows, tc, tc + 1), 'left': {'style': 'SOLID_MEDIUM', 'color': navy}}})
         rng = {'sheetId': gid, 'dimension': 'COLUMNS', 'startIndex': tc + 1, 'endIndex': tc + 8}
         req.append({'addDimensionGroup': {'range': rng}})
@@ -644,6 +650,7 @@ def main(argv=None):
         shut = False if (k == 0 and '--expand-newest' in a) else folded.get(label, k > 0)   # new weeks: newest open, older folded
         if shut:
             req.append({'updateDimensionGroup': {'dimensionGroup': {'range': rng, 'depth': 1, 'collapsed': True}, 'fields': 'collapsed'}})
+    req.append(fmt(rc(tr - 1, tr, BOX, BOX + ncols), {'backgroundColor': yel, 'textFormat': {'bold': True}}, 'backgroundColor,textFormat'))
     meta = sh.fetch_sheet_metadata({'fields': 'sheets(properties.sheetId,conditionalFormats)'})
     n_cf = len(next(x for x in meta['sheets'] if x['properties']['sheetId'] == gid).get('conditionalFormats', []))
     req = [{'deleteConditionalFormatRule': {'sheetId': gid, 'index': 0}} for _ in range(n_cf)] + req   # one rule, not one per run
