@@ -289,6 +289,8 @@ def new_starts_box(values, start: int, name_col: int = 3) -> Tuple[int, int, int
 
 RESCHEDULED = {"RESCHEDULED", "RESCHEDULE"}      # the team types both
 NEVER_CAME = {"", "NOSHOW", "NO SHOW"} | RESCHEDULED
+# a New Starts roll call that says they left: Rashad types 'Quit' (Eve 2026-12-28)
+BOX_GONE = {TERMINATED, "T", "QUIT"}
 
 
 def _plain(name) -> str:
@@ -342,7 +344,7 @@ def promote_plan(values, formulas, ns_title: int, ns_first: int, ns_last: int,
                 or _plain(name) in here or _plain(name) in out_names:
             continue
         calls = {_norm(_cell(values, r, c)) for c in rc_cols}
-        if calls & {TERMINATED, "T"}:
+        if calls & BOX_GONE:
             continue
         near = any(difflib.SequenceMatcher(None, _plain(name), n).ratio() >= 0.85
                    for n in here)

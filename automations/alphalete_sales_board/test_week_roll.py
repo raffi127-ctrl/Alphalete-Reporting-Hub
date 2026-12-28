@@ -508,6 +508,13 @@ class OwnerBoardNewStarts(unittest.TestCase):
         self.assertEqual((c.get("B8"), c.get("L8")), ("Bob New (Wk 2)", "Red"))
         self.assertEqual((c.get("B13"), c.get("B16")), ("", ""))     # box emptied
 
+    def test_quit_counts_as_terminated(self):
+        g = self._grid()
+        g[15][6] = "Quit"
+        p = self._plan(g, promote=True)
+        self.assertEqual(p["promoted"], ["Ann New", "Bob New"])
+        self.assertEqual(p["cells"].get("B16"), "")
+
     def test_who_never_came_or_is_unclear_stays_in_the_box(self):
         p = self._plan(self._grid(), promote=True)
         self.assertEqual(p["kept_new_starts"], ["Cal Later", "Dana Red"])

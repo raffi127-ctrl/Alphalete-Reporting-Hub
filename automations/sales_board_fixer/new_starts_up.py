@@ -5,9 +5,9 @@ because nobody moved them out of the New Starts box under the board. Cy and
 Joe Logan got it in alphalete_sales_board/week_roll.py; this is the same rule
 for the owners week_tab.py rolls (Rashad, Cody, Omar, Algemar, Vincent, ...):
 
-  * came in (any roll call in the box) and not terminated -> first spare row of
+  * came in (any roll call in the box) and not terminated / quit -> first spare row of
     the new tab as '2nd Wk', with trainer, team, location; the box row empties;
-  * already on the board, or terminated -> the box row empties;
+  * already on the board, or terminated / quit -> the box row empties;
   * never came in (no roll call / Rescheduled / NoShow), a start that was
     delayed, or a name that may be somebody already on the board ('Orlando' /
     'Orlando Diaz') -> stays in the box with its roll call blank.
@@ -96,7 +96,7 @@ def plan(values, formulas, raw, spare_cols=()) -> Dict[str, object]:
             continue                       # Rashad keeps a trainer list in the box: not a person
         calls = {WR._norm(WR._cell(values, r, c)) for c in calls_at}
         key = _key(name)
-        gone = calls & {WR.TERMINATED, "T"}
+        gone = calls & WR.BOX_GONE
         if not gone and key not in board:
             if calls <= CAME_NOT or DELAYED.search(name) or not spare \
                     or any(same_person_maybe(key, b) for b in board):

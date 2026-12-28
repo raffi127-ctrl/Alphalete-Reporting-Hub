@@ -55,6 +55,14 @@ class Box(unittest.TestCase):
         self.assertNotIn("B17", self.c)                             # never came: stays ...
         self.assertEqual(self.c["E17"], "")                         # ... for a fresh week
 
+    def test_quit_counts_as_terminated(self):
+        for word in ("Quit", "quit "):
+            g = grid()
+            g[17][5] = word
+            p = NS.plan(g, g, g, [4])
+            self.assertEqual(p["up"], ["Bo New", "Cy Short"])
+            self.assertEqual(p["cells"].get("B18"), "")
+
     def test_unclear_names_stay_and_are_reported(self):
         self.assertEqual(self.p["stay"], ["Orlando Diaz", "Zack (2 week start delay)"])
         self.assertEqual(self.p["check"], ["Cy Short"])
