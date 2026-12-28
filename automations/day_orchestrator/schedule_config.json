@@ -1607,6 +1607,30 @@
    "timeout_minutes": 30,
    "machine": "Lucy 3"
   },
+  "interviewer_retention_six_weeks": {
+   "on_scheduler": false,
+   "hand_run_only": true,
+   "_note": "Megan 12/28: the last 6 finished weeks for Raf (11280), read fresh from AppStream, checked against Camila's tracker and filled on the TEST COPY (tabs 'Last 6 Weeks' + 'Last 6 Weeks - People'). Posts nothing. Run it BEFORE the nightly test adds a newer week's box.",
+   "display_name": "Interviewer Retention \u2014 last 6 weeks (Raf, test copy)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.interviewer_retention.six_weeks"
+   ],
+   "base_args": [
+    "--office",
+    "11280"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 120,
+   "machine": "Lucy 3"
+  },
   "install_interviewer_retention_test_agent": {
    "on_scheduler": false,
    "_note": "One-shot installer for com.alphalete.interviewer-retention-test (Lucy 3) — see interviewer_retention_test. Run `lucy rerun install_interviewer_retention_test_agent` after `lucy update`; `--remove` stops it when the test week is over.",

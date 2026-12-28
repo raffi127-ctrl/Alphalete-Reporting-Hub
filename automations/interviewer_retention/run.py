@@ -64,10 +64,13 @@ def table(box: List[Dict], block: str) -> str:
 
 
 def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
-              dry_run: bool = True, show=print, rows_from: "dt.date | None" = None) -> Dict:
+              dry_run: bool = True, show=print, rows_from: "dt.date | None" = None,
+              through: "dt.date | None" = None, reread: bool = True) -> Dict:
     """Read the office's week from AppStream, build the three boxes, and (unless
     dry_run) write them into `sheet` -- a TEST COPY only. Returns
-    {owner, tab, wb_id, anchor, rows, boxes, flags}."""
+    {owner, tab, wb_id, anchor, rows, boxes, flags}.
+    A finished week read again later (six_weeks.py): `through` = the last
+    calendar day to use for its 2nd rounds, reread=False = the days were just read."""
     anchor = week_of(day)
     monday = anchor - dt.timedelta(days=6)
     owner = of.owner_of(office)
@@ -80,18 +83,20 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
 
     # 1. AppStream
     want = [monday - dt.timedelta(days=LOOKBACK_DAYS) + dt.timedelta(days=i)
-            for i in range((min(day, anchor) - monday).days + LOOKBACK_DAYS + LOOKAHEAD_DAYS + 1)]
+            for i in range(((through or min(day, anchor) + dt.timedelta(days=LOOKAHEAD_DAYS)) - monday).days
+                           + LOOKBACK_DAYS + 1)]
     want = [d for d in want if d.weekday() != 6]
     have = rd.load_cache(office)
-    todo = [d for d in want if d >= monday or d not in have]
+    todo = [d for d in want if (reread and d >= monday) or d not in have]
     if todo:
         have.update(rd.read_days(office, todo))
         rd.save_cache(office, have)
 
     # 2. boxes
     names = fc.load_names(office)
-    rows, unknown, _ = rd.build({d: have[d] for d in want if d in have}, names, today=day)
-    people = rd.build_people({d: have[d] for d in want if d in have}, names, today=day)
+    asof = max(day, dt.date.today()) if through else day     # a later 2nd round has happened by now
+    rows, unknown, _ = rd.build({d: have[d] for d in want if d in have}, names, today=asof)
+    people = rd.build_people({d: have[d] for d in want if d in have}, names, today=asof)
     lists = rd.load_lists(office)                            # ad + rating (card 3.9.5)
     week_days = [d for d in want if monday <= d <= min(day, anchor)]
     ad_flag = ""
@@ -123,6 +128,14 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
     if dry_run:
         show("\ndry run: nothing written")
         return out
+    return write_week(out, sheet, show=show, rows_from=rows_from)
+
+
+def write_week(out: Dict, sheet: str, *, show=print, rows_from: "dt.date | None" = None) -> Dict:
+    """A week fill_week built -> the TEST COPY (never a real ARS workbook)."""
+    wb_id, tab, anchor, boxes, people = (out[k] for k in ("wb_id", "tab", "anchor", "boxes", "people"))
+    monday = anchor - dt.timedelta(days=6)
+    people = [p for p in people if p["date1"] <= anchor]     # a later week is written by its own pass
     if not sheet or sheet == wb_id or sheet in ck_real_ids():
         raise SystemExit("refusing: the sheet must be a TEST COPY until Megan's go (card 4.2/4.3)")
 
