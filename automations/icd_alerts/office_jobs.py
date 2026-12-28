@@ -19,6 +19,7 @@ KINDS
               say which searches inside it are at Review / Unperformable
               (sterling_status.py). Read-only.
   apex_week -- new starts into Apex for one week (apex_new_starts.eco_run).
+  apex_status -- the Status cell Apex shows for each name. Read-only.
               The job says WHICH WEEK; who is in it is read here.
   zoho_signin / social_check / social_post -- online presence: this office's
               own Zoho (social_post.py).
@@ -750,8 +751,61 @@ def fetch_jobs(rec: Dict) -> List[Dict]:
     return list(out.get("jobs") or [])
 
 
+# WHAT THE RELAY CAN ACTUALLY CARRY. A job's answer lands in one cell of the
+# relay sheet, and a cell holds about 50,000 characters. `_answer_job` keeps
+# up to 1500 log lines of 600 characters each -- nine hundred thousand -- so a
+# week with people held back can build an answer eighteen times too big to
+# store. On 2026-12-27 a clean two-hour run on 25 people came back `filled`
+# with an EMPTY result: the status fit, the detail did not, and the names of
+# everyone it saved were lost. A run that worked must never report nothing.
+RESULT_MAX_CHARS = 40000
+
+
+def _fit_to_relay(payload: Dict) -> Dict:
+    """Trim the answer until the relay can store it. Verdict first, log last.
+
+    The order matters: `status`, `added` and `needs_hand` are the answer and
+    are never dropped -- only `log_tail`, which is evidence, is shortened, and
+    it says how much it lost rather than going quietly short.
+    """
+    try:
+        if len(json.dumps(payload)) <= RESULT_MAX_CHARS:
+            return payload
+    except (TypeError, ValueError):
+        return payload
+    out = dict(payload)
+    tail = list(out.get("log_tail") or [])
+    while tail:
+        # Halve from the FRONT: the end of a run names who it finished with.
+        cut = max(1, len(tail) // 2)
+        dropped = len(payload.get("log_tail") or []) - (len(tail) - cut)
+        tail = tail[cut:]
+        out["log_tail"] = (["… %d earlier line(s) left out, too big for the "
+                            "relay …" % dropped] + tail)
+        try:
+            if len(json.dumps(out)) <= RESULT_MAX_CHARS:
+                return out
+        except (TypeError, ValueError):
+            break
+    out["log_tail"] = ["the log did not fit in the relay; the verdict above "
+                       "is the whole answer"]
+    try:
+        if len(json.dumps(out)) <= RESULT_MAX_CHARS:
+            return out
+    except (TypeError, ValueError):
+        pass
+    # Still too big: the people themselves are long. Keep the verdict.
+    keep = {k: out[k] for k in ("status", "week_start", "counted", "mode",
+                               "error", "job_id") if k in out}
+    keep["added"] = list(out.get("added") or [])
+    keep["truncated"] = ("the full answer did not fit in the relay -- %d held "
+                         "back, read them on the board"
+                         % len(out.get("needs_hand") or []))
+    return keep
+
+
 def send_result(rec: Dict, job_id: str, res: Dict) -> bool:
-    payload = dict(res)
+    payload = _fit_to_relay(dict(res))
     payload["job_id"] = job_id
     # Retried a few times: a lost answer leaves the admin seeing
     # "unconfirmed" for work that was actually done.
@@ -827,7 +881,12 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             from automations.icd_alerts import sterling_status
             res = sterling_status.run(job.get("payload") or {},
                                       office_key=office_key, log=log)
-        elif kind == "apex_week":
+        elif kind in ("apex_week", "apex_status"):
+            # apex_status IS apex_week's read-only twin: same box, same login,
+            # same browser, so it takes the same board lock and the same
+            # switched-on check. It only ever READS -- see eco_run.roster_status
+            # -- and exists because asking "who is active?" used to mean
+            # running the whole week to find out (2026-12-27).
             # OFF unless this office has been switched on by hand. The job
             # creates payroll records, so a machine that was never meant to run
             # it refuses rather than discovering that at the save.
@@ -936,7 +995,17 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                     "--office-settings",
                     json.dumps(dict(payload.get("office_settings") or {})),
                     "--answer-job", jid]
-            if live:
+            if kind == "apex_status":
+                # READ ONLY: no --live, no week to fill, nothing to save.
+                args = ["--office", str(_appstream_id(office_key)),
+                        "--office-key", office_key, "--week", week_start,
+                        "--office-settings", "{}",
+                        "--roster-status",
+                        json.dumps(_names(payload.get("only"), log=log)),
+                        "--answer-job", jid]
+                _log_line = "apex status: reading %d name(s), saving nothing"
+                log(_log_line % len(_names(payload.get("only"), log=log)))
+            if live and kind != "apex_status":
                 args.append("--live")   # eco_run asks apex_mode again itself
             if payload.get("preview"):
                 args.append("--preview")

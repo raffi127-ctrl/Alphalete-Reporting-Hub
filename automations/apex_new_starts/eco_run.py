@@ -1571,6 +1571,9 @@ def main(argv=None) -> int:
                     help="open the create form, describe every field, and "
                          "report what blocks leaving a half-filled one. "
                          "Saves nothing.")
+    ap.add_argument("--roster-status", default="", dest="roster_status",
+                    help="JSON list of names: report each one's Apex Status "
+                         "cell and nothing else. Saves nothing.")
     ap.add_argument("--report", default="",
                     help="write the result here as JSON")
     ap.add_argument("--answer-job", default="", dest="answer_job",
@@ -1629,6 +1632,13 @@ def _from_args(args, log=print) -> Dict:
             return {"status": "error", "refused": True,
                     "error": "refused: --office-settings is not a JSON "
                              "object. Nothing was opened."}
+    if args.roster_status:
+        import json as _j
+        try:
+            want = [str(n) for n in (_j.loads(args.roster_status) or [])]
+        except ValueError:
+            want = [n.strip() for n in args.roster_status.split(",") if n.strip()]
+        return roster_status(want, args.office_key or "raf", log=log)
     if args.probe_create:
         return probe_create(args.office_key or "raf", log=log)
     start = dt.date.fromisoformat(args.week) if args.week else dt.date.today()
@@ -1661,6 +1671,50 @@ def _from_args(args, log=print) -> Dict:
                     genders=genders, preview=args.preview, log=log,
                     office_settings=settings, create_new=fresh,
                     only=picked, ssn_i9_ok=ssn_ok)
+
+
+def roster_status(names, office_key: str = "raf", log=print) -> Dict:
+    """WHO IS ACTIVE IN APEX, read and nothing else. Saves NOTHING.
+
+    WHY THIS EXISTS. Until now the only way to ask Apex about a week was to
+    run the week -- a two-hour write run -- and read what it said afterwards.
+    So "is everyone active?" cost an evening every time it was asked, and on
+    2026-12-27 the answer was lost anyway when the run's report came back
+    empty: the run itself was fine, the relay would not carry its detail. A
+    question that cheap should not ride on a job that expensive.
+
+    It opens no window, presses no Save and creates no record: it filters the
+    roster to one person at a time and reads the Status cell. The cell, never
+    a row count, and never the tab -- `roster_statuses` says what that cost.
+    """
+    from automations.apex_new_starts import drive as D
+    out: Dict = {"status": "ok", "probe": "roster-status", "people": {}}
+    try:
+        with apex.ApexSession(log=log, visible=False, auto_login=True) as s:
+            page = s.page
+            out["signed_in_at"] = page.url
+            out["to_roster"] = D.to_roster(page, log=log)
+            for nm in list(names or []):
+                parts = str(nm).split()
+                if not parts:
+                    continue
+                given, surname = parts[0], parts[-1]
+                try:
+                    found = D.search_roster(page, surname, given, log=log)
+                    if found is None:
+                        # None is NOT zero -- search_roster says so itself.
+                        out["people"][nm] = "the roster search could not be run"
+                        continue
+                    seen = D.roster_statuses(page, surname)
+                    out["people"][nm] = seen or "no row on the roster"
+                except Exception as e:  # noqa: BLE001 -- one name never ends the sweep
+                    out["people"][nm] = "error: %s: %s" % (type(e).__name__,
+                                                           str(e)[:120])
+                log("  %s -> %s" % (nm, out["people"][nm]))
+    except Exception as e:  # noqa: BLE001
+        out["status"] = "error"
+        out["error"] = "%s: %s" % (type(e).__name__, str(e)[:200])
+    return out
 
 
 def probe_create(office_key: str = "raf", log=print) -> Dict:

@@ -96,3 +96,43 @@ class PayloadNameListTests(unittest.TestCase):
         said = []
         self.assertEqual(OJ._names(12, log=said.append), [])
         self.assertTrue(said)
+
+
+class RelaySizeTests(unittest.TestCase):
+    """A run that worked must never report nothing. 2026-12-27: a clean
+    two-hour run on 25 people came back `filled` with an empty result."""
+
+    def test_a_small_answer_is_untouched(self):
+        from automations.icd_alerts import office_jobs as OJ
+        res = {"status": "filled", "added": ["Ann Lee"], "log_tail": ["a"]}
+        self.assertEqual(OJ._fit_to_relay(dict(res)), res)
+
+    def test_a_huge_log_is_trimmed_to_fit(self):
+        from automations.icd_alerts import office_jobs as OJ
+        res = {"status": "filled", "added": ["Ann Lee"],
+               "needs_hand": [{"name": "Bo Ray", "why": "no gender"}],
+               "log_tail": ["x" * 600 for _ in range(1500)]}
+        out = OJ._fit_to_relay(dict(res))
+        self.assertLessEqual(len(json.dumps(out)), OJ.RESULT_MAX_CHARS)
+        self.assertEqual(out["status"], "filled")
+        self.assertEqual(out["added"], ["Ann Lee"])
+        self.assertEqual(out["needs_hand"], res["needs_hand"])
+        self.assertTrue(out["log_tail"], "it should still carry something")
+        self.assertIn("left out", " ".join(out["log_tail"][:1]))
+
+    def test_the_verdict_survives_even_when_nothing_else_can(self):
+        from automations.icd_alerts import office_jobs as OJ
+        res = {"status": "filled", "counted": 40, "mode": "live",
+               "added": ["Ann Lee"],
+               "needs_hand": [{"name": "n" * 4000, "why": "w" * 4000}
+                              for _ in range(40)]}
+        out = OJ._fit_to_relay(dict(res))
+        self.assertLessEqual(len(json.dumps(out)), OJ.RESULT_MAX_CHARS)
+        self.assertEqual(out["status"], "filled")
+        self.assertEqual(out["added"], ["Ann Lee"])
+        self.assertIn("truncated", out)
+
+    def test_an_unserialisable_answer_is_handed_back_unchanged(self):
+        from automations.icd_alerts import office_jobs as OJ
+        res = {"status": "filled", "odd": object()}
+        self.assertIs(OJ._fit_to_relay(res), res)
