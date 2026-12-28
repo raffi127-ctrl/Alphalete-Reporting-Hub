@@ -25,8 +25,8 @@ class Prewarm(unittest.TestCase):
     def _png(self, owner):
         (self.dir / f"{MS._slug(owner)}.png").write_bytes(b"x")
 
-    def test_off_for_real_posts_until_approved(self):
-        self.assertFalse(MS.PREWARM_LIVE)
+    def test_on_for_real_posts(self):
+        self.assertTrue(MS.PREWARM_LIVE)   # Megan, 2026-12-27
 
     def test_nothing_running_returns_at_once(self):
         t = time.monotonic()

@@ -66,8 +66,9 @@ SHOT_CACHE = Path(os.environ.get("METRICS_SHOT_CACHE") or (
 # Lucy downloaded for ~14 min and THEN shot everyone's picture for ~9. The runner
 # now starts the pictures in the background as the downloads begin; the picture
 # step just waits for its own PNG. If the background run dies, the step captures
-# exactly as before. Off for real posts until Megan has seen the timed test.
-PREWARM_LIVE = False
+# exactly as before. Timed on Lucy 6: 21 min instead of 26 for the first office;
+# Megan turned it on the same day. False = back to the old order.
+PREWARM_LIVE = True
 # Its own Chrome profile: the downloads hold the office's one the whole time.
 PREWARM_PROFILE = (Path(__file__).resolve().parents[1] / "uploaded"
                    / ".browser_profile__metrics-shots")
