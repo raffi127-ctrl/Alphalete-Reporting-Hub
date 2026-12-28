@@ -215,15 +215,23 @@ def _service_cloud(log) -> str:
 
 
 def _ownerville(log) -> str:
-    """Only when the last OwnerVille sign-in failed: open the window so the
+    """Only when OwnerVille has refused Lucy twice or more in a row: open the window so the
     person signs in once by hand (ov_signin). A lock is not a sign-in problem
-    and gets its own message; a clean record needs nothing."""
+    and gets its own message; a clean record needs nothing.
+
+    NOT FOR ONE FAILED TRY (Megan 2026-12-28, Roshan's office: a My Service
+    Cloud sign-out must not ask for OwnerVille too -- "it's two separate
+    things"). OwnerVille hiccups every few days and Lucy signs herself back in
+    within the hour, but this used to open the window for any wait at all --
+    so an office here for its Box login got a second login to do."""
     try:
         from automations.icd_alerts import ov_read, ov_signin
         if ov_read.held_on_lock():
             return "account LOCKED by OwnerVille -- email onboarding@ownerville.com to unlock it; nothing to type"
         if not ov_read.ov_hold_message():
             return "nothing to do"
+        if not ov_read.needs_password_box():
+            return "nothing to do -- Lucy signs back in by herself"
     except Exception:  # noqa: BLE001
         return "not available yet"
     log("")
@@ -493,6 +501,31 @@ def _onboarding_board(log) -> str:
         else "some of it still needs doing (see above)"
 
 
+# AppStream's two checks. Both open a window, and neither has anything to do
+# with a My Service Cloud sign-out.
+_APPSTREAM_STEPS = ("Resume pushing", "Leader In Calendar")
+_BOX_WAS_FINE = ("already working", "not needed", "not available",
+                 "left for later")
+
+
+def _only_here_for_box(results) -> bool:
+    """This run had to open the My Service Cloud sign-in, on a computer whose
+    AppStream login is already saved -- so a person came for that ONE login.
+
+    Megan 2026-12-28: one sign-out, one pop-up. Roshan's office runs this link
+    for every Box sign-out, and each time it also opened Lucy's Chrome for
+    AppStream (11/25, 12/28) and ended on "something above still needs doing".
+    A first install has no AppStream login saved yet and still gets every
+    step; so does any run where Box was fine."""
+    said = dict(results).get("Box sales sign-in")
+    if said is None or said.startswith(_BOX_WAS_FINE):
+        return False
+    try:
+        return bool(C.appstream_creds())
+    except Exception:  # noqa: BLE001 -- unsure: do every step, as before
+        return False
+
+
 def run(log=print, skip_box: bool = False) -> int:
     log("")
     log("  Getting this computer fully set up. Anything already done is")
@@ -518,6 +551,9 @@ def run(log=print, skip_box: bool = False) -> int:
     # should also only be on the sterling installer right now").
     results = []
     for name, fn in steps:
+        if name in _APPSTREAM_STEPS and _only_here_for_box(results):
+            results.append((name, "left alone this time"))
+            continue
         try:
             results.append((name, fn(log)))
         except Exception as e:  # noqa: BLE001 — ONE STEP MUST NOT COST THE
