@@ -311,10 +311,28 @@ def plan_adds(found: List[Tuple[str, dt.date, dict]], phones: Dict[str, str],
     for label, d, a in found:
         if label == C.LABEL_HELD:
             first_day[S.key_for(a)] = d
+    held: Dict[str, dt.date] = {}
+    for label, d, a in found:
+        if label == C.LABEL_HELD:
+            held[S.key_for(a)] = d
     rows = AC.plan(applicants, phones, emails)
     for r in rows:
         r["day"] = first_day.get(S.key_for(r["applicant"]))
+        r["interview"] = held.get(S.key_for(r["applicant"]))
     return rows
+
+
+def new_interview(prior: dict, interview: Optional[dt.date], today: dt.date) -> bool:
+    """Was somebody taken out BEFORE an interview that is still to come (or is
+    today)? Then the removal was about something else -- the day they were
+    booked, or an earlier second round -- and they go back on the phone (Eve,
+    2026-12-28: 42 people that week were left out this way)."""
+    if not interview or interview < today:
+        return False
+    try:
+        return dt.date.fromisoformat(prior.get("removed") or "") < interview
+    except ValueError:
+        return False
 
 
 # ----------------------------------------------------------------- pass --
@@ -439,9 +457,15 @@ def run_pass(owners: List[R.Owner], days: List[dt.date], *, write: bool,
                 # straight back -- out at 7pm, in at 6am, every day until the
                 # week rolls past. The state is the memory of that decision.
                 # Only the audit puts one back, when the missing mark shows up
-                # (rules.restore).
+                # (rules.restore) -- or when they have an interview still to
+                # come that is later than the removal (new_interview).
                 prior = acct.get(S.key_for(a))
-                if prior and prior.get("status") == S.REMOVED:
+                returning = bool(prior) and prior.get("status") == S.REMOVED \
+                    and new_interview(prior, r.get("interview"), today)
+                if returning:
+                    _log("    %s: taken out %s, but has a second round on %s -- goes back"
+                         % (name, prior.get("removed", "?"), r["interview"]))
+                if prior and prior.get("status") == S.REMOVED and not returning:
                     removed += 1
                     _log("    skip %s: taken out %s (%s)" % (
                         name, prior.get("removed", "?"), prior.get("reason", "")))

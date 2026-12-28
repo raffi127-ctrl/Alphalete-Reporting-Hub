@@ -99,3 +99,50 @@ def test_week_rule_waits_longer_while_the_day_is_unknown():
 def test_the_week_read_is_the_one_on_screen():
     w = RUN.interview_week(BOOKED)
     assert (w[0], w[-1]) == (dt.date(2026, 12, 20), dt.date(2026, 12, 26))
+
+
+def _adds(monkeypatch, today, removed, held, live=None):
+    """One adds pass over somebody the audit took out on `removed`."""
+    st = {"a@x.com": {K: {"status": "removed", "removed": removed,
+                          "reason": "not marked BOB", "second_round": removed}}}
+    monkeypatch.setattr(RUN, "read_lists", lambda *a: [(C.LABEL_HELD, d, A) for d in held])
+    monkeypatch.setattr(RUN.S, "load", lambda: st)
+    monkeypatch.setattr(RUN.S, "save", lambda s: None)
+    monkeypatch.setattr(RUN.K, "has_token", lambda a: True)
+    monkeypatch.setattr(RUN.K, "service", lambda a: object())
+    monkeypatch.setattr(RUN.K, "existing_index", lambda svc: (live or {}, {}))
+    monkeypatch.setattr(RUN.K, "ensure_group", lambda *a, **k: {})
+    made = []
+    monkeypatch.setattr(RUN.K, "create",
+                        lambda svc, group, a, **k: made.append(k["display"]) or "people/new")
+    monkeypatch.setattr("automations.applicant_tracker.applicantstream.session",
+                        lambda *a, **k: _FakeSession())
+    o = type("O", (), {"owner": "Raf", "account": "a@x.com",
+                       "offices": ["11280"], "office": "11280"})()
+    RUN.run_pass([o], [today], write=True, today=today)
+    return made, st["a@x.com"][K]
+
+
+MON = dt.date(2026, 12, 28)
+
+
+def test_taken_out_before_an_interview_still_to_come_goes_back(monkeypatch):
+    for day in (MON, MON + dt.timedelta(days=1)):
+        made, entry = _adds(monkeypatch, MON, "2026-12-23", [day])
+        assert len(made) == 1
+        assert (entry["status"], entry["second_round"]) == ("tracked", day.isoformat())
+
+
+def test_taken_out_the_night_of_the_interview_stays_out(monkeypatch):
+    made, entry = _adds(monkeypatch, MON, MON.isoformat(), [MON])
+    assert made == [] and entry["status"] == "removed"
+
+
+def test_an_interview_already_past_brings_nobody_back(monkeypatch):
+    made, _ = _adds(monkeypatch, MON, "2026-12-23", [MON - dt.timedelta(days=1)])
+    assert made == []
+
+
+def test_already_on_the_phone_is_not_doubled(monkeypatch):
+    made, _ = _adds(monkeypatch, MON, "2026-12-23", [MON], live={"2145550101": "Ada"})
+    assert made == []
