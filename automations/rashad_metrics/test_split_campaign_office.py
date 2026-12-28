@@ -111,10 +111,10 @@ class LiveBoard(unittest.TestCase):
         self.assertEqual((code, sent), (1, []))
         self.assertTrue(rep.called)
 
-    def test_the_heading_names_both(self):
+    def test_the_heading_says_tmobile(self):
         from automations.icd_alerts import knocks_post, offices
         self.assertEqual(knocks_post._board_title(offices.get("aya")),
-                         "Aya's Local Office (T-Mobile + AT&T)")
+                         "Aya's Local Office (T-Mobile)")
         self.assertIn("AT&T Fiber", knocks_post._board_title(offices.get("kash")))
 
     def test_nobody_else_reads_twice(self):
