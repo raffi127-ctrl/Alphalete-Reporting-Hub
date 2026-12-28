@@ -935,6 +935,24 @@ WEEK_PREFIX = re.compile(r"^\s*(\d{1,2}[./]\d{1,2})\b")
 DATED_TAB = re.compile(r"^\s*(\d{1,2})[./](\d{1,2})\s*$")
 
 
+def tab_monday(month: int, day: int, today: dt.date, week_end: bool = False):
+    """The Monday of the week a bare-date tab names (week_end: the name is the
+    week's Sunday), or None. '01/03' read on 12/28/2026 is next year's (Omar,
+    2026-12-28) -- only when it falls on its weekday, so a '1.4' left from last
+    January is not. A December tab read in January is last year's."""
+    back = dt.timedelta(days=6 if week_end else 0)
+    try:
+        d = dt.date(today.year + 1, month, day) - back
+        if d.weekday() == 0 and d <= today + dt.timedelta(days=6):
+            return d
+        d = dt.date(today.year, month, day) - back
+        if d > today + dt.timedelta(days=6):
+            d = d.replace(year=today.year - 1)
+    except ValueError:
+        return None
+    return d
+
+
 def this_weeks_tab(visible, today: dt.date, week_end: bool = False,
                    newest_right: bool = False):
     """The bare-date tab ('10/12') dated in the last 7 days, newest wins.
@@ -950,14 +968,9 @@ def this_weeks_tab(visible, today: dt.date, week_end: bool = False,
         m = DATED_TAB.match(t)
         if not m:
             continue
-        try:
-            d = dt.date(today.year, int(m.group(1)), int(m.group(2)))
-        except ValueError:
+        d = tab_monday(int(m.group(1)), int(m.group(2)), today, week_end)
+        if d is None:
             continue
-        if week_end:
-            d -= dt.timedelta(days=6)
-        if d > today + dt.timedelta(days=6):  # a December tab read in January
-            d = d.replace(year=today.year - 1)
         if left is not None and d > left:
             continue
         left = d
@@ -1058,15 +1071,8 @@ def lane_weeks(visible, today: dt.date, week_end: bool = False):
         m = DATED_TAB.match(t)
         if not m:
             continue
-        try:
-            d = dt.date(anchor.year, int(m.group(1)), int(m.group(2)))
-        except ValueError:
-            continue
-        if week_end:
-            d -= dt.timedelta(days=6)         # the week's Monday
-        if d > anchor + dt.timedelta(days=6):  # a December tab read in January
-            d = d.replace(year=anchor.year - 1)
-        if d <= anchor:                        # next week's tab can exist early
+        d = tab_monday(int(m.group(1)), int(m.group(2)), anchor, week_end)
+        if d is not None and d <= anchor:      # next week's tab can exist early
             weeks.append((d, t))
     weeks.sort(reverse=True)
     if len(weeks) < 2 or (anchor - weeks[0][0]).days > 6:

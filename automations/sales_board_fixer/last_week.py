@@ -35,10 +35,12 @@ def week_sunday(title: str, today: dt.date) -> Optional[dt.date]:
     m = TAB.match(title)
     if not m:
         return None
-    for year in (today.year, today.year - 1):
+    for year in (today.year + 1, today.year, today.year - 1):   # 12/28 reads 'WE 1.3'
         try:
             d = dt.date(year, int(m.group(1)), int(m.group(2)))
         except ValueError:
+            continue
+        if year > today.year and d.weekday() != 6:     # last January's 'WE 1.4'
             continue
         if d <= today + dt.timedelta(days=7):
             return d

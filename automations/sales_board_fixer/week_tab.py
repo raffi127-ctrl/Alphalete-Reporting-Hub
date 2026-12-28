@@ -157,7 +157,9 @@ class Naming:
         # week's Sunday is last year's too (a December tab read in January).
         want_wd = 0 if self.monday else 6
         end = today + dt.timedelta(days=6 - today.weekday())
-        for year in (today.year, today.year - 1):
+        # Next year first: on Monday 12/28 this week's tab is already '01/03'
+        # (Omar 2026-12-28: made at 00:00, "already there (hidden?)" at 00:30).
+        for year in (today.year + 1, today.year, today.year - 1):
             try:
                 d = dt.date(year, int(m.group("mon")), int(m.group("day")))
             except ValueError:
