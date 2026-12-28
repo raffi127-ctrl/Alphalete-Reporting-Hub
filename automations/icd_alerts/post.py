@@ -3422,6 +3422,8 @@ FAULT_STAGE_LABEL = {
     "login": "signing in",
     # watchdog.arm_hard_ceiling: the whole run, not one read.
     "run": "its regular check",
+    # keepalive: launchd is not running the sweep on that computer.
+    "keepalive": "starting its regular check",
     # run.main: a crash nothing else caught -- a bug of ours, not the office's.
     "crash": "its regular check (a bug on our side)",
     # code_forward._not_today: Lucy's Gmail window stopped (Eve 2026-11-17).
@@ -3795,6 +3797,11 @@ _RECOVERY_PROOF = {"sweep": "relay", "box": "relay", "knocks": "knocks",
                    # office's whole line open all day (Ryan 2026-12-10: a 3:09
                    # stop kept his tick off while knocks arrived from 10:36).
                    "run-timeout": "any",
+                   # keepalive says an office's regular check is not running.
+                   # Records arriving afterwards prove it is. Had no proof, so
+                   # eight offices' lines sat open 12/22-12/28 while their
+                   # numbers came in.
+                   "keepalive": "any",
                    # The PNL lines (pnl_sheet --allow, pnl.run_week). A "not
                    # given" Allow is answered by a SAVED one or a written week;
                    # a week that did not write only by one that did. Had no

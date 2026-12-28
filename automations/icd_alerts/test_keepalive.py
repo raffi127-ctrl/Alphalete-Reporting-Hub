@@ -34,6 +34,12 @@ NOW = dt.datetime(2026, 12, 21, 13, 30)
 
 class WhatItHeals(unittest.TestCase):
 
+    def setUp(self):
+        # These are the login-job offices; the boot ones have their own class.
+        p = mock.patch.object(K, "boot_job_is_loaded", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_an_agent_that_is_not_loaded_is_loaded_back(self):
         said = []
         with mock.patch.object(K.platform, "system", return_value="Darwin"), \
@@ -150,12 +156,13 @@ class HowItIsWired(unittest.TestCase):
             self.assertNotIn(forbidden, joined, top)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ItTellsUsWhyItIsDark(unittest.TestCase):
     """The half that was missing: a dead sweep cannot report itself."""
+
+    def setUp(self):
+        p = mock.patch.object(K, "boot_job_is_loaded", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_a_sweep_that_is_not_loaded_is_reported(self):
         with mock.patch.object(K.platform, "system", return_value="Darwin"), \
@@ -206,3 +213,53 @@ class ItTellsUsWhyItIsDark(unittest.TestCase):
         self.assertIn("keepalive loaded", line)
         for secret in ("ssn", "social", "password", "key"):
             self.assertNotIn(secret, line.lower())
+
+
+class AnOfficeOnTheBootJob(unittest.TestCase):
+    """Eight healthy offices reported themselves down for a week (12/22-28)."""
+
+    def _check(self, tick_age, own_age=5.0):
+        ages = {K.TICK: tick_age, K.OWN_TICK: own_age}
+        with mock.patch.object(K.platform, "system", return_value="Darwin"), \
+             mock.patch.object(K, "boot_job_is_loaded", return_value=True), \
+             mock.patch.object(K, "agent_is_loaded", return_value=False), \
+             mock.patch.object(K, "_age_minutes",
+                               side_effect=lambda p, now=None: ages[p]), \
+             mock.patch.object(K, "OWN_TICK", mock.Mock()) as own, \
+             mock.patch.object(K, "STATE", mock.Mock()), \
+             mock.patch.object(K, "_load") as load, \
+             mock.patch.object(K, "_kick") as kick, \
+             mock.patch.object(K, "_tell_us") as told:
+            ages[own] = own_age
+            got = K.check(log=lambda *_a: None, now=NOW)
+        self.assertFalse(load.called)       # would sweep the office twice
+        self.assertFalse(kick.called)
+        return got, told.called
+
+    def test_a_running_boot_job_is_healthy_and_silent(self):
+        got, told = self._check(2.0)
+        self.assertTrue(got["loaded"])
+        self.assertEqual(got["did"], "nothing")
+        self.assertFalse(told)
+
+    def test_a_stopped_boot_job_is_still_reported(self):
+        got, told = self._check(40.0)
+        self.assertTrue(told)
+        self.assertIn("could not", got["did"])
+
+    def test_waking_from_sleep_is_not_a_stopped_job(self):
+        self.assertFalse(self._check(500.0, own_age=500.0)[1])
+        self.assertFalse(self._check(500.0, own_age=None)[1])
+
+    def test_no_stamp_yet_is_left_alone(self):
+        self.assertFalse(self._check(None)[1])
+
+    def test_it_asks_about_the_boot_label(self):
+        from automations.icd_alerts import boot_schedule as B
+        with mock.patch.object(B, "loaded", return_value=True) as asked:
+            self.assertTrue(K.boot_job_is_loaded())
+        self.assertTrue(asked.called)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -65,6 +65,15 @@ class RecoveredStagesTest(unittest.TestCase):
         self.assertEqual(v, {"resume_push": True})
 
 
+    def test_a_not_running_report_is_answered_by_either_kind_of_records(self):
+        # 2026-12-28: eight offices' "keepalive" lines had no proof at all.
+        f = [{"stage": "keepalive", "last": "9/24/2026 9:10:54"}]
+        good = dt.datetime(2026, 9, 24, 9, 29)
+        self.assertEqual(P.recovered_stages(f, {"any": good}, now=NOW),
+                         {"keepalive": True})
+        self.assertEqual(P.recovered_stages(f, {"any": None}, now=NOW),
+                         {"keepalive": False})
+
     def test_a_stuck_run_is_answered_by_either_kind_of_records(self):
         # Ryan 2026-12-10: a 3:09 hard stop held his line open all day.
         f = [{"stage": "run-timeout", "last": "9/24/2026 9:10:54"}]

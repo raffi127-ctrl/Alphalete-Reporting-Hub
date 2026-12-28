@@ -112,6 +112,22 @@ def agent_is_loaded(label: str = SWEEP_LABEL) -> bool:
     return out.returncode == 0
 
 
+def boot_job_is_loaded() -> bool:
+    """Is the sweep running as the BOOT job instead of the login one?
+
+    boot_schedule moves an office off SWEEP_LABEL: it installs a LaunchDaemon
+    under its own label and DELETES the login plist. Asking only about the
+    login one, eight offices (Samuel, Cyrus, Carlos, Jose, Haytham, Hasan,
+    Tre, Khalil) reported "sweep agent not loaded; could not load" every five
+    minutes from 2026-12-22 while their numbers kept arriving.
+    """
+    try:
+        from automations.icd_alerts import boot_schedule
+        return boot_schedule.loaded()
+    except Exception:      # noqa: BLE001 — an older copy, an odd machine
+        return False
+
+
 def _load(log) -> bool:
     """Put the sweep's agent back. The plist on disk is already right."""
     path = plist_path(SWEEP_LABEL)
@@ -143,14 +159,35 @@ def check(log=print, now: Optional[dt.datetime] = None) -> dict:
     state = {"loaded": None, "tick_age": None, "did": "nothing"}
     if platform.system() != "Darwin":
         return state
+    # Read BEFORE it is overwritten: a recent one means this Mac was awake.
+    own_age = _age_minutes(OWN_TICK, now=now)
     try:
         STATE.mkdir(parents=True, exist_ok=True)
         OWN_TICK.write_text((now or dt.datetime.now()).isoformat())
     except Exception:      # noqa: BLE001
         pass
+    # THE BOOT JOB FIRST. Where it is loaded, the login agent is gone on
+    # purpose; loading that back would sweep the office twice.
+    if boot_job_is_loaded():
+        state["loaded"] = True
+        age = _age_minutes(TICK, now=now)
+        state["tick_age"] = age
+        # Restarting a system job takes the administrator password, so a
+        # stopped one is only SAID. And only when we also ran a moment ago:
+        # after a night asleep every stamp is old and nothing is wrong.
+        awake = own_age is not None and own_age * 60 <= EVERY_SECONDS * 2
+        if age is not None and age >= STALE_MINUTES and awake:
+            state["did"] = "could not restart the boot job"
+            log("keepalive: the boot job has not run in %d minutes"
+                % int(age))
+            _tell_us(state)
+        return state
     loaded = agent_is_loaded()
     state["loaded"] = loaded
     if not loaded:
+        # Read here too: without it every report said "no tick stamp yet",
+        # stamp or no stamp.
+        state["tick_age"] = _age_minutes(TICK, now=now)
         state["did"] = "loaded" if _load(log) else "could not load"
         _tell_us(state)
         return state
