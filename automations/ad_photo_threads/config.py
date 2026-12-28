@@ -642,6 +642,7 @@ _TZ = {
 # Offices whose channel is loaded 9/14 onward, checked and pinned; the rest
 # wait (Eve 9/23: last week, then this week, pin, THEN go live).
 _LIVE = {
+    "joe_logan",                       # 12/28: 9 threads, 289 people since 11/30, 0 loose
     "haytham",                         # 9/24 00:30 CT: 11 threads, 0 loose
     "colten",                          # 9/24 11:30 CT: 23 threads, 0 loose
     "jacob",                           # 9/24 11:30 CT: 11 threads, 0 loose
