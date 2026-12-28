@@ -23,6 +23,13 @@ class RelayQueuesEveryKind(unittest.TestCase):
         allowed = relay.split("var OJ_KINDS")[1].split("};")[0]
         allowed = set(re.findall(r"(\w+)\s*:\s*true", allowed))
         handled = set(re.findall(r'kind == "(\w+)"', jobs))
+        # ALSO THE GROUPED FORM. `kind in ("apex_week", "apex_status")` is a
+        # kind the box handles just as much as `kind == "apex_week"` is, and
+        # the regex above walked straight past it: apex_status shipped on both
+        # ends on 2026-12-27 and the relay refused every ask for it with this
+        # test passing (2026-12-28).
+        for group in re.findall(r'kind in \(([^)]*)\)', jobs):
+            handled |= set(re.findall(r'"(\w+)"', group))
         self.assertTrue(handled)
         self.assertEqual(handled - allowed, set(),
                          "the relay would refuse these -- add them to OJ_KINDS")

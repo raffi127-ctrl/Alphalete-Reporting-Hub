@@ -887,6 +887,14 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # switched-on check. It only ever READS -- see eco_run.roster_status
             # -- and exists because asking "who is active?" used to mean
             # running the whole week to find out (2026-12-27).
+            #
+            # TWO WAYS IN, ONE OF THEM TODAY'S. The relay keeps its OWN list of
+            # job kinds (OJ_KINDS in resources/icd-alerts-relay.gs) and that
+            # file is pasted into Apps Script BY HAND, so a brand new kind is
+            # refused -- "missing office or unknown kind" -- until somebody
+            # pastes it. `status_only` in the payload rides in on apex_week,
+            # which the relay has always allowed, so the read works the day it
+            # ships and keeps working if the paste never happens.
             # OFF unless this office has been switched on by hand. The job
             # creates payroll records, so a machine that was never meant to run
             # it refuses rather than discovering that at the save.
@@ -917,6 +925,8 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # is in the week is read here, off this office's own OBCL board,
             # so a list cannot be posted in from outside.
             payload = job.get("payload") or {}
+            status_only = (kind == "apex_status"
+                           or bool(payload.get("status_only")))
             # TWO SHAPES OF THE SAME JOB. `preview` opens nothing and
             # saves nothing: it returns the week's names and the gender that
             # would be used, which is what the person pressing Send is shown
@@ -995,7 +1005,7 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                     "--office-settings",
                     json.dumps(dict(payload.get("office_settings") or {})),
                     "--answer-job", jid]
-            if kind == "apex_status":
+            if status_only:
                 # READ ONLY: no --live, no week to fill, nothing to save.
                 args = ["--office", str(_appstream_id(office_key)),
                         "--office-key", office_key, "--week", week_start,
@@ -1005,7 +1015,7 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                         "--answer-job", jid]
                 _log_line = "apex status: reading %d name(s), saving nothing"
                 log(_log_line % len(_names(payload.get("only"), log=log)))
-            if live and kind != "apex_status":
+            if live and not status_only:
                 args.append("--live")   # eco_run asks apex_mode again itself
             if payload.get("preview"):
                 args.append("--preview")

@@ -136,3 +136,73 @@ class RelaySizeTests(unittest.TestCase):
         from automations.icd_alerts import office_jobs as OJ
         res = {"status": "filled", "odd": object()}
         self.assertIs(OJ._fit_to_relay(res), res)
+
+
+class ReadOnlyApexAskTests(unittest.TestCase):
+    """A status read must be a READ, whichever door it came in by.
+
+    The `apex_status` kind shipped on both ends on 2026-12-27 and every ask
+    for it came back "missing office or unknown kind": the relay keeps its own
+    OJ_KINDS list and that file is pasted into Apps Script by hand. So the
+    same read also rides in on `apex_week` with `status_only` in the payload,
+    and the two must build the SAME read-only command -- no --live, no genders,
+    nothing that saves (2026-12-28).
+    """
+
+    def _run(self, kind, payload):
+        from automations.icd_alerts import office_jobs as OJ
+        seen = {}
+
+        class _Office:
+            # "live", not "on": work() narrows `live` to `live and apex_mode
+            # == "live"`, so an office set any other way types nothing.
+            apex_mode = "live"
+
+        class _Proc:
+            pid = 4242
+
+        def _popen(cmd, *a, **kw):
+            seen["cmd"] = list(cmd)
+            return _Proc()
+
+        tmp = pathlib.Path(self.tmp.name) / "apex.log"
+        with mock.patch.object(OJ, "_appstream_id", lambda k: 11280), \
+             mock.patch.object(OJ, "_load", lambda: {}), \
+             mock.patch.object(OJ, "_save", lambda st: None), \
+             mock.patch.object(OJ, "_apex_run_alive", lambda v: None), \
+             mock.patch.object(OJ, "APEX_LOG", tmp), \
+             mock.patch("automations.office_admin.config.office",
+                        lambda k: _Office()), \
+             mock.patch("subprocess.Popen", _popen):
+            res = OJ.work({"kind": kind, "job_id": "j1", "mode": "live",
+                           "payload": payload}, office_key="raf",
+                          log=lambda *a, **k: None)
+        return seen.get("cmd") or [], res
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_the_payload_flag_reads_and_never_saves(self):
+        cmd, _ = self._run("apex_week", {"week_start": "2026-12-14",
+                                         "only": ["A One", "B Two"],
+                                         "status_only": True})
+        self.assertIn("--roster-status", cmd)
+        self.assertNotIn("--live", cmd)
+        self.assertNotIn("--genders", cmd)
+        names = json.loads(cmd[cmd.index("--roster-status") + 1])
+        self.assertEqual(names, ["A One", "B Two"])
+
+    def test_the_kind_and_the_flag_build_the_same_command(self):
+        a, _ = self._run("apex_status", {"week_start": "2026-12-14",
+                                         "only": ["A One"]})
+        b, _ = self._run("apex_week", {"week_start": "2026-12-14",
+                                       "only": ["A One"],
+                                       "status_only": True})
+        self.assertEqual(a, b)
+
+    def test_a_plain_week_still_saves(self):
+        cmd, _ = self._run("apex_week", {"week_start": "2026-12-14"})
+        self.assertIn("--live", cmd)
+        self.assertNotIn("--roster-status", cmd)

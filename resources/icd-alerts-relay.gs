@@ -1038,7 +1038,11 @@ var OJ_KINDS = {bgc_send: true, drug_send: true, apex_week: true,
                 charter_bg: true,
                 // which searches inside a still-pending Sterling order are
                 // flagged (bg_check_sync/portal.py, read-only, 2026-12-09)
-                bg_services: true};
+                bg_services: true,
+                // who is ACTIVE in Apex, read off the roster's own Status
+                // cell -- apex_week's read-only twin, saves nothing
+                // (apex_new_starts/eco_run.roster_status, 2026-12-27)
+                apex_status: true};
 // ADMIN KEY ONLY. An office's own key queues its own sends -- that is the
 // admin page's job -- but onboarding_switch decides WHO RUNS THE BOARD, so a
 // key sitting on an office computer must not be able to turn its own board on
