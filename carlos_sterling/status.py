@@ -313,6 +313,9 @@ def run_job(payload, log=print):
     if payload.get("what") == "roadmap":
         from carlos_sterling import roadmap
         return roadmap.run_job(payload, log=log)
+    if payload.get("what") == "report":
+        from carlos_sterling import report
+        return report.run_job(payload, log=log)
     if payload.get("what") in ("blueink", "apex"):
         from carlos_sterling import paperwork
         return paperwork.run_job(payload, log=log)

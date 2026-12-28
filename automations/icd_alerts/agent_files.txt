@@ -101,6 +101,7 @@ carlos_sterling/roadmap.py
 carlos_sterling/apex.py
 carlos_sterling/blueink.py
 carlos_sterling/paperwork.py
+carlos_sterling/report.py
 automations/icd_alerts/blueink_setup.py
 automations/icd_alerts/leader_in_calendar.py
 automations/icd_alerts/pnl.py
