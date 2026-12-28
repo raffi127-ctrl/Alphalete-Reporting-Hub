@@ -334,11 +334,14 @@ class ReadinessCache:
         warm, age, why = session_status(self.stale_after)
         if not warm:
             return Readiness(False, why)
+        blocked = None
         for sid in rpt.data_sources:
             r = self.source_ready(sid)
             if not r.ready:
-                return Readiness(False, f"{sid}: {r.reason}")
-        return Readiness(True, "all sources ready")
+                blocked = blocked or Readiness(False, f"{sid}: {r.reason}")
+                if not getattr(rpt, "probe_all_sources", False):
+                    break
+        return blocked or Readiness(True, "all sources ready")
 
     # ---- email-fed reports: ready when this week's source email has landed ----
     def _probe_email(self, rpt: registry.Report) -> Readiness:

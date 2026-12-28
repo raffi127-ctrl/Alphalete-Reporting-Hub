@@ -9166,6 +9166,9 @@
    ],
    "base_args": [],
    "cadence": {
+    "not_before": "05:00",
+    "_not_before_note": "Megan 2026-12-28 (trackers first): the country trackers need two Tableau readings 10+ min apart, so at 04:02 they were never ready, this started, and the trackers sat behind it (12/28: posted 07:15-08:01). Held to 05:00 so they get the first turn; late data still can't hold this past 05:00.",
+    "start_on_time": true,
     "_note": "SEVEN DAYS, matching captainship_drafts. The weekly board is gated to Sun+Mon inside the step itself (Captain.sections_on), so Tue-Sat it pulls the daily board only.",
     "weekdays": [
      0,
@@ -12595,6 +12598,8 @@
    ],
    "base_args": [],
    "cadence": {
+    "not_before": "05:00",
+    "_not_before_note": "Megan 2026-12-28 (trackers first): the country trackers need two Tableau readings 10+ min apart, so at 04:02 they were never ready, this started, and the trackers sat behind it (12/28: posted 07:15-08:01). Held to 05:00 so they get the first turn; late data still can't hold this past 05:00.",
     "weekdays": [
      0
     ]
@@ -12696,6 +12701,8 @@
    ],
    "base_args": [],
    "cadence": {
+    "not_before": "05:00",
+    "_not_before_note": "Megan 2026-12-28 (trackers first): the country trackers need two Tableau readings 10+ min apart, so at 04:02 they were never ready, this started, and the trackers sat behind it (12/28: posted 07:15-08:01). Held to 05:00 so they get the first turn; late data still can't hold this past 05:00.",
     "weekdays": [
      0
     ]
@@ -13904,6 +13911,7 @@
    "base_args": [
     "--text-trackers"
    ],
+   "probe_all_sources": true,
    "cadence": {
     "weekdays": [
      0,

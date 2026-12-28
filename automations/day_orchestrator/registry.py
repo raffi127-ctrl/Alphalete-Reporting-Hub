@@ -96,6 +96,12 @@ class Report:
     # list). Unset = the alert falls back to manifest retry_args, then a whole
     # `lucy rerun`. Megan 2026-07-23: don't re-run the whole report for a few
     # missing owners.
+    # OPT-IN (top-level "probe_all_sources", Megan 2026-12-28): check every data
+    # source on every look, even after one says "not yet". The tracker gate needs
+    # two readings 10+ min apart PER source; stopping at the first one meant each
+    # source's first reading waited for the one before it (12/28: AT&T first read
+    # at 04:01, B2B not until 06:22).
+    probe_all_sources: bool = False
     start_on_time: bool = False
     # OPT-IN (cadence.start_on_time, Carlos 2026-11-29): start this report at the
     # first report boundary after its not_before, instead of when the pass ends.
@@ -140,6 +146,7 @@ def _build_report(rid: str, r: dict) -> Report:
             str(a) for a in (r.get("duplicate_guard_ignore_args") or []) if a],
         scoped_rerun_cmd=r.get("scoped_rerun_cmd"),
         start_on_time=bool(cad.get("start_on_time", False)),
+        probe_all_sources=bool(r.get("probe_all_sources", False)),
     )
 
 
