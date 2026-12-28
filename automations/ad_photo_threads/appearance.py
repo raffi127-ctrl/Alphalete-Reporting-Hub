@@ -804,6 +804,11 @@ def sweep_ok(cl=None, today: Optional[dt.date] = None) -> List[str]:
     return cleared
 
 
+class ReadFailed(RuntimeError):
+    """The office's sheet or Slack threads couldn't be read: nothing was
+    checked and nothing was posted, so the same slot can safely run again."""
+
+
 def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         rep: Optional[collect.DayReport] = None, check=None,
         download=None, preview_to: Optional[List[str]] = None,
@@ -821,7 +826,12 @@ def run(o: dict, day: dt.date, *, to: Optional[str] = None, cl=None,
         from automations.sara_down.run import _download_image as download
     cl = cl or collect._client()
     config.use(o)
-    rep = rep or collect.build(day, cl=cl)
+    if rep is None:
+        try:
+            rep = collect.build(day, cl=cl)
+        except Exception as e:                # noqa: BLE001
+            raise ReadFailed(f"couldn't read the day's interviews "
+                             f"({type(e).__name__}: {str(e)[:120]})") from e
     state = post._load_state()
     counts = {"interviewers": 0, "checked": 0, "not_found": 0, "warned": 0,
               "quiet": 0, "ok": 0, "failed": [],
@@ -1017,6 +1027,13 @@ def tick_alert(ran: Dict[str, Dict[str, object]], errors: List[Tuple[str, str]])
             "right*\n" + "\n".join(lines))
 
 
+# Rafael 12/28: Slack timed out reading his thread at 14:15, the slot was
+# already marked as done, and his afternoon was never checked. A slot that
+# fails while READING is given back this many times (the next 15-min ticks);
+# only when they all fail does Eve get the alert.
+READ_RETRIES = 2
+
+
 def if_due(o: dict, now: dt.datetime) -> Optional[Dict[str, object]]:
     """At 10:15 and 14:15 Central (APPEARANCE_SLOTS_CT, Eve 12/2): as
     soon as the day's 1st Rounds thread has screenshots, each interviewer's
@@ -1042,4 +1059,19 @@ def if_due(o: dict, now: dt.datetime) -> Optional[Dict[str, object]]:
         return None
     state.setdefault("_appearance_slot", {})[o["key"]] = mark
     post._save_state(state)
-    return run(o, now_ct.date(), to="live")
+    try:
+        return run(o, now_ct.date(), to="live")
+    except ReadFailed as e:
+        state = post._load_state()
+        tries = state.setdefault("_appearance_read_tries", {})
+        last = tries.get(o["key"]) or {}
+        n = (last.get("n", 0) if last.get("slot") == mark else 0) + 1
+        tries[o["key"]] = {"slot": mark, "n": n}
+        if n <= READ_RETRIES:
+            state.get("_appearance_slot", {}).pop(o["key"], None)
+        post._save_state(state)
+        if n > READ_RETRIES:
+            raise
+        print(f"  appearance: {o['key']}: {e}; trying again on the next tick "
+              f"({n}/{READ_RETRIES})")
+        return None

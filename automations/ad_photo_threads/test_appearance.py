@@ -547,6 +547,48 @@ class DueTests(Base):
             self.assertEqual(run.call_args[1]["to"], "live")
 
 
+class ReadRetryTests(Base):
+    """Rafael 12/28: a Slack timeout while reading cost him the afternoon."""
+
+    def ticks(self, build, *times):
+        out = []
+        with mock.patch.object(config, "APPEARANCE_OFFICES", {"t"}), \
+                mock.patch.object(appearance.collect, "_client", FakeSlack), \
+                mock.patch.object(appearance.collect, "build", side_effect=build) as b:
+            for h, m in times:
+                try:
+                    out.append(appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, h, m)))
+                except appearance.ReadFailed as e:
+                    out.append(str(e))
+        return out, b
+
+    def test_timeout_is_read_again_on_the_next_tick_then_done(self):
+        out, b = self.ticks([TimeoutError("The read operation timed out"), rep()],
+                            (14, 15), (14, 30), (14, 45))
+        self.assertIsNone(out[0])                      # no alert yet
+        self.assertEqual(out[1]["failed"], [])         # second try went through
+        self.assertIsNone(out[2])                      # slot done, not run again
+        self.assertEqual(b.call_count, 2)
+
+    def test_alerts_once_after_the_retries_and_the_next_slot_still_runs(self):
+        boom = TimeoutError("The read operation timed out")
+        out, b = self.ticks([boom] * 3 + [rep()],
+                            (10, 15), (10, 30), (10, 45), (11, 0), (14, 15))
+        self.assertEqual(out[:2], [None, None])
+        self.assertIn("timed out", out[2])
+        self.assertIsNone(out[3])
+        self.assertEqual(out[4]["failed"], [])
+        self.assertEqual(b.call_count, 4)
+
+    def test_a_failure_while_posting_does_not_give_the_slot_back(self):
+        with mock.patch.object(config, "APPEARANCE_OFFICES", {"t"}), \
+                mock.patch.object(appearance, "run", side_effect=TimeoutError("x")) as run:
+            with self.assertRaises(TimeoutError):
+                appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 14, 15))
+            self.assertIsNone(appearance.if_due(OFFICE, dt.datetime(2026, 11, 30, 14, 30)))
+            self.assertEqual(run.call_count, 1)
+
+
 class ReminderTests(Base):
     def test_once_each_weekday_from_1030_to_1pm_central(self):
         got = [appearance.reminder_due(dt.datetime(2026, 11, 30, h, m))
