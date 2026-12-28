@@ -819,6 +819,38 @@ def to_xlsx(recs: "list[dict]", path: Path, today: dt.date,
 
 
 # ------------------------------------------------------------------ main
+POINTER_TEXT = "Spectrum Order Log — posted in the channel"
+
+
+def post_pointer(client, comment: str, today: dt.date) -> None:
+    """One line in the Metrics thread pointing at the channel post. It never
+    stops the log: on 12/28/2026 Slack timed out answering this line, the run
+    died there and the log itself never went out. Not posted twice either --
+    a timeout can still have landed (it had), and a re-run comes back here."""
+    from automations.shared.slack_metrics_post import (
+        find_metrics_thread_ts, post_reply_text_only)
+    try:
+        ts = find_metrics_thread_ts(client, today)
+        cursor = None
+        while True:
+            kw = {"cursor": cursor} if cursor else {}
+            r = client.conversations_replies(channel=METRICS_CHANNEL, ts=ts,
+                                             limit=200, **kw)
+            if any(POINTER_TEXT in (m.get("text") or "")
+                   for m in r.get("messages") or []):
+                print("  Metrics-thread pointer already there -- not repeated")
+                return
+            cursor = (r.get("response_metadata") or {}).get("next_cursor")
+            if not cursor:
+                break
+        post_reply_text_only(f"{comment} — posted in the channel 👇 "
+                             f"(open it and tap your name)",
+                             react_emoji="satellite_antenna")
+    except Exception as e:  # noqa: BLE001 -- the log matters, this line doesn't
+        print(f"  ⚠ Metrics-thread pointer failed, posting the log anyway: "
+              f"{type(e).__name__}: {e}")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     g = ap.add_mutually_exclusive_group()
@@ -962,14 +994,8 @@ def main(argv=None) -> int:
                 return 1
             return 0
         failed = False
-        try:   # a line in the Metrics thread points at the channel post
-            post_reply_text_only(f"{comment} — posted in the channel 👇 "
-                                 f"(open it and tap your name)",
-                                 react_emoji="satellite_antenna")
-        except SlackPostError as e:
-            print(f"  ⚠ Metrics-thread pointer failed: {e}")
-            failed = True
         client = _client()
+        post_pointer(client, comment, today)
         for ch in [METRICS_CHANNEL] + mirror_channels(METRICS_CHANNEL):
             try:
                 _thread(client, ch)
