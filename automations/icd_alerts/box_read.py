@@ -670,6 +670,176 @@ def session_alive(log=print) -> Optional[bool]:
         return None
 
 
+# WHAT SIGNED THIS COMPUTER OUT (Megan 2026-12-28: "Record why she's signed
+# out"). Roshan's office was signed out about eight times in two months,
+# often in the middle of reads two minutes apart, and nothing written down
+# said why: the fault carried a traceback, which is the same every time.
+#
+# A good read leaves a small note here: when it was, and which cookies the
+# session held. When the session is gone, what the site shows now is set
+# against that note. Cookies still here and in date = My Service Cloud ended
+# the session on its side; cookies gone or past their date = it ran out here.
+# NAMES AND DATES ONLY -- never a cookie's or a login key's value.
+#
+# THE FIRST LOOK IS KEPT and sent again with every repeat, because the relay
+# counts repeats into one row and a later look says less. A good read clears it.
+SESSION_NOTE = C.APP_DIR / "box-session-note.json"
+SIGNOUT_NOTE = C.APP_DIR / "box-signout-evidence.txt"
+SIGNIN_NOTE = C.APP_DIR / "box-last-signin.txt"
+
+
+def _stamp_now() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def _cookie_dates(ctx) -> Dict[str, float]:
+    """{"name @domain": expiry} for My Service Cloud. -1 = no end date."""
+    out = {}
+    for c in ctx.cookies():
+        if "myservicecloud" in str(c.get("domain") or ""):
+            out["%s @%s" % (c.get("name"), c.get("domain"))] = float(
+                c.get("expires") or -1)
+    return out
+
+
+# Dates out of any login key the app keeps in the page. The key itself stays
+# in the page: only its name and its two dates come back.
+_LOGIN_KEY_DATES_JS = """() => {
+  const out = [];
+  for (const [where, box] of [["local", localStorage], ["session", sessionStorage]]) {
+    for (let i = 0; i < box.length; i++) {
+      const name = box.key(i);
+      const m = String(box.getItem(name) || "").match(
+        /eyJ[\\w-]+\\.(eyJ[\\w-]+)\\./);
+      if (!m) continue;
+      try {
+        const d = JSON.parse(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")));
+        out.push([where + " " + name, d.iat || 0, d.exp || 0]);
+      } catch (e) {}
+    }
+  }
+  return out;
+}"""
+
+
+def _when(epoch) -> str:
+    try:
+        if float(epoch) <= 0:
+            return "no end date"
+        return dt.datetime.fromtimestamp(float(epoch)).isoformat(
+            timespec="seconds")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return "?"
+
+
+def note_signed_in() -> None:
+    """Somebody just signed in by hand (box_signin)."""
+    try:
+        SIGNIN_NOTE.parent.mkdir(parents=True, exist_ok=True)
+        SIGNIN_NOTE.write_text(_stamp_now())
+    except OSError:
+        pass
+
+
+def note_good_read(ctx) -> None:
+    """Remember what a working session looked like. Never raises."""
+    try:
+        SESSION_NOTE.parent.mkdir(parents=True, exist_ok=True)
+        SESSION_NOTE.write_text(json.dumps(
+            {"at": _stamp_now(), "cookies": _cookie_dates(ctx)}))
+        if SIGNOUT_NOTE.exists():
+            SIGNOUT_NOTE.unlink()
+    except Exception:  # noqa: BLE001 -- a note must never cost a read
+        pass
+
+
+def _plain_url(url: str) -> str:
+    """No query and no fragment: a sign-in link can carry a code in either."""
+    return str(url or "").split("?")[0].split("#")[0]
+
+
+def signout_evidence(page, ctx, answers: List[str]) -> str:
+    """What My Service Cloud showed when the session was gone. Never raises.
+
+    `answers` is every page-level reply seen on the way ("302 /spa/...")."""
+    try:
+        kept = SIGNOUT_NOTE.read_text()
+        if kept.strip():
+            return kept
+    except OSError:
+        pass
+    out = ["signed out, first seen %s" % _stamp_now()]
+
+    def _add(what, fn):
+        try:
+            out.append("%s %s" % (what, fn()))
+        except Exception as e:  # noqa: BLE001 -- keep whatever else we can
+            out.append("%s unreadable (%s)" % (what, type(e).__name__))
+
+    try:
+        note = json.loads(SESSION_NOTE.read_text())
+    except (OSError, ValueError):
+        note = {}
+    _add("last sign-in by hand -", lambda: SIGNIN_NOTE.read_text().strip()
+         if SIGNIN_NOTE.exists() else "not recorded yet")
+    out.append("last good read - %s" % (note.get("at") or "not recorded yet"))
+    _add("page -", lambda: _plain_url(page.url))
+    out.append("replies - %s" % (", ".join(answers[-12:]) or "none seen"))
+
+    def _cookies():
+        had, have = note.get("cookies") or {}, _cookie_dates(ctx)
+        now = dt.datetime.now().timestamp()
+        lines = ["%s until %s" % (n, _when(e)) for n, e in sorted(have.items())]
+        for n, e in sorted(had.items()):
+            if n not in have:
+                lines.append("%s GONE (%s)" % (
+                    n, "had run out" if 0 < e <= now else
+                    "was good until %s" % _when(e)))
+        return "; ".join(lines) or "none"
+    _add("cookies -", _cookies)
+    _add("login keys -", lambda: "; ".join(
+        "%s from %s until %s" % (n, _when(a), _when(b))
+        for n, a, b in page.evaluate(_LOGIN_KEY_DATES_JS)) or "none")
+
+    # A PAGE STILL LOADING LOOKS SIGNED OUT TOO. Three of Roshan's December
+    # alerts were a single miss on the first read of the day.
+    def _again():
+        page.wait_for_timeout(5000)
+        return "%s at %s" % ("still signed out" if SC.session_lost(page)
+                             else "SIGNED IN AFTER ALL", _plain_url(page.url))
+    _add("5 seconds later -", _again)
+
+    def _words():
+        if SC.APP_PATH_MARKER in (page.url or "").lower():
+            return "(inside the app, not copied)"   # could be a customer list
+        return " ".join((page.inner_text("body") or "").split())[:300]
+    _add("page says -", _words)
+
+    text = "\n".join(out)
+    try:
+        SIGNOUT_NOTE.parent.mkdir(parents=True, exist_ok=True)
+        SIGNOUT_NOTE.write_text(text)
+    except OSError:
+        pass
+    return text
+
+
+def _watch_answers(page) -> List[str]:
+    """Collect the site's page-level replies: status and path, nothing else."""
+    seen: List[str] = []
+
+    def _on(resp):
+        try:
+            if ("myservicecloud" in resp.url
+                    and (resp.request.is_navigation_request()
+                         or resp.status in (401, 403, 419, 440))):
+                seen.append("%d %s" % (resp.status, _plain_url(resp.url)))
+        except Exception:  # noqa: BLE001
+            pass
+    page.on("response", _on)
+    return seen
+
+
 def read_day(day: Optional[dt.date] = None, *, headless: bool = True,
              log=print, back_days: int = 6) -> Dict:
     """Today's Box work, in the shape every other surface already reads.
@@ -713,6 +883,7 @@ def read_day(day: Optional[dt.date] = None, *, headless: bool = True,
         ctx = _context(p, headless)
         try:
             page = ctx.new_page()
+            answers = _watch_answers(page)
             base = SC.LOGIN_URL.rsplit("/", 1)[0]
             page.goto(base + SC.CONTRACTS_PATH,
                       timeout=SC.LOGIN_TIMEOUT_MS)
@@ -720,11 +891,13 @@ def read_day(day: Optional[dt.date] = None, *, headless: bool = True,
                 # NOT AN EMPTY DAY. The session has gone and a person has to
                 # sign in with their authenticator -- reporting zero here is
                 # the failure this whole module is written around.
-                raise SignInNeeded(
+                gone = SignInNeeded(
                     "My Service Cloud has signed this computer out, so no "
                     "sales can be read until somebody signs in again with "
                     "the authenticator code. Nothing is lost -- the contracts "
                     "are still there, we just cannot see them.")
+                gone.evidence = signout_evidence(page, ctx, answers)
+                raise gone
             # Let the app make one call of its own, so its headers can be
             # borrowed for ours. Re-entering the route is enough.
             borrowed = _Borrowed()
@@ -742,6 +915,7 @@ def read_day(day: Optional[dt.date] = None, *, headless: bool = True,
                     " on the session cookies alone")
             rows = fetch_rows(page, days, log=log, borrowed=borrowed)
             log("contracts fetched: %d row(s) across the window" % len(rows))
+            note_good_read(ctx)
             prove_tpv_from_history(page, rows, days, borrowed, log=log)
             # After the real read, never before it: the answer is wanted,
             # the day's numbers are needed.

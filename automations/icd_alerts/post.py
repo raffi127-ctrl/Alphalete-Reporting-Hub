@@ -2911,6 +2911,60 @@ def _signin_system(fault: Dict) -> Optional[str]:
     return None
 
 
+def signed_out_since(office_key: str, system: str, first: str,
+                     book) -> Optional[dt.datetime]:
+    """When an outage that began on an EARLIER day began, else None.
+
+    Megan 2026-12-28: the ask goes out once a day, and each one said "stopped
+    updating at" that morning's first failed read. Roshan's one sign-out of
+    12/26 10:49 AM read as three -- 12/26, "12/27 2:01", "12/28 2:01".
+
+    Same outage = no good read taken in since. The relay tabs keep the last
+    good read of each day, so any failure after the newest of those is it.
+    """
+    from automations.icd_alerts import knocks_post as _KP
+    kind = _SIGNIN_PROOF.get(system)
+    now = _KP._received_at(first)
+    if kind not in ("relay", "knocks") or now is None:
+        return None
+    tab, col = ((RELAY_TAB, COL_RECEIVED) if kind == "relay"
+                else (KNOCKS_TAB, _KP.KN_RECEIVED))
+    good = None
+    for row in book.worksheet(tab).get_all_values()[1:]:
+        if len(row) <= col or (row[0] or "").strip().lower() != office_key:
+            continue
+        when = _KP._received_at(row[col])
+        if when and when < now and (good is None or when > good):
+            good = when
+    if good is None:
+        return None          # never read: nothing to measure an outage from
+    began = None
+    for r in book.worksheet(FAULTS_TAB).get_all_values()[1:]:
+        if len(r) <= F_LAST or (r[F_OFFICE] or "").strip().lower() != office_key:
+            continue
+        if _signin_system({"stage": r[F_STAGE], "summary": r[F_SUMMARY],
+                           "detail": r[F_DETAIL]}) != system:
+            continue
+        a, z = _KP._received_at(r[F_FIRST]), _KP._received_at(r[F_LAST])
+        if not a or not z or z <= good or a >= now:
+            continue
+        a = max(a, good)     # out, fixed and out again inside one day's row
+        if began is None or a < began:
+            began = a
+    return began if began and began.date() < now.date() else None
+
+
+def _still_out(text: str, spec: Dict, when: str, since: dt.datetime) -> str:
+    """The same ask, saying it is the SAME sign-out and when it began."""
+    return (text
+            .replace("Lucy cannot sign into %s." % spec["name"],
+                     "Lucy is still signed out of %s since %s %d/%d at %s."
+                     % (spec["name"], since.strftime("%a"), since.month,
+                        since.day, since.strftime("%I:%M %p").lstrip("0")), 1)
+            .replace("%s stopped updating at %s." % (spec["what"], when),
+                     "%s stopped updating then." % spec["what"], 1))
+
+
 def ask_office_to_sign_in(office_key: str, when: str = "", *,
                           system: str = "servicecloud",
                           send: bool = False, book=None, log=print,
@@ -2948,6 +3002,13 @@ def ask_office_to_sign_in(office_key: str, when: str = "", *,
     label = getattr(office, "label", None) or office_key
     text = spec.get("ask", SIGNIN_ASK) % (label, spec["name"], spec["what"],
                          when or "the last check-in", spec["why"], spec["how"])
+    if book is not None and when:
+        try:
+            since = signed_out_since(office_key, system, when, book)
+            if since:
+                text = _still_out(text, spec, when, since)
+        except Exception as e:  # noqa: BLE001 -- the ask matters more
+            log("could not tell when the sign-out began: %s" % type(e).__name__)
     log(text)
     if not send:
         return False

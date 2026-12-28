@@ -158,6 +158,8 @@ def _sign_in_window(cr, log=print) -> int:
                                   timeout=SC.LOGIN_TIMEOUT_MS)
                         if SC.session_lost(page):
                             continue
+                        from automations.icd_alerts import box_read
+                        box_read.note_signed_in()
                         log("")
                         log("  Signed in — checked by opening your contracts.")
                         log("  Lucy can see your sales again; they start")

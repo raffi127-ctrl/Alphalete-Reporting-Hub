@@ -615,7 +615,10 @@ def cmd_box(headless: bool, dry_run: bool, day: dt.date) -> int:
         # The stage names the SYSTEM. post.notify_faults reads it to send the
         # sign-in DM -- to the owner, Megan and Eve -- rather than posting a
         # laptop fault nobody can act on.
-        _report("signin-servicecloud", e, office_key=_box_key(boxes))
+        # What the site showed goes in the Detail column: the traceback is
+        # the same every time and says nothing about WHY (box_read).
+        _report("signin-servicecloud", e, getattr(e, "evidence", "") or "",
+                office_key=_box_key(boxes))
         # AND PUT THE WINDOW ON THEIR SCREEN, if anybody is there to use it.
         # The DM is the fallback for an empty office, not the plan: Ryan lost
         # 3.5 hours on 2026-09-16 and Carlos over 5, and both machines knew
