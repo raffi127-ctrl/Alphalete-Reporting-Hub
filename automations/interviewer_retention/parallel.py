@@ -250,7 +250,8 @@ def _missing_detail(dd: Dict[str, tuple], skip: tuple) -> List[str]:
     return out
 
 
-def day_breakdown(drows: List[List], n: Dict[str, int], d: dt.date, names: Dict[str, str]) -> str:
+def day_breakdown(drows: List[List], n: Dict[str, int], d: dt.date, names: Dict[str, str],
+                  left_out: "List[str] | None" = None) -> str:
     """One day's Differences rows -> the thread reply Megan wrote by hand on 12/4."""
     from collections import Counter, OrderedDict, defaultdict
     from automations.interviewer_retention import from_calendar as fc
@@ -320,13 +321,15 @@ def day_breakdown(drows: List[List], n: Dict[str, int], d: dt.date, names: Dict[
         missing = _missing_detail(dd, skip + QUIET)
         if missing:
             sec["missing"].append(f"{name}{tag}: {', '.join(missing)}")
+    paired = {nm for _, nm in doneby}               # not counted, but still somebody's to mark (12/28)
+    doneby += [("", nm) for nm in left_out or [] if nm not in paired]
     if doneby:                                      # biggest interviewer first, "who did it?" last
         count = Counter(w for w, _ in doneby if w)
         doneby.sort(key=lambda x: (not x[0], -count[x[0]], x[0]))
         sec["doneby"] = [f"{nm} ({w})" if w else f"{nm} (who did it?)" for w, nm in doneby]
     sec["which"] = [f"{', '.join(nms)}: {q}" for q, nms in which.items()]
     when = f"{d:%a} {d.month}/{d.day}"
-    if n["same"] == total:
+    if n["same"] == total and not left_out:
         return f"*{when}:* all {total} interviews matched :white_check_mark:"
     lines = [f"*{when}:* {n['same']} of {total} interviews matched. Goal: 100% \U0001F64C",
              "Lucy only reads AppStream, so it all has to be marked there."]
@@ -424,7 +427,8 @@ def _run(a, now: dt.datetime, day: dt.date) -> None:
     text = summary(a.office, got["owner"], lo, hi, totals, drows, n, got["flags"], names)
     # 12/4 Megan: the day's names under the DM, grouped by what to fix
     day_rows, day_n = df.differences(got["people"], df.wide_rows(grid, hi, hi), hi, hi)
-    reply = day_breakdown(day_rows, day_n, hi, names)
+    reply = day_breakdown(day_rows, day_n, hi, names,
+                          [p["name"] for p in got["left_out"] if p["date1"] == hi])
     print(text)
     print("\n--- thread ---\n" + reply)
     if a.dm:

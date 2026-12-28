@@ -95,6 +95,14 @@ def _is_test(key: str) -> bool:
     return bool(key) and all(re.fullmatch(r"test(er|ing)?\d*", w) for w in key.split())
 
 
+def _nothing_marked(rec: Dict) -> bool:
+    """Show Up = yes but nobody marked who interviewed them or how it went, and
+    no 2nd round followed: NOT counted (Megan 12/28: "No, leave them out"; 64
+    in six weeks, 62 of them not on the tracker either). They come back by
+    themselves once AppStream has a Done By or a result."""
+    return rec["interviewer"] == fc.NOT_MARKED and rec["qualify"] == bx.QUALIFY and not rec["answer"]
+
+
 def _before(firsts: List, d: dt.date, day) -> List:
     """The 1st rounds a 2nd round on `d` can belong to: earlier days, or the
     same day when there is no earlier one (12/28: 1st + 2nd both 11/18, both
@@ -141,7 +149,7 @@ def build(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
             future = today is not None and d > today        # booked, not happened yet
             rows2.append(bx.Interview(first["interviewer"], None, booked=bx.BOOKED, date2=d,
                                       show2="" if future else fc.second_round(r["show"] == "offer", r["fus"])))
-    rows = [bx.Interview(**rec) for rec in rows1.values()] + rows2
+    rows = [bx.Interview(**rec) for rec in rows1.values() if not _nothing_marked(rec)] + rows2
     return rows, unknown, orphans
 
 
@@ -182,12 +190,13 @@ def day_view(page, tok: str, day: dt.date) -> List[List[str]]:
 
 
 def build_people(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
-                 today: Optional[dt.date] = None) -> List[Dict]:
+                 today: Optional[dt.date] = None, left_out: Optional[List[Dict]] = None) -> List[Dict]:
     """One dict per ARS ROW (card step 3.12): each person who showed up to a 1st
     round, with their 2nd round's outcome on the same row -- the shape the
     interviewers type. The latest 2nd-round appearance after the 1st round wins
     (a reschedule moves the date). Keys: name, key, date1, interviewer,
-    qualify, answer, booked, date2, show2, offered, bob."""
+    qualify, answer, booked, date2, show2, offered, bob. People with nothing
+    marked (_nothing_marked) are not returned; they go on `left_out` if given."""
     parsed = {d: parse_day(raw) for d, raw in sorted(days.items())}
     people: Dict[Tuple[str, dt.date], Dict] = {}
     for d, p in parsed.items():
@@ -219,7 +228,10 @@ def build_people(days: Dict[dt.date, List[List[str]]], names: Dict[str, str],
             row["show2"] = fc.second_round(r["show"] == "offer", r["fus"])
             row["offered"], row["bob"] = (fc.offered_bob(r["action"], r["fus"])
                                           if row["show2"] == bx.SHOWED else ("", ""))
-    return sorted(people.values(), key=lambda x: (x["date1"], x["name"]))
+    everyone = sorted(people.values(), key=lambda x: (x["date1"], x["name"]))
+    if left_out is not None:
+        left_out += [p for p in everyone if _nothing_marked(p)]
+    return [p for p in everyone if not _nothing_marked(p)]
 
 
 LIST_LABEL = "First Interviews Showed Up"     # the Retention Details list with ad + rating

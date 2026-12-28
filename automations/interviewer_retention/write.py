@@ -178,6 +178,24 @@ def plan_rows(grid, people: List[Dict], cutover: dt.date) -> Tuple[List[Dict], D
     return data, counts
 
 
+def plan_clear_left_out(grid, people: List[Dict], lo: dt.date, hi: dt.date) -> List[Dict]:
+    """Blank the rows an earlier run wrote for people no longer counted. Only
+    rows whose interviewer is our own NOT_MARKED text: nobody types that, so an
+    interviewer's row is never touched."""
+    from automations.interviewer_retention.from_calendar import NOT_MARKED, _key
+    head = [ck._norm(h) for h in grid[0]]
+    col = {k: next(head.index(n) for n in names if n in head) for k, names in ROW_COLS.items()}
+    keep = {(p["key"], p["date1"]) for p in people}
+    data = []
+    for i, r in enumerate(grid[1:], start=1):
+        g = lambda k: r[col[k]] if col[k] < len(r) else ""          # noqa: E731
+        d1 = ck._date(g("date1"))
+        if (d1 and lo <= d1 <= hi and ck._txt(g("interviewer")).strip() == NOT_MARKED
+                and (_key(ck._txt(g("name"))), d1) not in keep):
+            data += [{"range": _a1(i, c), "values": [[""]]} for c in col.values()]
+    return data
+
+
 def plan_add_box(grid, formulas, sheet_id: int, anchor: dt.date) -> Tuple[List[Dict], int]:
     """Card step 3.11: the tab has no box for `anchor` yet. Copy last week's
     three boxes (our blocks only -- the tab's other blocks are left alone)

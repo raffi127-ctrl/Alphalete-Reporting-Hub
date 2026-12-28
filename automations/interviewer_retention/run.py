@@ -96,7 +96,9 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
     names = fc.load_names(office)
     asof = max(day, dt.date.today()) if through else day     # a later 2nd round has happened by now
     rows, unknown, _ = rd.build({d: have[d] for d in want if d in have}, names, today=asof)
-    people = rd.build_people({d: have[d] for d in want if d in have}, names, today=asof)
+    left_out: List[Dict] = []
+    people = rd.build_people({d: have[d] for d in want if d in have}, names, today=asof, left_out=left_out)
+    left_out = [p for p in left_out if monday <= p["date1"] <= anchor]
     lists = rd.load_lists(office)                            # ad + rating (card 3.9.5)
     week_days = [d for d in want if monday <= d <= min(day, anchor)]
     ad_flag = ""
@@ -117,6 +119,10 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
     blank = [r for r in boxes["qualified"] if r["interviewer"] == fc.NOT_MARKED]
     if blank:
         flags.append(f"{sum(blank[0]['total'][k] for k in ('Q', 'Di', 'De'))} interviews with Done By left blank")
+    if left_out:
+        n = len(left_out)
+        flags.append(f"{n} {'person' if n == 1 else 'people'} not counted: marked as showed up in AppStream, "
+                     "but no interviewer and no result")
     if ad_flag:
         flags.append(ad_flag)
     for block in ck.BLOCKS:
@@ -124,7 +130,7 @@ def fill_week(office: str, day: dt.date, *, sheet: str = "", tab: str = "",
     for f in flags:
         show("FLAG: " + f)
     out = {"owner": owner, "tab": tab, "wb_id": wb_id, "anchor": anchor, "rows": rows,
-           "boxes": boxes, "flags": flags, "people": people}
+           "boxes": boxes, "flags": flags, "people": people, "left_out": left_out}
     if dry_run:
         show("\ndry run: nothing written")
         return out
@@ -172,6 +178,7 @@ def write_week(out: Dict, sheet: str, *, show=print, rows_from: "dt.date | None"
     #    (default: this Monday). Before that day the rows are the interviewers'.
     grid = ws.get_all_values(value_render_option="UNFORMATTED_VALUE")
     data, counts = wr.plan_rows(grid, people, rows_from or monday)
+    data += wr.plan_clear_left_out(grid, people, rows_from or monday, anchor)
     if data:
         ws.batch_update(data, value_input_option="USER_ENTERED")
     show(f"rows from {(rows_from or monday):%m/%d}: {counts['updated']} updated, {counts['added']} added")

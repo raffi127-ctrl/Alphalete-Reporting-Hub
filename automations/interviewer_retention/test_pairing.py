@@ -5,8 +5,11 @@
 import datetime as dt
 import unittest
 
+from automations.interviewer_retention import check as ck
 from automations.interviewer_retention import diffs as df
+from automations.interviewer_retention import parallel as pl
 from automations.interviewer_retention import read as rd
+from automations.interviewer_retention import write as wr
 
 FRI, MON = dt.date(2026, 12, 11), dt.date(2026, 12, 14)
 SAT = dt.date(2026, 12, 19)
@@ -49,6 +52,29 @@ class SameDay(unittest.TestCase):
     def test_test_applicants(self):
         self.assertTrue(rd._is_test("test test"))
         self.assertFalse(rd._is_test("testa rossi"))
+
+
+class NothingMarked(unittest.TestCase):
+    REC = {"interviewer": rd.fc.NOT_MARKED, "qualify": "Qualify", "answer": ""}
+
+    def test_left_out_only_when_nobody_marked_anything(self):
+        self.assertTrue(rd._nothing_marked(self.REC))
+        for k, v in (("interviewer", "Mavi"), ("answer", "Answered"), ("qualify", "Disqualify")):
+            self.assertFalse(rd._nothing_marked({**self.REC, k: v}))
+
+    def test_only_our_own_rows_are_cleared(self):
+        head = [names[0] for names in wr.ROW_COLS.values()]
+        day = (MON - ck.EPOCH).days
+        line = lambda who, name: ["Raf", day, who, name] + [""] * (len(head) - 4)      # noqa: E731
+        grid = [head, line(rd.fc.NOT_MARKED, "Gone Person"), line(rd.fc.NOT_MARKED, "Kept Person"),
+                line("Mavi", "Typed Person")]
+        out = wr.plan_clear_left_out(grid, [{"key": "kept person", "date1": MON}], MON, SAT)
+        self.assertEqual({x["range"][-1] for x in out}, {"2"})
+        self.assertEqual(len(out), len(head))
+
+    def test_names_still_in_the_thread(self):
+        n = {"both": 1, "same": 1, "differ": 0, "not_typed": 0, "not_in_appstream": 0}
+        self.assertIn("Pat Doe (who did it?)", pl.day_breakdown([], n, MON, {}, ["Pat Doe"]))
 
 
 if __name__ == "__main__":
