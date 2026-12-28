@@ -43,6 +43,7 @@ import difflib
 import json
 import re
 import sys
+import time
 import unicodedata
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -366,6 +367,31 @@ def read_coming(app, offices: List[str], first: dt.date, today: dt.date) -> List
             if a.get("phone") or a.get("email")]
 
 
+def read_all(reads) -> List[str]:
+    """Run [(what, read)]; one that fails doesn't stop the rest. WrongOffice =
+    another job on this Lucy was switching the office (12/27/2026, 7pm: all
+    three reads): wait once, then those again. Returns what stayed unread."""
+    from automations.second_round_contacts.run import WRONG_OFFICE_WAIT_S, WrongOffice
+    errors, later = [], []
+    for what, read in reads:
+        try:
+            read()
+        except WrongOffice:
+            later.append((what, read))
+        except Exception as e:  # noqa: BLE001 -- the other reads still count
+            errors.append("%s: %s" % (what, type(e).__name__))
+    if later:
+        print("another job is switching the office: waiting %ds, then %d read(s) again"
+              % (WRONG_OFFICE_WAIT_S, len(later)))
+        time.sleep(WRONG_OFFICE_WAIT_S)
+    for what, read in later:
+        try:
+            read()
+        except Exception as e:  # noqa: BLE001
+            errors.append("%s: %s" % (what, type(e).__name__))
+    return errors
+
+
 def read_appstream(today: dt.date, evening: bool = False) -> Tuple[List[dict], List[dict], List[str]]:
     from automations.applicant_tracker.applicantstream import session
     from automations.second_round_contacts import config as C
@@ -378,22 +404,21 @@ def read_appstream(today: dt.date, evening: bool = False) -> Tuple[List[dict], L
         raise RuntimeError("no row for %s on the 2R Contacts tab" % ACCOUNT)
     this = week_start_of(today)
     weeks = [this - dt.timedelta(days=7 * i) for i in reversed(range(WEEKS))]
-    out, errors = [], []
+    out: List[dict] = []
+    coming: List[dict] = []
+
+    def held(app, office):
+        out.extend({"name": "%s %s" % (a["first_name"], a["last_name"]),
+                    "phone": a["phone"], "email": a["email"], "where": "ApplicantStream"}
+                   for _lab, _day, a in read_weeks(app, office, C.ADD_LABELS, weeks, today)
+                   if a.get("phone") or a.get("email"))
+
+    def ahead(app):
+        coming.extend(read_coming(app, offices, today + dt.timedelta(days=int(evening)), today))
+
     with session() as app:
-        for office in offices:
-            try:
-                for _lab, _day, a in read_weeks(app, office, C.ADD_LABELS, weeks, today):
-                    if a.get("phone") or a.get("email"):
-                        out.append({"name": "%s %s" % (a["first_name"], a["last_name"]),
-                                    "phone": a["phone"], "email": a["email"],
-                                    "where": "ApplicantStream"})
-            except Exception as e:  # noqa: BLE001 -- the other office still counts
-                errors.append("ApplicantStream %s: %s" % (office, type(e).__name__))
-        coming: List[dict] = []
-        try:
-            coming = read_coming(app, offices, today + dt.timedelta(days=int(evening)), today)
-        except Exception as e:  # noqa: BLE001 -- the rest of the audit still runs
-            errors.append("second rounds coming up: %s" % type(e).__name__)
+        errors = read_all([("ApplicantStream %s" % o, lambda o=o: held(app, o)) for o in offices]
+                          + [("second rounds coming up", lambda: ahead(app))])
     return out, coming, errors
 
 
