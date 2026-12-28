@@ -60,3 +60,39 @@ class AskHealthProbeTests(unittest.TestCase):
         with mock.patch.object(OJ.C, "LOG_PATH",
                                pathlib.Path("/nope/not/here/agent.log")):
             self.assertEqual(OJ._agent_log_tail(), [])
+
+
+class PayloadNameListTests(unittest.TestCase):
+    """The shapes a payload's name keys actually arrive in. 2026-12-26: a
+    whole week of new starts was lost to `list(True)`."""
+
+    def test_a_list_comes_back_as_names(self):
+        from automations.icd_alerts import office_jobs as OJ
+        self.assertEqual(OJ._names(["Ann Lee", " Bo Ray "]),
+                         ["Ann Lee", "Bo Ray"])
+
+    def test_yes_means_the_names_this_run_was_scoped_to(self):
+        from automations.icd_alerts import office_jobs as OJ
+        self.assertEqual(OJ._names(True, yes_means=["Ann Lee"], log=lambda *a: None),
+                         ["Ann Lee"])
+
+    def test_yes_with_nothing_to_apply_it_to_is_not_everybody(self):
+        from automations.icd_alerts import office_jobs as OJ
+        said = []
+        self.assertEqual(OJ._names(True, log=said.append), [])
+        self.assertTrue(said, "it should say so rather than go quiet")
+
+    def test_one_string_splits_on_commas(self):
+        from automations.icd_alerts import office_jobs as OJ
+        self.assertEqual(OJ._names("Ann Lee, Bo Ray"), ["Ann Lee", "Bo Ray"])
+
+    def test_nothing_shapes_are_empty(self):
+        from automations.icd_alerts import office_jobs as OJ
+        for v in (None, False, "", [], 0):
+            self.assertEqual(OJ._names(v), [], repr(v))
+
+    def test_a_shape_it_cannot_read_is_said_out_loud_not_raised(self):
+        from automations.icd_alerts import office_jobs as OJ
+        said = []
+        self.assertEqual(OJ._names(12, log=said.append), [])
+        self.assertTrue(said)

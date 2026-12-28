@@ -945,19 +945,21 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # years of people and a name is not a person -- see drive.triage.
             # ONE PERSON, WHEN ONE PERSON IS WHAT IS MISSING -- see
             # eco_run.run_week. Filters the week; never adds to it.
-            if payload.get("only"):
-                args += ["--only",
-                         json.dumps(list(payload.get("only") or []))]
+            only_names = _names(payload.get("only"), log=log)
+            if only_names:
+                args += ["--only", json.dumps(only_names)]
             # AN ADMIN HAS LOOKED at a packet whose two pages give different
             # Socials and said the I-9's is the right one. `args`, not `cmd`
             # -- this list is built as `args` here and the wrong name cost a
             # whole run with UnboundLocalError (2026-12-18).
-            if payload.get("ssn_i9_ok"):
-                args += ["--ssn-i9-ok",
-                         json.dumps(list(payload.get("ssn_i9_ok") or []))]
-            if payload.get("create_new"):
-                args += ["--create-new",
-                         json.dumps(list(payload.get("create_new") or []))]
+            ssn_ok = _names(payload.get("ssn_i9_ok"), yes_means=only_names,
+                            log=log)
+            if ssn_ok:
+                args += ["--ssn-i9-ok", json.dumps(ssn_ok)]
+            fresh = _names(payload.get("create_new"), yes_means=only_names,
+                           log=log)
+            if fresh:
+                args += ["--create-new", json.dumps(fresh)]
             # A LOOK AT THE CREATE FORM, not a week. Saves nothing and makes
             # no record: it opens the form, describes every field, and reports
             # what blocks leaving a half-filled one. Here because the form can
@@ -1473,6 +1475,41 @@ def run_once(log=print) -> int:
 # machine we could not see. This probe ends that: it says, from inside the
 # tick, whether the ask happened and what the ask decided. Quiet (never
 # posted) -- read off the ICD Faults tab, like push health.
+# A NAME LIST FROM A PAYLOAD, WHATEVER SHAPE IT ARRIVED IN. 2026-12-26: a
+# week of new starts never ran because the payload carried `ssn_i9_ok: true`
+# and this module did `list(True)` -- TypeError: 'bool' object is not
+# iterable, raised while BUILDING the command, so the box took the job,
+# answered `error`, and opened nothing. The names were fine; the run never
+# started. A payroll week is too expensive to lose to the shape of one key,
+# so the shapes a person actually sends are all read here:
+#   ["A","B"]  a list, the ordinary case
+#   "A, B"     one string, comma or newline separated
+#   true       yes -- meaning the names this run was already scoped to by
+#              `only`, never "everybody on the board", which would quietly
+#              widen an admin's per-person say-so into a blanket one
+#   false/None nothing
+# Anything else is said out loud and treated as nothing, because a key we
+# cannot read is not a reason to drop a week on the floor.
+def _names(value, yes_means=(), log=print) -> list:
+    """Names from a payload value. NEVER raises -- that is the whole point."""
+    if value is None or value is False or value == "":
+        return []
+    if value is True:
+        if not yes_means:
+            log("  payload said yes with no names to apply it to -- ignored")
+            return []
+        return list(yes_means)
+    if isinstance(value, str):
+        parts = [p.strip() for p in value.replace("\n", ",").split(",")]
+        return [p for p in parts if p]
+    try:
+        return [str(v).strip() for v in value if str(v).strip()]
+    except TypeError:
+        log("  payload carried a %s where names were expected -- ignored"
+            % type(value).__name__)
+        return []
+
+
 ASK_STAGE = "probe-office-jobs"
 ASK_HEALTH_EVERY_MINUTES = 15
 
