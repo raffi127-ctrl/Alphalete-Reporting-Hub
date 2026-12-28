@@ -995,6 +995,11 @@ def _board_title(office) -> str:
     label = getattr(office, "label", "") or getattr(office, "key", "")
     campaign = (getattr(office, "campaign", "") or "").strip().lower()
     short = BOARD_CAMPAIGN_NAME.get(campaign, "")
+    # Every campaign the board adds up is in its heading (Aya, 2026-12-28:
+    # twelve T-Mobile reps under "AT&T FIBER").
+    from automations.icd_alerts import config as CFG
+    if CFG.also_knocks({"office_key": getattr(office, "key", "")}):
+        short = "T-Mobile + AT&T"
     # NOT TWICE (Megan 2026-11-15): an office whose own label already names
     # the campaign ("Jamis's Local Office (B2B — AT&T)") was drawn as
     # "... (B2B — AT&T) (B2B AT&T)". Every word of the tag already in the

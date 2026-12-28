@@ -111,6 +111,12 @@ class LiveBoard(unittest.TestCase):
         self.assertEqual((code, sent), (1, []))
         self.assertTrue(rep.called)
 
+    def test_the_heading_names_both(self):
+        from automations.icd_alerts import knocks_post, offices
+        self.assertEqual(knocks_post._board_title(offices.get("aya")),
+                         "Aya's Local Office (T-Mobile + AT&T)")
+        self.assertIn("AT&T Fiber", knocks_post._board_title(offices.get("kash")))
+
     def test_nobody_else_reads_twice(self):
         self.assertEqual(C.also_knocks({"office_key": "kash"}), ())
         self.assertEqual(C.CAMPAIGN_IDS["tmobile"], KP.ALSO_KNOCKS["aya al-khafaji"][0])
