@@ -2690,20 +2690,28 @@ def test_the_bindings_report_names_the_shape_and_whether_angular_exists():
     assert "options" in body
 
 
-def test_the_create_form_sets_its_bound_controls_before_save():
-    """Save stays grey for the same reason the tax tab would not save.
+def test_the_create_form_leaves_apexs_own_plumbing_alone():
+    """REPLACES the test that pinned the opposite (2026-12-28).
 
-    Apex named FirstName among the boxes it would not accept -- a plain
-    text box that had typed cleanly a moment before. ng-invalid on a typed
-    box is a value that never reached the model, and on this form the
-    model is what enables Save.
+    That test asserted create_person hand-writes the view model, reasoning
+    that Apex named FirstName among the boxes it would not accept, so the
+    typed value must never have reached the model. The reasoning read the
+    symptom backwards: the invalid boxes were being reported AFTER the model
+    write, and writing the view model by hand is what STOPS an Apex form
+    saving. The tax tab had already proved it on this very page object --
+    removing that step is what made its PUT come back 200 (2026-12-23), and
+    skipping only the ID field was not enough, the whole step had to go.
+
+    So the assertion is inverted, and the old one is written out here
+    because a test that pins a wrong hypothesis is worse than no test: it
+    made the fix look like the regression.
     """
     body = inspect.getsource(drive.create_person)
-    assert "_set_through_ng_model" in body
+    assert "_set_through_ng_model(" not in body
+    # reading is safe and stays: the bindings dump and the invalid list are
+    # how the next failure says why instead of being guessed at
     assert "tax_bindings" in body
-    # by the ng-model TAIL, because the ...ID_97 suffix is per-render
-    assert "PayFrequencyID" in body
-    assert "_97" not in body.split("model = {}")[1].split("return")[0]
+    assert "_invalid_now(" in body
 
 
 def test_the_run_reads_back_what_angular_thinks_of_the_write():

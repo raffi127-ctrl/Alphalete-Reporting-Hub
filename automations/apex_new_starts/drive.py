@@ -3119,7 +3119,22 @@ def _set_through_kendo(page, wanted: dict, log=print) -> bool:
 
 
 def _set_through_ng_model(page, wanted: dict, log=print) -> bool:
-    """Set each value on the element that carries its ng-model.
+    """DO NOT CALL THIS. Kept for what it found out, not for what it does.
+
+    NOTHING CALLS IT as of 2026-12-28, and nothing should. Writing the view
+    model by hand is what STOPS an Apex form saving: the tax tab proved it
+    (see `_use_the_employees_state`'s caller, 2026-12-23, where removing this
+    step is what made the PUT come back 200) and the create form had the same
+    disease for a week. Fill the display halves with real keystrokes, let
+    Apex's own widget resolve each one, and leave its plumbing alone.
+
+    What is worth keeping is below: it is the run that discovered
+    `window.angular` is not on these pages at all, which is why every scope
+    route returns nothing and why the ng-model attribute is the only honest
+    way to find out what a control is bound to. `tax_bindings` does that
+    reading, and reading is safe.
+
+    Set each value on the element that carries its ng-model.
 
     THE WAY IN, now that the page has been read instead of guessed at.
     Four runs reported "nothing written to the view model"; the 12/21 run
@@ -4722,6 +4737,27 @@ def pick_by_label(page, label: str, value: str, log=print) -> bool:
     return True
 
 
+def _invalid_now(page, when: str, log=print) -> list:
+    """Which boxes Angular counts as invalid right now. Reads, never writes.
+
+    A refusal that does not name the box is a day of guessing -- that is how
+    the create form took a week. `_press_create_save` names them once Save is
+    already grey; this says it at a chosen moment, so "typing alone was
+    enough" and "something after the typing broke it" stop looking the same.
+    """
+    try:
+        bad = page.evaluate(
+            """() => [...document.querySelectorAll('.ng-invalid')]
+                 .filter(e => e.tagName === 'INPUT' || e.tagName === 'SELECT')
+                 .map(e => (e.name || e.id || e.type || '?'))
+                 .slice(0, 12)""")
+    except Exception as e:     # noqa: BLE001 -- a look is never fatal
+        log("    could not read what Angular refuses (%s)" % type(e).__name__)
+        return []
+    log("    %s, Angular refuses: %s" % (when, ", ".join(bad) or "nothing"))
+    return bad
+
+
 def create_person(page, values, log=print) -> dict:
     """Fill and save Apex's Add Employee form for one person.
 
@@ -4791,31 +4827,29 @@ def create_person(page, values, log=print) -> dict:
     log("    filled: %s" % ", ".join(set_))
     if miss:
         log("    DID NOT TAKE: %s" % ", ".join(miss))
-    # AND THE SAME DISEASE AS THE TAX TAB, which is why Save stays grey.
-    # Apex named the boxes it would not accept and FirstName was among them
-    # -- a plain text box that had typed cleanly a moment before. A typed
-    # box reading ng-invalid is a box whose value never reached the model,
-    # and on this form the model is what enables Save.
+    # THE SAME CURE AS THE TAX TAB, which is the opposite of what was here.
     #
-    # The ...ID_97 suffix on the dropdowns is per-render, so nothing here
-    # matches on it: _set_through_ng_model matches on the TAIL of the
-    # ng-model, which is stable.
-    model = {}
-    for key, want in (("FirstName", values.get("first_name")),
-                      ("MiddleName", values.get("middle_name")),
-                      ("LastName", values.get("last_name")),
-                      ("UserName", user),
-                      ("EmailAddress", email),
-                      ("PayFrequencyID", values.get("pay_frequency")),
-                      ("JobTitleID", values.get("position")),
-                      ("BasisOfPayID", values.get("pay_basis")),
-                      ("StateWorkingInID", values.get("pay_state"))):
-        want = str(want or "").strip()
-        if want:
-            model[key] = want
-    if model:
-        tax_bindings(page, log=log)
-        _set_through_ng_model(page, model, log=log)
+    # This used to hand-write the view model (`_set_through_ng_model`) after
+    # the typing, because Apex named FirstName among the boxes it would not
+    # accept -- a plain text box that had typed cleanly a moment before. The
+    # tax tab chased that same symptom for a week and the answer turned out
+    # to be the reverse: writing the view model by hand is what STOPS the
+    # form saving. Fill the display halves, let Apex's own widget resolve
+    # each one, and leave its plumbing alone. On the tax tab, with that step
+    # gone, the PUT came back 200 and the record read back filled
+    # (2026-12-23) -- and skipping only the ID field was not enough there,
+    # the whole step had to go.
+    #
+    # So nothing is written here. `type_by_name` already types with real
+    # keystrokes and blurs with a real Tab, which is what ngModel's own
+    # listener needs; the invalid boxes were being reported AFTER the model
+    # write, so the write is the first suspect and the cheapest to remove.
+    #
+    # WHAT THE PAGE SAYS, BEFORE ANYBODY PRESSES SAVE. Read-only. If Save is
+    # still grey the next run says why with evidence instead of a guess:
+    # which boxes Angular counts as invalid once the typing alone is done.
+    tax_bindings(page, log=log)
+    _invalid_now(page, "after typing, before Save", log=log)
     return _press_create_save(page, user, log=log)
 
 

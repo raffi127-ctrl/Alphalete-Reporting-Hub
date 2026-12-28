@@ -1576,3 +1576,41 @@ def test_the_tick_is_what_picks_the_day_not_the_start_cell():
     # the record still says the day they were hired for
     [st] = eco_run.starters([got], day=dt.date(2026, 12, 14))
     assert st.hire_date == dt.date(2026, 12, 15)
+
+
+# --- the create form (2026-12-28) ---------------------------------------
+
+def test_the_create_form_does_not_hand_write_the_view_model():
+    """THE CURE IS THE OPPOSITE OF THE SYMPTOM. Apex named FirstName among
+    the boxes it would not accept, so a view-model write was added after the
+    typing to force it -- and that is precisely what stops an Apex form
+    saving. The tax tab chased the same symptom for a week and removing the
+    write is what made its PUT come back 200 (2026-12-23); skipping only the
+    ID field was not enough there, the whole step had to go.
+    """
+    import inspect
+    from automations.apex_new_starts import drive as D
+    src = inspect.getsource(D.create_person)
+    assert "_set_through_ng_model(" not in src, (
+        "create_person is hand-writing the view model again -- that is what "
+        "keeps Save grey. Type the display halves and leave Apex's own "
+        "widget to resolve them.")
+
+
+def test_nothing_calls_the_view_model_writer():
+    """It is kept for what it found out, not for what it does."""
+    import inspect
+    from automations.apex_new_starts import drive as D
+    src = inspect.getsource(D)
+    calls = [l for l in src.splitlines()
+             if "_set_through_ng_model(" in l
+             and not l.lstrip().startswith(("#", "*", "def "))]
+    assert calls == [], "a caller came back: %s" % calls
+
+
+def test_the_create_form_says_what_angular_refuses():
+    """A refusal that does not name the box is a day of guessing."""
+    import inspect
+    from automations.apex_new_starts import drive as D
+    assert "_invalid_now(" in inspect.getsource(D.create_person)
+    assert "ng-invalid" in inspect.getsource(D._invalid_now)
