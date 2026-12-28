@@ -2045,6 +2045,12 @@ def _write_back(args, ws, send, added, done, refused, *, tinted_dry,
         slack_post.post(len(done), refused, done, fatal=fatal, dry_run=dry)
     else:
         print("\n(add phase — no tint, no Slack: nothing was sent)")
+        if fatal and not dry:
+            # The Hub's failure post already carries this reason. Without the
+            # marker deploy/digi_docs.sh posts a second one saying the run "was
+            # killed before it could report", which is not true (2026-12-28).
+            from automations.digi_docs import slack_post
+            slack_post._mark_reported()
 
     # LEAVE THE WHY WHERE THE ALERT WILL FIND IT (Megan 2026-08-31: "when
     # that's the error - it needs to say that on slack corrections channel").

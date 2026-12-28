@@ -192,6 +192,14 @@ def add_sales_rep(page, name: str, *, dry_run: bool = True,
     # bundle list is per campaign, so the wrong one means the wrong contract.
     _select_campaign(page, bundle_settings(settings).campaign,
                      verbose=verbose)
+    # WAIT FOR THE BUTTON. _click_any skips whatever is not on the page at that
+    # instant, so a slow campaign reload read as "no such button" (2026-12-28).
+    try:
+        page.locator("a:has-text('Add Sales Rep'), "
+                     "button:has-text('Add Sales Rep')").first.wait_for(
+            state="visible", timeout=30000)
+    except Exception:                                       # noqa: BLE001
+        pass                    # _click_any tries every shape and says why
     _click_any(page, "Add Sales Rep", page=page)
     modal = page.locator("div[role='dialog'], .modal:visible").filter(
         has_text="Add Sales Rep").first

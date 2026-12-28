@@ -379,6 +379,7 @@ class FaultsGoToTheFaultChannel(_NoNetwork):
         self.assertTrue(ok)
         self.assertEqual(sent["channel"], slack_post.ALERT_CHANNEL)
         self.assertNotEqual(sent["channel"], slack_post.CHANNEL)
+        self.assertNotIn("<@", sent["text"], "the office is not in that room")
 
     def test_a_per_person_refusal_goes_to_the_office_thread(self):
         """Megan 2026-09-07. The default is the office channel, threaded under

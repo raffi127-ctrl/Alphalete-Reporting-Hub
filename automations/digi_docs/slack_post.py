@@ -555,7 +555,10 @@ def alert_failure(line: str, *, fault: bool = False,
     # one who actually failed. Under the line instead, they read as what they
     # are — who should pick it up.
     if fault:
-        body = f"*{head}* {_tags()}\n• {line}"
+        # NO TAGS HERE (Eve 2026-12-28): Alisson is not in the corrections
+        # channel, and a broken run is not the office's to fix. Nor "could not
+        # send" -- a stopped add pass had nothing to send.
+        body = f"*Digi Docs — the run stopped*\n• {line}"
     else:
         # The ask goes ABOVE the tags, so the last thing read before the names
         # is what those names are being asked to do.
