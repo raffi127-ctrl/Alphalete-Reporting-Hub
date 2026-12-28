@@ -22,6 +22,8 @@ SOURCES
     "Second Interviews Showed Up", summed per office per month. No extra
     ApplicantStream login. That sheet starts 2026-10-25, so October's count
     is partial and shows blank.
+  2nd rounds done by the owner (email only): OwnerVille 1:1s, see
+    owner_second_rounds.py.
 
 SCHEDULE: 8:00 AM CT daily on Lucy 1 (needs the bot's files). Moved from 11 PM
 (Eve 2026-11-06): by 8 the 7:07 AM retention pass has re-read yesterday's late
@@ -1094,7 +1096,7 @@ def build_email_html(month: str, totals: list, owner_rows: list, ssid: str,
               % link) if show_link else ""
     rule = ('<p style="margin:12px 0;font-size:12px;color:#5B6478">Recordings sent more than once, or '
             'under %d minutes, don\'t count.</p>' % (MIN_RECORDING_SECONDS // 60))
-    return (
+    return even_columns(
         '<div style="font-family:Roboto,Arial,sans-serif;max-width:680px">'
         '<div style="background:#1F2A44;color:#fff;padding:14px 16px;font-size:18px;font-weight:bold">'
         'LUCY · 2nd Round Recordings</div>' + day_note_html() +
@@ -1134,7 +1136,7 @@ def new_starts_html(table: list, weeks_seen: list) -> str:
         '<td style="text-align:center">%d</td><td style="text-align:center">%d</td>'
         '<td style="text-align:center">%s</td><td style="text-align:center">%s</td>%s</tr>'
         % (s, h, _pct(tot[3]), tot[4], _training_tds(tot)))
-    return (
+    return even_columns(
         '<div style="font-family:Roboto,Arial,sans-serif;max-width:680px;margin-top:22px">'
         '<div style="background:#1F2A44;color:#fff;padding:12px 16px;font-size:16px;font-weight:bold">'
         'New Starts · Last %d Weeks</div>'
@@ -1148,6 +1150,19 @@ def new_starts_html(table: list, weeks_seen: list) -> str:
         'AppStream, shown apart from New Starts. Offices that book new starts on Training get '
         'their %% Started from it (Training Showed / Training Scheduled).</div></div>'
         % (n, span, TRAINING_HEAD, TRAINING_HEAD, "".join(body)))
+
+
+def even_columns(html: str, first: float = 26.0) -> str:
+    """Every email table: Owner takes `first` % and the other columns split the rest evenly,
+    so the tables line up under each other (Megan 2026-12-27). Left to the mail app,
+    each table sized its columns by its own words."""
+    head = re.search(r"<tr[^>]*><th.*?</tr>", html, re.S)
+    if not head:
+        return html
+    n = head.group(0).count("<th") - 1
+    widths = iter([first] + [(100 - first) / n] * n)
+    sized = re.sub(r"<th(?=[ >])", lambda _m: '<th width="%.2f%%"' % next(widths), head.group(0))
+    return html[:head.start()] + sized + html[head.end():]
 
 
 TRAINING_HEAD = "#4A5A7E"   # a shade lighter: these columns are a separate calendar
@@ -1166,7 +1181,7 @@ def _training_tds(r) -> str:
 
 
 def send_email(to: list, month: str, totals: list, owner_rows: list, ssid: str,
-               show_link: bool = True, extra_html: str = "") -> None:
+               show_link: bool = True, extra_html: str = "", top_html: str = "") -> None:
     from email.message import EmailMessage
     from automations.org_sales_board.screenshot_email import FROM_ADDR, send
     msg = EmailMessage()
@@ -1175,7 +1190,7 @@ def send_email(to: list, month: str, totals: list, owner_rows: list, ssid: str,
     msg["To"] = ", ".join(to)
     msg.set_content("LUCY 2nd Round Recordings - %s, week to date." % month + (
         " Open the sheet: https://docs.google.com/spreadsheets/d/%s" % ssid if show_link else ""))
-    msg.add_alternative(build_email_html(month, totals, owner_rows, ssid, show_link) + extra_html,
+    msg.add_alternative(top_html + build_email_html(month, totals, owner_rows, ssid, show_link) + extra_html,
                         subtype="html")
     send(msg)
     log("emailed '%s' to %s" % (msg["Subject"], ", ".join(to)))
@@ -1538,6 +1553,7 @@ def main(argv=None) -> int:
         log("--- new starts, last %d weeks ---" % len(ns_seen))
         for r in ns_table:
             print("  " + "  ".join(str(x) for x in r))  # row grew Training cols (11/12)
+        _owner_second_rounds(export, owner_of, done, wdays)
         if a.owner_threads:
             _owner_threads(a, kept_all, export, guesses, day, y_all, "", dry_run=True)
         return 0
@@ -1557,13 +1573,20 @@ def main(argv=None) -> int:
     owner_rows, _r, totals, _m, _u = build(export, done, owner_of, guesses,
                                            period=week_period(days), label=lambda _k: month)
     if a.email or a.email_to or a.email_org:
+        # Raf's Loom 2026-12-27, FIRST of the three charts (Megan, same day). Email only:
+        # the owner threads' picture stays as it was.
+        own_html, own_ok = _owner_second_rounds(export, owner_of, done, days)
         if a.email_to:
             send_email([x.strip() for x in a.email_to.split(",") if x.strip()], month, totals,
-                       owner_rows, ssid, show_link=False, extra_html=extra_html)
+                       owner_rows, ssid, show_link=False, extra_html=extra_html,
+                       top_html=own_html)
         elif a.email_org:
-            rc = _send_org(month, totals, owner_rows, ssid, extra_html)
+            rc = _send_org(month, totals, owner_rows, ssid, extra_html, own_html)
         else:
-            send_email(TRIAL_TO, month, totals, owner_rows, ssid, extra_html=extra_html)
+            send_email(TRIAL_TO, month, totals, owner_rows, ssid, extra_html=extra_html,
+                       top_html=own_html)
+        if not own_ok:
+            rc = rc or 1        # the email went out, but its owner scorecard has gaps
     if a.owner_threads:
         # After the mail: a Slack hiccup must never cost the org its email.
         try:
@@ -1573,6 +1596,13 @@ def main(argv=None) -> int:
             log("owner threads NOT posted: %s" % e)
             rc = rc or 1
     return rc
+
+
+def _owner_second_rounds(export, owner_of, done, days) -> tuple:
+    """(html, ok) - see owner_second_rounds.py."""
+    from automations.lucy_recordings_sheet import owner_second_rounds as osr
+    return osr.section(export["owners"], map_owners_to_offices(export["owners"], owner_of),
+                       _confirmed_offices(), owner_of, done, days, _alias_canon(), log)
 
 
 def _owner_threads(a, kept_all, export, guesses, day, y_all, month_html, dry_run=False):
@@ -1653,7 +1683,8 @@ def _day_scores(a, kept_all, dropped, export, guesses) -> int:
     return 0
 
 
-def _send_org(month: str, totals: list, owner_rows: list, ssid: str, extra_html: str = "") -> int:
+def _send_org(month: str, totals: list, owner_rows: list, ssid: str, extra_html: str = "",
+              top_html: str = "") -> int:
     """Whole org, at most once a day: a rerun must never mail ~56 people again.
     No sheet button: the sheet isn't shared with the owners."""
     from automations.org_sales_board.screenshot_email import resolve_distro
@@ -1665,7 +1696,8 @@ def _send_org(month: str, totals: list, owner_rows: list, ssid: str, extra_html:
     if not to:
         log("org email NOT sent: no distro")
         return 1
-    send_email(to, month, totals, owner_rows, ssid, show_link=False, extra_html=extra_html)
+    send_email(to, month, totals, owner_rows, ssid, show_link=False, extra_html=extra_html,
+               top_html=top_html)
     ORG_SENT_DIR.mkdir(parents=True, exist_ok=True)
     lock.write_text(dt.datetime.now(CT).isoformat(), encoding="utf-8")
     return 0

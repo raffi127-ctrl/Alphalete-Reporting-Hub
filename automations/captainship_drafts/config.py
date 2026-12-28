@@ -83,6 +83,7 @@ _INTRO = {
         # overall summary first (teal Chan comparison row), then each ICD
         # broken out below it (Megan). Index-aligned with "daily_knocks" in
         # SECTION_KINDS["rafael"] below.
+        "2nd Rounds Done By The Owner 🗣️",
         "Daily Knocks (per owner) 🚪",
         # 2026-08-23 (Raf's Loom): the Sunday per-rep knock board, once per
         # owner in his captainship. Stays index-aligned with the
@@ -136,6 +137,7 @@ _INTRO = {
         #     rótulo "(N of M ICDs)" de la fila de totales es lo que impide
         #     leer un total parcial como si fuera el de la capitanía entera.
         # Quién sigue el goteo de accesos: automations/knocks_access_watch.
+        "2nd Rounds Done By The Owner 🗣️",
         "Daily Knocks (per owner) 🚪",
         # SUN+MON ONLY, igual que en el de Rafael (SECTION_DAYS): de martes a
         # sábado esta línea Y su sección desaparecen del correo.
@@ -154,6 +156,7 @@ _INTRO = {
         # knocks report before (Carlos's own office only via Slack). Same two
         # lines as every other flavor; both attachment-only, the weekly
         # SUN+MON, and PREVIEW_KINDS holds both back until Eve's "roll out".
+        "2nd Rounds Done By The Owner 🗣️",
         "Daily Knocks (per owner) 🚪",
         "Weekly Knock Dispositions (per owner) 🚪",
     ]),
@@ -179,6 +182,7 @@ _INTRO = {
         # de NDS ... podemos agregarlas a sus daily captainship emails?"). Mismo
         # texto que en fiber: es la misma seccion y el mismo lector la busca
         # con el mismo nombre. Indice-alineados con SECTION_KINDS["nds"].
+        "2nd Rounds Done By The Owner 🗣️",
         "Daily Knocks (per owner) 🚪",
         # SUN+MON ONLY (SECTION_DAYS) y solo como PDF adjunto
         # (ATTACHMENT_ONLY_KINDS), igual que en los otros flavors.
@@ -200,6 +204,8 @@ _INTRO = {
 #                         (knock_dispo_images.py) — sub-heading + board PNG per
 #                         owner in the captainship. Scope another flavor in by
 #                         adding this kind (+ its intro line) to that flavor.
+#   owner_second_rounds -> 2nd rounds each owner did, ranked in the captainship
+#                         (owner_second_rounds.py)
 #   daily_knocks       -> per-owner DAILY combined knocks boards + captainship
 #                         summary (knock_dispo_images.py again) — same
 #                         sub-heading + PNG shape as knock_dispo.
@@ -216,7 +222,7 @@ SECTION_KINDS = {
                "box:cancel-0-30", "box:cancel-30-60",
                "churn_ni", "churn_wireless",
                "box:abp", "box:activation-0-30", "box:activation-30-60",
-               "box:six-days", "penetration",
+               "box:six-days", "penetration", "owner_second_rounds",
                "daily_knocks", "knock_dispo"],
     # daily_knocks + knock_dispo joined fiber 2026-08-23 (Megan: Raf's
     # captains ARE the fiber flavor). NOT b2b/nds: their offices knock other
@@ -230,7 +236,7 @@ SECTION_KINDS = {
                "box:cancel-0-30", "box:cancel-30-60",
                "churn_ni", "churn_wireless",
                "box:abp", "box:activation-0-30", "box:activation-30-60",
-               "box:six-days", "penetration",
+               "box:six-days", "penetration", "owner_second_rounds",
                "daily_knocks", "knock_dispo"],
     # churn_WIRELESS since 2026-08-19: the four B2B tabs are filled from the
     # wireless slice now, so render_captain labels their buckets "Wireless
@@ -246,7 +252,7 @@ SECTION_KINDS = {
     # (he is fiber), no disposition breakdown on the daily SUMMARY (each
     # owner's board has it). Behind PREVIEW_KINDS until Eve rolls it out.
     "b2b":    ["product_summary", "teamstats_tableau", "churn_wireless",
-               "daily_knocks", "knock_dispo"],
+               "owner_second_rounds", "daily_knocks", "knock_dispo"],
     # daily_knocks + knock_dispo joined nds 2026-09-15. What kept them out
     # ("wireless-shaped disposition tables") is handled now: the per-owner
     # daily board picks its columns by the row shape
@@ -257,7 +263,7 @@ SECTION_KINDS = {
     # only (see "b2b" above).
     "nds":    ["product_summary", "teamstats_tableau", "churn_ni",
                "box:nds-act-20-29", "box:nds-act-30-60",
-               "daily_knocks", "knock_dispo"],
+               "owner_second_rounds", "daily_knocks", "knock_dispo"],
 }
 
 

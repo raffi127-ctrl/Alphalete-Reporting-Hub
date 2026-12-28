@@ -521,6 +521,24 @@ def _capture_one(captain: config.Captain, today: dt.date, render_dir: Path,
     elif "penetration" in kinds_today:
         errors["penetration"] = "skipped by --skip-tableau"
 
+    # 2nd rounds each owner did, ranked (Raf 12/27). Never fatal, same as above.
+    second_rounds = None
+    if "owner_second_rounds" in kinds_today:
+        try:
+            from automations.captainship_drafts import (owner_second_rounds,
+                                                        sheet_render)
+            from automations.captainship_drafts.email_build import NO_DATA_MARK
+            sheet_render.close_renderer()       # same playwright trap as above
+            second_rounds = owner_second_rounds.captain_png(
+                captain, today, render_dir, logfn=logfn)
+            if second_rounds is None:
+                errors["owner_second_rounds"] = (
+                    f"{NO_DATA_MARK} none of these offices are open to us in OwnerVille")
+        except Exception as e:  # noqa: BLE001
+            logfn(f"  ⚠ 2nd rounds failed for {captain.key}: "
+                  f"{type(e).__name__}: {e}")
+            errors["owner_second_rounds"] = f"{type(e).__name__}: {e}"
+
     bundle = {
         "product_summary": ps,
         "units": units,
@@ -531,6 +549,7 @@ def _capture_one(captain: config.Captain, today: dt.date, render_dir: Path,
         "cancel_tableau": cancel_tableau,
         "teamstats_tableau": teamstats_tableau,
         "penetration": penetration,
+        "owner_second_rounds": second_rounds,
         "boxes": boxes,
         # (owner, png|None) per captainship owner — same (title, path) list
         # shape the churn/units keys ride, so the bundle plumbing (and
@@ -572,7 +591,8 @@ def _capture_one(captain: config.Captain, today: dt.date, render_dir: Path,
                   len([1 for _o, _p in daily_knocks if _p]),
                   cancel_tableau is not None, teamstats_tableau is not None,
                   bundle["fiber_activation"] is not None,
-                  penetration is not None])
+                  penetration is not None,
+                  second_rounds is not None])
     if not n_imgs:
         logfn(f"  ⚠ no images at all for {captain.key} — skipping")
         return None

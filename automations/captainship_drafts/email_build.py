@@ -296,6 +296,11 @@ def _section_html(captain: Captain, heading: str, kind: str, n: int,
         body += (imgs.img(pn, slot="penetration") if pn
                  else _pending("Penetration Report (Tableau)",
                                err.get("penetration", "")))
+    elif kind == "owner_second_rounds":
+        sr = bundle.get("owner_second_rounds")
+        body += (imgs.img(sr, slot="owner-second-rounds") if sr
+                 else _pending("2nd Rounds Done By The Owner",
+                               err.get("owner_second_rounds", "")))
     elif kind == "cancel_tableau":
         ct = bundle.get("cancel_tableau")
         body += (imgs.img(ct, slot="cancel-rates") if ct

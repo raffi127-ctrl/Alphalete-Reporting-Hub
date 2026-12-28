@@ -512,6 +512,9 @@ still be there — ending earlier than that is still a blocker); a churn table \
 — even one to three rows — because churn images list ONLY reps whose newest \
 column is above 0.00%; reps at 0% are left out on purpose, so a short churn \
 table that ends cleanly under its last row is complete, not cut off; \
+the "2nd Rounds Done By The Owner" table (navy header, gold date bar, one row per \
+owner, week to date): its own look, its dashes, its * marks and its zeros are all \
+correct; \
 zero values that are formatted like their neighbours; a \
 consistent house style you merely would have designed differently; slight softness in a small table, which is enlarged for this review only.
 

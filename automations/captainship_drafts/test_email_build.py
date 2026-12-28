@@ -66,6 +66,7 @@ def _bundle(tmp: Path, captain) -> dict:
         "cancel_tableau": _png(tmp, f"{k}_cancel"),
         "teamstats_tableau": _png(tmp, f"{k}_stats"),
         "fiber_activation": _png(tmp, f"{k}_fiber"),
+        "owner_second_rounds": _png(tmp, f"{k}_osr"),
         # One PNG per 'box:<slot>' section this captain declares. Built from
         # the captain's own SECTION_KINDS rather than a fixed list, so a new
         # metric box is covered by this test the moment it's wired up — the

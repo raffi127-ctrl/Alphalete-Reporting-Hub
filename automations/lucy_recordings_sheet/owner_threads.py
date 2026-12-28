@@ -181,7 +181,7 @@ def build_pdfs(owner_plan: dict, names: dict, today: dt.date, run_bot) -> dict:
     return {k: v for k, v in where.items() if str(v[0]) in made}
 
 
-def render_png(page_html: str, out: Path) -> Path | None:
+def render_png(page_html: str, out: Path, width: int = 720) -> Path | None:
     """The month-to-date email as a picture (headless Chrome)."""
     try:
         from patchright.sync_api import sync_playwright
@@ -190,8 +190,8 @@ def render_png(page_html: str, out: Path) -> Path | None:
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".html")
     tmp.write_text('<html><head><meta charset="utf-8"></head><body style="margin:0;'
-                   'background:#fff"><div id="m" style="width:720px;padding:16px">%s</div>'
-                   '</body></html>' % page_html, encoding="utf-8")
+                   'background:#fff"><div id="m" style="width:%dpx;padding:16px">%s</div>'
+                   '</body></html>' % (width, page_html), encoding="utf-8")
     with sync_playwright() as p:
         browser = None
         for kw in ({"channel": "chrome"}, {}):
