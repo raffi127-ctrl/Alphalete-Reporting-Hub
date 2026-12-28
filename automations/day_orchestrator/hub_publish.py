@@ -47,6 +47,7 @@ _HUB_CARD = {
     "rep_knock_threads_dry": "rep-knock-threads",
     "promo_watch": "promo-watch",
     "promo_watch_dry": "promo-watch",
+    "focus_first_to_second": "focus-first-to-second",
     "att_focus_raf": "recruiting",
     "carlos_focus": "recruiting-carlos",
     "alphalete_org_focus": "recruiting-alphalete-org",

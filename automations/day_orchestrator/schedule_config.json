@@ -12896,6 +12896,33 @@
    "verify": null,
    "timeout_minutes": 20
   },
+  "focus_first_to_second": {
+   "on_scheduler": true,
+   "machine": "Lucy 2",
+   "order": 5.1,
+   "_note": "Rafael 2026-12-27 (#lucy-projects), rolled out same day (Megan): the 'Recruiting 1st to 2nd Data' block on each ATT Program - Focus Report owner tab we do interviews for. Mondays, writes the closed week and refreshes earlier ones. Reads Camila's ARS Interview Tracker data Sheet, NOT the ARS REPORT workbooks (most owners stopped being filled there about 12/7). An owner we start interviewing for gets the block by itself. Sheets only, no logins. Bare run = dry run.",
+   "display_name": "Recruiting 1st to 2nd Data - Focus Report tabs",
+   "source_type": "sheets",
+   "data_sources": [],
+   "command": [
+    "automations.focus_first_to_second.run"
+   ],
+   "base_args": [
+    "--all",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": [
+     0
+    ]
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "close_on": "exit_zero",
+   "timeout_minutes": 20
+  },
   "org_active_headcount_daily": {
    "on_scheduler": true,
    "machine": "Lucy 1",

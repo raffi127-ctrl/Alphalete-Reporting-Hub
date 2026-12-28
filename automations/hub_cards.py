@@ -2531,6 +2531,49 @@ AUTOMATED_REPORTS = [
             },
         ],
     },
+    # On the scheduler (focus_first_to_second, Lucy 2, Mondays).
+    {
+        "id": "focus-first-to-second",
+        "name": "Recruiting 1st to 2nd Data – Focus Report",
+        "creator": "Megan & Claude",
+        "emoji": "🎯",
+        "color": "#8E7CC3",
+        "category": "🎯 Recruiting",
+        "assignees": ["Lucy 2"],
+        "run_machine": "Lucy 2",
+        "run_rerun_id": "focus_first_to_second",
+        "sheet_url": SHEET_URL,
+        "schedule": {
+            "frequency": "weekly",
+            "weekdays": [0],   # Monday
+            "estimated_minutes": 3,
+        },
+        "description": (
+            "Every Monday, fills the **Recruiting 1st to 2nd Data** block on "
+            "each owner's ATT Program - Focus Report tab, for the owners we do "
+            "interviews for."
+        ),
+        "breakdown": (
+            "WHAT IT FILLS\n"
+            "**•** Qualified, Disqualified, Declined, Answered, Booked and Not "
+            "Contacted, each with its retention %.\n"
+            "**•** Sits right under NOTES on the owner's tab, one column per "
+            "week.\n\n"
+            "WHO GETS IT\n"
+            "**•** Owners with a tab there and an interview by our team in the "
+            "last 14 days. A new owner is added automatically.\n"
+            "**•** Raf's own block is in All in One Local Office - Raf.\n\n"
+            "WHERE THE NUMBERS COME FROM\n"
+            "**•** ARS Interview Tracker - data → Interviews tab → office → "
+            "Date 1st Rd, Monday to Saturday.\n"
+            "**•** Earlier weeks refresh too, so a late correction in the "
+            "tracker shows up the next Monday."
+        ),
+        "post_run": {
+            "message_success": "✅ 1st to 2nd data filled on every owner's tab.",
+            "message_failed": "❌ Some tabs didn't fill — see the log above.",
+        },
+    },
     {
         "id": "org-active-headcount",
         "name": "Active Headcount Alphalete Org Board",
