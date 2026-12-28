@@ -299,6 +299,19 @@ def collect_computed(page, today, log=print):
     return values, []
 
 
+# The main and SCI passes run back to back and share one export. A re-run later
+# in the day must NOT: on 2026-12-28 Sunday's B2B was still half-loaded in
+# Tableau at the 8:30 pull, and reusing that file would stamp the closed week short.
+REUSE_MINUTES = 45
+
+
+def _reusable(path) -> bool:
+    import time
+    if not path.exists() or path.stat().st_size < 1000:
+        return False
+    return time.time() - path.stat().st_mtime < REUSE_MINUTES * 60
+
+
 def _orderlog_per_owner(page, monday, upto, wanted, log):
     """ORDERLOG export for monday..upto, tallied per owner. None = Monday's
     current week with no rows yet (Tableau answers 200 with a 1-byte body):
@@ -311,7 +324,7 @@ def _orderlog_per_owner(page, monday, upto, wanted, log):
     out_dir.mkdir(parents=True, exist_ok=True)
     dest = out_dir / ("b2b_orderlog_%s_%s.csv"
                       % (monday.isoformat(), upto.isoformat()))
-    if not dest.exists() or dest.stat().st_size < 1000:
+    if not _reusable(dest):
         try:
             body = _fetch_csv(page, ORDERLOG_CSV % (monday.isoformat(), upto.isoformat()),
                               log=log)

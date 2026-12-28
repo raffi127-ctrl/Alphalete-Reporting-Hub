@@ -147,6 +147,10 @@ def _fetch_direct_csv(page, url: str, log=print) -> bytes:
 # afternoon (att_order_log_probe --crosstab-check). clean.load_grid already reads
 # the crosstab's tab-delimited UTF-16 shape, so nothing downstream changes.
 CROSSTAB_SHEET = "Order Log"
+# A link button on the same view, not the table. It is listed even when the
+# window has no rows, and carries the table's name inside its own: on Monday
+# 2026-12-28 that made an empty week read as an outage.
+LINK_SHEET = "MCOE Order Log Link"
 
 
 def _crosstab_ui_url(today: dt.date) -> str:
@@ -271,7 +275,8 @@ def _orderlog_csv_via_crosstab(page, url: str, log=print) -> bytes:
         # A window with no rows renders no Order Log worksheet at all, so the
         # dialog lists only the other thumbs (9/29: "saw 1 thumb(s): ['Last
         # Refresh']"). That is the old 200/1-byte "empty", not an outage.
-        if "thumb" in msg and CROSSTAB_SHEET not in msg.split("saw", 1)[-1]:
+        listed = msg.split("saw", 1)[-1].replace(LINK_SHEET, "")
+        if "thumb" in msg and CROSSTAB_SHEET not in listed:
             log("  [csv→crosstab] no Order Log sheet in the dialog — empty window")
             raise RuntimeError(_EMPTY_MSG.format("no rows in window")) from e
         raise
