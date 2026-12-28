@@ -157,7 +157,9 @@ _AGGREGATES = {_norm(c) for c in (
 # Disposition columns that are NOT talk-tos (nobody answered / nobody
 # reachable) — still SHOWN on the board (Raf's green columns include them),
 # just excluded from the Total Talk To's sum.
-_NO_CONTACT = {_norm(c) for c in ("No answer", "Inaccessible")}
+# "Current Customer" is T-Mobile's; not a talk-to until Aya says it is (12/24).
+_NO_CONTACT = {_norm(c) for c in ("No answer", "Inaccessible",
+                                  "Current Customer")}
 # TeleMapper metadata the live table carries that Raf's sheet doesn't
 # (Megan 2026-08-22: "remove these ones") — never on the board, and NEVER
 # in the talk-to sum: a numeric one ("Total Hours", a bare "% Coverage")
@@ -419,6 +421,55 @@ def _pin_campaign(page, rqst: str, campaign_id: str,
                   "continuing with the session's current campaign", flush=True)
 
 
+def _add_day(reads: dict, day: dt.date, got: tuple, where: str) -> None:
+    """Add one campaign's day to what the campaigns before it returned."""
+    from automations.shared.ownerville_knocks import (merge_campaign_rows,
+                                                      same_read)
+    rows, cols, talk = got
+    if day not in reads:
+        reads[day] = (rows, cols, talk)
+        return
+    rows0, cols0, talk0 = reads[day]
+    if _same_day(same_read, rows0, rows):
+        raise knocks.KnocksPullFailed(
+            f"the second campaign returned the first one's rows ({where}) — "
+            "the pin did not take, and adding them would double every rep.")
+    reads[day] = (merge_campaign_rows(rows0, rows),
+                  cols0 + [c for c in cols if c not in cols0],
+                  talk0 + [c for c in talk if c not in talk0])
+
+
+def _same_day(same_read, a: list, b: list) -> bool:
+    """same_read, with this module's own name for the day's doors."""
+    def named(rows):
+        return [dict(r, **{"Total Knocks": r.get(_DAY_KNOCKS, "")}) for r in rows]
+    return same_read(named(a), named(b))
+
+
+def _add_tt(reads: dict, tt: dict) -> None:
+    """Add one campaign's week of Time Tracker rows, rep by rep."""
+    have = reads.setdefault("tt", {})
+    for rid, a in tt.items():
+        if rid not in have:
+            have[rid] = a
+            continue
+        b = have[rid]
+        # The tracker can follow the rep rather than the campaign: the same
+        # figure on the same day is one figure (see _add_cell).
+        gaps = dict(b["gaps"])
+        for d, g in a["gaps"]:
+            gaps[d] = g if gaps.get(d, g) == g else gaps[d] + g
+        b["gaps"] = sorted(gaps.items())
+        b["gap_min"] = sum(gaps.values())
+        b["tt_days"] = sorted(set((b.get("tt_days") or [])
+                                  + (a.get("tt_days") or [])))
+        for k, pick in (("first", min), ("last", max)):
+            days: dict = {}
+            for d, m in list(b[k]) + list(a[k]):
+                days[d] = pick(days[d], m) if d in days else m
+            b[k] = sorted(days.items())
+
+
 def pull_office_week(page, cfg: dict, aliases_raw, monday: dt.date,
                      saturday: dt.date, *, verbose: bool = True
                      ) -> tuple[list[dict], list[str]]:
@@ -458,9 +509,25 @@ def pull_office_week(page, cfg: dict, aliases_raw, monday: dt.date,
     try:
         # Empty = an office PROVEN to knock something else (none today) — see
         # knocks_pull.CAMPAIGN_OVERRIDES. It is no longer an NDS thing.
-        if cfg.get("campaign_id"):
-            _pin_campaign(page, rqst, str(cfg["campaign_id"]),
-                          verbose=verbose)
+        # An office split between campaigns (Aya: AT&T + T-Mobile) is read once
+        # per campaign, every day of the week, and the reads are added up.
+        camps = [cfg.get("campaign_id")]
+        if camps[0]:
+            from automations.rashad_metrics.knocks_pull import campaigns_to_read
+            camps = campaigns_to_read(cfg["name"], str(camps[0]))
+        reads: dict = {}
+        for cid in camps:
+            if cid:
+                _pin_campaign(page, rqst, str(cid), verbose=verbose)
+            day = monday
+            while day <= saturday and len(camps) > 1:
+                _navigate_day(page, rqst, day, verbose=verbose)
+                _add_day(reads, day, _scrape_day_rows(page, cid),
+                         f"campaign {cid}, {cfg['name']}, {day}")
+                day += dt.timedelta(days=1)
+            if len(camps) > 1:
+                _add_tt(reads, _week_tt(page, rqst, monday, saturday,
+                                        verbose=verbose))
         if verbose:
             print(f"[wkd] Disposition by Rep {monday} → {saturday} "
                   f"({cfg['name']}) — day by day", flush=True)
@@ -475,9 +542,12 @@ def pull_office_week(page, cfg: dict, aliases_raw, monday: dt.date,
         n_days = (saturday - monday).days + 1
         day = monday
         while day <= saturday:
-            _navigate_day(page, rqst, day, verbose=verbose)
-            day_rows, day_cols, day_talk = _scrape_day_rows(
-                page, cfg.get("campaign_id"))
+            if day in reads:
+                day_rows, day_cols, day_talk = reads[day]
+            else:
+                _navigate_day(page, rqst, day, verbose=verbose)
+                day_rows, day_cols, day_talk = _scrape_day_rows(
+                    page, cfg.get("campaign_id"))
             dispo_cols = day_cols or dispo_cols
             talk_to_cols = day_talk or talk_to_cols
             if verbose:
@@ -536,7 +606,8 @@ def pull_office_week(page, cfg: dict, aliases_raw, monday: dt.date,
         if verbose:
             print(f"[wkd] {len(rows)} rep(s) across the week; talk-to = "
                   "sum of: " + ", ".join(talk_to_cols), flush=True)
-        tt = _week_tt(page, rqst, monday, saturday, verbose=verbose)
+        tt = (reads["tt"] if "tt" in reads else
+              _week_tt(page, rqst, monday, saturday, verbose=verbose))
     finally:
         if impersonated:
             if _exit_impersonation(page):

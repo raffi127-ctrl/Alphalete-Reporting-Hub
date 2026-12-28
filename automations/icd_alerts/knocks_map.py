@@ -162,7 +162,7 @@ def to_rows(raw: List[Dict[str, str]],
         parts = talk_to_parts(rec)
         if parts:
             rec[TP.COL_TOTAL_TALK_TO] = sum(
-                _int(rec.get(p, 0)) for p in parts)
+                _int(rec.get(p, 0)) for p in parts) + TP.extra_talk_to(rec)
 
         # Gaps ride in from the Time Tracker, matched on badge id. A rep with
         # no tracker row keeps them BLANK rather than 0 -- "did not clock in"

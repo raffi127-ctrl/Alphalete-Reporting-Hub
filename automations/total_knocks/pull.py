@@ -170,6 +170,9 @@ COL_VZ_NOT_HOME         = "Not Home"
 COL_VZ_APPOINTMENT      = "Appointment"
 COL_VZ_SALE_STARTED     = "Sale Started"
 COL_VZ_CANCELED         = "Sale Canceled"
+# T-Mobile (OwnerVille campaign 9): the house fiber grid plus these two.
+COL_TMO_DNQ             = "DNQ"
+COL_TMO_CURRENT         = "Current Customer"
 COL_GAPS                = "Gaps"               # count of gaps
 COL_TOTAL_GAPS          = "Total Gaps (min)"   # total gap minutes (int)
 # Extra Time Tracker fields, carried ONLY on the standalone gaps-only rows
@@ -215,7 +218,17 @@ COUNT_COLUMNS = {
     # Box's own: a rep with none shows 0, like every bucket beside it.
     COL_BOX_BILL_COLLECTED, COL_BOX_CONTRACT_SIGNED, COL_BOX_CORP_NO_OPP,
     COL_VZ_NOT_HOME, COL_VZ_APPOINTMENT, COL_VZ_SALE_STARTED, COL_VZ_CANCELED,
+    COL_TMO_DNQ, COL_TMO_CURRENT,
 }
+
+
+def extra_talk_to(rec: dict) -> int:
+    """T-Mobile's own talk-to bucket: a DNQ is a conversation (Aya,
+    2026-12-24). "Current Customer" is not counted until she says so. Only on
+    a grid that has both columns, so no fiber board changes."""
+    if COL_TMO_DNQ in rec and COL_TMO_CURRENT in rec:
+        return int(rec.get(COL_TMO_DNQ) or 0)
+    return 0
 
 # Verizon Total Talk to: everyone who opened the door and talked. No answer,
 # Not Home, Inaccessible and Do Not Knock are not talks.
@@ -609,6 +622,9 @@ def _scrape_rows(page, idx: dict) -> list[dict]:
     want, absent = _resolve_columns(
         idx, [c for c in SHEET_COLUMNS if c not in _skip],
         label="Disposition")
+    if _norm(COL_TMO_DNQ) in idx and _norm(COL_TMO_CURRENT) in idx:
+        for c in (COL_TMO_DNQ, COL_TMO_CURRENT):
+            want[c] = idx[_norm(c)]
 
     table = page.locator(DISP_TABLE)
     try:
@@ -657,7 +673,8 @@ def _scrape_rows(page, idx: dict) -> list[dict]:
             # it (blank for the text columns), so the board still renders.
             for col in absent:
                 rec[col] = 0 if col in COUNT_COLUMNS else ""
-            rec[COL_TOTAL_TALK_TO] = sum(int(rec[p] or 0) for p in TALK_TO_PARTS)
+            rec[COL_TOTAL_TALK_TO] = (sum(int(rec[p] or 0) for p in TALK_TO_PARTS)
+                                      + extra_talk_to(rec))
             # De-dupe by badge ID (a rep shouldn't appear twice in one day).
             rid = str(rec.get(COL_ID, "")).strip()
             if rid and rid in seen_ids:

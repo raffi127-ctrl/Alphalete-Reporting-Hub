@@ -501,3 +501,116 @@ def read_rows(page, *, log=print) -> List[Dict[str, str]]:
         rows.append({names[i]: row[i] for i in range(min(len(names), len(row)))})
     log("read %d rep row(s), %d column(s)" % (len(rows), len(names)))
     return rows
+
+
+# --- one office, two campaigns ------------------------------------------------
+# Aya (2026-12-28): most of her reps moved to T-Mobile, a couple still knock
+# AT&T. OwnerVille serves one campaign's grid at a time, so the office is read
+# once per campaign and the reads are added up here, one row per rep.
+_NUMBER_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+
+
+def _clock(v) -> Optional[int]:
+    """'2:35 PM' -> minutes since midnight, None when it is not a time."""
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})\s*([AP])M\s*$", str(v or ""), re.IGNORECASE)
+    if not m:
+        return None
+    return (int(m.group(1)) % 12 + (12 if m.group(3).upper() == "P" else 0)) * 60 \
+        + int(m.group(2))
+
+
+def _add_cell(key: str, a, b):
+    """Two campaigns' values for one rep and one column."""
+    k = _norm(key)
+    if k in ("id", "rep", "name"):
+        return a if str(a or "").strip() else b
+    if k in ("gaps", "total gaps (min)", "totalgapminutes") and str(a) == str(b):
+        # The tracker can follow the REP, not the campaign (Gage 12/23: last
+        # AT&T door 5:01 PM, tracker 8:00 PM). The same figure twice is one
+        # figure, not double the idle time.
+        return a
+    if k in ("firstknocktimestamp", "lastknocktimestamp"):       # ISO: sorts as text
+        have = [str(v) for v in (a, b) if str(v or "").strip()]
+        return (min if k.startswith("first") else max)(have) if have else a
+    if k in ("first knock", "firstknockdate", "last knock", "lastknockdate"):
+        ta, tb = _clock(a), _clock(b)
+        if ta is None or tb is None:
+            return b if ta is None and tb is not None else a
+        return a if (ta <= tb) == k.startswith("first") else b
+    if k == "gaps" and not (_NUMBER_RE.match(str(a).strip())
+                            and _NUMBER_RE.match(str(b).strip())):
+        # the tracker's phrase: "3 gaps (24, 32, 23 min)"
+        n = sum(int(m.group(1)) for m in
+                (re.match(r"\s*(\d+)", str(v or "")) for v in (a, b)) if m)
+        return "%d gaps" % n
+    sa, sb = str(a if a is not None else "").strip(), str(b if b is not None else "").strip()
+    if not sa or not sb:
+        return a if sa else b
+    if _NUMBER_RE.match(sa) and _NUMBER_RE.match(sb):
+        total = float(sa) + float(sb)
+        total = int(total) if total.is_integer() else total
+        return str(total) if isinstance(a, str) else total
+    return a
+
+
+def _row_key(row: Dict) -> str:
+    low = {_norm(k): v for k, v in row.items()}
+    rid = str(low.get("id") or "").strip()
+    if rid and rid != "0":
+        return "id:" + rid
+    return "name:" + _norm(low.get("rep") or low.get("name") or "")
+
+
+def same_read(a: List[Dict], b: List[Dict]) -> bool:
+    """Is `b` the very read `a` already was? A campaign pin can fail to take,
+    and then the second campaign hands back the FIRST one's grid. Adding that
+    in would double every rep's doors, so it has to be recognised."""
+    if not a or not b:
+        return False
+    def sig(rows):
+        return sorted((_row_key(r), str(r.get("total knocks", r.get("Total Knocks", ""))),
+                       str(r.get("first knock", r.get("First Knock", ""))),
+                       str(r.get("last knock", r.get("Last Knock", ""))))
+                      for r in rows)
+    return sig(a) == sig(b)
+
+
+def merge_campaign_rows(first: List[Dict], second: List[Dict]) -> List[Dict]:
+    """One list, one row per rep: counts added, earliest first knock, latest
+    last knock. Every row ends up with every column either grid had, because
+    the board decides its shape from a single row's columns."""
+    order: List[str] = []
+    out: Dict[str, Dict] = {}
+    for rows in (first or [], second or []):
+        for row in rows:
+            k = _row_key(row)
+            if k not in out:
+                order.append(k)
+                out[k] = dict(row)
+                continue
+            have = out[k]
+            # Text cells (the tracker's "last knock" message) follow whichever
+            # campaign the rep was on last.
+            if str(row.get("lastKnockTimestamp") or "") > str(have.get("lastKnockTimestamp") or ""):
+                have, row = dict(row), have
+                out[k] = have
+            for col, val in row.items():
+                have[col] = _add_cell(col, have[col], val) if col in have else val
+    if not (first and second):
+        return [out[k] for k in order]
+    cols: List[str] = []
+    for k in order:
+        cols += [c for c in out[k] if c not in cols]
+    for col in cols:
+        vals = [r[col] for r in out.values()
+                if col in r and str(r[col] if r[col] is not None else "").strip()]
+        number = bool(vals) and all(_NUMBER_RE.match(str(v).strip()) for v in vals)
+        # Gaps come from the time tracker: absent means "never clocked in",
+        # which the board draws blank, not as zero gaps.
+        if number and _norm(col) not in ("gaps", "total gaps (min)", "totalgapminutes"):
+            fill = "0" if isinstance(vals[0], str) else 0
+        else:
+            fill = ""
+        for r in out.values():
+            r.setdefault(col, fill)
+    return [out[k] for k in order]

@@ -39,7 +39,7 @@ from automations.shared import ownerville_knocks as K
 
 # Bump with every release that changes what this module does or reports; it
 # is what a KnocksProblem's summary carries (see the stamp note below).
-CODE_RELEASE = "2026.12.23.1"
+CODE_RELEASE = "2026.12.28.1"
 
 
 class KnocksProblem(RuntimeError):
@@ -55,7 +55,8 @@ _CLIENT_WORDS = {"b2b_att": ("at&t", "att"), "att": ("at&t", "att"),
                  # only the OOF one will do. Not found = nothing is clicked
                  # and the pin stands.
                  "nds_oof": ("at&t oof",),
-                 "quantum": ("quantum",)}
+                 "quantum": ("quantum",),
+                 "tmobile": ("t-mobile", "tmobile", "t mobile")}
 # Words that mark a DIFFERENT client whose name also contains ours. Nigel's
 # page (2026-11-06) offered "RES AT&T" and "RES-ATT-Quantum Fiber": both say
 # AT&T, only one is his AT&T campaign. Candidates carrying these lose.
@@ -73,7 +74,9 @@ _CLIENT_AVOID = {"att": ("quantum", "fiber", "box", "energy", "b2b"),
 # like "Daily Box Scores" says "box" too. Compared lowercased, spaces squeezed.
 _CLIENT_NAMES = {"b2b_box": ("b2b-box-energy",), "b2b_att": ("b2b at&t sbs",),
                  "nds_oof": ("res at&t oof",),
-                 "quantum": ("res-att-quantum fiber",)}
+                 "quantum": ("res-att-quantum fiber",),
+                 # read off Aya's own menu, 2026-12-28
+                 "tmobile": ("res-t-mobile-wireless/hsi",)}
 
 
 def _is_v2(page) -> bool:

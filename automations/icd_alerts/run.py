@@ -29,6 +29,7 @@ import sys
 
 from automations.icd_alerts import config as C
 from automations.icd_alerts import watchdog as W
+from automations.shared import ownerville_knocks as OK
 from automations.icd_alerts import (box_read, closeout, ov_read, relay as R,
                                     sara_read, state as St)
 
@@ -826,6 +827,22 @@ def cmd_knocks(headless: bool, dry_run: bool, day: dt.date) -> int:
                                             campaign=campaign, log=_log),
                 log=_log, report=_report, office_key=key)
             rows, tracker = payload["rows"], payload["time_tracker"]
+            # A second campaign on the same board. If this read fails, nothing
+            # is sent: half an office under the office's name looks right and
+            # is not (Aya, 12/23: two reps shown, eleven more out knocking).
+            for extra in C.also_knocks(rec):
+                more = W.timed(
+                    "knocks",
+                    lambda: ov_read.read_knocks(day, headless=headless,
+                                                campaign=extra, log=_log),
+                    log=_log, report=_report, office_key=key)
+                if OK.same_read(rows, more["rows"]):
+                    raise RuntimeError(
+                        "OwnerVille returned the same knocks for %s and %s, so "
+                        "the campaign did not change; not sending a doubled "
+                        "board" % (campaign, extra))
+                rows = OK.merge_campaign_rows(rows, more["rows"])
+                tracker = OK.merge_campaign_rows(tracker, more["time_tracker"])
         except W.SweepTimeout:
             worst = 1
             continue

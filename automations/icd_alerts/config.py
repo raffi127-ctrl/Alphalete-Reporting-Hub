@@ -125,7 +125,7 @@ def campaign() -> str:
 # are what `invD2DClientId` takes; the campaign KEY is ours, the id is theirs.
 CAMPAIGN_IDS = {"att": "3", "energy": "40", "nds": "1",
                 "b2b_att": "2", "b2b_box": "16", "nds_oof": "1",
-                "quantum": "7"}
+                "quantum": "7", "tmobile": "9"}
 
 # KNOCKS ONLY: offices whose reps knock a different campaign than the one the
 # office is enrolled as. Sales, credit checks, alerts and texts keep the
@@ -136,6 +136,17 @@ CAMPAIGN_IDS = {"att": "3", "energy": "40", "nds": "1",
 #            Fiber": pinned to NDS his page drew no grid all of 12/23. Quantum
 #            (7) returns the same reps as NDS (probed 12/23), and he has it.
 KNOCKS_CAMPAIGN = {"nigel": "quantum"}
+
+
+# KNOCKS ONLY, READ AS WELL: the office's reps are split between campaigns and
+# its board is all of them together. Mirrors knocks_pull.ALSO_KNOCKS.
+#   aya -- 12/23 had 11 reps on T-Mobile and two still on AT&T (Eve, 12/28).
+ALSO_KNOCKS = {"aya": ("tmobile",)}
+
+
+def also_knocks(rec: Optional[Dict]) -> tuple:
+    """The other campaigns whose knocks go on this enrollment's board."""
+    return ALSO_KNOCKS.get(str((rec or {}).get("office_key") or "").strip().lower(), ())
 
 
 def knocks_campaign(rec: Optional[Dict]) -> str:

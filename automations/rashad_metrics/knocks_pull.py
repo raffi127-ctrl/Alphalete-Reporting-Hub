@@ -51,6 +51,7 @@ from automations.focus_office_att.step5_fill_one_owner import page_rqst
 
 # Scrape primitives + canonical columns — imported from Raf's pull so this
 # report and Raf's stay byte-for-byte identical on the scrape itself.
+from automations.shared.ownerville_knocks import merge_campaign_rows, same_read
 from automations.total_knocks import pull as knocks
 from automations.total_knocks.pull import (
     COL_ID,
@@ -614,6 +615,34 @@ CAMPAIGN_OVERRIDES: "dict[str, str]" = {
 }
 
 
+# AN OFFICE WHOSE CAMPAIGNS ARE ONE BOARD, keyed by canonical name: the ids read
+# IN ADDITION to its own pin and added into the same rows. Different from
+# MULTI_CAMPAIGN below, which keeps an office's campaigns apart and asks.
+#
+# aya al-khafaji -> 9 (T-Mobile). Probed 2026-12-24 on Lucy 1: 12/23 had 11
+# reps and 1,116 knocks under 9, and only Gage and Derrick under 3 (RES AT&T).
+# Read under 3 alone her boards said "No data available" from 12/24 on while
+# the team was out. Both are read because those two still knocked AT&T.
+ALSO_KNOCKS: "dict[str, list]" = {
+    "aya al-khafaji": ["9"],
+}
+
+
+def campaigns_to_read(name: str, campaign: "str | None" = None) -> list:
+    """Every campaign id whose rows make up this office's board, own pin first.
+
+    A caller that names a DIFFERENT campaign gets only that one. So does a
+    probe that sets KNOCKS_CAMPAIGN_ID, or `probe_knocks campaign=9` could
+    never show one campaign by itself."""
+    from automations.focus_office_att.aliases import _norm_name
+    own = campaign_for_office(name)
+    first = own if campaign is None else campaign
+    if first != own or "KNOCKS_CAMPAIGN_ID" in os.environ:
+        return [first]
+    return [first] + [c for c in ALSO_KNOCKS.get(_norm_name(name or ""), [])
+                      if c != first]
+
+
 # An office that knocks MORE THAN ONE campaign, keyed by canonical name:
 # [(label, invD2DClientId, keyword), ...]. CAMPAIGN_OVERRIDES holds one value
 # per office and cannot describe these at all.
@@ -1166,15 +1195,14 @@ def pull_office_days_on_page(page, canonical: str, aliases_raw,
                 knocks._navigate(page, rqst, targets[0].strftime("%m/%d/%Y"))
             except Exception:  # noqa: BLE001 — the pin below is the point;
                 pass           # a warm-up that fails must not kill the pull
-        _pin_campaign(page, rqst,
-                      campaign if campaign is not None
-                      else campaign_for_office(canonical),
-                      verbose=verbose)
-
         # Whose grid the audit records are about — the scrape helpers only ever
         # see a token and a date (see total_knocks.pull.audit_label).
         knocks.audit_label(canonical)
-        for target in targets:
+        camps = campaigns_to_read(canonical, campaign)
+        # One pass per campaign; nearly every office has exactly one.
+        for cid, target in [(c, t) for c in camps for t in targets]:
+            if target == targets[0]:
+                _pin_campaign(page, rqst, cid, verbose=verbose)
             rows = _scrape_day_on_page(page, rqst, target, verbose=verbose,
                                        expect_campaign=campaign)
             # CHECK AGAIN, AFTER EVERY DAY. Impersonation is a property of the
@@ -1203,7 +1231,15 @@ def pull_office_days_on_page(page, canonical: str, aliases_raw,
             # confirmed to STILL be on the office we asked for.
             assert_impersonating(page, rqst, canonical, aliases_raw,
                                  verbose=False)
-            out[target] = rows
+            if cid == camps[0]:
+                out[target] = rows
+                continue
+            if same_read(out[target], rows):
+                raise KnocksPullFailed(
+                    f"campaign {cid} returned the same rows as campaign "
+                    f"{camps[0]} for {canonical} on {target} — the pin did not "
+                    "take, and adding them would double every rep.")
+            out[target] = merge_campaign_rows(out[target], rows)
     finally:
         # ALWAYS exit impersonation before the session closes so the
         # next run / other reports start from master, not a stuck
