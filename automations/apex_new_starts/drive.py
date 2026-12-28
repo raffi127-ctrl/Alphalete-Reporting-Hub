@@ -877,6 +877,63 @@ def roster_statuses(page, surname: str) -> list:
         return []
 
 
+def roster_rows(page, surname: str) -> list:
+    """Every matching roster row as {name, status} -- WHOSE row it is.
+
+    `roster_statuses` answers with bare words and no names, and that is not
+    enough to act on. On 2026-12-28 it reported 16 of 25 new starts as
+    terminated and there was no way to tell, from the answer, whether those
+    were OUR people or namesakes out of Apex's history: it keeps a row when
+    ANY cell contains the surname, so a city, an email or an older employee
+    matches just as well as the person being asked about. Every name also
+    came back with its status listed exactly twice, which is either a
+    duplicate render or a second record for the same person -- and the bare
+    words cannot tell those apart either (one new start really did turn out
+    to have a second, duplicate Pending record).
+
+    So this reports the row's own name text beside the word. Reading it is
+    how a caller tells its person from somebody else's row.
+    """
+    try:
+        return page.evaluate(
+            r"""(want) => {
+                 const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+                 const WORDS = ['terminated', 'inactive', 'pending', 'active'];
+                 const w = String(want || '').toLowerCase();
+                 const out = [];
+                 for (const tr of document.querySelectorAll('table tr')) {
+                   const cells = [...tr.querySelectorAll('td')];
+                   if (!cells.length) continue;
+                   const text = cells.map(c => norm(c.innerText));
+                   const low = text.map(c => c.toLowerCase());
+                   if (!low.some(c => c.includes(w))) continue;
+                   let st = low.find(c => WORDS.includes(c)) || '';
+                   if (!st) {
+                     for (const c of cells) {
+                       for (const sp of c.querySelectorAll('span, div, td')) {
+                         const t = norm(sp.innerText).toLowerCase();
+                         if (WORDS.includes(t)) { st = t; break; }
+                       }
+                       if (st) break;
+                     }
+                   }
+                   /* THE NAME CELL: the longest cell that carries the
+                      surname and is not the status word itself. The roster
+                      puts the name first, but a column order is a guess and
+                      a guess is what this function exists to replace. */
+                   let name = '';
+                   for (let i = 0; i < text.length; i++) {
+                     if (!low[i].includes(w)) continue;
+                     if (WORDS.includes(low[i])) continue;
+                     if (text[i].length > name.length) name = text[i];
+                   }
+                   out.push({name: name, status: st});
+                 }
+                 return out; }""", str(surname or ""))
+    except Exception:          # noqa: BLE001
+        return []
+
+
 def _rule_out_the_active(page, out: Dict[str, dict], log=print) -> None:
     """Anybody the Pending lookup found who is ALSO on Active is done.
 

@@ -1705,8 +1705,21 @@ def roster_status(names, office_key: str = "raf", log=print) -> Dict:
                         # None is NOT zero -- search_roster says so itself.
                         out["people"][nm] = "the roster search could not be run"
                         continue
-                    seen = D.roster_statuses(page, surname)
-                    out["people"][nm] = seen or "no row on the roster"
+                    # WHOSE ROW, not just what it says. See drive.roster_rows:
+                    # the bare words cannot tell our person from a namesake,
+                    # and every name came back doubled on 2026-12-28.
+                    rows = D.roster_rows(page, surname)
+                    if rows:
+                        g, sn = given.lower(), surname.lower()
+                        mine = [r for r in rows
+                                if g in str(r.get("name") or "").lower()
+                                and sn in str(r.get("name") or "").lower()]
+                        out["people"][nm] = {
+                            "mine": [r.get("status") or "" for r in mine],
+                            "rows": rows,
+                        }
+                    else:
+                        out["people"][nm] = "no row on the roster"
                 except Exception as e:  # noqa: BLE001 -- one name never ends the sweep
                     out["people"][nm] = "error: %s: %s" % (type(e).__name__,
                                                            str(e)[:120])
