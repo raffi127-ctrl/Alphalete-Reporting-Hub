@@ -203,6 +203,22 @@ fi
 "$VENV_PY" -u -m automations.digi_docs.run $MODE ${FWD[@]+"${FWD[@]}"} >> "$LOG_FILE" 2>&1
 ST=$?
 
+# A CRASHED ADD STARTS AGAIN HERE, RIGHT AWAY (Megan, 2026-12-28: "We can't
+# have digital documents be waiting"). That morning the 10:30 add died on person
+# 11 of 62 and the only way to restart it was the machine's queue, behind four
+# other reports. Safe to repeat: the add checks each person in OwnerVille before
+# adding them, and it stops by itself once anyone's documents are due. Two more
+# tries, never a loop. The send tick needs none of this: it is back in 5 minutes.
+_TRY=1
+while [ "$ST" -ne 0 ] && [ -n "$LIVE" ] && [ "$PHASE" = "--add-only --today" ] \
+        && [ "$_TRY" -le 2 ]; do
+    echo "[$(date)] add stopped early (exit=$ST) — starting it again in 60s ($_TRY/2)" >> "$LOG_FILE"
+    sleep "${DIGI_ADD_RETRY_WAIT:-60}"
+    "$VENV_PY" -u -m automations.digi_docs.run $MODE ${FWD[@]+"${FWD[@]}"} >> "$LOG_FILE" 2>&1
+    ST=$?
+    _TRY=$((_TRY + 1))
+done
+
 echo "[$(date)] Digi Docs finished exit=$ST" >> "$LOG_FILE"
 
 # LAST RESORT ALERT. run.py reports its own failures the moment they happen and
