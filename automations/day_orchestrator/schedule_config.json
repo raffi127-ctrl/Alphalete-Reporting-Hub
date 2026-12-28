@@ -16038,6 +16038,38 @@
     "type": "not_configured"
    }
   },
+  "apex_same_day": {
+   "on_scheduler": false,
+   "machine": "Lucy 3",
+   "priority": "P2",
+   "source_type": "local",
+   "command": ["automations.apex_new_starts.same_day"],
+   "base_args": [],
+   "cadence": {"weekdays": []},
+   "data_sources": [],
+   "depends_on": [],
+   "display_name": "New Starts \u2192 Apex (same day)",
+   "freshness_target": null,
+   "timeout_minutes": 10,
+   "verify": null,
+   "_off_scheduler_note": "New Starts -> Apex, SAME DAY (Megan 2026-12-28: 'we need to just get it where they get added the same day they show up'). Reads the week's OBCL board, finds whoever the board says showed up TODAY, and hands just those names to that office's own computer as an apex_week job carrying showed_up_on -- the office box does the typing (eco_run.run_week). OPENS NOTHING HERE: one board read, one relay job, no browser. NOBODY IS HANDED OVER TWICE: output/apex_new_starts/same_day.json records who went, so the hourly passes queue only names new since the last one, and a pass with nothing new queues nothing. WHY: the add used to run Thursday/Friday of the first week, and anybody let go in between reached Apex ALREADY TERMINATED in OwnerVille -- a record Apex keeps read-only through TeleMapper, with no Status buttons -- so there was no setting them Active afterwards; that is what stranded most of the 12/14 cohort. Timer: deploy/com.alphalete.apex-same-day.plist, hourly 09:10-19:10 on Lucy 3, TEN PAST so it reads the board just AFTER com.alphalete.obcl-ov-sweep ticks Showed Up on the hour. DRY until Megan says otherwise (MODE in deploy/apex_same_day.sh): these are payroll records with no undo. A plain rerun is a dry run; '--live' hands people over."
+  },
+  "install_apex_same_day_agent": {
+   "on_scheduler": false,
+   "machine": "Lucy 3",
+   "priority": "P3",
+   "source_type": "local",
+   "command": ["automations.day_orchestrator.install_agent"],
+   "base_args": ["apex-same-day"],
+   "cadence": {"weekdays": []},
+   "data_sources": [],
+   "depends_on": [],
+   "display_name": "Install New Starts \u2192 Apex same-day agent (hourly 9am-7pm)",
+   "freshness_target": null,
+   "timeout_minutes": 5,
+   "verify": null,
+   "_off_scheduler_note": "NOT a report -- a one-shot LaunchAgent installer, run via `lucy rerun install_apex_same_day_agent machine \"Lucy 3\"`. Bootstraps com.alphalete.apex-same-day from the committed plist: hourly 09:10-19:10 machine-local, every day. Lucy 3 because com.alphalete.obcl-ov-sweep lives there too and the board is freshest on it. INSTALLING DOES NOT MAKE IT LIVE -- MODE in deploy/apex_same_day.sh is 'dry' until Megan says otherwise."
+  },
   "apex_new_starts": {
    "on_scheduler": false,
    "hand_run_only": true,

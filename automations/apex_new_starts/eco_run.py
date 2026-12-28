@@ -447,7 +447,7 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
              live: bool = False, log=print, genders: Dict = None,
              preview: bool = False, office_settings: Dict = None,
              create_new=(), only=(), ssn_i9_ok=(),
-             started_on: Optional[dt.date] = None) -> Dict:
+             showed_up_on: Optional[dt.date] = None) -> Dict:
     """The whole job. Returns a result dict; raises nothing the caller must
     catch for correctness (office_jobs also guards, belt and braces).
 
@@ -476,14 +476,22 @@ def run_week(week_start: dt.date, *, office_appstream: str, office_key: str = ""
     # buttons -- so there was no way to set them Active from here afterwards.
     # Adding on the start day puts the record in before that can happen.
     #
-    # `Start` first, the day they were ticked in as a fallback: a row whose
-    # Start cell is empty still started on the day somebody marked them here.
-    if started_on is not None:
+    # SHOWING UP IS THE TRIGGER, NOT THE START CELL (Megan, 2026-12-28: "we
+    # need to just get it where they get added the same day they show up").
+    # The two are the same day for almost everybody, and where they differ
+    # the tick is the one that means a person really turned up: `Start` is
+    # what was planned for them, `Showed Up` is what happened. A planned day
+    # cannot put somebody on payroll.
+    #
+    # THE HIRE DATE IS A SEPARATE QUESTION and still comes from `Start`
+    # (see `starters`): which day to ADD somebody on, and which day their
+    # record SAYS they were hired, are not the same thing.
+    if showed_up_on is not None:
         before = len(picked)
         picked = [p for p in picked
-                  if (p.get("started") or p.get("showed_up_on")) == started_on]
-        log("  starting %s: %d of %d on the board"
-            % (started_on.isoformat(), len(picked), before))
+                  if (p.get("showed_up_on") or p.get("started")) == showed_up_on]
+        log("  showed up %s: %d of %d on the board"
+            % (showed_up_on.isoformat(), len(picked), before))
     people = starters(picked, day=monday)
     # ONE PERSON, WHEN ONE PERSON IS WHAT IS MISSING. Megan, 2026-12-16:
     # "why are we running all of them when we know just one is missing".
@@ -1609,11 +1617,13 @@ def main(argv=None) -> int:
                          'let through on the I-9\'s number. Per-name on '
                          'purpose: there is no blanket "the I-9 always wins", '
                          'because an I-9 can be the wrong page.')
-    ap.add_argument("--started-on", default="", dest="started_on",
-                    help="only the people who START on this day (YYYY-MM-DD), "
-                         'or "today". This is how the same-day add runs: the '
-                         "week is still read off the board, then narrowed to "
-                         "the day. Left out, the whole week goes as before.")
+    ap.add_argument("--showed-up-on", default="", dest="showed_up_on",
+                    help="only the people who SHOWED UP on this day "
+                         '(YYYY-MM-DD), or "today". This is how the same-day '
+                         "add runs: the week is still read off the board, "
+                         "then narrowed to that day's arrivals. Left out, the "
+                         "whole week goes as before. Not the hire date -- "
+                         "that still comes from each person's Start cell.")
     ap.add_argument("--office-settings", default="", dest="office_settings",
                     help="this office's enrolment answers as JSON, for a "
                          "machine with no Google access (see apex_values)")
@@ -1716,26 +1726,27 @@ def _from_args(args, log=print) -> Dict:
             return {"status": "error", "refused": True,
                     "error": "refused: --ssn-i9-ok is not a JSON list. "
                              "Nothing was opened."}
-    started_on = None
-    said = str(getattr(args, "started_on", "") or "").strip()
+    showed_up_on = None
+    said = str(getattr(args, "showed_up_on", "") or "").strip()
     if said:
         if said.lower() == "today":
-            started_on = dt.date.today()
+            showed_up_on = dt.date.today()
         else:
             try:
-                started_on = dt.date.fromisoformat(said)
+                showed_up_on = dt.date.fromisoformat(said)
             except ValueError:
                 # REFUSED, NOT GUESSED. A day nobody can read would otherwise
                 # narrow the week to NOBODY and report a clean run.
                 return {"status": "error", "refused": True,
-                        "error": "refused: --started-on is not a date "
+                        "error": "refused: --showed-up-on is not a date "
                                  "(YYYY-MM-DD) or \"today\". Nothing was "
                                  "opened."}
     return run_week(start, office_appstream=args.office,
                     office_key=args.office_key, live=args.live,
                     genders=genders, preview=args.preview, log=log,
                     office_settings=settings, create_new=fresh,
-                    only=picked, ssn_i9_ok=ssn_ok, started_on=started_on)
+                    only=picked, ssn_i9_ok=ssn_ok,
+                    showed_up_on=showed_up_on)
 
 
 def roster_status(names, office_key: str = "raf", log=print) -> Dict:

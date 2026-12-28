@@ -1549,7 +1549,7 @@ def test_the_day_they_were_ticked_in_is_the_fallback_for_the_filter():
     assert got["showed_up_on"] == dt.date(2026, 12, 16)
 
 
-def test_started_on_refuses_a_day_it_cannot_read():
+def test_showed_up_on_refuses_a_day_it_cannot_read():
     """A day nobody can read would narrow the week to NOBODY and then
     report a clean run with no one added."""
     import argparse
@@ -1557,7 +1557,22 @@ def test_started_on_refuses_a_day_it_cannot_read():
         office="11280", office_key="raf", week="2026-12-14", live=False,
         genders="", preview=False, office_settings="", create_new="",
         only="", ssn_i9_ok="", probe_create=False, roster_status="",
-        answer_job="", started_on="tuesday-ish")
+        answer_job="", showed_up_on="tuesday-ish")
     out = eco_run._from_args(args, log=lambda *a, **k: None)
     assert out.get("refused") is True
-    assert "--started-on" in out.get("error", "")
+    assert "--showed-up-on" in out.get("error", "")
+
+
+def test_the_tick_is_what_picks_the_day_not_the_start_cell():
+    """Megan, 2026-12-28: "we need to just get it where they get added the
+    same day they show up". `Start` is what was PLANNED for somebody;
+    `Showed Up` is what happened, and only what happened puts a person on
+    payroll. The hire date is a separate question and still uses Start."""
+    row = _board("Ada", "Fournier", showed="12/17/2026")
+    row[B.START] = "12/15/2026"
+    [got] = eco_run.from_the_board([row], log=lambda *a: None)
+    assert got["showed_up_on"] == dt.date(2026, 12, 17)
+    assert got["started"] == dt.date(2026, 12, 15)
+    # the record still says the day they were hired for
+    [st] = eco_run.starters([got], day=dt.date(2026, 12, 14))
+    assert st.hire_date == dt.date(2026, 12, 15)

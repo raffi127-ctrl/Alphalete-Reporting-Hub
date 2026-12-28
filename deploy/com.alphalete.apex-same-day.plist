@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.alphalete.apex-same-day</string>
+
+    <!-- Hands the people who showed up TODAY to their office's own computer,
+         which types them into Apex. OPENS NOTHING HERE: one board read, one
+         relay job. Megan 2026-12-28: "we need to just get it where they get
+         added the same day they show up".
+         Install: lucy rerun install_apex_same_day_agent machine "Lucy 3" -->
+
+    <!-- Path is the laptop placeholder; install_agent.py rewrites it to the
+         target machine's repo path. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/apex_same_day.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/megan/1st Claude Folder</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/megan/1st Claude Folder</string>
+    </dict>
+
+    <!-- Hourly 9am-7pm machine-local (Lucy 3 is Central), every day, at ten
+         past. TEN PAST ON PURPOSE: com.alphalete.obcl-ov-sweep runs on the
+         hour and is what ticks `Showed Up` in the first place, so this reads
+         the board just after that tick rather than just before it.
+         Every day, not weekdays: a Saturday orientation still owes people
+         their record, and a day with nobody on it queues nothing. -->
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>15</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>19</integer><key>Minute</key><integer>10</integer></dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/apex-same-day.launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/apex-same-day.launchd.err.log</string>
+</dict>
+</plist>
