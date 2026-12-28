@@ -339,6 +339,15 @@ def fetch(office, log=_log) -> Tuple[Optional[Path], str]:
 REPOST_CMD = ["-m", "automations.sales_boards.run", "--program", "Verizon", "--post", "--corrected"]
 
 
+def rolled_past_yesterday(grid, today: dt.date) -> bool:
+    """Monday, once the board is on the new week: yesterday's board can't be
+    re-posted from it, and nothing written today changed yesterday's cells.
+    2026-12-28: trying anyway opened two tickets asking to set the live week
+    cell back. Only that one step forward -- any other wrong week still alerts."""
+    monday, _sunday, _text = shown_week(grid, today)
+    return monday is not None and today == monday
+
+
 def repost_boards(log=_log) -> int:
     """Re-post yesterday's Verizon day board + the week ranking with
     '(corrected)' captions (sales_boards dedupes by caption, so the 5:10
@@ -422,7 +431,10 @@ def main(argv=None) -> int:
     elif a.fill and a.yes and not a.plan:
         n = apply(ws, items)
         _log("[vz] wrote %d cell(s) on '%s'" % (n, ws.title))
-        if a.repost and n and repost_boards(log=_log):
+        if a.repost and n and rolled_past_yesterday(grid, today):
+            _log("[vz] no re-post: the board is already on the new week; "
+                 "yesterday's went out this morning")
+        elif a.repost and n and repost_boards(log=_log):
             print("=== done ===", flush=True)
             return 2
         _record_delivery("wrote %d cell(s) from Credico (through %s)" % (n, sv.through), real=real)

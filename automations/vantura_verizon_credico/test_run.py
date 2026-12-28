@@ -290,6 +290,40 @@ class Repost(unittest.TestCase):
         self.assertEqual(calls[0][1:], ["-m", "automations.sales_boards.run", "--program", "Verizon",
                                         "--post", "--corrected"])
 
+    def test_no_repost_only_on_the_monday_the_board_moved_on(self):
+        import datetime as dt
+        def rolled(we, day):
+            return RUN.rolled_past_yesterday([["", ""], ["WE", we]], day)
+        mon = dt.date(2026, 12, 28)
+        self.assertTrue(rolled("1.3", mon))
+        self.assertFalse(rolled("12.27", mon))                     # not rolled yet
+        self.assertFalse(rolled("1.3", mon + dt.timedelta(days=1)))  # Tuesday: normal
+        self.assertFalse(rolled("1.10", mon))                      # really wrong week
+        self.assertFalse(rolled("", mon))
+
+    def test_main_writes_and_skips_the_repost_on_a_rolled_monday(self):
+        import datetime as dt
+        import types
+        from unittest import mock
+        from automations.recruiting_report import fill
+        from automations.verizon_office import offices, parse
+        for we, posts in (("1.3", 0), ("12.27", 1)):
+            ws = types.SimpleNamespace(title="Verizon Sales Board",
+                                       get_all_values=lambda we=we: [["", ""], ["WE", we]])
+            sv = types.SimpleNamespace(weeks=[], through=dt.date(2026, 12, 27))
+            with mock.patch.object(RUN, "fetch", return_value=("x.xlsx", "test")), \
+                 mock.patch.object(offices, "get"), \
+                 mock.patch.object(parse, "read_sales_verification", return_value=sv), \
+                 mock.patch.object(fill, "open_by_key"), \
+                 mock.patch.object(RUN, "board_ws", return_value=ws), \
+                 mock.patch.object(RUN, "plan", return_value=([("r", "Q5", "1", "(clear)", "")], [])), \
+                 mock.patch.object(RUN, "apply", return_value=1) as wrote, \
+                 mock.patch.object(RUN, "_record_delivery") as told, \
+                 mock.patch.object(RUN, "repost_boards", return_value=0) as repost:
+                rc = RUN.main(["--fill", "--yes", "--repost", "--today", "2026-12-28"])
+            self.assertEqual((rc, wrote.call_count, told.call_count, repost.call_count),
+                             (0, 1, 1, posts))
+
 
 if __name__ == "__main__":
     unittest.main()
