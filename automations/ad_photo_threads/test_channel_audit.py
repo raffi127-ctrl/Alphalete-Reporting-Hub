@@ -289,6 +289,20 @@ class EveryDay(unittest.TestCase):
         self.assertIn("Mon 12/14", sent[3])
 
 
+class Holidays(unittest.TestCase):
+    """12/25/2026: 30 offices RED because nobody writes on Christmas."""
+
+    def test_christmas_and_new_year_are_skipped(self):
+        for today, want in ((dt.date(2026, 12, 25), dt.date(2026, 12, 24)),
+                            (dt.date(2026, 12, 26), dt.date(2026, 12, 24)),
+                            (dt.date(2026, 12, 28), dt.date(2026, 12, 24)),
+                            (dt.date(2026, 12, 29), dt.date(2026, 12, 28)),
+                            (dt.date(2027, 1, 4), dt.date(2026, 12, 31))):
+            self.assertEqual(ca.prev_post_day(today), want)
+        self.assertTrue(ca.is_again(dt.date(2026, 12, 26)))
+        self.assertFalse(ca.is_again(dt.date(2026, 12, 29)))
+
+
 class SlowSlack(unittest.TestCase):
     """Salik 12/21: one read timeout went RED though his day was fine."""
     O = {"key": "salik", "owner": "Salik Hammad", "live_channel": "C1"}

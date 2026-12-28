@@ -77,9 +77,14 @@ MIN_THREAD_REPLIES = 3            # a thread with this many replies = 1st rounds
 LUCY_IDS = {"U0BCG8F9B5Z", "U0BCFGCR5PV"}
 
 
+# (month, day) nobody interviews. Christmas 12/25/2026: 30 of 37 offices went
+# RED with "nobody wrote in the recruiting room". Skipped like a weekend.
+HOLIDAYS = {(12, 25), (1, 1)}
+
+
 def prev_post_day(today: dt.date) -> dt.date:
     d = today - dt.timedelta(days=1)
-    while d.weekday() not in config.POST_WEEKDAYS:
+    while d.weekday() not in config.POST_WEEKDAYS or (d.month, d.day) in HOLIDAYS:
         d -= dt.timedelta(days=1)
     return d
 
