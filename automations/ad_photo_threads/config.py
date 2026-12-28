@@ -608,6 +608,13 @@ _MORE = [
      # Recruiting room moved 11/23 to #24332-relevant-specialized-connections-
      # inc-vincent-dodson (Eve 11/24); the old C0CDETE7Z61 is gone.
      "C0CGSERGH9T", "C0CGVRSGKMX", r"^(?!.*\beod\b).*relevant\s*specialized.*1st\s*round"),
+    # Joseph Logan (Maddie 12/28), Logan Legacy Group, Grandville / Grand Rapids
+    # MI. Daily thread ":brain: *LOGAN LEGACY GROUP - 1st rounds- 12/28*" in
+    # #joseph-logan-office; the "EOD- INTERVIEWERS REPORT" recap doesn't match.
+    # Photos channel created by Eve 12/28 (both Lucys in).
+    # Was appearance-only until 12/28 (same key, so that check goes on).
+    ("joe_logan", "Joseph Logan", ARS_J_TO_L, "Joseph Logan", "23376", "Logan Legacy Group",
+     "C0AT40DEA3G", "C0D0H3A09T5", r"logan\s*legacy\s*group.*1st\s*rounds?"),
 ]
 
 # Zones the office_tz table (knocks, by owner name) can't place, cross-checked
@@ -987,8 +994,6 @@ _APPEARANCE_ONLY = [
      "C0BFQSP25T7", r"vanguard\W*management.*1st\s*rounds?"),
     ("jc", "JC Pascual", ARS_J_TO_L, "JC Pascual", "22976",
      "C0AUG01KCN6", r"elevare\s*management.*first\s*rounds?"),
-    ("joe_logan", "Joseph Logan", ARS_J_TO_L, "Joseph Logan", "23376",
-     "C0AT40DEA3G", r"logan\s*legacy\s*group.*1st\s*rounds?"),
     ("nicolas", "Nicolas Lujan", ARS_M_TO_Q, "Nicolás Luján", "",
      "C0C2W413YJ3", r"summit\s*promotions.*1st\s*rounds?"),
 ]
@@ -1070,6 +1075,8 @@ SCHEDULED_REDOS = {
     # since 12/4 (collect.pair_lone_photos): again from 11/30, 6 PM CT 12/10 (Eve).
     "jacob": ("2026-11-30", "2026-12-10 18:00"),
     "algemar": "2026-12-07",     # room moved 12/7 to C0CPJ333UQ7; Lucy read the old one -> 0 people
+    # First load of his new channel, 12/28 midday: over well before the 3:30 PM CT posts.
+    "joe_logan": ("2026-11-30", "2026-12-28 12:00"),
 }
 # One-shot re-posts of PAST weeks, same night window, after the redos: only
 # those weeks' blocks are replaced, every other week and daily reply stays
