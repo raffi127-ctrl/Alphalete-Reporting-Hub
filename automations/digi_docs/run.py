@@ -658,7 +658,10 @@ def _transient(e: Exception) -> bool:
     name = type(e).__name__
     text = str(e)
     return ("Timeout" in name or "Timeout" in text
-            or "Navigation" in text or "net::ERR" in text)
+            or "Navigation" in text or "net::ERR" in text
+            # The page never drew the button that OPENS the add form, so
+            # nothing was submitted for this person (2026-12-28).
+            or "couldn't click 'Add Sales Rep'" in text)
 
 
 def _retry_pass(first, parked):
@@ -1563,6 +1566,24 @@ def _work(ov, *, page_ctx, do_add, do_send, send, add_list, dry,
                                 f"campaign picker has not caught up yet "
                                 f"({e2}). The send tick will add them.",
                                 dry, alert=False)
+                    except Exception as e2:                 # noqa: BLE001
+                        # ONE PERSON'S PAGE MUST NOT END THE ADD, here too. An
+                        # error raised inside an `except` block skips the
+                        # handler below, so on 2026-12-28 one slow page right
+                        # after creating Homer Cerda Jr ended the 10:30 pass on
+                        # person 11 of 62. Their record exists now; the second
+                        # look re-checks before it adds, so nobody is mailed
+                        # twice.
+                        if not _park_or_refuse(e2, c, parked_add, retried_add,
+                                               refused, dry, what="add"):
+                            _refuse(refused,
+                                    f"{c.name}: created in OwnerVille, but not "
+                                    f"on the campaign yet "
+                                    f"({type(e2).__name__}: "
+                                    f"{(str(e2).splitlines() or [''])[0][:110]}). "
+                                    f"The send tick will try again before "
+                                    f"their start.",
+                                    dry, alert=False)
                 except Exception as e:                      # noqa: BLE001
                     # ONE PERSON'S PAGE MUST NOT END THE ADD (2026-09-28). The
                     # send loop has had this since 8/25; the add loop caught
