@@ -18,6 +18,10 @@ COMPLETED, Approved, with a badge number. No box means nothing was pressed, so
 waiting risks nothing; if the box is really gone (2026-11-16) the next pass
 says so again and the alert goes out.
 
+A DROPPED CONNECTION WAITS A PASS TOO (2026-12-28). The Lucy lost internet
+mid-pass and six new starts were posted as "needs doing by hand". Every one
+failed on opening the page, before anything was pressed.
+
 Per office, per press, per name. Kept on the machine that runs the board, the
 same way `ov_misses` is: the next pass of that office runs on that machine.
 """
@@ -35,6 +39,8 @@ from automations.icd_onboarding import board as B
 HICCUP_MARKS = ("TimeoutError", "Timeout ", "waiting for navigation",
                 "Target page, context or browser has been closed",
                 "Execution context was destroyed",
+                "net::ERR_", "chrome-error://",
+                "interrupted by another navigation",
                 "no confirm box in Owner Submit")
 
 # A hiccup older than this is not "the last pass" any more (overnight gap, a

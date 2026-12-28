@@ -50,6 +50,19 @@ class NoConfirmBoxWaitsAPass(unittest.TestCase):
             self.assertFalse(H.is_hiccup(said), said)
 
 
+class DroppedConnectionWaitsAPass(unittest.TestCase):
+    """2026-12-28: the Lucy lost internet mid-pass; six posted as "by hand"."""
+
+    def test_both_errors_from_the_ticket_are_held(self):
+        for said in (
+                "could not open Ada Lovelace: Error: Page.goto: "
+                "net::ERR_INTERNET_DISCONNECTED at https://v2.ownerville.com/",
+                "could not open Ada Lovelace: Error: Page.goto: Navigation to "
+                "\"https://v2.ownerville.com/\" is interrupted by another "
+                "navigation to \"https://v2.ownerville.com/index.cfm?p=2\""):
+            self.assertTrue(H.is_hiccup(said), said)
+
+
 class TwiceInARow(Base):
     def test_first_timeout_is_held(self):
         self.assertEqual(H.settle("raf", "owner submit", ["Jerry"], [],
