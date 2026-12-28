@@ -85,6 +85,18 @@ ALLOWED: Dict[str, Tuple[str, str]] = {
                  "started"),
     "automations/icd_alerts/run.py":
         (PERSON, "the sign-in commands a person runs from the set-up link"),
+    "carlos_sterling/signin.py":
+        (PERSON, "set-up (`--setup`): the question boxes and window Carlos "
+                 "signs in to his own Sterling through, with him at the Mac. "
+                 "`--check` and every office job sign in hidden"),
+    "carlos_sterling/apex.py":
+        (PERSON, "set-up: `setup()` asks Carlos for his own Apex login and "
+                 "signs in once in front of him. Nothing else in the file "
+                 "opens a window"),
+    "carlos_sterling/status.py":
+        (PERSON, "`main()` is a look-up somebody types by hand at Carlos's "
+                 "Mac. The office jobs (`run_job`, the drug screen) are "
+                 "hidden"),
     # --- a real window, kept out of the way ---------------------------------
     "automations/icd_alerts/resume_push.py":
         (HIDDEN, "real Chrome for Indeed, opened in the background, minimized, "
