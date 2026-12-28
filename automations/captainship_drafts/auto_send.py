@@ -541,14 +541,28 @@ def _api_client():
     return anthropic, credentials.anthropic_client()
 
 
+# Con mas de 20 imagenes en un pedido la API rechaza las de mas de 3000 px de
+# lado (con menos, las de 8000), y achica sola todo lo que pasa de 2576.
+MAX_SIDE_PX = 2560
+
+
 def _shrink(ctype: str, data: bytes) -> Tuple[str, bytes]:
-    """La API acepta hasta ~5 MB y ~8000 px por imagen; una captura de sheet
-    grande se pasa. Se achica a PNG que entre, sin tocar las que ya entran."""
-    if len(data) <= 3_500_000:
-        return ctype, data
+    """Achica lo que la API rechazaria por peso O por lado; el mail no cambia.
+
+    Se miraba solo el peso: una captura larga y liviana iba entera, y un
+    rechazo deja sin revisar a todo el capitan."""
     try:
         from PIL import Image
         im = Image.open(io.BytesIO(data))
+        if len(data) <= 3_500_000:
+            if max(im.size) <= MAX_SIDE_PX:
+                return ctype, data
+            im = im.convert("RGB")
+            im.thumbnail((MAX_SIDE_PX, MAX_SIDE_PX))
+            buf = io.BytesIO()
+            im.save(buf, "PNG")
+            if buf.tell() <= 3_500_000:
+                return "image/png", buf.getvalue()
         im.thumbnail((2400, 2400))
         buf = io.BytesIO()
         im.convert("RGB").save(buf, "JPEG", quality=88)
@@ -812,7 +826,7 @@ def judge(today: dt.date, keys: Sequence[str], *, state: dict,
         res = results.get(key, (vis_cache.get(key) or {}).get("result"))
         if isinstance(res, Exception) or not isinstance(res, dict):
             v.blocked.append(f"could not run the visual check "
-                             f"({type(res).__name__}: {str(res)[:120]})")
+                             f"({type(res).__name__}: {str(res)[:400]})")
             continue
         issues = res.get("issues") or []
         v.minor = [_issue_line(i) for i in issues if i.get("severity") != "blocker"]

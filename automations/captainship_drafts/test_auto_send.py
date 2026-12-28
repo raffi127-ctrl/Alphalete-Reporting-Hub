@@ -334,6 +334,18 @@ class TestEnlargeSmall(unittest.TestCase):
             self.assertEqual(A._enlarge_small("image/png", data),
                              ("image/png", data))
 
+    def test_a_light_but_too_long_capture_is_shrunk(self):
+        """12/28 Pat: la API rechazo una imagen y el reporte quedo frenado."""
+        for w, h in ((1400, 9000), (3400, 700)):
+            ctype, out = A._shrink("image/png", self._png(w, h))
+            self.assertEqual(ctype, "image/png")
+            self.assertEqual(max(self._size(out)), A.MAX_SIDE_PX)
+
+    def test_what_already_fits_is_not_touched(self):
+        data = self._png(1800, 2500)
+        self.assertEqual(A._shrink("image/png", data), ("image/png", data))
+        self.assertEqual(A._shrink("image/png", b"nope"), ("image/png", b"nope"))
+
     def test_unreadable_bytes_go_as_they_are(self):
         self.assertEqual(A._enlarge_small("image/png", b"nope"),
                          ("image/png", b"nope"))
