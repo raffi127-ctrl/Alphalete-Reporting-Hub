@@ -1142,6 +1142,12 @@ def main(argv=None, *, office_key: str | None = None) -> int:
                     help="add a line to today's Metrics header for every board "
                          "already in its thread, then exit (no pull, no board "
                          "post; with --dry-run it only says what it would add).")
+    ap.add_argument("--cold-test", action="store_true",
+                    help="time a FIRST-office run without posting: like --dry-run "
+                         "but with empty throwaway caches, so it downloads and "
+                         "takes every picture again. Pictures run in the background.")
+    ap.add_argument("--no-prewarm", action="store_true",
+                    help="take the pictures in their own step, not in the background.")
     ap.add_argument("--fresh", action="store_true",
                     help="ignore the shared crosstab cache and re-pull every view "
                          "live (use if a cached org-wide pull went bad).")
@@ -1337,6 +1343,8 @@ def main(argv=None, *, office_key: str | None = None) -> int:
 
     # dry-run WINS if both are passed: `lucy rerun <id> --dry-run` appends
     # --dry-run onto the schedule's base --live, and dry-run is the safe default.
+    if args.cold_test:
+        args.dry_run = True      # never posts, whatever else was passed
     mode = "dry-run" if args.dry_run else ("live" if args.live else "plan")
 
     # --sync-header: today's header lists every board in its thread (Megan
@@ -1484,6 +1492,12 @@ def main(argv=None, *, office_key: str | None = None) -> int:
     if not args.fresh:
         base_env["METRICS_XTAB_CACHE"] = str(
             REPO_ROOT / "output" / "metrics_xtab_cache")
+    if args.cold_test:
+        import tempfile
+        _cold = Path(tempfile.mkdtemp(prefix="metrics-cold-"))
+        base_env["METRICS_XTAB_CACHE"] = str(_cold / "xtab")
+        base_env["METRICS_SHOT_CACHE"] = str(_cold / "shots")
+        print(f"  cold test: empty caches in {_cold}")
 
     if mode == "live" and not o.emails_only:
         from automations.shared import slack_metrics_post as smp
@@ -1578,6 +1592,17 @@ def main(argv=None, *, office_key: str | None = None) -> int:
     # manifest note so the alert says "invite the bot", not "4 metrics failed".
     blocked_channels: list = []
     overall_start = time.monotonic()
+    prewarm = None
+    if not args.no_prewarm and any(
+            m["slug"] == "tableau_shot" for d in destinations for m in d["metrics"]):
+        from automations.office_metrics import metrics_shot as _shot
+        if args.cold_test:
+            _shot.SHOT_CACHE = Path(base_env["METRICS_SHOT_CACHE"])
+        if args.cold_test or (mode == "live" and _shot.PREWARM_LIVE):
+            prewarm = _shot.start_prewarm(o.owner, env=base_env)
+            if prewarm:
+                print("  📸 taking today's pictures in the background while the "
+                      "data downloads", flush=True)
     for dest in destinations:
         chan = dest["channel_id"]
         hdr = dest["header_label"] or ""
@@ -1717,6 +1742,16 @@ def main(argv=None, *, office_key: str | None = None) -> int:
                   f"{type(e).__name__}: {str(e)[:140]}", flush=True)
 
     total = time.monotonic() - overall_start
+    if args.cold_test:
+        print(f"\n⏱ cold test: boards done in {total:.0f}s", flush=True)
+        if prewarm:
+            try:
+                prewarm.wait(timeout=PER_METRIC_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                prewarm.terminate()
+            print(f"⏱ cold test: all pictures done in "
+                  f"{time.monotonic() - overall_start:.0f}s", flush=True)
+            print((_shot._cache_dir() / "prewarm.log").read_text()[-3000:], flush=True)
     # A board an --only re-run added after the header went up joins the
     # header's list (Megan 2026-12-17). NDS headers list the office's own
     # boards; the others use the fixed D2D list, which already names them.

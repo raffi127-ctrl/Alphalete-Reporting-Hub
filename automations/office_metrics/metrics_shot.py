@@ -25,7 +25,9 @@ field so it can be corrected without a code change during the preview.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -57,7 +59,20 @@ MAIN_OWNER = "Rafael Hidalgo"
 # Per-DAY shot cache. The first office to run captures EVERY office's shot in one
 # logged-in session; the others just post their PNG from here (seconds, no
 # browser). Keyed by date so a stale shot can never be posted as today's.
-SHOT_CACHE = Path(__file__).resolve().parents[2] / "output" / "office_metrics" / "shots"
+SHOT_CACHE = Path(os.environ.get("METRICS_SHOT_CACHE") or (
+    Path(__file__).resolve().parents[2] / "output" / "office_metrics" / "shots"))
+
+# PICTURES WHILE THE DATA DOWNLOADS (Megan 2026-12-27). The first office on each
+# Lucy downloaded for ~14 min and THEN shot everyone's picture for ~9. The runner
+# now starts the pictures in the background as the downloads begin; the picture
+# step just waits for its own PNG. If the background run dies, the step captures
+# exactly as before. Off for real posts until Megan has seen the timed test.
+PREWARM_LIVE = False
+# Its own Chrome profile: the downloads hold the office's one the whole time.
+PREWARM_PROFILE = (Path(__file__).resolve().parents[1] / "uploaded"
+                   / ".browser_profile__metrics-shots")
+# Not a runner metric, so not under its 20-minute limit; this only stops a hang.
+PREWARM_BUDGET_S = 25 * 60
 
 
 def build_view_url(owner: str | None, *, filter_field: str,
@@ -144,6 +159,81 @@ def cached_shot(owner: str) -> Path | None:
     return p if p.exists() and p.stat().st_size > 0 else None
 
 
+@contextlib.contextmanager
+def _capture_lock():
+    """Yields True if we hold today's capture lock, False if someone else does.
+    The kernel drops it when the holder dies, so it can't be left stuck."""
+    import fcntl
+    d = _cache_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / ".capturing", "w") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
+
+
+def start_prewarm(owner: str, *, env: dict, headless: bool = False):
+    """Start the pictures in the background, `owner` first. Returns the Popen,
+    or None when there's nothing to do. Never raises: this is only a head start."""
+    try:
+        import fcntl  # noqa: F401 -- no lock on Windows, so no background run
+        if cached_shot(owner):
+            return None
+        d = _cache_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        cmd = [sys.executable, "-u", "-m", "automations.office_metrics.metrics_shot",
+               "--owner", owner, "--capture-only"]
+        if headless:
+            cmd.append("--headless")
+        # Output to a file, never the runner's pipe: whoever launched the runner
+        # reads that pipe to its end, and would wait for the pictures too.
+        with open(d / "prewarm.log", "a") as log:
+            return subprocess.Popen(
+                cmd, cwd=str(Path(__file__).resolve().parents[2]), env=env,
+                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                start_new_session=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"  ⚠ pictures didn't start early ({type(e).__name__}: {e}); "
+              f"the picture step will take them", flush=True)
+        return None
+
+
+def wait_for_prewarm(owner: str, *, wait_s: float, poll_s: float = 3.0) -> "Path | None":
+    """This owner's PNG from a capture already running, or None as soon as
+    nobody is capturing (or after `wait_s`)."""
+    started = time.monotonic()
+    while True:
+        png = cached_shot(owner)
+        if png:
+            return png
+        try:
+            with _capture_lock() as free:
+                pass
+        except Exception:  # noqa: BLE001 -- Windows / unreadable folder
+            return None
+        if free or time.monotonic() - started >= wait_s:
+            return cached_shot(owner)
+        time.sleep(poll_s)
+
+
+def capture_only(owner: str, *, filter_field: str, headless: bool = False) -> int:
+    """The background run: fill today's pictures, post nothing."""
+    with _capture_lock() as mine:
+        if not mine:
+            print("another run is already taking today's pictures")
+            return 0
+        t0 = time.monotonic()
+        got = capture_all(own_first(owner, owners_on_this_box()),
+                          filter_field=filter_field, headless=headless,
+                          budget_s=PREWARM_BUDGET_S, profile_dir=PREWARM_PROFILE)
+        print(f"=== {len(got)} picture(s) in {time.monotonic() - t0:.0f}s ===",
+              flush=True)
+        return 0 if got else 1
+
+
 def _looks_blank(png: Path) -> bool:
     """True when the board under the filter row has no data drawn in it.
 
@@ -183,7 +273,8 @@ def own_first(owner: str, owners: list[str]) -> list[str]:
 
 
 def capture_all(owners: list[str], *, filter_field: str, headless: bool = False,
-                verbose: bool = True, budget_s: "float | None" = None) -> dict:
+                verbose: bool = True, budget_s: "float | None" = None,
+                profile_dir=None) -> dict:
     """Capture EVERY owner's filtered Metrics view inside ONE Tableau session.
 
     Why: the per-office capture used to open its own browser and do a full
@@ -203,8 +294,9 @@ def capture_all(owners: list[str], *, filter_field: str, headless: bool = False,
     out_dir.mkdir(parents=True, exist_ok=True)
     got: dict = {}
     started = time.monotonic()
+    kw = {"profile_dir": profile_dir} if profile_dir else {}
     with tableau_session(headless=headless, allow_form_login=False,
-                         verbose=verbose) as page:
+                         verbose=verbose, **kw) as page:
         for owner in owners:
             dest = out_dir / f"{_slug(owner)}.png"
             if dest.exists() and dest.stat().st_size > 0:
@@ -285,6 +377,9 @@ def main(argv=None) -> int:
                     help="ignore today's cached shot and re-capture this office "
                          "on its own (use if a cached capture went bad).")
     ap.add_argument("--headless", action="store_true")
+    ap.add_argument("--capture-only", action="store_true",
+                    help="fill today's picture cache for this Lucy's offices and "
+                         "stop; never posts (the runner's early start).")
     args = ap.parse_args(argv)
 
     # --no-filter needs no owner; a filtered shot does.
@@ -292,6 +387,12 @@ def main(argv=None) -> int:
         print("--owner (or METRICS_SHOT_OWNER) is required (or use --no-filter "
               "for the all-teams view).")
         return 2
+    if args.capture_only:
+        if not args.owner:
+            print("--capture-only needs --owner")
+            return 2
+        return capture_only(args.owner, filter_field=args.filter_field,
+                            headless=args.headless)
     live = args.live and not args.dry_run and not args.dm
 
     scope = "ALL TEAMS" if args.no_filter else args.owner
@@ -306,7 +407,8 @@ def main(argv=None) -> int:
         # shot if another office already captured it, else capture EVERY office
         # in ONE login and take mine from that. Turns 8 logins into 1.
         if not args.no_filter and not args.fresh:
-            png = cached_shot(args.owner)
+            waited = time.monotonic()
+            png = wait_for_prewarm(args.owner, wait_s=CAPTURE_BUDGET_S)
             if png:
                 print(f"  ↺ using today's cached shot: {png.name}", flush=True)
             else:
@@ -315,7 +417,9 @@ def main(argv=None) -> int:
                 got = capture_all(own_first(args.owner, owners_on_this_box()),
                                   filter_field=args.filter_field,
                                   headless=args.headless, verbose=True,
-                                  budget_s=CAPTURE_BUDGET_S)
+                                  # waiting counts: the runner's 20 min cover both
+                                  budget_s=max(0.0, CAPTURE_BUDGET_S - (
+                                      time.monotonic() - waited)))
                 png = got.get(args.owner) or cached_shot(args.owner)
         if png is None:
             png = capture(args.owner, out_dir=out_dir,
