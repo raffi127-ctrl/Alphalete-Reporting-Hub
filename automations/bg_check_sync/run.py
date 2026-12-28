@@ -26,7 +26,7 @@ from automations.recruiting_report import fill
 from automations.bg_check_sync import (parse, match, email_source,
                                       fail_alert, which_order,
                                        name_gate, ov_name_sync, slack_post,
-                                       portal, red_fails)
+                                       portal, red_fails, header_rules)
 from automations.shared import name_case
 from automations.shared.workbooks import ALL_IN_ONE_RAF
 
@@ -527,6 +527,11 @@ def process_week(sh, monday, events, *, dry_run, do_post, repost, now,
     red_fails.ensure(sh, {t: (match.TAB_COLUMNS.get(t) or {}).get("status")
                           for p in roster for t, _row in p.locations},
                      dry_run=dry_run)
+    # ...and no colour rule repaints the column headers on a weekly tab (Megan
+    # 2026-12-28). After red_fails, so a rule it just added is moved too.
+    header_rules.ensure(sh, [t for p in roster for t, _row in p.locations
+                             if t.startswith(f"{ROLLING_TAB} ")],
+                        dry_run=dry_run)
     apply_writes(sh, decisions, dry_run=dry_run)
 
     if ov_targets is not None and do_names:

@@ -57,6 +57,16 @@ class OneRuleForTheFamily(unittest.TestCase):
         self.assertFalse(_start("A B", bg="Taken - Pending",
                                 friday="NA: Sent Text").dropped)
 
+    def test_in_review_is_not_a_fail(self):
+        """Megan 2026-12-28: anyone in review still gets all the documents."""
+        why = E.not_starting
+        self.assertEqual(why("", "Review", "Failed Background"), "")
+        self.assertEqual(why("", "In Review", "Failed Background"), "")
+        for bg in ("Failed", "Score FAIL", "Unperformable", "Adverse Action", ""):
+            self.assertTrue(why("", bg, "Failed Background"), bg)
+        self.assertTrue(why("", "Review", "Declined"))
+        self.assertTrue(why("Failed BGC", "Review", ""))
+
     def test_reason_names_its_column(self):
         self.assertEqual(_start("A B", status="Terminated").drop_reason,
                          "Final Status: Terminated")

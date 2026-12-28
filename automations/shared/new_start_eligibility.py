@@ -73,6 +73,16 @@ BG_STATUS_BLOCK = {"failed", "adverse action"}
 # whose BG Status said only "Unperformable" (2026-08-24).
 FRIDAY_BLOCK = {"declined", "failed background"}
 
+# ...except while the background check is still IN REVIEW. Then "Failed
+# Background" is somebody's early read, not a result: Jacob Gibson-Hollowell's
+# BG Status said "Review" and he got no Blue Ink because Friday Confirmation
+# already said "Failed Background". Megan, 2026-12-28: "anyone in review should
+# still get all the documents. It's only the failed ones that are 100% not
+# going to be onboarded." Only this one value is set aside -- "Declined" is the
+# person's own answer and still counts.
+FRIDAY_BG_VERDICT = "failed background"
+BG_STATUS_IN_REVIEW = {"review", "in review"}
+
 
 def fold(s: str) -> str:
     """Case-folded, accent-stripped, whitespace-collapsed, for matching only.
@@ -98,7 +108,9 @@ def not_starting(final_status: str = "", bg_status: str = "",
         return f"Final Status: {final_status.strip()}"
     if fold(bg_status) in BG_STATUS_BLOCK:
         return f"BG Status: {bg_status.strip()}"
-    if fold(friday) in FRIDAY_BLOCK:
+    undecided = (fold(friday) == FRIDAY_BG_VERDICT
+                 and fold(bg_status) in BG_STATUS_IN_REVIEW)
+    if fold(friday) in FRIDAY_BLOCK and not undecided:
         return f"Friday Confirmation: {friday.strip()}"
     return ""
 
