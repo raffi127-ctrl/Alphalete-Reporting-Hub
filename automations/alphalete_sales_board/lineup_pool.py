@@ -268,6 +268,12 @@ def main(argv=None) -> int:
     sh = open_by_key(a.sheet)
     titles = [w.title for w in sh.worksheets()]
     sunday = C.week_ending(day)
+    if a.tick and a.sheet == C.SPREADSHEET_ID and not a.dry_run:
+        # Monday's new starts off the OBCL (Raf 2026-12-28), every 10 minutes
+        # Monday afternoon + Tuesday; costs nothing the rest of the week.
+        from automations.new_starts_box import names_fill
+        from automations.recruiting_report.fill import _client
+        names_fill.tick(sh, _client())
     board = W.find_tab(titles, W.BOARD_PREFIX, sunday)
     lineup = W.find_tab(titles, W.LINEUP_PREFIX, sunday)
     if not board or not lineup:
