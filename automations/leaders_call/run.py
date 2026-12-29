@@ -767,7 +767,10 @@ REVENUE_OWNERS = [
     "Hasan Salame", "Omar Mohamad", "Omar Mohammad", "Vincent Dodson",
     # Paola Rodriguez removed 2026-08-19 (Eve): off every report — board
     # rows, All Campaigns line and both Contacts distros went with it.
-    "Roshan Amin Ahmad", "Ryan McSpadden",
+    # BOX owners — all three, so a BOX rep clearing $2k in DD also makes the
+    # Revenue leaderboard (Abel Draper added 2026-12-28, Maud: was the only BOX
+    # owner missing from Revenue, same gap Hasan had on Fiber).
+    "Roshan Amin Ahmad", "Ryan McSpadden", "Abel Draper",
     "Amjad Malhas", "Ana Griffin", "Boaktear Chowdhury", "Ronald Dawson",
 ] + COLTEN_ORG
 
