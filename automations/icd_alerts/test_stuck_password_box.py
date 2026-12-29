@@ -1,5 +1,5 @@
-"""A login stuck on SaraPlus's own form asks for the password, once a day, at
-the offices trying it (Kash first). Everybody else keeps the browser window."""
+"""A login stuck on SaraPlus's own form asks for the password at every office,
+from the 5th hang in a row. Before that it may be SaraPlus that is down."""
 import datetime as dt
 import pathlib
 import tempfile
@@ -28,8 +28,9 @@ class _Page:
         return self.url if "location.href" in js else "Email: password:"
 
 
-def _stuck(url):
-    """The AccountProblem the third hang in a row raises on this page."""
+def _stuck(url, hangs=5):
+    """The AccountProblem the Nth hang in a row raises on this page."""
+    last = None
     def login(*a, **k):
         raise _Timeout("Timeout 30000ms exceeded.")
     with tempfile.TemporaryDirectory() as d:
@@ -40,13 +41,14 @@ def _stuck(url):
                                   lambda: {"email": "e", "password": "p"}), \
                 mock.patch.object(SR.S, "_login", login), \
                 mock.patch("automations.icd_alerts.relay.report_fault"):
-            for _ in range(3):
+            for _ in range(hangs):
                 try:
                     SR._sign_in_raw(_Page(url), log=lambda *a: None)
                 except SR.AccountProblem as e:
-                    return e
+                    last = e
                 except _Timeout:
                     pass
+    return last
 
 
 def _offered(problem, key):
@@ -73,19 +75,23 @@ class WhereItHung(unittest.TestCase):
 
 
 class WhatOpens(unittest.TestCase):
-    def test_kash_gets_the_password_box_once_a_day(self):
-        (system, kw), = _offered(_stuck(FORM), "kash")
-        self.assertEqual(system, "saraplus_password")
-        self.assertEqual(kw["cooldown_minutes"], 720)
-
-    def test_jairo_and_jose_get_it_too(self):
-        for key in ("jairo15", "jose"):
-            (system, _), = _offered(_stuck(FORM), key)
+    def test_every_office_gets_the_password_box(self):
+        for key in ("kash", "jairo15", "jose", "drew"):
+            (system, kw), = _offered(_stuck(FORM), key)
             self.assertEqual(system, "saraplus_password")
+            self.assertEqual(kw["cooldown_minutes"], 720)
 
-    def test_another_office_keeps_the_window(self):
-        (system, _), = _offered(_stuck(FORM), "drew")
-        self.assertEqual(system, "saraplus")
+    def test_a_saraplus_outage_does_not_ask_for_a_password(self):
+        """12/14 and 12/24: a dozen offices hung 3 or 4 times, then cleared."""
+        for hangs in (3, 4):
+            (system, _), = _offered(_stuck(FORM, hangs), "drew")
+            self.assertEqual(system, "saraplus")
+
+    def test_a_refused_or_forced_password_asks_at_once(self):
+        for text in ("SaraPlus did not accept that email and password.",
+                     "SaraPlus is asking for a NEW password on this account"):
+            (system, _), = _offered(SR.AccountProblem(text), "drew")
+            self.assertEqual(system, "saraplus_password")
 
     def test_a_home_page_hang_keeps_the_window_at_kash(self):
         (system, _), = _offered(_stuck(HOME), "kash")
@@ -93,20 +99,22 @@ class WhatOpens(unittest.TestCase):
 
 
 class WhatTheDmSays(unittest.TestCase):
-    def _said(self, key):
+    def _said(self, key, system="saraplus_stuck"):
         from automations.icd_alerts import post as P
         said = []
-        P.ask_office_to_sign_in(key, "11:33", system="saraplus_stuck",
+        P.ask_office_to_sign_in(key, "11:33", system=system,
                                 force=True, log=said.append)
         return said[-1]
 
-    def test_the_box_where_it_opens_by_itself(self):
-        self.assertIn("a box opens by itself", self._said("jairo15"))
+    def test_every_password_ask_says_the_box_opens_by_itself(self):
+        for system in ("saraplus_stuck", "saraplus_password",
+                       "saraplus_new_password"):
+            self.assertIn("a box opens by itself", self._said("drew", system))
 
-    def test_the_steps_everywhere_else(self):
-        text = self._said("drew")
-        self.assertIn("follow the steps", text)
-        self.assertNotIn("a box opens", text)
+    def test_a_forced_change_is_set_in_saraplus_first(self):
+        text = self._said("drew", "saraplus_new_password")
+        self.assertLess(text.index("1. Set the new password in SaraPlus"),
+                        text.index("2. Use that computer"))
 
 
 class TheCooldown(unittest.TestCase):
@@ -149,16 +157,12 @@ class TheBox(unittest.TestCase):
             rc = RUN.cmd_set_login()
         return rc, asked, order
 
-    def test_kash_is_asked_for_todays_password_and_it_is_really_tried(self):
-        rc, asked, order = self._run("kash", lambda: {"ok": True})
-        self.assertEqual(rc, 0)
-        self.assertIn("TODAY", asked[0])
-        self.assertEqual(order, ["forget", "check"])
-
-    def test_other_offices_are_asked_as_before(self):
-        rc, asked, order = self._run("drew", lambda: {"ok": True})
-        self.assertIn("NEW", asked[0])
-        self.assertEqual(order, ["check"])
+    def test_todays_password_is_asked_and_really_tried(self):
+        for key in ("kash", "drew"):
+            rc, asked, order = self._run(key, lambda: {"ok": True})
+            self.assertEqual(rc, 0)
+            self.assertIn("TODAY", asked[0])
+            self.assertEqual(order, ["forget", "check"])
 
     def test_a_wrong_one_says_so_plainly(self):
         def check():

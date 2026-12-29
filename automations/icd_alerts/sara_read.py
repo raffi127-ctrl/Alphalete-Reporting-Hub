@@ -184,6 +184,7 @@ def _sign_in_raw(page, log=print) -> str:
             if n >= LOGIN_TIMEOUTS_BEFORE_HOLD:
                 problem = AccountProblem(LOGIN_TIMEOUT_MESSAGE % n)
                 problem.stuck_on_login = "login.aspx" in (url or "").lower()
+                problem.hangs = n
                 raise problem from e
         raise
     _clear_login_timeouts()
@@ -223,20 +224,22 @@ LOGIN_TIMEOUTS_PATH = C.APP_DIR / "saraplus-login-timeouts.txt"
 # hangs again when that session ends. Colten's ended the day he saved the new
 # one (12/22). So these offices get the password box instead of the window.
 # A hang anywhere else (SaraPlus's home page: Nigel, Raf) clears by itself and
-# never gets the box. Kash first; Jairo the same day (Eve 2026-12-29: owners never
-# open the link or paste the line). His window signed in 12/28 12:47 and he was
-# stuck again by 12/29 11:33. Jose the same (in 12/28 13:42, stuck 12/29 12:01).
-STUCK_PASSWORD_BOX_KEYS = frozenset({"kash", "jairo15", "jose"})
-STUCK_BOX_COOLDOWN_MINUTES = 12 * 60     # once a day, not every half hour
+# never gets the box.
+#
+# EVERY OFFICE since 2026-12-29 (Eve: "cada vez que saraplus les hace cambiar la
+# contrasena"), after Jairo's box ended 75 hangs in a row the same afternoon.
+# FROM THE 5TH HANG IN A ROW, not the 3rd: the SaraPlus outages of 12/14 and
+# 12/24 hung a dozen offices 3 or 4 times and cleared alone, while every old
+# password ran far past that (13, 75, 83, 115, 164). Asking for a password
+# during an outage is how people retype, or change, one that works.
+STUCK_BOX_FROM_HANG = 5
+STUCK_BOX_COOLDOWN_MINUTES = 12 * 60     # twice a day at most
 
 
-def stuck_box_here() -> bool:
-    """Is this computer one of the offices trying the password box?"""
-    try:
-        return any(str(e.get("office_key") or "").strip().lower()
-                   in STUCK_PASSWORD_BOX_KEYS for e in C.enrollments())
-    except Exception:  # noqa: BLE001
-        return False
+def stuck_box_due(problem) -> bool:
+    """Is this stuck login the old saved password, not SaraPlus being down?"""
+    return (bool(getattr(problem, "stuck_on_login", False))
+            and getattr(problem, "hangs", 0) >= STUCK_BOX_FROM_HANG)
 
 
 def _note_where_login_hung(page, n: int) -> str:

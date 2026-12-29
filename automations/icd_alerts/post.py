@@ -2745,6 +2745,14 @@ SARA_PASSWORD_PAGE = ("https://raffi127-ctrl.github.io/Alphalete-Reporting-Hub/"
 # window, the SaraPlus emailed code (sara_signin) or new password, the
 # OwnerVille window, code forwarding. The single-fix pages still work for
 # anyone holding an old message; they are just no longer sent.
+# THE PASSWORD BOX OPENS BY ITSELF at every office (run.cmd_once), so the three
+# SaraPlus password asks say that: owners do not open the link or paste the
+# line (Eve 2026-12-29). The link stays for a box somebody closed.
+SARA_BOX_HOW = (
+    "Use that computer as normal: a box opens by itself within about an hour. "
+    "Type the SaraPlus password you use today and Lucy saves it.\n"
+    "_If somebody closed the box, this brings it back:_ " + FINISH_SETUP_PAGE)
+
 SYSTEMS = {
     "servicecloud": {
         "name": "My Service Cloud",
@@ -2790,8 +2798,7 @@ SYSTEMS = {
         "what": "Credit checks and sales",
         "why": " SaraPlus says the saved email/password is not valid — "
                "usually because the password was changed.",
-        "how": "On that computer, open this and follow the steps on the "
-               "page; it asks for the new password:\n" + FINISH_SETUP_PAGE,
+        "how": SARA_BOX_HOW,
     },
     # SARAPLUS FORCES A NEW PASSWORD EVERY FEW WEEKS. Until 2026-12-12 this
     # went out as the laptop's own fault text, which the relay cuts short
@@ -2803,8 +2810,7 @@ SYSTEMS = {
         "why": " SaraPlus is asking this account to set a NEW password — it "
                "does that every few weeks.",
         "how": "1. Set the new password in SaraPlus, in your normal browser.\n"
-               "2. On that computer, open this and type the new password in "
-               "the box that pops up:\n" + FINISH_SETUP_PAGE,
+               "2. " + SARA_BOX_HOW,
     },
     # LOGIN PRESSED, NOTHING HAPPENS (sara_read.LOGIN_TIMEOUT_MESSAGE). The
     # count is inside the message, so every failure was a NEW row seen once
@@ -2815,8 +2821,7 @@ SYSTEMS = {
         "what": "Credit checks and sales",
         "why": " Lucy presses Login and SaraPlus never lets her in. This "
                "often starts after a password change.",
-        "how": "On that computer, open this and follow the steps:\n"
-               + FINISH_SETUP_PAGE,
+        "how": SARA_BOX_HOW,
     },
     # RESUME PUSHING FROM THE OFFICE'S OWN COMPUTER (Megan 2026-10-21: "set up
     # a DM to the owner/Eve/myself ... when the human check needs to be
@@ -2911,24 +2916,6 @@ def _signin_system(fault: Dict) -> Optional[str]:
     return None
 
 
-def _stuck_box_how(office_key: str) -> str:
-    """The saraplus_stuck steps where the password box opens by itself, or "".
-
-    Owners do not open the link or paste the line (Eve 2026-12-29), so where
-    Lucy asks on the screen the DM says that. The link stays as the way back:
-    a box somebody closed is not offered again for 12 hours."""
-    try:
-        from automations.icd_alerts import sara_read as SR
-        if (office_key or "").strip().lower() not in SR.STUCK_PASSWORD_BOX_KEYS:
-            return ""
-    except Exception:  # noqa: BLE001 -- the usual steps still work
-        return ""
-    return ("Use that computer as normal: a box opens by itself within about "
-            "half an hour. Type the SaraPlus password you use today. That's "
-            "it.\n_If somebody closed the box, this brings it back:_ "
-            + FINISH_SETUP_PAGE)
-
-
 def signed_out_since(office_key: str, system: str, first: str,
                      book) -> Optional[dt.datetime]:
     """When an outage that began on an EARLIER day began, else None.
@@ -3018,10 +3005,8 @@ def ask_office_to_sign_in(office_key: str, when: str = "", *,
         pass
     office = O.get(office_key)
     label = getattr(office, "label", None) or office_key
-    how = (_stuck_box_how(office_key) if system == "saraplus_stuck" else "") \
-        or spec["how"]
     text = spec.get("ask", SIGNIN_ASK) % (label, spec["name"], spec["what"],
-                         when or "the last check-in", spec["why"], how)
+                         when or "the last check-in", spec["why"], spec["how"])
     if book is not None and when:
         try:
             since = signed_out_since(office_key, system, when, book)
