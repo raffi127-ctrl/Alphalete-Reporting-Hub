@@ -89,15 +89,16 @@ def _found_for_mail(mail, owed, day: dt.date, log=print, *,
         for f in id_vision.find_ids(pages, todo, base / "crops", log=log):
             memo["found"][f.person.name] = {
                 "ok": f.ok, "path": str(f.path) if f.path else "",
-                "why": f.why, "page": f.page}
+                "why": f.why, "page": f.page,
+                "kind": (f.card or {}).get("kind", "")}
         for p in todo:
             if p.name in memo["looked_for"]:
                 tries[p.name] = tries.get(p.name, 1) + 1
             else:
                 memo["looked_for"].append(p.name)
         memo_p.write_text(json.dumps(memo, indent=1))
-    return {n: v for n, v in memo["found"].items()
-            if n in {p.name for p in owed}}
+    return {n: {**v, "looks": tries.get(n, 1)}
+            for n, v in memo["found"].items() if n in {p.name for p in owed}}
 
 
 def find_owed_ids(day: dt.date, mails, owed, log=print, *,
@@ -163,10 +164,25 @@ def ids(day: dt.date, *, live: bool, again: bool = False, log=print) -> Dict:
     refused = {n: r["why"] for n, r in found.items() if not r["ok"]}
     for n in missing:
         log(f"  {n}: no photo ID in the batch")
+    asked = []
     for n, why in refused.items():
         log(f"  {n}: NOT uploaded -- {why}")
+        # Recruiting is asked once Lucy is done looking, not on a first look
+        # the next tick might still turn around.
+        if again or _done_looking(found[n], dt.datetime.now()):
+            from automations.charter_uploads import id_ask
+            if id_ask.ask(n, why, found[n].get("kind", ""), day, live=live,
+                          log=log):
+                asked.append(n)
     return {"mails": len(mails), "owed": len(owed), "results": results,
-            "missing": missing, "refused": refused}
+            "missing": missing, "refused": refused, "asked": asked}
+
+
+def _done_looking(r: dict, now: dt.datetime) -> bool:
+    """Every look used up, or no tick left today to take another."""
+    last = (dt.datetime.combine(now.date(), C.ID_CHECK_UNTIL)
+            - dt.timedelta(minutes=C.ID_CHECK_EVERY_MIN))
+    return r.get("looks", 1) >= C.ID_LOOKS or now >= last
 
 
 def ids_again(today: dt.date, *, live: bool, log=print) -> int:
@@ -180,7 +196,8 @@ def ids_again(today: dt.date, *, live: bool, log=print) -> int:
         bad += sum(1 for r in res["results"]
                    if r["status"] in ("error", "not_found", "ambiguous")
                    or (r["status"] == "uploaded" and not r.get("verified")))
-        bad += len(res.get("refused") or {})
+        # One recruiting has been asked for is theirs now, not a failure.
+        bad += len(set(res.get("refused") or {}) - set(res.get("asked") or []))
     return 1 if bad else 0
 
 
@@ -388,6 +405,13 @@ def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> Dict:
         did["privacy_ticked"] = _privacy(day, now, live=live, log=log)
     except Exception as e:                                  # noqa: BLE001
         log(f"Privacy: {type(e).__name__}: {str(e)[:200]}")
+    try:
+        from automations.charter_uploads import id_ask, obcl
+        if any((C.OUT_DIR / "asked").glob("*.json")):
+            _ws, values = obcl.open_week()
+            id_ask.check_off(obcl.showed(values), day, live=live, log=log)
+    except Exception as e:                                  # noqa: BLE001
+        log(f"ID asks: {type(e).__name__}: {str(e)[:160]}")
     if now.time() < C.ID_CHECK_FROM:
         return did
     if not _cohort_today(day):
@@ -419,13 +443,17 @@ def watch(now: dt.datetime | None = None, *, live: bool, log=print) -> Dict:
 
 
 # --- proof of delivery -----------------------------------------------------------
-def still_owed(values) -> List[str]:
+def still_owed(values, day: dt.date | None = None) -> List[str]:
     """What is not on Charter yet, off the week's OBCL: every showed Spectrum
     rep without "ID Uploaded", every one whose BG passed without "BG Report
     Uploaded". A box is only ever ticked once OwnerVille shows the file, so an
-    empty list means it is all really there."""
-    from automations.charter_uploads import obcl
-    out = [f"{p.name}: ID" for p in obcl.showed(values) if not p.id_done]
+    empty list means it is all really there -- or, for a refused ID, that
+    recruiting has been asked for a new one (id_ask.py): that post is where it
+    is followed, so it doesn't hold Megan and Eve's alert open."""
+    from automations.charter_uploads import id_ask, obcl
+    day = day or dt.date.today()
+    out = [f"{p.name}: ID" for p in obcl.showed(values)
+           if not p.id_done and not id_ask.asked(p.name, day)]
     out += [f"{p.name}: BG report" for p in bg_owed(values)]
     return out
 
@@ -462,11 +490,12 @@ def record_delivery(did: Dict, *, values=None, log=print) -> bool:
     try:
         run_manifest.write_manifest(
             REPORT_ID, succeeded=["IDs", "BG reports"],
-            note="every showed Spectrum rep's ID and passed BG report is on Charter")
+            note="every showed Spectrum rep's ID and passed BG report is on "
+                 "Charter, or recruiting has been asked for a new ID")
     except Exception as e:                                  # noqa: BLE001
         log(f"delivery check: couldn't write the manifest ({type(e).__name__})")
         return False
-    log("all on Charter -- delivery recorded")
+    log("nothing left for Lucy to upload -- delivery recorded")
     return True
 
 
