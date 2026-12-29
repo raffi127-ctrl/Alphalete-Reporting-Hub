@@ -237,9 +237,12 @@ else
   # VERIZON joined 2026-10-28: its PDF lands ~9:31, after the 07:05 post and
   # the morning email, so like JE it runs a day behind there (Eve 2026-10-29)
   # and the day fills in here.
+  #
+  # SPECTRUM joined 2026-12-29 (Eve): it is read off Raf's Sales Board, typed by
+  # hand, so sales entered after the morning fill stayed at 0 all day.
   "$VENV_PY" -u -m automations.org_sales_board.run --step daily --skip-compare \
     --no-manifest \
-    --sections "Retail NL,Retail Internet,Retail JE,BOX,Verizon" "$@" >> "$LOG_FILE" 2>&1
+    --sections "Retail NL,Retail Internet,Retail JE,BOX,Verizon,Spectrum" "$@" >> "$LOG_FILE" 2>&1
   ST=$?
 
   # All Campaigns AFTER the top-up, Tue-Sun too (Eve 2026-08-27). The Monday

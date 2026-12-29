@@ -99,8 +99,11 @@ export PYTHONPATH="$(pwd)"
 LOG_FILE="$LOG_DIR/org-board-box-repull-$(date +%Y-%m-%d-%H%M%S).log"
 echo "[$(date)] BOX top-off starting (extra args: ${*:-none})" > "$LOG_FILE"
 
+# SPECTRUM rides along since 2026-12-29 (Eve): it is read off Raf's Sales Board
+# (a sheet read, no Tableau), typed by hand. 12/28 had 30 there and the board's
+# morning fill had copied a 0, which is what the email showed.
 "$VENV_PY" -u -m automations.org_sales_board.run \
-    --step daily --skip-compare --no-manifest --sections "BOX" "$@" >> "$LOG_FILE" 2>&1
+    --step daily --skip-compare --no-manifest --sections "BOX,Spectrum" "$@" >> "$LOG_FILE" 2>&1
 ST=$?
 echo "[$(date)] BOX top-off finished exit=$ST" >> "$LOG_FILE"
 
