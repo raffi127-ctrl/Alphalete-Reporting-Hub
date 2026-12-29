@@ -205,11 +205,60 @@ class LobbyTV(unittest.TestCase):
         self.assertEqual(self.woken, ["aa:bb:cc:dd:ee:ff"])     # once a minute, not every look
         self.assertEqual(self.lobby_tv.played, [])
 
-    def test_end_of_day_stops_and_turns_off(self):
+    def test_end_of_day_stops_but_leaves_the_tv_on(self):
         self.job.keep_playing()
         self.job.finish()
         self.assertEqual(self.lobby_tv.state, "STOPPED")
+        self.assertEqual(self.keys, [])
+
+    def at(self, *a):
+        self.job.press_at = 0.0
+        self.job.power(dt.datetime(2026, 12, *a, tzinfo=run.CENTRAL))
+
+    def test_off_at_ten_once(self):
+        self.at(30, 21, 59)
+        self.assertEqual(self.keys, [])
+        self.at(30, 22, 0)
         self.assertEqual(self.keys, ["KEY_POWER"])
+        self.job.press_at = time.time() + 60                 # still says "on" while shutting down
+        self.job.power(dt.datetime(2026, 12, 30, 22, 0, 20, tzinfo=run.CENTRAL))
+        self.assertEqual(self.keys, ["KEY_POWER"])
+        self.power["PowerState"] = "standby"
+        self.at(30, 22, 1)
+        self.power["PowerState"] = "on"                      # someone turned it back on
+        self.at(30, 22, 30)
+        self.assertEqual(self.keys, ["KEY_POWER"])
+
+    def test_off_at_ten_leaves_a_tv_thats_already_off(self):
+        self.power["PowerState"] = "standby"
+        self.at(30, 22, 0)
+        self.assertEqual((self.keys, self.woken), ([], []))
+
+    def test_one_missed_answer_at_ten_is_not_off(self):
+        self.power.clear()
+        self.at(30, 22, 0)
+        self.power["PowerState"] = "on"
+        self.at(30, 22, 1)
+        self.assertEqual(self.keys, ["KEY_POWER"])
+
+    def test_on_at_seven_on_playing_days(self):
+        self.power["PowerState"] = "standby"
+        self.at(30, 6, 59)
+        self.assertEqual(self.woken, [])
+        self.at(30, 7, 0)
+        self.assertEqual((len(self.woken), self.keys), (1, []))
+        self.at(30, 7, 1)                                    # the wake-up call didn't do it
+        self.assertEqual((len(self.woken), self.keys), (1, ["KEY_POWER"]))
+        self.power["PowerState"] = "on"
+        self.at(30, 7, 2)
+        self.power["PowerState"] = "standby"                 # someone turned it off again
+        self.at(30, 7, 30)
+        self.assertEqual((len(self.woken), self.keys), (1, ["KEY_POWER"]))
+
+    def test_weekend_stays_off(self):
+        self.power["PowerState"] = "standby"
+        self.job.power(dt.datetime(2027, 1, 2, 7, 0, tzinfo=run.CENTRAL))
+        self.assertEqual((self.keys, self.woken), ([], []))
 
     def test_restart_midday_takes_over_its_own_video(self):
         self.job.keep_playing()

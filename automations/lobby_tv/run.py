@@ -6,7 +6,10 @@ Megan 2026-12-29: "We need to be able to remotely run it" / "we can run till 4
 everyday" / "any of the lucy's as long as it doesn't interfere with anything else".
 
 The TV plays the file itself; this only hands it over and checks on it. No window, no
-browser, nothing on Lucy's own screen. Outside those hours it doesn't talk to the TV.
+browser, nothing on Lucy's own screen.
+
+The TV itself goes on at 7:00am on playing days and off at 10:00pm every day ("turn off
+at 10pm and wake up at 7am"). Once each: outside playing hours the remote wins.
 
     python -m automations.lobby_tv.run                 the job (always on)
     python -m automations.lobby_tv.run --find          list the TVs, plays nothing
@@ -32,6 +35,7 @@ from automations.lobby_tv import server, tv
 HOME = Path(__file__).resolve().parents[2] / "output" / "lobby_tv"
 CENTRAL = ZoneInfo("America/Chicago")
 START, STOP = dt.time(8, 0), dt.time(16, 0)
+TV_ON, TV_OFF = dt.time(7, 0), dt.time(22, 0)
 DAYS = (0, 1, 2, 3, 4)
 TICK = 5            # seconds between looks at the TV
 HANDS_OFF = 60      # someone stopped it by hand: wait this long before starting again
@@ -73,7 +77,8 @@ class Lobby:
         self.lined_up = False
         self.started = False                         # this video has really been on the screen
         self.tries = 0
-        self.quiet_until = self.wake_at = 0.0
+        self.quiet_until = self.press_at = 0.0
+        self.wakes = self.misses = 0
         self.playing = False
         self.said = ""
         self.srv = server.start(self.files.get, lambda: (self.screen or {}).get("ip", ""), port)
@@ -140,10 +145,9 @@ class Lobby:
         if not _read("tv.json").get("id"):
             return self.say("no TV chosen yet")
         if self.find() is None or tv.info(self.screen["ip"]).get("PowerState") == "standby":
-            if time.time() >= self.wake_at:
-                self.wake_at = time.time() + WAKE_EVERY
-                tv.wake(_read("tv.json").get("mac", ""))
+            self.turn_on()
             return self.say("the TV is off or not on the Wi-Fi; trying to wake it")
+        self.wakes = 0
         at = tv.now(self.screen)
         n = self._number(at["url"])
         if at["state"] in ("PLAYING", "TRANSITIONING"):
@@ -179,16 +183,57 @@ class Lobby:
         self.say(f"sent {self.files[self.n].stem} to the TV")
 
     def finish(self) -> None:
-        """Once, at the end of the day: stop our video and turn the TV off. If someone
-        is watching something else by then, it's theirs."""
+        """Once, at the end of the day: stop our video. If someone is watching something
+        else by then, it's theirs."""
         if self.find() is None:
             return
         if self._number(tv.now(self.screen)["url"]) is None:
             return
         tv.call(self.screen, "Stop")
-        token = _read("tv.json").get("token", "")
-        if token and tv.info(self.screen["ip"]).get("PowerState") == "on":
-            tv.remote(self.screen["ip"], token, "KEY_POWER", wait=10)
+
+    def _power(self) -> str:
+        return tv.info(self.screen["ip"]).get("PowerState", "") if self.find() else ""
+
+    def _press_power(self) -> None:
+        tv.remote(self.screen["ip"], _read("tv.json").get("token", ""), "KEY_POWER", wait=10)
+
+    def turn_on(self) -> None:
+        """Once a minute. The power button also turns a TV OFF, so it's only pressed when
+        the TV itself says it's asleep, and only after a wake-up call didn't do it."""
+        if time.time() < self.press_at:
+            return
+        self.press_at = time.time() + WAKE_EVERY
+        self.wakes += 1
+        if self.wakes % 2 == 0 and _read("tv.json").get("token") and self._power() == "standby":
+            self._press_power()
+        else:
+            tv.wake(_read("tv.json").get("mac", ""))
+
+    def power(self, when: dt.datetime) -> None:
+        """On at TV_ON, off at TV_OFF, each once a day and only when nothing should play."""
+        if when.weekday() in DAYS and TV_ON <= when.time() < START:
+            job = "on"
+        elif when.time() >= TV_OFF:
+            job = "off"
+        else:
+            return
+        done, today = _read("power.json"), when.date().isoformat()
+        if done.get(job) == today or not _read("tv.json").get("id"):
+            return
+        state = self._power()
+        self.misses = 0 if state else self.misses + 1      # one missed answer isn't "off"
+        if job == "on" and state != "on":
+            self.say("turning the TV on")
+            return self.turn_on()
+        if job == "off" and (state == "on" or (not state and self.misses < 3)):
+            if state and time.time() >= self.press_at:     # it still says "on" while shutting down
+                self.press_at = time.time() + WAKE_EVERY
+                self.say("turning the TV off")
+                self._press_power()
+            return
+        _write("power.json", dict(done, **{job: today}))
+        self.wakes = self.misses = 0
+        self.say(f"the TV is {job}")
 
     def loop(self) -> None:
         was = None
@@ -202,9 +247,11 @@ class Lobby:
                         self.finish()
                     self.playing = False
                     self.say("off until the next start time")
+                if not on:
+                    self.power(dt.datetime.now(CENTRAL))
             except OSError as e:
                 self.say(f"the TV didn't answer: {str(e)[:120]}")
-                on = on or None      # end of day not done yet: try again next look
+                on = on or (False if was is False else None)   # end of day not done: try again
             was = on
             time.sleep(TICK if on is not False else 20)
 
