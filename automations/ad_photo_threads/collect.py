@@ -118,6 +118,13 @@ def _read_tab(sh, tab: str, used: Optional[set] = None) -> List[Dict[str, str]]:
         i = head.index(config.COL_INTERVIEWER) + 1
         if i < len(head) and not head[i]:
             head[i] = config.COL_NAME
+    # Colten's tab (12/29): the interviewers' column, the one before "Full
+    # Name", is headed "Owner", so every row came out with no interviewer and
+    # the look check read 0 of them. Only that column, only that header/blank.
+    if config.COL_INTERVIEWER not in head and config.COL_NAME in head:
+        i = head.index(config.COL_NAME) - 1
+        if i >= 0 and head[i].lower() in ("", "owner"):
+            head[i] = config.COL_INTERVIEWER
     from automations.shared import ars_web_rows as W
     rows = W.patch_owner_grid([head] + rows[1:], [tab], used=used)
     need = [config.COL_DATE, config.COL_NAME, config.COL_TITLE]

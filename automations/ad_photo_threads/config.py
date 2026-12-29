@@ -543,7 +543,11 @@ _MORE = [
     ("jennifer", "Jennifer Figueroa", ARS_J_TO_L, "Jennifer Figueroa", "23132", "Figspire Management",
      "C0CSL5HN3DX", "C0CAXGF4B43", r"figspire\s*management.*1st\s*round"),
     ("miguel", "Miguel Zaragoza", ARS_M_TO_Q, "Miguel Zaragoza", "24145", "Nobilis Marketing Group",
-     "C0C74FUGXP0", "C0CB7E7TRJ8", r"first\s*round\s*thread"),
+     # 12/29: also "1ST ROUND THREAD 12/22" and, when another interviewer covers,
+     # ":santa:*Nobilis marketing - December 29th- 1st Rounds*". Lucy's own
+     # "1st Round Scorecards" and "Christmas Schedule - 1st Rounds" don't match.
+     "C0C74FUGXP0", "C0CB7E7TRJ8",
+     r"(?:first|1st)\s*round\s*thread|nobilis\s*marketing\s*-.*1st\s*round"),
     ("joshua", "Joshua Ghorbani", ARS_J_TO_L, "Joshua Ghorbani", "24119", "First Harvest Sales Group",
      "C0C6AMLDQBY", "C0CB5L73R17", r"first\s*round\s*thread"),
     # Valeria Tristan (Colten 10/22), Altura Marketing, Tampa. Her tab lives in
