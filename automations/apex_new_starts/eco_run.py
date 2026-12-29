@@ -1627,6 +1627,10 @@ def main(argv=None) -> int:
     ap.add_argument("--office-settings", default="", dest="office_settings",
                     help="this office's enrolment answers as JSON, for a "
                          "machine with no Google access (see apex_values)")
+    ap.add_argument("--probe-roster-row", default="", dest="probe_roster_row",
+                    metavar="SURNAME",
+                    help="dump the roster rows matching this surname, cell "
+                         "by cell, and say which cell the status test sees")
     ap.add_argument("--probe-taxsave", default="", dest="probe_taxsave",
                     metavar="NAME",
                     help="one person: press the tax tab's Save once and "
@@ -1703,6 +1707,9 @@ def _from_args(args, log=print) -> Dict:
         except ValueError:
             want = [n.strip() for n in args.roster_status.split(",") if n.strip()]
         return roster_status(want, args.office_key or "raf", log=log)
+    rrow = str(getattr(args, "probe_roster_row", "") or "").strip()
+    if rrow:
+        return probe_roster_row(args.office_key or "raf", rrow, log=log)
     taxsave = str(getattr(args, "probe_taxsave", "") or "").strip()
     if taxsave:
         return probe_taxsave(args.office_key or "raf", taxsave, log=log)
@@ -1810,6 +1817,64 @@ def roster_status(names, office_key: str = "raf", log=print) -> Dict:
     except Exception as e:  # noqa: BLE001
         out["status"] = "error"
         out["error"] = "%s: %s" % (type(e).__name__, str(e)[:200])
+    return out
+
+
+def probe_roster_row(office_key: str = "raf", surname: str = "",
+                     log=print) -> Dict:
+    """WHAT IS IN THE STATUS CELL? One surname, every cell, verbatim.
+
+    The run prints a matched row reading "... Arlington Pending Edit" and
+    then calls the same person "in Apex but not on Pending" -- the row reader
+    found ZERO Pending rows on a page that shows one. It is not the duplicate
+    rows (ids are de-duplicated) and not the two-records guard (that logs its
+    own line), which leaves the status test: it accepts only a cell matching
+    exactly active|pending|terminated, so a status sitting in with other text
+    is invisible to it.
+
+    This is the same fault as 2026-12-17, when eleven people went to by_hand
+    with the evidence printed one line above the verdict. Guessing the
+    selector is what cost those releases, so this prints the cells instead.
+
+    Reads only: no click, no type, no save.
+    """
+    from automations.apex_new_starts import drive as D
+    out: Dict = {"status": "ok", "probe": "roster-row", "surname": surname}
+    try:
+        with apex.ApexSession(log=log, visible=False, auto_login=True) as s:
+            page = s.page
+            page.wait_for_timeout(1500)
+            out["to_roster"] = D.to_roster(page, log=log)
+            out["rows"] = page.evaluate(
+                r"""(w) => {
+                     const want = String(w || '').toLowerCase();
+                     const hits = [];
+                     for (const r of document.querySelectorAll('table tr')) {
+                       const cells = [...r.querySelectorAll('td')]
+                         .map(c => (c.innerText || '').trim());
+                       if (!cells.length) continue;
+                       if (!cells.join(' ').toLowerCase().includes(want))
+                         continue;
+                       /* THE EXACT TEST THE RUN USES, reported beside the
+                          cells it ran against, so the answer is a reading
+                          and not another guess. */
+                       const exact = cells.find(
+                         c => /^(active|pending|terminated)$/i.test(c));
+                       const loose = cells.find(
+                         c => /(active|pending|terminated)/i.test(c));
+                       hits.push({cells: cells.slice(0, 10),
+                                  exact_status_cell: exact || null,
+                                  loose_status_cell: loose || null,
+                                  ids: [...r.querySelectorAll('a[href]')]
+                                    .map(a => ((a.getAttribute('href') || '')
+                                      .match(/employees\/(\d+)/) || [])[1])
+                                    .filter(Boolean)});
+                       if (hits.length >= 6) break;
+                     }
+                     return hits; }""", surname)
+    except Exception as e:      # noqa: BLE001 -- a probe never fails a run
+        out["status"] = "error"
+        out["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
     return out
 
 

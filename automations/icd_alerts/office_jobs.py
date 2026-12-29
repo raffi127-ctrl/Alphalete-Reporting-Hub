@@ -1054,6 +1054,13 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             taxsave = str(payload.get("probe_taxsave") or "").strip()
             if taxsave:
                 args += ["--probe-taxsave", taxsave]
+            # AND A LOOK AT THE ROSTER ROW ITSELF. The run reads a row that
+            # says Pending and then calls the person "not on Pending": the
+            # same fault that sent eleven people to by_hand on 2026-12-17.
+            # Prints the cells rather than guessing the selector again.
+            rrow = str(payload.get("probe_roster_row") or "").strip()
+            if rrow:
+                args += ["--probe-roster-row", rrow]
             # THE SAME-DAY ADD: the day they SHOWED UP. Carried by the job so the caller
             # decides it, not the box's own clock: a run that starts at 23:58
             # and a box an hour off must still mean the day that was asked
