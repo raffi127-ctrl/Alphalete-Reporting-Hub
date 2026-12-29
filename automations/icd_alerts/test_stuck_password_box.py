@@ -37,6 +37,7 @@ def _stuck(url, hangs=5):
         d = pathlib.Path(d)
         with mock.patch.object(SR, "LOGIN_TIMEOUTS_PATH", d / "t.txt"), \
                 mock.patch.object(SR, "SESSION_PATH", d / "s.txt"), \
+                mock.patch.object(SR.C, "SARA_STOP_PATH", d / "stop.json"), \
                 mock.patch.object(SR.C, "creds",
                                   lambda: {"email": "e", "password": "p"}), \
                 mock.patch.object(SR.S, "_login", login), \

@@ -233,6 +233,7 @@ def cmd_set_ownerville_login() -> int:
                 "nothing else to do.\n\nQuestions: DM Megan & Eve." % user,
                 error=True)
             return 1
+        ov_read.stop_if_refused(log=_log)
         if attempt == 2:
             break
         # THE PASSWORD IS SAVED; RETYPING IT IS NOT THE FIX. Steve McElwee

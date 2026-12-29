@@ -24,6 +24,8 @@ CREDS_PATH = APP_DIR / "saraplus-creds.json"
 OV_CREDS_PATH = APP_DIR / "ownerville-creds.json"
 # Set by ov_read when signing in is on hold (failed / locked login).
 OV_HOLD_PATH = APP_DIR / "ownerville-login-hold.json"
+# A SaraPlus login Lucy has stopped trying (sara_read._sign_in_stop).
+SARA_STOP_PATH = APP_DIR / "sara-sign-in-stop.json"
 # Present while the OwnerVille password box is checking a new login, so the
 # scheduled knocks read does not open the same browser profile at once.
 OV_SIGNIN_LOCK = APP_DIR / "ownerville-signin-in-progress"
@@ -302,6 +304,11 @@ def save_creds(email: str, password: str) -> Path:
         CREDS_PATH.chmod(0o600)      # no-op on Windows, and that is fine
     except OSError:
         pass
+    # A person just typed it: try it, even if it is the same password.
+    try:
+        SARA_STOP_PATH.unlink()
+    except OSError:
+        pass
     return CREDS_PATH
 
 
@@ -333,6 +340,11 @@ def ownerville_creds() -> Dict[str, str]:
     return {"username": data["username"], "password": data["password"]}
 
 
+def ov_refused_path() -> Path:
+    """Which saved login OwnerVille refused when a person typed it."""
+    return OV_HOLD_PATH.with_name("ownerville-refused.txt")
+
+
 def save_ownerville_creds(username: str, password: str) -> Path:
     """Saved beside the SaraPlus one, and just as local. Neither is relayed."""
     app_dir()
@@ -344,10 +356,11 @@ def save_ownerville_creds(username: str, password: str) -> Path:
         pass
     # A person just entered the login: try it now, even if it is the same
     # password -- that is what they do after OwnerVille unlocks the account.
-    try:
-        OV_HOLD_PATH.unlink()
-    except OSError:
-        pass
+    for path in (OV_HOLD_PATH, ov_refused_path()):
+        try:
+            path.unlink()
+        except OSError:
+            pass
     return OV_CREDS_PATH
 
 

@@ -528,6 +528,35 @@ def _note_unsent(cr: Dict[str, str], log=print) -> None:
         % until.strftime("%H:%M"))
 
 
+def stop_if_refused(log=print) -> bool:
+    """After the password box: OwnerVille just refused what was typed, so Lucy
+    never tries it by herself (Eve 2026-12-29: "no queremos tener problemas"
+    with locked accounts). Only typing a password again brings it back. A
+    check that did not pass or no internet says nothing, and changes nothing."""
+    hold = _read_hold()
+    if hold.get("reason") == "locked" or not int(hold.get("refused") or 0):
+        return False
+    try:
+        C.ov_refused_path().write_text(str(hold.get("fp") or ""))
+    except OSError:
+        pass
+    _write_stop(str(hold.get("fp") or ""))
+    log("OwnerVille refused the typed password; not trying it again")
+    return True
+
+
+def _write_stop(fp: str) -> None:
+    _write_hold({"fp": fp, "reason": "bad_login", "fails": OV_MAX_FAILS,
+                 "refused": OV_REFUSED_BEFORE_BOX, "until": ""})
+
+
+def _refused_when_typed(cr: Dict[str, str]) -> bool:
+    try:
+        return C.ov_refused_path().read_text().strip() == _creds_fp(cr)
+    except OSError:
+        return False
+
+
 def _after_login_text(page) -> str:
     """The words on the page Login landed on, on one line. Never raises."""
     try:
@@ -552,6 +581,12 @@ def _session(page, log=print) -> str:
     held = ov_hold_message()
     if held:
         raise KnocksProblem(held)
+
+    # Somebody signed in by hand after the refusal and that session has ended:
+    # the saved password is still the refused one, so ask, do not try.
+    if _refused_when_typed(cr):
+        _write_stop(_creds_fp(cr))
+        raise KnocksProblem(ov_hold_message())
 
     log("OwnerVille session has lapsed — signing in")
     said: List[str] = []            # goes home with a failure: did the check pass?

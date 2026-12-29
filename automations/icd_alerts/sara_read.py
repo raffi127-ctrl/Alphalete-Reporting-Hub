@@ -173,11 +173,18 @@ def _sign_in_raw(page, log=print) -> str:
             "SaraPlus session expired (%s) and this read must not log in"
             % ("was %s old" % _age_text(_session_since()) if _session_since()
                else "none remembered"))
+    stopped = _sign_in_stop(cr)
+    if stopped is not None:
+        log("not typing the saved SaraPlus login: it already failed too often")
+        raise stopped
     try:
         base = S._login(page, cr["email"], cr["password"],
                         creds_hint="the SaraPlus login saved on this computer",
                         log=log)
     except Exception as e:  # noqa: BLE001 -- only the login-page timeout is ours
+        if isinstance(e, S.SaraError) and \
+                "did not accept" in str(_as_owner_problem(e)):
+            _note_refused(cr)
         if _is_login_timeout(e):
             n = _note_login_timeout()
             url = _note_where_login_hung(page, n)
@@ -185,9 +192,12 @@ def _sign_in_raw(page, log=print) -> str:
                 problem = AccountProblem(LOGIN_TIMEOUT_MESSAGE % n)
                 problem.stuck_on_login = "login.aspx" in (url or "").lower()
                 problem.hangs = n
+                if stuck_box_due(problem):
+                    _write_stop(cr, "hang", n, STUCK_RETRY_MINUTES)
                 raise problem from e
         raise
     _clear_login_timeouts()
+    _clear_stop()
     _remember_session(base)
     note_trust("fresh-login-ok", page, log=log)
     return base
@@ -240,6 +250,81 @@ def stuck_box_due(problem) -> bool:
     """Is this stuck login the old saved password, not SaraPlus being down?"""
     return (bool(getattr(problem, "stuck_on_login", False))
             and getattr(problem, "hangs", 0) >= STUCK_BOX_FROM_HANG)
+
+
+# HOW OFTEN LUCY MAY TYPE A LOGIN THAT KEEPS FAILING (Eve 2026-12-29, so no
+# owner's account gets locked). The 30-minute hold spaced the tries but never
+# ended them: Samuel's old password went in 13 times on 12/14, Jose's and
+# Kash's 22 times on a day. Now three refusals in a row stop it, with one try a
+# day after that (SaraPlus has answered "invalid" to a good password before:
+# Khalil 9/21); a login form that keeps hanging is tried every three hours once
+# it has hung often enough to ask for the password. In between, the sweep says
+# the same thing it would have said -- so the DM and the password box carry on
+# -- without typing anything. Saving a password ends the stop at once.
+REFUSED_BEFORE_STOP = 3
+REFUSED_RETRY_MINUTES = 24 * 60
+STUCK_RETRY_MINUTES = 3 * 60
+
+
+def _login_fp(cr) -> str:
+    import hashlib
+    raw = "%s\n%s" % (cr.get("email", ""), cr.get("password", ""))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _read_stop(cr) -> dict:
+    """The stop kept for THIS saved login; {} for none or an older login's."""
+    import json
+    try:
+        stop = json.loads(C.SARA_STOP_PATH.read_text())
+        return stop if stop.get("fp") == _login_fp(cr) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _write_stop(cr, kind: str, n: int, minutes: int) -> None:
+    import json
+    until = dt.datetime.now() + dt.timedelta(minutes=minutes)
+    try:
+        C.SARA_STOP_PATH.parent.mkdir(parents=True, exist_ok=True)
+        C.SARA_STOP_PATH.write_text(json.dumps(
+            {"fp": _login_fp(cr), "kind": kind, "n": n,
+             "until": until.isoformat(timespec="seconds")}))
+    except OSError:
+        pass
+
+
+def _clear_stop() -> None:
+    try:
+        C.SARA_STOP_PATH.unlink()
+    except OSError:
+        pass
+
+
+def _note_refused(cr) -> None:
+    was = _read_stop(cr)
+    n = (int(was.get("n") or 0) if was.get("kind") == "refused" else 0) + 1
+    _write_stop(cr, "refused", n,
+                REFUSED_RETRY_MINUTES if n >= REFUSED_BEFORE_STOP else 0)
+
+
+def _sign_in_stop(cr):
+    """The problem to report INSTEAD of typing the saved login, or None."""
+    stop = _read_stop(cr)
+    try:
+        if dt.datetime.fromisoformat(stop["until"]) <= dt.datetime.now():
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    if stop.get("kind") == "refused":
+        return AccountProblem(
+            "SaraPlus did not accept that email and password. Lucy has "
+            "stopped trying it so the account does not get locked. Type the "
+            "password you use today in the box that opens on this computer.")
+    problem = AccountProblem(LOGIN_TIMEOUT_MESSAGE % int(stop.get("n") or 0))
+    problem.stuck_on_login = True
+    problem.hangs = int(stop.get("n") or 0)
+    return problem
 
 
 def _note_where_login_hung(page, n: int) -> str:
