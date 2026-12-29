@@ -1046,6 +1046,14 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # release is what made this take days.
             if payload.get("probe_create"):
                 args.append("--probe-create")
+            # AND A LOOK AT THE TAX TAB'S SAVE, same reason: the press can
+            # only be watched from an office box. Presses Save once on one
+            # person and reports every non-GET response, which is how the
+            # 12/29 finding -- a valid, filled form whose Save sends NO
+            # request at all -- gets a cause instead of another guess.
+            taxsave = str(payload.get("probe_taxsave") or "").strip()
+            if taxsave:
+                args += ["--probe-taxsave", taxsave]
             # THE SAME-DAY ADD: the day they SHOWED UP. Carried by the job so the caller
             # decides it, not the box's own clock: a run that starts at 23:58
             # and a box an hour off must still mean the day that was asked

@@ -1627,6 +1627,10 @@ def main(argv=None) -> int:
     ap.add_argument("--office-settings", default="", dest="office_settings",
                     help="this office's enrolment answers as JSON, for a "
                          "machine with no Google access (see apex_values)")
+    ap.add_argument("--probe-taxsave", default="", dest="probe_taxsave",
+                    metavar="NAME",
+                    help="one person: press the tax tab's Save once and "
+                         "report every request that leaves the page")
     ap.add_argument("--probe-create", action="store_true", dest="probe_create",
                     help="open the create form, describe every field, and "
                          "report what blocks leaving a half-filled one. "
@@ -1699,6 +1703,9 @@ def _from_args(args, log=print) -> Dict:
         except ValueError:
             want = [n.strip() for n in args.roster_status.split(",") if n.strip()]
         return roster_status(want, args.office_key or "raf", log=log)
+    taxsave = str(getattr(args, "probe_taxsave", "") or "").strip()
+    if taxsave:
+        return probe_taxsave(args.office_key or "raf", taxsave, log=log)
     if args.probe_create:
         return probe_create(args.office_key or "raf", log=log)
     start = dt.date.fromisoformat(args.week) if args.week else dt.date.today()
@@ -1803,6 +1810,96 @@ def roster_status(names, office_key: str = "raf", log=print) -> Dict:
     except Exception as e:  # noqa: BLE001
         out["status"] = "error"
         out["error"] = "%s: %s" % (type(e).__name__, str(e)[:200])
+    return out
+
+
+def probe_taxsave(office_key: str = "raf", person: str = "",
+                  log=print) -> Dict:
+    """WHY DOES PRESSING SAVE SEND NOTHING? One person, one press, measured.
+
+    The tax tab's own watcher already matches herbjoyent.com on both hosts,
+    so "nothing posted" is a reading off the wire and not a guess: on the
+    12/29 catch-up the form stood ng-valid, ng-dirty, every box filled, and
+    the press produced NO request at all. That is the thing this measures --
+    what the Save control actually is, what Angular holds, and every non-GET
+    response while it is pressed once.
+
+    FILLS NOTHING AND TYPES NOTHING. The press is the only action, on the tab
+    as Apex renders it, so the sole write is the one Apex would have made.
+    The record is already Pending either way: a press that posts nothing
+    leaves it exactly as it was.
+    """
+    from automations.apex_new_starts import drive as D
+    out: Dict = {"status": "ok", "probe": "tax-save", "person": person}
+    who = [{"name": person, "find": (person.split() or [""])[-1], "pages": {}}]
+    seen: list = []
+    try:
+        with apex.ApexSession(log=log, visible=False, auto_login=True) as s:
+            page = s.page
+            D.guard_unsaved(page, log=log)
+            page.on("response", lambda r: seen.append(
+                "%s %s %s" % ((r.request.method or "?"), r.status, r.url[:90]))
+                if (r.request.method or "GET").upper() != "GET" else None)
+            page.wait_for_timeout(1500)
+            out["to_roster"] = D.to_roster(page, log=log)
+            D.keep_loaded(page, who, log=lambda *x: None)
+            pid = page.evaluate(
+                "async (p) => { const id = await window.__ansOpen(p);"
+                " return id ? String(id) : ''; }", who[0])
+            if not pid:
+                out["status"] = "not-on-pending"
+                return out
+            page.wait_for_timeout(2000)
+            if not D.go_tab(page, pid, "bank-info", people=who, log=log):
+                out["status"] = "no-tax-tab"
+                return out
+            D.wait_for_all_named(page, ["MaritalStatus_input", "SSN"], log=log)
+            out["saves"] = page.evaluate(
+                r"""() => [...document.querySelectorAll(
+                     'button, a, input[type=submit]')]
+                     .filter(e => e.offsetParent)
+                     .map(e => ({tag: e.tagName.toLowerCase(),
+                                 text: ((e.innerText || e.value || '')
+                                   .replace(/\s+/g, ' ').trim()).slice(0, 24),
+                                 type: e.getAttribute('type') || '',
+                                 click: (e.getAttribute('ng-click')
+                                   || '').slice(0, 70),
+                                 submit: (e.closest('form') || {})
+                                   .getAttribute
+                                   ? ((e.closest('form')
+                                       .getAttribute('ng-submit')) || '')
+                                   : '',
+                                 disabled: !!e.disabled}))
+                     .filter(e => /save/i.test(e.text)
+                                  || /save/i.test(e.click))""")
+            out["bindings"] = D.tax_bindings(page, log=log)
+            seen.clear()
+            hit = page.evaluate(
+                r"""() => {
+                     document.querySelectorAll('[data-ans-apply]')
+                       .forEach(e => e.removeAttribute('data-ans-apply'));
+                     const b = [...document.querySelectorAll(
+                       'button, a, input[type=submit]')].find(e => {
+                         if (!e.offsetParent || e.disabled) return false;
+                         const t = ((e.innerText || e.value || '')
+                           .replace(/\s+/g, ' ').trim()).toLowerCase();
+                         return t === 'save'; });
+                     if (!b) return '';
+                     b.setAttribute('data-ans-apply', '1');
+                     return 'ok'; }""")
+            if not hit:
+                out["status"] = "no-save-control"
+                return out
+            try:
+                page.click("[data-ans-apply]", timeout=6000)
+            except Exception as e:      # noqa: BLE001
+                out["click_raised"] = type(e).__name__
+            page.wait_for_timeout(4000)
+            out["requests"] = list(seen[-12:]) or ["(none at all)"]
+            out["after_url"] = page.url
+    except Exception as e:      # noqa: BLE001 -- a probe never fails a run
+        out["status"] = "error"
+        out["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
     return out
 
 
