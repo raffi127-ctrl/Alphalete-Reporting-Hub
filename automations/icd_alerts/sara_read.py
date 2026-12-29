@@ -180,9 +180,11 @@ def _sign_in_raw(page, log=print) -> str:
     except Exception as e:  # noqa: BLE001 -- only the login-page timeout is ours
         if _is_login_timeout(e):
             n = _note_login_timeout()
-            _note_where_login_hung(page, n)
+            url = _note_where_login_hung(page, n)
             if n >= LOGIN_TIMEOUTS_BEFORE_HOLD:
-                raise AccountProblem(LOGIN_TIMEOUT_MESSAGE % n) from e
+                problem = AccountProblem(LOGIN_TIMEOUT_MESSAGE % n)
+                problem.stuck_on_login = "login.aspx" in (url or "").lower()
+                raise problem from e
         raise
     _clear_login_timeouts()
     _remember_session(base)
@@ -213,9 +215,31 @@ LOGIN_TIMEOUT_MESSAGE = (
     "the same password in the Lucy Reports app.")
 LOGIN_TIMEOUTS_PATH = C.APP_DIR / "saraplus-login-timeouts.txt"
 
+# STUCK ON THE LOGIN FORM = MOST LIKELY AN OLD SAVED PASSWORD. Kash, Jose,
+# Jairo and Colten (Dec 2026) all started hanging right after SaraPlus refused
+# the saved password or asked for a new one, and Lucy never once signed in with
+# the saved login again. The browser window brings the sales back for a day or
+# two because the PERSON signs in there -- and the saved copy stays old, so it
+# hangs again when that session ends. Colten's ended the day he saved the new
+# one (12/22). So these offices get the password box instead of the window.
+# A hang anywhere else (SaraPlus's home page: Nigel, Raf) clears by itself and
+# never gets the box. ONE OFFICE FIRST; add keys once it holds for Kash.
+STUCK_PASSWORD_BOX_KEYS = frozenset({"kash"})
+STUCK_BOX_COOLDOWN_MINUTES = 12 * 60     # once a day, not every half hour
 
-def _note_where_login_hung(page, n: int) -> None:
+
+def stuck_box_here() -> bool:
+    """Is this computer one of the offices trying the password box?"""
+    try:
+        return any(str(e.get("office_key") or "").strip().lower()
+                   in STUCK_PASSWORD_BOX_KEYS for e in C.enrollments())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _note_where_login_hung(page, n: int) -> str:
     """What SaraPlus was showing when Login never came back. Never raises.
+    Returns the address (session id removed), "" when it cannot be read.
 
     Raf, 2026-12-12: 12 hangs in a row after a password change while a person
     signed in by hand on the same Mac and got straight in. The traceback says
@@ -223,6 +247,7 @@ def _note_where_login_hung(page, n: int) -> None:
     that tells a slow site from a message SaraPlus put up in place of the Hub.
     The address goes without its session id; the text is what is on screen.
     """
+    url = ""
     try:
         import re as _re
         from automations.icd_alerts import relay as R
@@ -244,6 +269,7 @@ def _note_where_login_hung(page, n: int) -> None:
                        log=None)
     except Exception:  # noqa: BLE001
         pass
+    return url
 
 
 def _is_login_timeout(e: Exception) -> bool:

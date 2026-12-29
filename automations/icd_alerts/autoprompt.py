@@ -127,13 +127,14 @@ def _stamp_path(system: str):
     return C.APP_DIR / SYSTEMS[system]["stamp"]
 
 
-def recently_offered(system: str, now: Optional[dt.datetime] = None) -> bool:
+def recently_offered(system: str, now: Optional[dt.datetime] = None,
+                     minutes: int = COOLDOWN_MINUTES) -> bool:
     now = now or dt.datetime.now()
     try:
         was = dt.datetime.fromisoformat(_stamp_path(system).read_text().strip())
     except (OSError, ValueError):
         return False
-    return (now - was) < dt.timedelta(minutes=COOLDOWN_MINUTES)
+    return (now - was) < dt.timedelta(minutes=minutes)
 
 
 def _remember(system: str) -> None:
@@ -163,7 +164,8 @@ def offer_saraplus(office_key: str = "", log=print) -> bool:
     return offer("saraplus", log=log)
 
 
-def offer(system: str, log=print, extra=()) -> bool:
+def offer(system: str, log=print, extra=(),
+          cooldown_minutes: int = COOLDOWN_MINUTES) -> bool:
     """Open the sign-in window if -- and only if -- somebody can use it.
 
     Returns True when a window was launched. False is the ordinary answer and
@@ -177,7 +179,7 @@ def offer(system: str, log=print, extra=()) -> bool:
         # Nobody there, or a rep on the other Mac account: a window now is one
         # nobody who has the code will see. The DM still goes out.
         return False
-    if recently_offered(system):
+    if recently_offered(system, minutes=cooldown_minutes):
         return False
 
     from automations.icd_alerts import boot_schedule as B

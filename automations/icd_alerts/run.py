@@ -68,6 +68,12 @@ def cmd_set_login(headless: bool = True) -> int:
     except RuntimeError:
         current = ""
 
+    # "NEW" sends somebody off to change a password that is fine: on a stuck
+    # login the saved copy is what is old (sara_read.STUCK_PASSWORD_BOX_KEYS).
+    stuck_box = sara_read.stuck_box_here()
+    password_ask = ("The password you use TODAY to sign in to SaraPlus:"
+                    if stuck_box else "Your NEW SaraPlus password:")
+
     for attempt in (1, 2, 3):
         try:
             email = ask.text(
@@ -75,7 +81,7 @@ def cmd_set_login(headless: bool = True) -> int:
                                             if current else "")).strip()
             if not email:
                 email = current
-            password = ask.password("Your NEW SaraPlus password:")
+            password = ask.password(password_ask)
         except ask.Cancelled:
             print("Nothing was changed.")
             return 1
@@ -85,6 +91,10 @@ def cmd_set_login(headless: bool = True) -> int:
 
         C.save_creds(email, password)
         _log("checking it against SaraPlus...")
+        if stuck_box:
+            # A live session would answer for the password: the check resumes
+            # it and never types what was just saved.
+            sara_read._forget_session()
         try:
             result = sara_read.check_account(headless=headless, log=_log,
                                          interactive=True)
@@ -93,6 +103,9 @@ def cmd_set_login(headless: bool = True) -> int:
             ok, result = False, {"message": str(e)}
         except RuntimeError as e:
             ok, result = False, {"message": str(e)}
+        if not ok and "will not finish signing in" in str(result.get("message")):
+            result = {"message": "SaraPlus did not let Lucy in with that "
+                                 "password."}
 
         if ok:
             # The sweep may be standing back after the refusals; a person
@@ -494,6 +507,11 @@ def cmd_once(headless: bool, dry_run: bool, day: dt.date,
                 autoprompt.offer("saraplus_password", log=_log)
             elif stage == "signin-saraplus":
                 autoprompt.offer_saraplus(att_key, log=_log)
+            elif (getattr(e, "stuck_on_login", False)
+                  and sara_read.stuck_box_here()):
+                autoprompt.offer(
+                    "saraplus_password", log=_log,
+                    cooldown_minutes=sara_read.STUCK_BOX_COOLDOWN_MINUTES)
             else:
                 autoprompt.offer("saraplus", log=_log)
         except Exception:  # noqa: BLE001 — never cost the fault report
