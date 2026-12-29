@@ -9,14 +9,32 @@ def test_the_apex_job_builds_its_command_with_one_name_for_the_list():
     `--ssn-i9-ok` was appended to `cmd` in a block where the list is called
     `args`: UnboundLocalError, the whole job dead, 2026-12-18. Nothing in the
     apex_week branch may name a list other than the one it builds.
+
+    THIS TEST ITSELF WENT BLIND, which is worse than not having it. It looked
+    for the literal `kind == "apex_week"`; the branch was later reworded to
+    `kind in ("apex_week", "apex_status")` and `.index` raised ValueError, so
+    it failed on every run instead of checking anything (found 2026-12-29).
+    Two guards against a repeat: the anchor is a regex that accepts either
+    wording and says plainly when it matches nothing, and the branch's END is
+    found rather than assumed -- a fixed 6000-character window stops covering
+    the branch as it grows, and would have gone quiet the same way.
     """
     import inspect
     import re
     from automations.icd_alerts import office_jobs as OJ
 
     body = inspect.getsource(OJ)
-    start = body.index('kind == "apex_week"')
-    chunk = body[start:start + 6000]
+    opens = re.search(r'kind\s*(?:==\s*"apex_week"|in\s*\(\s*"apex_week")',
+                      body)
+    assert opens, (
+        "could not find where office_jobs handles apex_week -- this test has "
+        "gone blind again; fix the anchor, do not delete the check")
+    start = opens.start()
+    # WHERE THE BRANCH ENDS, not a guessed number of characters. The next
+    # `elif kind`/`else` at the same indent closes it; failing that, read to
+    # the end, which over-reads and can only make this stricter.
+    after = re.search(r"\n(\s*)(?:elif kind|else:)", body[start:])
+    chunk = body[start:start + after.start()] if after else body[start:]
     stray = sorted(set(re.findall(r"\b(cmd)\s*\+?=", chunk)))
     assert not stray, (
         "the apex_week branch builds `args`; it must not name %s" % stray)
