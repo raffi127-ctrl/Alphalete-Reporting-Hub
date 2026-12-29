@@ -1868,7 +1868,30 @@ def probe_roster_row(office_key: str = "raf", surname: str = "",
                                   ids: [...r.querySelectorAll('a[href]')]
                                     .map(a => ((a.getAttribute('href') || '')
                                       .match(/employees\/(\d+)/) || [])[1])
-                                    .filter(Boolean)});
+                                    .filter(Boolean),
+                                  /* WHERE THE ID REALLY LIVES. The row has
+                                     no a[href] carrying employees/<id> --
+                                     that is the whole fault -- so report
+                                     every control and every attribute that
+                                     could hold one, on the row and its
+                                     cells, instead of guessing again. */
+                                  row_attrs: [...r.attributes]
+                                    .map(a => a.name + '=' + String(a.value)
+                                      .slice(0, 60)),
+                                  controls: [...r.querySelectorAll(
+                                      'a, button, [ng-click], [data-id],'
+                                      + ' [onclick], input[type=button]')]
+                                    .slice(0, 8)
+                                    .map(e => ({
+                                      tag: e.tagName.toLowerCase(),
+                                      text: ((e.innerText || e.value || '')
+                                        .replace(/\s+/g, ' ').trim())
+                                        .slice(0, 20),
+                                      attrs: [...e.attributes].map(
+                                        a => a.name + '=' + String(a.value)
+                                          .slice(0, 70))})),
+                                  digits_in_row: (r.outerHTML.match(
+                                      /\b\d{6,8}\b/g) || []).slice(0, 6)});
                        if (hits.length >= 6) break;
                      }
                      return hits; }""", surname)
