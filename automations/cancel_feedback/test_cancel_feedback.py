@@ -102,7 +102,8 @@ class TestScope(unittest.TestCase):
             full, allo = C.owners_for_scope("full"), C.owners_for_scope("all")
         except ModuleNotFoundError as e:   # Tableau browser dep (Lucy-only)
             self.skipTest("source roster dep not installed locally: %s" % e)
-        self.assertEqual(allo, full | {"Sahil Multani", "Omar Mohamad", "Omar Mohammad"})
+        self.assertEqual(allo, full | C.NEW_OFFICE_OWNERS | {
+            "Sahil Multani", "Omar Mohamad", "Omar Mohammad"})
         self.assertNotIn("Jason Strid", allo)     # Starr still out
 
 
