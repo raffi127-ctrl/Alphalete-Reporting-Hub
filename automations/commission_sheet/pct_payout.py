@@ -423,6 +423,23 @@ NAME_ROW_FONT = ("FFFFFF", 14)
 #: details that apply), one blank row, then the sales header.
 
 
+#: Pay owed from an earlier week: typed in Extra Bonus on the payout tab, with
+#: "$X owed from WE m.d" in Level / Note. The rep's own tab then calls it "Owed
+#: from WE m.d", not "Extra Bonus" (Maud 2026-12-29).
+OWED_LABEL = "Owed from "
+OWED_NOTE = re.compile(r"\$([\d,]+(?:\.\d+)?) owed from (WE \d+\.\d+)", re.I)
+
+
+def owed_for(note, extra_bonus):
+    """(week owed, $) from the Level / Note, as long as Extra Bonus still
+    covers it, else None."""
+    m = OWED_NOTE.search(str(note or ""))
+    if not m:
+        return None
+    amt = money(m.group(1))
+    return (m.group(2), amt) if amt and money(extra_bonus) >= amt - 0.005 else None
+
+
 #: Extra Payouts rows a later week's build writes in by itself, keyed by the
 #: sheet's week-ending Sunday (Maud 2026-11-25: WE 11.22 clawbacks for reps
 #: not on that sheet go on next week's). Edit carry_extras.json.
@@ -468,6 +485,13 @@ def top_spec(rep, show, cb, extras):
     rows = [("Rep", rep, "")]
     for label, col, _fmt in REP_DETAILS:
         idx = f"INDEX({look}${col}:${col},MATCH($B$1,{look}$A:$A,0))"
+        owed = show.get("owed") if col == PL["Extra Bonus"] else None
+        if owed:                                 # its own row; the rest stays Extra Bonus
+            rows.append((OWED_LABEL + owed[0], owed[1], ""))
+            if not show.get("xb_rest"):
+                continue
+            rows.append((show.get("xb_label") or label, f'=IFERROR({idx}-{owed[1]},"")', ""))
+            continue
         if label == "Extra Bonus" and show.get("xb_label"):
             label = show["xb_label"]            # "Extra Bonus (40% this week)"
         if col == PL["Training Bonus"]:
@@ -3253,9 +3277,13 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
                 # it's different (Maud 2026-12-03)
                 PL["Final Pay"]: _nz(v["Extra Bonus"]) or any(e[0] == GIVEN for e in extras.get(rep, [])),
                 "xb_label": _xb_label(v.get(PCT_BONUS))}
+        owed = owed_for(v["Level / Note"], v["Extra Bonus"])
+        if owed:
+            show["owed"] = owed
+            show["xb_rest"] = money(v["Extra Bonus"]) - owed[1] > 0.005
         cb = [(a, b) for a, b, _c in cur[1:top]
               if str(a).strip() and str(a) not in STD_LABELS
-              and not str(a).startswith("Extra Bonus (")
+              and not str(a).startswith(("Extra Bonus (", OWED_LABEL))
               and not _extra_type(a) and not str(a).startswith("=")]
         want = top_spec(rep, show, cb, extras.get(rep, []))
         if not force and len(want) == top and all(

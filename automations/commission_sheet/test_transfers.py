@@ -91,6 +91,20 @@ class RollCall(unittest.TestCase):
         self.assertEqual(len(roll_call_problems(BD, grid, lay, {4})), 1)
 
 
+class Owed(unittest.TestCase):
+    def test_owed_pay_is_not_called_extra_bonus(self):
+        from automations.commission_sheet import pct_payout as P
+        note = "Level 1 · $50.00 owed from WE 1.2 (a day wasn't counted)"
+        o = P.owed_for(note, 50)
+        self.assertEqual(o, ("WE 1.2", 50.0))
+        self.assertIsNone(P.owed_for("Level 1", 50))
+        self.assertIsNone(P.owed_for(note, 0))
+        rows = lambda rest: [r[0] for r in P.top_spec("Pat Doe", {
+            P.PL["Extra Bonus"]: True, "owed": o, "xb_rest": rest}, [], [])]
+        self.assertEqual(rows(False), ["Rep", "Owed from WE 1.2"])
+        self.assertEqual(rows(True), ["Rep", "Owed from WE 1.2", "Extra Bonus"])
+
+
 class Christmas(unittest.TestCase):
     def line(self, rep, day, product="Internet 1000", note="", **k):
         return dict({"Rep Full Name": rep, "Sale Date": day, "Product": product, "Description": "",
