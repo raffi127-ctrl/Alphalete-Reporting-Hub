@@ -1134,20 +1134,45 @@ def upload_on_page(page, name: str, photo: Path | None, *,
                 replace and pill == "uploaded"), **extra}
 
 
+def _letters(s: str) -> str:
+    """Letters only, lowercase: every way of writing an apostrophe (straight,
+    curly, "&#39;", a backslash before it, or left out) reads the same."""
+    import html
+    return "".join(c for c in html.unescape(s or "").lower() if c.isalpha())
+
+
+def _window_title(text: str) -> str:
+    """The name in front of "- Set Status" on the window's title line, or ''."""
+    m = re.search(r"^[^\S\n]*(\S[^\n]*?)\s*-\s*Set Status", text or "", re.I | re.M)
+    return " ".join(m.group(1).split()) if m else ""
+
+
 def _require_own_window(modal, who: str, timeout_s: float = 15) -> None:
-    """Wait for the Set Status window to be titled for `who`; refuse if not."""
+    """Wait for the Set Status window to be titled for `who`; refuse if not.
+
+    A name with an apostrophe (2026-12-28: a passed background report refused
+    three times) also passes when the WHOLE title has exactly the same letters.
+    A shorter, longer or different name is still refused, and the refusal now
+    says what the title read."""
     who = _bare_name(who)
     want = re.compile(r"\s+".join(map(re.escape, who.split())) + r"\s*-\s*Set Status",
                       re.I)
+    title = ""
     end = time.time() + timeout_s
     while time.time() < end:
         try:
-            if want.search(" ".join((modal.inner_text() or "").split())):
+            text = modal.inner_text() or ""
+            if want.search(" ".join(text.split())):
+                return
+            title = _window_title(text)
+            if _letters(who) and _letters(title) == _letters(who):
                 return
         except Exception:                                   # noqa: BLE001
             pass
         time.sleep(0.5)
-    raise OVUploadError(f"the Set Status window open is not {who}'s; stopped")
+    # The title goes FIRST: an office's answer keeps only 120 characters.
+    raise OVUploadError(f"window reads {title[:40]!r}: the Set Status window "
+                        f"open is not {who}'s; stopped")
 
 
 def _row_says_uploaded(photo_row) -> bool:

@@ -32,6 +32,32 @@ class OwnWindow(unittest.TestCase):
                                   "Jeny Madrid Pineda", timeout_s=0.2)
 
 
+class ApostropheNames(unittest.TestCase):
+    """12/28: a name with an apostrophe was refused its own window."""
+    WHO = "Lu'Ana Example"
+
+    def _check(self, title):
+        U._require_own_window(_Modal(title + " - Set Status\n4B"), self.WHO,
+                              timeout_s=0.2)
+
+    def test_every_way_of_writing_it_is_the_same_person(self):
+        for title in ("Lu'Ana Example", "Lu\u2019Ana Example", "Lu\\'Ana Example",
+                      "Lu&#39;Ana Example", "LuAna Example", "Lu Ana Example"):
+            with self.subTest(title):
+                self._check(title)
+
+    def test_anyone_else_is_still_refused(self):
+        for title in ("Ana Example", "Lu", "Lu'Ana Example Diaz",
+                      "Mary Lu'Anna Example", "Lu'Ana Exampel", ""):
+            with self.subTest(title), self.assertRaises(U.OVUploadError):
+                self._check(title)
+
+    def test_the_refusal_says_what_the_title_read(self):
+        with self.assertRaises(U.OVUploadError) as e:
+            self._check("Lu")
+        self.assertIn("window reads 'Lu'", str(e.exception)[:120])
+
+
 class NameCellJunk(unittest.TestCase):
     """12/14, Creighton Johnson: the matched name carried his id and the
     action menu, and the window check refused his own window."""
