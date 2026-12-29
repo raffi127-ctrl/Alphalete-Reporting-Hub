@@ -600,6 +600,45 @@ class OneMailPerOffice(unittest.TestCase):
                          ["Tue 9/15 - Daily Knocks - Cyrus Wade",
                           "Tue 9/15 - Daily Knocks - Kash Rai"])
 
+    def _other_run_mails_kash_meanwhile(self, result):
+        """Run one tick whose capture waits while another run mails Kash."""
+        night = dt.date(2026, 9, 15)
+
+        def capture(due, logfn=None):
+            ST.save(night, ST.record_office_sent(
+                ST.load(night), "Kash Rai", night, "<other@x>", "rafael",
+                ["Palace.kash@gmail.com"]))
+            return result(due)
+
+        sent, alerts = [], []
+        with tempfile.TemporaryDirectory() as d:
+            self._run(d, capture, sent, alerts)
+            saved, ST.DIR = ST.DIR, Path(d)
+            try:
+                data = ST.load(night)
+            finally:
+                ST.DIR = saved
+        self.assertTrue(ST.office_sent(data, "Kash Rai", night))
+        return sent, alerts, data
+
+    def test_mail_sent_by_another_run_meanwhile_is_not_repeated(self):
+        sent, _, _ = self._other_run_mails_kash_meanwhile(
+            lambda due: [(i, i, None, None) for i in due.icds])
+        self.assertEqual([s for s, _, _ in sent],
+                         ["Tue 9/15 - Daily Knocks - Cyrus Wade"])
+
+    def test_mail_sent_by_another_run_is_never_reported_missing(self):
+        """12/28: five owners had their mail and the notice said they didn't."""
+        _, _, data = self._other_run_mails_kash_meanwhile(
+            lambda due: [(i, i, None, "%s \u2014 board unavailable (X)" % i)
+                         for i in due.icds])
+        self.assertNotIn("kash rai:2026-09-15", data.get("board_tries") or {})
+
+    def test_a_failed_capture_keeps_what_another_run_sent(self):
+        def boom(due):
+            raise RuntimeError("ownerville session expired")
+        self._other_run_mails_kash_meanwhile(boom)
+
     def test_resend_mails_only_the_failed_offices_once(self):
         from automations.captainship_night_knocks import run as R
         night = dt.date(2026, 9, 15)

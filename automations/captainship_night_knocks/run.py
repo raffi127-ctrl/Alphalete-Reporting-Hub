@@ -180,7 +180,8 @@ def _roster_cache(night: dt.date) -> Path:
 # Board. Without this they would show up every night under "No timezone, so
 # left out" — true, but noise. Eve 2026-12-09: "andre burton cerro, apagalo
 # for good".
-CLOSED_OFFICES = frozenset({"andre burton"})
+# JC Pascual (Starr, 22976): closed 2026-12-18 (Eve), still a row on the board.
+CLOSED_OFFICES = frozenset({"andre burton", "jc pascual"})
 
 # Offices NOT closed but off the nightly mail for now: their owner email and
 # zone stay in owners.py / zones.py, so taking them off this list is the whole
@@ -720,6 +721,7 @@ def _send_wave(d: "S.Due", todo: Sequence[str], data: dict, *, send: bool,
         reason = "%s: %s" % (type(exc).__name__, str(exc)[:400])
         logfn("[night-knocks] ✗ capture failed: " + reason)
         logfn(traceback.format_exc()[-1200:])
+        data = ST.load(d.local_date)
         fresh = ST.is_new_failure(data, captain_key=d.captain_key,
                                   label=d.label, reason=reason)
         data = ST.record_failure(data, captain_key=d.captain_key,
@@ -737,8 +739,17 @@ def _send_wave(d: "S.Due", todo: Sequence[str], data: dict, *, send: bool,
                                         send=send, logfn=logfn))
         return 0
 
+    # The capture can sit up to 30 min waiting for the ownerville session, and
+    # another run may mail this very wave meanwhile. 12/28: a --resend started
+    # under the 9 PM tick saved its older copy over the tick's, so five owners
+    # who HAD their mail were reported as missing it. Read the night again now.
+    data = ST.load(d.local_date)
     n_fail, retry = 0, False
     for display, canonical, png, failure in offices:
+        if ST.office_sent(data, display, d.local_date):
+            logfn("[night-knocks]   %s: already mailed by another run"
+                  % display)
+            continue
         if failure is not None and retry_boards and send:
             n_try = _board_attempt(data, display, d.local_date)
             ST.save(d.local_date, data)
