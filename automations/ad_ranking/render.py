@@ -74,6 +74,8 @@ col.w-n{width:22px}col.w-c2{width:63px}col.w-s2{width:43px}col.w-ch{width:73px}c
 """
 
 e = html.escape
+CARD_LEGEND = ('<div class=lg><u>( ) after the account</u>The card the Indeed account pays with, last four '
+               '(from its billing page). On your Slack copy only.</div>')
 MULTI_ZIP_CITIES = {"Dallas", "Fort Worth"}
 
 
@@ -93,10 +95,19 @@ def _city(a: Dict) -> str:
     return a["city"] + (" " + a["zip"] if a["city"] in MULTI_ZIP_CITIES else "")
 
 
+def acct(a: Dict) -> str:
+    """The account's short name, with its card in brackets on Carlos's Slack
+    copy only ("Raw (4242)"). The morning PDF's ads carry no "card", so the
+    bracket never reaches the texted file (Carlos 2026-12-29: "In the morning
+    files that gets sent via text i don't want my card number on that screen
+    shot")."""
+    return a["account"] + (" (%s)" % a["card"] if a.get("card") else "")
+
+
 def _ad(a: Dict) -> str:
     return '<td class="ad%s"><b>%s</b><span>%s, %s</span></td>' % (
         " dn" if a.get("down") else "",
-        e(SHORT_TITLES.get(a["title"], a["title"])), e(a["account"]), e(_city(a)))
+        e(SHORT_TITLES.get(a["title"], a["title"])), e(acct(a)), e(_city(a)))
 
 
 def _sched(a: Dict) -> str:
@@ -189,14 +200,14 @@ def page_html(ads: Sequence[Dict], now: dt.datetime, warnings: Sequence[str] = (
 <div class=lgs><div class=lg><u>2nds showed</u><b class=g>60%%+</b><b class=y>50-59%%</b><b class=r>under 50%%</b> &nbsp;Out of 2nds scheduled through yesterday.</div>
 <div class=lg><u>Hires booked of offered</u><b class=g>70%%+</b><b class=y>60-69%%</b><b class=r>under 60%%</b> &nbsp;Yesterday's offers may still book. &nbsp;<b class=x>Gray</b> fewer than 3 people.</div>
 <div class=lg><u>Showed / scheduled</u><b class=g>70%%+</b><b class=y>60-69%%</b><b class=r>under 60%%</b> &nbsp;First days that already came. Raf's floor is 60%%.%s</div>
-<div class=lg><u>Ad is down</u><b class=dn>Ad title</b> &nbsp;Light red = Indeed is not showing it right now (payment hold, or the account is paused).</div></div>
+<div class=lg><u>Ad is down</u><b class=dn>Ad title</b> &nbsp;Light red = Indeed is not showing it right now (payment hold, or the account is paused).</div>%s</div>
 <h2>Your ads <small>a week old or more%s</small></h2>%s
 <h2>Too new to rank <small>under %d days old%s</small></h2>%s
 <h2>Raf pays for these <small>%s</small></h2>%s
 <div class=f>Total / average = counts and daily budget are added up; costs and percents are for all the ads in that table together (all the money divided by all the bookings). Cost = everything the ad has spent since it was posted, divided by 2nd rounds (or hires) booked. CPA = spent divided by applications on Indeed. Cost per hire takes about 14 days to settle. Offered = marked offered after a 2nd round, through %s. Hires booked = first day of training booked, including first days still to come. Showed / scheduled = showed up for their first day, out of hires whose first day already came. Scheduled to start = first days still to come. Bookings as of %s. %s</div>
 </div>""" % (CSS, _day(now.date()), now.year, now.strftime("%-I:%M %p"),
              mine_n, ", %d flagged" % held if held else "", money(mine_b), money(mine_b * 7), raf_n, money(raf_b), money(raf_b * 7),
-             all_n, money(all_b), money(all_b * 7), warn, yours,
+             all_n, money(all_b), money(all_b * 7), warn, yours, CARD_LEGEND if any(a.get("card") for a in ads) else "",
              " &nbsp;(%d closed, grayed out)" % gone if gone else "", table(S["mine"]),
              B.NEW_DAYS, " &nbsp;(%s)" % moves if moves else "", table(S["new"], ranks=False),
              e(", ".join(sorted({a["account"] for a in S["raf"]}))), table(S["raf"]),

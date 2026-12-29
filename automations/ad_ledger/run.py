@@ -62,6 +62,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from automations.ad_ledger import cards as CD
 from automations.ad_ledger import indeed, store
 from automations.oat_processing import indeed_signin as S
 from automations.oat_processing import octo_lookup as O
@@ -258,7 +259,7 @@ def _cookie_note(browser, title: str) -> None:
 def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional[dt.date],
                 redo: bool, bill: Optional[Dict] = None, shot_dir=None,
                 names: Optional[List[Dict]] = None, look: Optional[Dict] = None,
-                office_id: str = "") -> str:
+                office_id: str = "", cards: Optional[Dict] = None) -> str:
     title = prof["title"]
     account = store.account_name(title)
     ws = O.octo_start(prof["uuid"], _log)
@@ -284,6 +285,13 @@ def one_account(p, prof: Dict, st: Dict, today: dt.date, backfill_from: Optional
             b = bill[title] = O.billing_on(browser.contexts[0], title, shot_dir, _log)
             _log("    %-28s billing: %s" % (title, "ALERT -- " + b["hits"][0][:120] if b.get("hits")
                                           else b.get("status")))
+            if cards is not None and b.get("status") in ("ok", "problem"):
+                # THE CARD IT PAYS WITH, for Carlos's Slack copy of the ad ranking
+                # (2026-12-29): on an alert, the sweep after one, or once a week.
+                alert = bool(b.get("hits"))
+                if CD.due(cards.get(account), alert):
+                    CD.remember(cards, account, CD.read_card(browser.contexts[0], title, _log))
+                cards.setdefault(account, {})["alert"] = alert
         if names and look is not None:
             # the no-number people who applied through this account, on its own tab
             try:
@@ -352,6 +360,7 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
         lookups: bool = True) -> int:
     today = dt.date.today()
     bill: Optional[Dict] = {} if billing else None
+    cards: Optional[Dict] = CD.load(str(office_id)) if billing else None
     shot_dir = (O._out_dir() / ("octo-billing-%s" % today.isoformat())) if billing else None
     waited = 0
     while O._lock_held():                               # the 5am / 3:30pm Octo run is at work
@@ -402,8 +411,10 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
                 O._write_lock()                         # keep the lock young on a long backfill
                 t1 = time.time()
                 result[prof["title"]] = one_account(p, prof, st, today, backfill_from, redo, bill, shot_dir,
-                                                    names, look, office_id=str(office_id))
+                                                    names, look, office_id=str(office_id), cards=cards)
                 store.save(office_id, st)
+                if cards is not None:
+                    CD.save(str(office_id), cards)
                 _log("%-30s %s  (%.0fs)" % (prof["title"], result[prof["title"]], time.time() - t1))
                 # EACH ACCOUNT'S NUMBERS GO ON THE LIST AS SOON AS IT IS DONE
                 # (Carlos 2026-12-13: "make it happen faster"). They used to wait
@@ -453,6 +464,11 @@ def run(office_id: str, accounts: Optional[List[str]], backfill_from: Optional[d
     _log("done in %.1f min -- %d of %d accounts read%s" % (
         (time.time() - t0) / 60, len(result) - len(bad), len(result),
         ("; not read: " + "; ".join("%s (%s)" % (a, result[a]) for a in bad)) if bad else ""))
+    if cards is not None and to_sheet and report:
+        try:
+            CD.to_sheet(cards, _log)
+        except Exception as e:  # noqa: BLE001 -- the local file has it; the next sweep writes it
+            _log("cards: sheet write failed (%s)" % str(e).split("\n")[0][:120])
     if to_sheet:
         try:
             store.to_sheet(st, dt.datetime.now(), _log)

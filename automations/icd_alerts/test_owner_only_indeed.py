@@ -42,5 +42,31 @@ class OwnerOnlyIndeed(unittest.TestCase):
         self.assertEqual(got, [("carlos", {"owner_only": True})])
 
 
+class PictureInstead(unittest.TestCase):
+    """Carlos 2026-12-29: his billing-down texts became the ad ranking picture
+    (Lucy 2 DMs it); the lookups and the "back live" notes still text."""
+    def test_stage_rule(self):
+        self.assertTrue(P.picture_instead("carlos", "octo-billing"))
+        self.assertFalse(P.picture_instead("carlos", "octo-lookup"))
+        self.assertFalse(P.picture_instead("kash", "octo-billing"))
+
+    def test_his_billing_fault_is_filed_not_texted(self):
+        fault = {"office": "carlos", "stage": "octo-billing", "count": 1, "rownum": 7,
+                 "summary": "Indeed account Raw shows a payment or billing alert", "first": ""}
+        tab = mock.Mock()
+        book = mock.Mock()
+        book.worksheet.return_value = tab
+        sent = []
+        with mock.patch.object(P, "open_faults", return_value=[fault]), \
+             mock.patch.object(P, "_fault_said", return_value=False), \
+             mock.patch.object(P, "_fault_threads", return_value={}), \
+             mock.patch.object(P, "dm_office_people", lambda *a, **k: sent.append(a)), \
+             mock.patch.object(P, "_dm", lambda *a, **k: sent.append(a)), \
+             mock.patch.object(P, "_group_dm", lambda *a, **k: sent.append(a)):
+            P.notify_faults(send=True, book=book, log=lambda m: None)
+        self.assertEqual(sent, [])
+        tab.update_cell.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

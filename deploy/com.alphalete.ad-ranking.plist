@@ -12,7 +12,10 @@
          the 6:30 Morning Reports PDF. 5:30 / 6:00 / 6:15 are retries: a tick
          that finds today's page in the bundle stops at once, and a run still
          going holds a lock. The page is a text_bundles part only A Players
-         gets; it is never texted alone. Install: install_ad_ranking_agent.
+         gets; it is never texted alone. The same build DMs Carlos his own copy
+         on Slack when any ad is down, each account's card in brackets
+         (2026-12-29: it replaced the billing-down texts). Install:
+         install_ad_ranking_agent.
          Log: output/logs/ad-ranking-<date>.log -->
     <key>ProgramArguments</key>
     <array>
@@ -35,6 +38,9 @@
         <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>30</integer></dict>
         <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>0</integer></dict>
         <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>15</integer></dict>
+        <!-- 21:45: after the 9 PM sweep. Builds only when an account went down
+             that the last Slack picture to Carlos did not show (2026-12-29). -->
+        <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>45</integer></dict>
     </array>
 
     <key>StandardOutPath</key>

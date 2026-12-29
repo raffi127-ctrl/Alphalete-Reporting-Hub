@@ -3566,6 +3566,19 @@ def owner_only_stage(office_key: str, stage: str) -> bool:
     return str(stage or "") in OWNER_ONLY_STAGES.get(str(office_key or ""), ())
 
 
+# A PICTURE INSTEAD OF THE TEXT (Carlos 2026-12-29, of the billing-down texts:
+# "instead of texting me on slack just send this screenshot"). His Indeed
+# billing faults are filed here and never texted: Lucy 2's ad ranking build
+# DMs him the ranking page instead, down ads in light red and each account's
+# card in brackets (automations.ad_ranking.run, after the 4 AM and 9 PM
+# sweeps). The "back live" notes (billing_holds) are unchanged.
+PICTURE_INSTEAD_STAGES = {"carlos": {"octo-billing"}}
+
+
+def picture_instead(office_key: str, stage: str) -> bool:
+    return str(stage or "") in PICTURE_INSTEAD_STAGES.get(str(office_key or ""), ())
+
+
 def office_must_act(summary: str) -> bool:
     """True for the "send this to <office>" faults -- the ones only the
     office can fix, which go to their group DM instead of the channel."""
@@ -4385,6 +4398,14 @@ def notify_faults(day: Optional[dt.date] = None, *, send: bool = False,
                 tab.update_cell(f["rownum"], F_POSTED + 1, stamp)
             except Exception as e:  # noqa: BLE001
                 log("could not mark the probe row: %s" % type(e).__name__)
+            continue
+        if picture_instead(f["office"], f["stage"]):
+            log("PICTURE %-10s %s -- filed, not texted (Lucy 2's ad ranking picture tells him)"
+                % (f["office"], f["stage"]))
+            try:
+                tab.update_cell(f["rownum"], F_POSTED + 1, stamp)
+            except Exception as e:  # noqa: BLE001
+                log("could not mark the billing row: %s" % type(e).__name__)
             continue
 
         office = O.get(f["office"])

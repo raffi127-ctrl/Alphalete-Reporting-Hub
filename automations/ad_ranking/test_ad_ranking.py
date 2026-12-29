@@ -297,36 +297,134 @@ class Down(unittest.TestCase):
         self.assertIn("Ad is down", html)
 
 
+DAILY = [["Key", "Date", "Spend"]]
+CARDS = {"Hawk Specialized Marketing": "4242", "Peak Sales Strategies": "PayPal", "Kinetic Marketing Partners": "5555"}
+
+
 class Drop(unittest.TestCase):
+    """The 5:00 build: the plain page into the texted PDF, and Carlos's Slack
+    copy (cards in brackets) to his DM when anything is down."""
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
+        self.pages = {}
+        self.dms = []
+        self.clock = dt.datetime(2026, 12, 18, 5, 0)
         from automations.text_bundles import config as C
-        for p in (mock.patch.object(C, "ROOT", self.tmp / "bundles"), mock.patch.object(RUN, "OUT_DIR", self.tmp)):
+        for p in (mock.patch.object(C, "ROOT", self.tmp / "bundles"), mock.patch.object(RUN, "OUT_DIR", self.tmp),
+                  mock.patch.object(RUN, "SLACK_STATE", self.tmp / "slack_state.json"),
+                  mock.patch.object(RUN, "_now", side_effect=lambda: self.clock),
+                  mock.patch.object(RUN, "read_ledger", return_value=(LEDGER, DAILY)),
+                  mock.patch.object(RUN, "read_cards", return_value=dict(CARDS)),
+                  mock.patch.object(RUN, "dm_carlos", side_effect=lambda png, text: self.dms.append((png, text))),
+                  mock.patch.object(RN, "render_png", side_effect=self._fake_png)):
             p.start()
             self.addCleanup(p.stop)
 
     def _fake_png(self, page, out):
         from PIL import Image
         Image.new("RGB", (40, 40), "white").save(out)
+        self.pages[Path(out).name] = page
         return Path(out)
+
+    def _gather(self):
+        a = ads()
+        RUN.mark_down(a, TODAY)
+        return mock.patch.object(RUN, "gather", return_value=(B.metrics(a, {}, {}), [], ""))
 
     def test_it_goes_in_the_morning_pdf_once(self):
         from automations.text_bundles import store as ST
-        with mock.patch.object(RUN, "gather", return_value=(B.metrics(ads(), {}, {}), [], "")) as g, \
-             mock.patch.object(RN, "render_png", side_effect=self._fake_png):
+        with self._gather() as g:
             self.assertEqual(RUN.main(["--drop"]), 0)
             self.assertEqual(RUN.main(["--drop"]), 0)                 # the next tick stops early
         g.assert_called_once()
-        got = ST.parts("morning", dt.date.today())
+        got = ST.parts("morning", TODAY)
         self.assertEqual(list(got), ["ad_ranking"])
+        self.assertEqual(len(self.dms), 1)                            # Hawk is flagged: his copy went once
+
+    def test_the_texted_picture_never_shows_a_card(self):
+        with self._gather():
+            RUN.main(["--drop"])
+        plain = self.pages["ad_ranking_2026-12-18.png"]
+        slack = self.pages["ad_ranking_2026-12-18_slack.png"]
+        self.assertNotIn("(4242)", plain)
+        self.assertNotIn("(PayPal)", plain)
+        self.assertNotIn("( ) after the account", plain)
+        self.assertIn("Hawk (4242), Dallas 75211", slack)            # table row and the flagged box
+        self.assertIn("Peak (PayPal)", slack)
+        self.assertIn("( ) after the account", slack)
+        png, text = self.dms[0]
+        self.assertEqual(png.name, "ad_ranking_2026-12-18_slack.png")
+        self.assertIn("Hawk (4242)", text)
+        self.assertIn("this morning", text)
 
     def test_after_the_pdf_went_it_is_never_texted_alone(self):
         from automations.text_bundles import store as ST
-        ST.mark_sent("morning", dt.date.today())
+        ST.mark_sent("morning", TODAY)
         with mock.patch.object(RUN, "gather") as g, mock.patch.object(ST, "late_send") as late:
-            self.assertEqual(RUN.main(["--drop"]), 0)
+            self.assertEqual(RUN.main(["--drop", "--slack", "off"]), 0)
         g.assert_not_called()
         late.assert_not_called()
+
+    def test_after_the_pdf_went_his_slack_copy_still_goes(self):
+        from automations.text_bundles import store as ST
+        ST.mark_sent("morning", TODAY)
+        with self._gather():
+            self.assertEqual(RUN.main(["--drop"]), 0)
+        self.assertEqual(ST.parts("morning", TODAY), {})
+        self.assertEqual(len(self.dms), 1)
+
+    def test_nothing_down_sends_nothing_and_builds_nothing_extra(self):
+        from automations.text_bundles import store as ST
+        ST.mark_sent("morning", TODAY)
+        with mock.patch.object(RUN, "ledger_down", return_value=[]), mock.patch.object(RUN, "gather") as g:
+            self.assertEqual(RUN.main(["--drop"]), 0)
+        g.assert_not_called()
+        self.assertEqual(self.dms, [])
+
+    def test_evening_only_for_an_account_the_last_picture_did_not_show(self):
+        self.clock = dt.datetime(2026, 12, 18, 21, 45)
+        RUN._save_slack_state({"down": ["Hawk", "Kinetic", "Peak", "Raw"]})
+        with self._gather() as g:
+            self.assertEqual(RUN.main(["--drop"]), 0)
+        g.assert_not_called()                                         # nothing new: no build, no DM
+        self.assertEqual(self.dms, [])
+        RUN._save_slack_state({"down": ["Kinetic"]})
+        with self._gather():
+            self.assertEqual(RUN.main(["--drop"]), 0)
+        self.assertEqual(len(self.dms), 1)
+        self.assertIn("tonight", self.dms[0][1])
+        from automations.text_bundles import store as ST
+        self.assertEqual(ST.parts("morning", TODAY), {})              # the evening never drops
+
+
+class Cards(unittest.TestCase):
+    def test_the_payment_method_on_the_billing_page(self):
+        from automations.ad_ledger import cards as CD
+        page = ("We couldn't process your invoice payment. Update your payment method to activate account.\n"
+                "Update payment method\nPayment method\nVISA ending in 4242\nTransaction history\n"
+                "Payment of Invoice #X  VISA ending in 9999")
+        self.assertEqual(CD.parse_card(page), "4242")
+        self.assertEqual(CD.parse_card("Payment method\nPayPal\nTransaction history"), "PayPal")
+        self.assertEqual(CD.parse_card("Payment method\nMastercard •••• 4455"), "4455")
+        self.assertIsNone(CD.parse_card("Sign in to Indeed"))
+        # a PayPal promo above the heading does not beat the card under it
+        self.assertEqual(CD.parse_card("Update your payment method\nPay with PayPal today\nPayment method\n"
+                                       "VISA ending in 4242"), "4242")
+        self.assertEqual(CD.label("4242"), "4242")
+        self.assertEqual(CD.label("4111111111114242"), "")            # never more than the last four
+
+    def test_when_the_sweep_reads_a_card(self):
+        from automations.ad_ledger import cards as CD
+        now = dt.datetime(2026, 12, 29, 4, 10)
+        fresh = {"card": "4242", "read": "2026-12-28 21:10"}
+        self.assertTrue(CD.due(fresh, alert=True, now=now))            # held: read it every sweep
+        self.assertFalse(CD.due(fresh, alert=False, now=now))
+        self.assertTrue(CD.due(dict(fresh, alert=True), alert=False, now=now))   # the sweep after a hold
+        self.assertTrue(CD.due({"card": "4242", "read": "2026-12-20 04:10"}, alert=False, now=now))
+        self.assertTrue(CD.due(None, alert=False, now=now))
+        c = {"X": {"card": "4242", "read": "2026-12-20 04:10"}}
+        self.assertFalse(CD.remember(c, "X", {"card": None, "status": "walled"}))
+        self.assertEqual(c["X"]["card"], "4242")                       # a failed read keeps the last good card
 
 
 if __name__ == "__main__":
