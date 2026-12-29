@@ -1045,9 +1045,10 @@ window.__ansEngine = function (CFG) {
       Harvest them once and the panel can jump straight to each person after
       that -- finding 23 people by hand in a list is the slowest part of the
       whole job. */
-   var map=knownIds(), links=document.querySelectorAll('a[href*="/employees/"]'), n=0, i;
+   var map=knownIds(), links=document.querySelectorAll('a[href*="/employees/"],a[href*="/EditUser/"]'), n=0, i;
    for(i=0;i<links.length;i++){
-     var m=(links[i].getAttribute('href')||'').match(/\/employees\/(\d+)/);
+     /* roster rows link to User/EditUser/<id>, not /employees/<id> */
+     var m=(links[i].getAttribute('href')||'').match(/(?:employees|User\/EditUser)\/(\d+)/);
      if(!m) continue;
      var row=links[i].closest('tr'); if(!row) continue;
      var cells=row.querySelectorAll('td'); if(cells.length<2) continue;
@@ -1162,9 +1163,10 @@ window.__ansEngine = function (CFG) {
    return false;
  }
  function rowsById(){
-   var out={}, links=document.querySelectorAll('a[href*="/employees/"]'), i;
+   var out={}, links=document.querySelectorAll('a[href*="/employees/"],a[href*="/EditUser/"]'), i;
    for(i=0;i<links.length;i++){
-     var m=(links[i].getAttribute('href')||'').match(/\/employees\/(\d+)/);
+     /* roster rows link to User/EditUser/<id>, not /employees/<id> */
+     var m=(links[i].getAttribute('href')||'').match(/(?:employees|User\/EditUser)\/(\d+)/);
      if(!m) continue;
      var row=links[i].closest('tr'); if(!row) continue;
      var c=row.querySelectorAll('td'); if(c.length<2) continue;

@@ -3898,8 +3898,18 @@ def _pending_in_view(page, surname: str, given: str = "", *, log=print) -> str:
                                                .test(c)) || '').toLowerCase();
                    if (st !== 'pending') continue;
                    for (const a of r.querySelectorAll('a[href]')) {
+                     /* THE EDIT LINK IS NOT /employees/<id>. Apex's roster
+                        row links to User/EditUser/<id> -- the id is right
+                        there, under a different path -- so this pattern
+                        matched nothing, no id was recorded, and a person
+                        sitting on Pending was reported "in Apex but not on
+                        Pending". Read off a live row: the id list came
+                        back empty while the row's own Edit link held it
+                        (2026-12-29). The record
+                        PAGE really is /employees/<id>, so the readers that
+                        take the id from location.pathname are left alone. */
                      const m = (a.getAttribute('href') || '')
-                       .match(/employees\/(\d+)/);
+                       .match(/(?:employees|User\/EditUser)\/(\d+)/);
                      if (m) { out.push(m[1]); break; }
                    }
                  }
@@ -3945,8 +3955,18 @@ def _only_pending_row(page, surname: str, given: str = "", *, log=print) -> str:
                    if (!want || !t.includes(want)) continue;
                    if (!/pending/.test(t)) continue;
                    for (const a of r.querySelectorAll('a[href]')) {
+                     /* THE EDIT LINK IS NOT /employees/<id>. Apex's roster
+                        row links to User/EditUser/<id> -- the id is right
+                        there, under a different path -- so this pattern
+                        matched nothing, no id was recorded, and a person
+                        sitting on Pending was reported "in Apex but not on
+                        Pending". Read off a live row: the id list came
+                        back empty while the row's own Edit link held it
+                        (2026-12-29). The record
+                        PAGE really is /employees/<id>, so the readers that
+                        take the id from location.pathname are left alone. */
                      const m = (a.getAttribute('href') || '')
-                       .match(/employees\/(\d+)/);
+                       .match(/(?:employees|User\/EditUser)\/(\d+)/);
                      if (m) { out.push(m[1]); break; }
                    }
                  }
@@ -4011,8 +4031,18 @@ def _page_rows(page) -> list:
                    if (!st) continue;
                    let id = '';
                    for (const a of r.querySelectorAll('a[href]')) {
+                     /* THE EDIT LINK IS NOT /employees/<id>. Apex's roster
+                        row links to User/EditUser/<id> -- the id is right
+                        there, under a different path -- so this pattern
+                        matched nothing, no id was recorded, and a person
+                        sitting on Pending was reported "in Apex but not on
+                        Pending". Read off a live row: the id list came
+                        back empty while the row's own Edit link held it
+                        (2026-12-29). The record
+                        PAGE really is /employees/<id>, so the readers that
+                        take the id from location.pathname are left alone. */
                      const m = (a.getAttribute('href') || '')
-                       .match(/employees\/(\d+)/);
+                       .match(/(?:employees|User\/EditUser)\/(\d+)/);
                      if (m) { id = m[1]; break; }
                    }
                    out.push({name: (c[0] + ' ' + c[1]).trim(),
