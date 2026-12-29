@@ -116,5 +116,9 @@ EXCLUDE = (
     # ult. venta WE 12.06.
     "Adrian Sarabia",       # Luke's captainship — B2B - All Units
     "Lj Brown",             # Colten's captainship — ATT NDS - All Units
+    # --- two-week zero rule, 2026-12-29 (Eve). Cero en WE 12.27 y WE 12.20.
+    "JC Pascual",           # Starr's captainship — Fiber New Internet + All Units
+    "JC Gerard Pascual",    # same person, Tableau spelling
+    "Nigel Gilbert",        # Pat's captainship — Fiber New Internet + All Units
 )
 

@@ -88,7 +88,10 @@ EXCLUDE: Dict[str, tuple] = {
                "William Sassenberg",         # 2026-08-25
                # 2026-11-05 (Starr): not a rule-of-two removal — Starr asked
                # for him off her captainship. Also pinned in captainship_pins.
-               "Juan Botero Berrio", "Juan Botero-Berrio"),
+               "Juan Botero Berrio", "Juan Botero-Berrio",
+               # 2026-12-29 (Eve), zero rule; office 22976 closed 12/18.
+               # Board spelling and Tableau spelling.
+               "JC Pascual", "JC Gerard Pascual"),
     # 2026-08-21 (Eve): Jeremiah Minor. Held out of the 2026-08-19 batch because
     # WE 07.26 / 07.19 were BLANK, which read as "new owner, no history" — but
     # the blanks were only "no board row yet": his 30-60 cancel window already
@@ -141,7 +144,8 @@ EXCLUDE: Dict[str, tuple] = {
                "Alex Touati",                            # 2026-11-30 -> Tony
                "Mark Anthony Ergino",                    # 2026-12-07 zero rule
                "Steven Rogers",                          # 2026-12-08 zero rule
-               "Francisco Castillo"),                    # 2026-12-16 zero rule
+               "Francisco Castillo",                     # 2026-12-16 zero rule
+               "Nigel Gilbert"),                         # 2026-12-29 zero rule
     "Jess":   ("Angel Arias", "Mary Maya"),              # 2026-09-07
     # 2026-09-15 (Eve), two-week zero rule: Max Powell cerro WE 09.13 y WE 09.06
     # en 0 en B2B - All Units de Luis (ultima venta WE 08.30) y no tiene filas

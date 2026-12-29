@@ -129,6 +129,10 @@ EXCLUDE: set = {
     # --- two-week zero rule, 2026-12-22 (Eve) ---
     "adrian sarabia",       # Luke
     "lj brown",             # Colten
+    # two-week zero rule, 2026-12-29 (Eve)
+    "jc pascual",           # Starr
+    "jc gerard pascual",    # same person, Tableau spelling
+    "nigel gilbert",        # Pat
 }
 
 
