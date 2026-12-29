@@ -227,7 +227,21 @@ SUNDAY_NOTE = "Sunday Owner's Pay 70%"
 #: Sales on these dates pay this % (or the rep's own % if higher), any product
 #: (Maud 2026-12-02: Thanksgiving sales are 70%). Paid by SALE date, so they
 #: keep paying right whatever week they activate in.
-DATE_RATES = {dt.date(2026, 11, 26): (0.70, "Thanksgiving 70%")}
+DATE_RATES = {dt.date(2026, 11, 26): (0.70, "Thanksgiving 70%"),
+              # Maud 2026-12-29: any new internet sold on Christmas = Owner Pay
+              dt.date(2026, 12, 25): (0.70, "Christmas Owner's Pay 70%")}
+#: Make-up Sundays: worked in place of a holiday -> {Sunday: the day off}.
+#: Maud 2026-12-29 (12/20 made up for Christmas): no Sunday Owner's Pay on that
+#: day's sales, except reps in week 1 of their own code, i.e. "(Wk 2)" on that
+#: Sunday's board; and in the holiday's week the guarantee counts the Sunday's
+#: roll call instead of the holiday's.
+MAKEUP_SUNDAYS = {dt.date(2026, 12, 20): dt.date(2026, 12, 25)}
+#: One-day internet bonus (Maud 2026-12-29, Christmas Eve): sale date -> label,
+#: {source: {new internets sold that day: total $}}. Paid as they activate, i.e.
+#: as the lines reach the DD, over as many weeks as it takes (day_bonuses).
+DAY_BONUS = {dt.date(2026, 12, 24): ("Christmas Eve", {
+    "AT&T": {2: 50.0, 3: 100.0}, "Spectrum": {3: 50.0, 4: 100.0}})}
+DAY_BONUS_WEEKS = 8                      # stop looking this many weeks after
 #: (rep, sale date) whose Sunday new internet is paid as regular pay, no
 #: Sunday Owner's Pay (Maud 2026-12-02: Ian Rodriguez's 11/29 sale).
 NO_SUNDAY_BONUS = {("Ian Rodriguez", dt.date(2026, 11, 29))}
@@ -636,6 +650,7 @@ class Board:
         self.gas = {}          # key -> (board text, tab)  newest of the last 2 boards
         self.guarantee = {}    # key -> (amount, tab)  newest of the last 2 boards
         self.t_marked = set()  # keys with a T (terminated) on either of the last 2 boards
+        self.week1 = {}        # make-up Sunday -> {keys in week 1 of their code}
         self.worked = {}       # key -> days with a roll call on the DD week's board
         self.training = {}     # key -> (Training Bonus $, why) — new starts' week 1 / 2
         self.names = {}        # key -> name as the board spells it
@@ -665,13 +680,44 @@ def _box_rows(BD, grid, lay):
             yield r
 
 
+def _roll_cols(BD, hdr, day_blocks):
+    """The Roll Call column of each day. It's the day's last column; a day whose
+    header was left blank still counts (WE 12.27: Saturday's "Roll Call" title
+    was missing, so nobody's Saturday was counted)."""
+    title = lambda c: BD._norm(hdr[c - 1]) if c - 1 < len(hdr) else ""
+    out = set()
+    for _wd, c1, c2 in day_blocks:
+        named = {c for c in range(c1, c2 + 1) if title(c) == "roll call"}
+        out |= named or ({c2} if hdr and not title(c2) else set())
+    return out
+
+
+def roll_call_problems(BD, grid, lay, skip=()):
+    """Mon-Sat days whose Roll Call can't be trusted: title left blank, or no
+    marks for anyone. skip: weekdays off (a holiday). Guarantees and late
+    Saturdays depend on these, so the build says so (Maud 2026-12-29)."""
+    hdr = grid[lay.header_row - 1] if lay.header_row else []
+    out = []
+    for wd, c1, c2 in lay.day_blocks:
+        if wd == 6 or wd in skip:
+            continue
+        day = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat")[wd]
+        rc = _roll_cols(BD, hdr, [(wd, c1, c2)])
+        if not any(BD._norm(hdr[c - 1]) == "roll call" for c in rc if c - 1 < len(hdr)):
+            out.append(f"{day}: no \"Roll Call\" title" + (" (used the day's last column)" if rc else ""))
+        if not any(str(BD._cell(grid, r, c) or "").strip() for r in lay.roster_rows for c in rc):
+            out.append(f"{day}: roll call is empty for everyone")
+    return out
+
+
 def _late_marks(BD, grid, lay, r):
     """Weekdays (0=Mon) this roster row's Roll Call says 'Late'."""
     hdr = grid[lay.header_row - 1] if lay.header_row else []
     out = []
+    rc = _roll_cols(BD, hdr, lay.day_blocks)
     for wd, c1, c2 in lay.day_blocks:
         for c in range(c1, c2 + 1):
-            if c - 1 < len(hdr) and BD._norm(hdr[c - 1]) == "roll call":
+            if c in rc:
                 if BD._norm(BD._cell(grid, r, c)).startswith("late"):
                     out.append(wd)
     return out
@@ -870,6 +916,109 @@ T_BONUS_PAID = {"Ayodele Soneye": dt.date(2026, 12, 6)}
 ALWAYS_PAID = {"Jordan Sullivan"}
 
 
+def _worked_sunday(BD, grid, lay):
+    """Name keys with a roll call (not Off / X) on that board's Sunday."""
+    hdr = grid[lay.header_row - 1] if lay.header_row else []
+    rc = _roll_cols(BD, hdr, lay.day_blocks)
+    block = next(((c1, c2) for wd, c1, c2 in lay.day_blocks if wd == 6), None)
+    if not block:
+        return set()
+    txt = lambda r, c: str(BD._cell(grid, r, c) or "").strip().lower()
+    return {_name_key(BD._cell(grid, r, lay.name_col)) for r in lay.roster_rows
+            if txt(r, block[0]) not in OFF_MARKS
+            and any(txt(r, c) not in ("", "off", "o-na")
+                    for c in range(block[0], block[1] + 1) if c in rc)}
+
+
+def _week1_names(BD, grid, lay):
+    """Name keys tagged "(Wk 2)" = their first week selling under their own code."""
+    out = set()
+    for r in lay.roster_rows:
+        raw = str(BD._cell(grid, r, lay.name_col) or "")
+        m = _WK_RE.search(raw)
+        if m and m.group(1) == "2":
+            out.add(_name_key(raw))
+    return out
+
+
+def no_makeup_sunday(edited, board):
+    """Take Sunday Owner's Pay off lines sold on a make-up Sunday, unless the
+    code they're sold under was in its week 1. Run before the transfers."""
+    n = 0
+    for d in edited:
+        day = _date(d["Sale Date"])
+        if (day in MAKEUP_SUNDAYS and SUNDAY_NOTE in str(d[NOTE_COL] or "")
+                and _name_key(d["Rep Full Name"]) not in board.week1.get(day, ())):
+            d[NOTE_COL] = " · ".join(x for x in str(d[NOTE_COL]).split(" · ") if x != SUNDAY_NOTE)
+            n += 1
+    if n:
+        print(f"   make-up Sunday: {n} line(s) at the rep's own %, no Sunday Owner's Pay")
+    return n
+
+
+def _day_counts(recs):
+    """{(sale date, rep key, source): new internets} for the DAY_BONUS dates.
+    Reads this week's records or an older sheet's Edited rows. Lines carried
+    from last week were counted on that sheet; a 50% split counts once."""
+    out = collections.Counter()
+    for d in recs:
+        day = _date(d["Sale Date"])
+        note, prod = str(d[NOTE_COL] or ""), str(d["Product"]).strip()
+        if day not in DAY_BONUS or "Carried from" in note or "New start 50% split" in note \
+                or money(d["Total $ to ICD"]) <= 0:
+            continue
+        sp = prod.startswith("Spectrum ")
+        if (d["Description"] == "ISOFee" and str(d["Order Type"]).strip().lower() == "internet"
+                if sp else NEW_INTERNET.match(prod)):
+            out[(day, _name_key(d["Rep Full Name"]), "Spectrum" if sp else "AT&T")] += 1
+    return out
+
+
+def day_bonuses(edited, earlier):
+    """[(rep key, label, $)] owed this week: the bonus for every internet
+    activated so far, less what the earlier sheets' count already paid.
+    earlier: _day_counts of the RH sheets since that day."""
+    out = []
+    for k, n in sorted(_day_counts(edited).items()):
+        day, rep, src = k
+        label, tiers = DAY_BONUS[day]
+        due = lambda c: max([v for q, v in tiers[src].items() if c >= q] or [0.0])
+        total = n + earlier.get(k, 0)
+        amt = due(total) - due(earlier.get(k, 0))
+        if amt:
+            out.append((rep, f"{label} bonus ({total} {src} internets)", amt))
+    return out
+
+
+def _earlier_day_counts(sunday):
+    """_day_counts of every RH sheet from the bonus day's week up to last week."""
+    from automations.commission_sheet import weekly_drop as W
+    from automations.commission_sheet.drive_auth import service
+    from automations.recruiting_report.fill import open_by_key
+    out = collections.Counter()
+    weeks = set()
+    for day in DAY_BONUS:
+        w = day + dt.timedelta(days=(6 - day.weekday()) % 7)
+        if sunday <= w + dt.timedelta(days=7 * DAY_BONUS_WEEKS):
+            while w < sunday:
+                weeks.add(w)
+                w += dt.timedelta(days=7)
+    svc = service() if weeks else None
+    for w in sorted(weeks):
+        name = W.name_for(w)
+        hits = [f for f in svc.files().list(
+            q=f"name contains '{name}' and trashed=false and "
+              "mimeType='application/vnd.google-apps.spreadsheet'",
+            fields="files(id,name)", supportsAllDrives=True,
+            includeItemsFromAllDrives=True).execute().get("files", [])
+            if f["name"].strip() == name]
+        if len(hits) != 1:
+            raise RuntimeError(f"{len(hits)} sheets named {name!r}")
+        v = open_by_key(hits[0]["id"]).worksheet(TAB_EDITED).get_values()
+        out += _day_counts([dict(zip(v[0], r + [""] * len(v[0]))) for r in v[1:]])
+    return out
+
+
 def read_board(dd_sunday, run_date=None):
     from automations.terminated_reps import board as BD
     run_date = run_date or dt.date.today()
@@ -947,8 +1096,16 @@ def read_board(dd_sunday, run_date=None):
         hdr = grid[lay.header_row - 1] if lay.header_row else []
         app_cols = [c for _wd, c1, c2 in lay.day_blocks for c in range(c1, c2 + 1)
                     if c - 1 < len(hdr) and BD._norm(hdr[c - 1]) == "apps"]
-        rc = {c for _wd, c1, c2 in lay.day_blocks for c in range(c1, c2 + 1)
-              if c - 1 < len(hdr) and BD._norm(hdr[c - 1]) == "roll call"}
+        rc = _roll_cols(BD, hdr, lay.day_blocks)
+        # a holiday this week that was made up on an earlier Sunday
+        made_up = {hol: s for s, hol in MAKEUP_SUNDAYS.items()
+                   if 0 <= (dd_sunday - hol).days < 7 and by_date.get(s)}
+        holidays, makeup = set(made_up), []
+        for bad in roll_call_problems(BD, grid, lay, {h.weekday() for h in holidays}):
+            print(f"!! {title} — {bad} — check days worked and late Saturdays")
+        for s in made_up.values():
+            g_ = _grid(sh, by_date[s])
+            makeup.append((g_, BD.find_layout(g_)))
         for r in lay.roster_rows:
             key = _name_key(BD._cell(grid, r, lay.name_col))
             if key and app_cols:
@@ -970,8 +1127,12 @@ def read_board(dd_sunday, run_date=None):
                 # 2026-12-03: Lance 5 of 6 days, Jason 3 (his X days don't count)
                 b.worked[key] = sum(1 for (_wd, c1, c2), d in zip(lay.day_blocks, days)
                                     if d not in OFF_MARKS
-                                    and any(str(BD._cell(grid, r, c) or "").strip()
-                                            for c in range(c1, c2 + 1) if c in rc))
+                                    # Off / O-NA roll call: not a day worked
+                                    and any(str(BD._cell(grid, r, c) or "").strip().lower()
+                                            not in ("", "off", "o-na")
+                                            for c in range(c1, c2 + 1) if c in rc)
+                                    and dd_sunday - dt.timedelta(days=6 - _wd) not in holidays)
+                b.worked[key] += sum(key in _worked_sunday(BD, g_, l_) for g_, l_ in makeup)
                 if "T" in offs and not worked:
                     kinds = "/".join(sorted(offs, reverse=True))
                     b.off[key] = f"{kinds} all week — not paid"
@@ -987,6 +1148,10 @@ def read_board(dd_sunday, run_date=None):
     else:
         print(f"!! no board tab for WE {_md(dd_sunday)} — lateness not checked")
     b.dd_sunday = dd_sunday
+    for s in MAKEUP_SUNDAYS:
+        if by_date.get(s) and 0 <= (dd_sunday - s).days <= 7 * DAY_BONUS_WEEKS:
+            g_ = _grid(sh, by_date[s])
+            b.week1[s] = _week1_names(BD, g_, BD.find_layout(g_))
     # T / X all week, but it's their FIRST paycheck: still paid (Maud 2026-12-02,
     # Priscilla) — only that one; the next week they're unpaid again.
     if b.off:
@@ -1586,6 +1751,11 @@ def _is_new_start(name, board):
 SPLIT_HALF_OWN_PCT = {("elizabeth palacios", dt.date(2026, 12, 20))}
 
 
+#: reps who left but still get their half of a 50% split, at the other rep's %
+#: (Maud 2026-12-23: Nchima, on the sales shared with Pranish).
+SPLIT_LEFT_STILL_PAID = {"nchima chanda"}
+
+
 def _apply_ns_splits(ns_splits, edited, board, cust_bonus, checks):
     """50% split with a new start (Maud 2026-11-30): each DD line is cut in
     half — the leader keeps one half (paid at their % as usual), the new start
@@ -1603,6 +1773,8 @@ def _apply_ns_splits(ns_splits, edited, board, cust_bonus, checks):
         else:
             ns = a                                 # "Your Name" = the new start
         leader = dd_rep if ns == a else a
+        if _name_key(leader) in SPLIT_LEFT_STILL_PAID:
+            ns, leader = leader, ns
         pct, kind, _n, lost, _l = rule_for(leader, board)
         lp = LOST_LEADERSHIP_PCT if lost else pct
         own = lp is None and (_name_key(leader),
@@ -1871,6 +2043,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             print(f"!! Credico report is {CR.week_saturday(sp_raw, sp_head)}, this sheet "
                   f"wants {sunday + dt.timedelta(days=6)} — check it's the right week")
 
+    no_makeup_sunday(edited, board)
     # ATT Sales Transfers: move transferred sales, customer bonuses, splits.
     cust_bonus = collections.defaultdict(list)          # rep key -> [(label, $)]
     for rep_, amt in carried_bonus.items():
@@ -2027,6 +2200,14 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         except Exception as e:                          # noqa: BLE001
             print(f"!! could not read the Spectrum Order Log ({type(e).__name__}: {e}) "
                   "— no Spectrum lines in the Pending sections")
+
+    if sunday:                                    # Christmas Eve bonus, on activation
+        try:
+            for k_, label_, amt_ in day_bonuses(edited, _earlier_day_counts(sunday)):
+                cust_bonus[k_].append((label_, amt_))
+                print(f"   {names_by_key.get(k_, k_)}: {label_} ${amt_:,.0f}")
+        except Exception as e:                          # noqa: BLE001
+            print(f"!! could not work out the one-day internet bonus ({type(e).__name__}: {e})")
 
     # Everyone with sales, plus anyone paid without sales: base pay, a bonus,
     # or a guarantee ("if they don't have commission they still get it").

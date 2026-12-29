@@ -42,5 +42,93 @@ class PnlNames(unittest.TestCase):
         self.assertTrue(same_person("Pranish Shreshta", "Pranish Shrestha"))
 
 
+class SameLinesTwice(unittest.TestCase):
+    HEAD = ["Timestamp", "Your Name", "Name that the Sale is under", "Date of Sale", "Product",
+            "Customers Name", "Customer Number", "SPM #", "Install Date", "Notes",
+            "Quantity for each Product", "Is this splitting of commission with new Start?",
+            "Do you want to split this with a new Start?", "Status", "Paid Weeks"]
+
+    def form(self, spm, qty="NL-1"):
+        return ["12/23/2026", "Danneh Alpha", "Alejandro Carmona", "12/20/2026", "", "Pat Doe",
+                "", spm, "", "", qty, "Splitting 50% of commission", "", "", ""]
+
+    def run_plan(self, spes, forms):
+        from automations.commission_sheet.pct_transfers import plan
+        ed = [{"Customer Name": "pat doe", "Rep Full Name": "Alejandro Carmona", "_spe": s,
+               "_ctype": "Base", "Sale Date": "12/20/2026", "Total $ to ICD": 288.0,
+               "Product": "Internet 1000"} for s in spes]
+        return plan([self.HEAD] + forms, ed, ["Danneh Alpha", "Alejandro Carmona"],
+                    "WE 12.27", dt.date(2026, 12, 29))
+
+    def test_two_forms_two_orders_split_once(self):
+        p = self.run_plan(["A", "B"], [self.form("SPM111111111"), self.form("SPM222222222")])
+        self.assertEqual([s[0] for s in p.ns_splits], [[0, 1]])
+        self.assertEqual(sorted(p.updates), [2, 3])
+
+    def test_second_product_not_on_the_dd_waits(self):
+        p = self.run_plan(["A"], [self.form("SPM111111111"), self.form("SPM222222222")])
+        self.assertEqual(len(p.ns_splits), 1)
+        self.assertEqual(sorted(p.updates), [2])
+
+
+class RollCall(unittest.TestCase):
+    def test_a_day_with_a_blank_roll_call_title(self):
+        from automations.commission_sheet.pct_payout import _roll_cols
+        from automations.terminated_reps import board as BD
+        hdr = ["Apps", "Cx", "Roll Call", "Apps", "Cx", " "]
+        self.assertEqual(_roll_cols(BD, hdr, [(4, 1, 3), (5, 4, 6)]), {3, 6})
+
+    def test_warns_about_a_blank_title_and_an_empty_day(self):
+        from types import SimpleNamespace as NS
+        from automations.commission_sheet.pct_payout import roll_call_problems
+        from automations.terminated_reps import board as BD
+        grid = [["Apps", "Roll Call", "Apps", "", "Apps", "Roll Call"],
+                ["1", "Here", "1", "Late", "1", ""]]
+        lay = NS(header_row=1, roster_rows=[2], day_blocks=((3, 1, 2), (5, 3, 4), (4, 5, 6)))
+        self.assertEqual(roll_call_problems(BD, grid, lay),
+                         ['Sat: no "Roll Call" title (used the day\'s last column)',
+                          "Fri: roll call is empty for everyone"])
+        self.assertEqual(len(roll_call_problems(BD, grid, lay, {4})), 1)
+
+
+class Christmas(unittest.TestCase):
+    def line(self, rep, day, product="Internet 1000", note="", **k):
+        return dict({"Rep Full Name": rep, "Sale Date": day, "Product": product, "Description": "",
+                     "Description Detail": note, "Order Type": "", "Total $ to ICD": 288.0}, **k)
+
+    def test_makeup_sunday_only_week_1_keeps_owner_pay(self):
+        from automations.commission_sheet import pct_payout as P
+        b = P.Board()
+        b.week1 = {dt.date(2026, 12, 20): {P._name_key("New Rep")}}
+        rows = [self.line("New Rep", "12/20/2026", note=P.SUNDAY_NOTE),
+                self.line("Old Rep", "12/20/2026", note=P.SUNDAY_NOTE + " · x"),
+                self.line("Old Rep", "12/27/2026", note=P.SUNDAY_NOTE)]
+        self.assertEqual(P.no_makeup_sunday(rows, b), 1)
+        self.assertEqual([r["Description Detail"] for r in rows],
+                         [P.SUNDAY_NOTE, "x", P.SUNDAY_NOTE])
+
+    def test_christmas_day_internet_only(self):
+        from automations.commission_sheet import pct_payout as P
+        self.assertEqual(P.date_rate(self.line("A", "12/25/2026"))[0], 0.70)
+        self.assertIsNone(P.date_rate(self.line("A", "12/25/2026", "Upgrade Internet 1000")))
+
+    def test_eve_bonus_as_they_activate(self):
+        from automations.commission_sheet import pct_payout as P
+        att = lambda n: [self.line("A", "12/24/2026")] * n
+        sp = lambda n: [self.line("A", "12/24/2026", "Spectrum Internet", Description="ISOFee",
+                                  **{"Order Type": "Internet"})] * n
+        pay = lambda rows, before=(): [x[2] for x in P.day_bonuses(rows, P._day_counts(before))]
+        self.assertEqual(pay(att(1)), [])
+        self.assertEqual(pay(att(2)), [50.0])
+        self.assertEqual(pay(att(3)), [100.0])
+        self.assertEqual(pay(att(1), att(2)), [50.0])       # third one a week later
+        self.assertEqual(pay(att(1), att(3)), [])           # already at the top
+        self.assertEqual(pay(sp(2)), [])
+        self.assertEqual(pay(sp(3)), [50.0])
+        self.assertEqual(pay(sp(4)), [100.0])
+        self.assertEqual(pay(att(1) + sp(2)), [])           # counted apart
+        self.assertEqual(pay([self.line("A", "12/24/2026", "Upgrade Internet 1000")] * 3), [])
+
+
 if __name__ == "__main__":
     unittest.main()

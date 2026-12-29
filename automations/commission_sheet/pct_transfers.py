@@ -228,6 +228,7 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
             by_cust[k].append(i)
 
     seen = set()
+    halved = {}                    # lines already split 50% -> units asked for so far
     for n, raw in enumerate(values[1:], start=2):
         cells = [str(c) for c in raw] + [""] * (len(header) + 2 - len(raw))
         to_rep, frm = cells[c_to].strip(), cells[c_from].strip()
@@ -364,9 +365,23 @@ def plan(values, edited, roster, week_label: str, run_date: dt.date,
                 continue
             if nrm(a) == nrm(dd_rep):
                 a = nsm
-            P.ns_splits.append((list(hits), a, dd_rep, nsm,
-                                [n, cells[0], to_rep, frm, cust, cells[c_qty].strip(), notes]))
-            P.applied.append(f"r{n} {cust}: 50% split {a} / {dd_rep}")
+            # a 2nd form for the same customer (one per order)
+            # finds the same DD lines: never halve them twice (2026-12-29)
+            lines = {edited[i].get("_spe") for i in hits if edited[i].get("_ctype") == "Base"}
+            fresh = [i for i in hits if i not in halved]
+            if not fresh:
+                asked = max(halved[i] for i in hits)
+                if asked >= len(lines):           # its product isn't on the DD yet
+                    P.applied.append(f"r{n} {cust}: already split by another form, waits")
+                    continue
+                P.applied.append(f"r{n} {cust}: 50% split already applied by another form")
+            else:
+                asked = 0
+                P.ns_splits.append((fresh, a, dd_rep, nsm,
+                                    [n, cells[0], to_rep, frm, cust, cells[c_qty].strip(), notes]))
+                P.applied.append(f"r{n} {cust}: 50% split {a} / {dd_rep}")
+            for i in hits:
+                halved[i] = asked + (qty or units)
         elif split:
             who = []
             for first, pct in split:
