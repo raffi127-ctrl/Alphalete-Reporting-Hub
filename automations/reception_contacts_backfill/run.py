@@ -184,6 +184,7 @@ def plan(board: List[dict], reps: List[dict], phones: Dict[str, str],
             by_email.setdefault(e, []).append(r)
         by_name.setdefault(name_key("%s %s" % (r.get("first", ""), r.get("last", ""))),
                            []).append(r)
+    with_phone = set(phones.values())
     rows, seen = [], set()
     for b in board:
         recs = list(by_email.get(b["email"], [])) if b["email"] else []
@@ -221,7 +222,15 @@ def plan(board: List[dict], reps: List[dict], phones: Dict[str, str],
         elif len(nums) > 1:
             row.update(status="skip", why="OwnerVille has %d different phones" % len(nums))
         elif not nums and not row["email"]:
-            row.update(status="skip", why="no phone or email in OwnerVille")
+            # OwnerVille has nothing to compare, but reception may already have
+            # them: Jay Turnage is saved as "James (Jay) Turnage" (2026-12-29).
+            # Only a card that has a phone counts.
+            other = next((contact_names[kk] for kk in [k] + b["keys"]
+                          if contact_names.get(kk) in with_phone), None)
+            if other:
+                row.update(status="exists", why="already saved as %s (by name)" % other)
+            else:
+                row.update(status="skip", why="no phone or email in OwnerVille")
         elif any(kk in contact_names for kk in [k] + b["keys"]):
             other = next(contact_names[kk] for kk in [k] + b["keys"] if kk in contact_names)
             row.update(status="check",
@@ -339,7 +348,8 @@ def _contacts(svc, cw) -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str]]:
                 if v:
                     emails.setdefault(v, nm or v)
             if nm:
-                names.setdefault(name_key(nm), nm)
+                for k in [name_key(nm)] + name_keys(nm):   # "(nickname)" too
+                    names.setdefault(k, nm)
         tok = r.get("nextPageToken")
         if not tok:
             return phones, emails, names

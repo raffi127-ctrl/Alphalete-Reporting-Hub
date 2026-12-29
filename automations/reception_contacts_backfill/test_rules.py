@@ -104,6 +104,16 @@ class Plan(unittest.TestCase):
         rows = placed(self.board, [rep("Roman", "Albert RT", "915-303-0218")], {}, {}, {})
         self.assertEqual(rows[0]["status"], "add")
 
+    def test_nothing_in_ownerville_but_saved_by_name_is_left_alone(self):
+        board = [{"cell": "Jay Sample", "keys": ["jay sample"], "email": ""}]
+        names = {k: "James (Jay) Sample" for k in B.name_keys("James (Jay) Sample")}
+        reps = [rep("Jay", "Sample")]
+        saved = B.plan(board, reps, {"2145550103": "James (Jay) Sample"}, {}, names)
+        self.assertEqual(saved[0]["status"], "exists")
+        # a card without a phone, or no card at all, is still flagged
+        self.assertEqual(B.plan(board, reps, {}, {}, names)[0]["status"], "skip")
+        self.assertEqual(B.plan(board, reps, {}, {}, {})[0]["status"], "skip")
+
 
 class NoteSurvivesMonthlyCleanup(unittest.TestCase):
     def test_backfilled_card_is_kept_by_cleanup(self):
