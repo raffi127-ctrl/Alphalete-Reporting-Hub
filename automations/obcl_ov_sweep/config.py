@@ -61,6 +61,11 @@ NEVER_UNTICK = ("Owner Submit",)
 # back to False while that is sorted.
 UNTICK_STALE_LIVE = True
 
+# A rep whose Campaign changed after the headshot went up: put the photo on the
+# programme they are on now (run._switched_photos). Megan 2026-12-29, Brennan
+# Creech: "make Lucy catch campaign switches".
+PHOTO_SWITCH_LIVE = True
+
 # HOW LONG ONE RUN MAY SPEND SEARCHING FOR PEOPLE OFF PAGE 1, in seconds
 # (2026-10-24). A miss costs ~35s (three probes, 8s of polling each). On Fri
 # 10/23 ~57 new starts went onto the OBCL before OwnerVille had them, and every

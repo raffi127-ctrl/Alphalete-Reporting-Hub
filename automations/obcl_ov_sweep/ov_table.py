@@ -443,6 +443,16 @@ def charter_box_done(headers: List[str], cells: List[dict], how: str,
     return cell_done(cell.get("text", ""), cell.get("html", ""))
 
 
+def red_documents(headers: List[str], cells: List[dict]) -> List[str]:
+    """Upload Documents pills still red, in OwnerVille's words -- so "why not
+    submitted" names the document, not just the section."""
+    i = header_index(headers, "upload documents")
+    if i is None or i >= len(cells):
+        return []
+    return [label for cls, label in _pills((cells[i] or {}).get("html") or "")
+            if "danger" in cls.lower()]
+
+
 def bg_report_uploaded(headers: List[str], cells: List[dict]) -> bool:
     """True only when Upload Documents shows the Background Check pill GREEN
     -- the Sterling report is in OwnerVille. Anything else, or a column that

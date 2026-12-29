@@ -709,6 +709,116 @@ def _charter_verify_all(page, people, heads, reps, *, live: bool) -> list:
     return out
 
 
+# (person, campaign) whose photo OwnerVille shows MISSING on the programme they
+# are on now, and that we could not put there -- their ticked Headshot box is
+# wrong. Filled by _switched_photos, cleared off the sheet by _photo_unticks.
+PHOTO_MISSING: list = []
+PHOTO_MAX_AGE_DAYS = 21     # an older photo may be another rep's, same name
+PHOTO_MAX_PER_PASS = 5      # each upload holds the one OwnerVille session
+
+
+def _switched_photos(page, people, heads, reps, *, campaign: str,
+                     live: bool) -> list:
+    """Put the headshot on the programme a rep is on NOW.
+
+    Brennan Creech, 2026-12-28: the photo went to RES-AT&T, then the OBCL
+    Campaign cell was changed to Spectrum. Charter never got it, the Headshot
+    box stayed ticked off the AT&T upload, and Owner Submit waited all day on
+    "Upload Documents" with nobody told why. OwnerVille keeps a photo per
+    programme, so a switch either way needs it again.
+
+    Only a rep whose pill on THIS programme reads missing, and only with the
+    photo the Headshot Bot already made for them this month. Returns the names
+    uploaded and read back. Never raises."""
+    if not people or not reps:
+        return []
+    from automations.headshots import ov_upload
+    matched, _missing = match(people, reps)
+    real = bool(live and config.PHOTO_SWITCH_LIVE)
+    sent, tried = [], 0
+    for p in people:
+        ov_name = matched.get(p.row)
+        if not ov_name or ov_table.charter_box_done(
+                heads, reps[ov_name], "pill", "photo") is not False:
+            continue                    # there already, or no opinion
+        why = ""
+        try:
+            photo = ov_upload.archived_headshot(p.name)
+            if photo is not None and (dt.date.today() - dt.date.fromisoformat(
+                    photo.parent.name)).days > PHOTO_MAX_AGE_DAYS:
+                photo = None
+            if photo is None:
+                why = "no photo from this month to upload"
+            elif tried >= PHOTO_MAX_PER_PASS:
+                print(f"  PHOTO {p.name}: next pass", flush=True)
+                continue
+            elif not real:
+                print(f"  PHOTO WOULD UPLOAD: {p.name} -> {campaign}",
+                      flush=True)
+                continue
+            else:
+                tried += 1
+                res = ov_upload.upload_on_page(page, p.name, photo,
+                                               dry_run=False,
+                                               campaigns=[campaign])
+                if (res.get("status") == "already_uploaded"
+                        or (res.get("status") == "uploaded"
+                            and res.get("verified"))):
+                    sent.append(p.name)
+                    print(f"  PHOTO UPLOADED: {p.name} -> {campaign}",
+                          flush=True)
+                    continue
+                why = f"upload came back {res.get('status')}"
+        except Exception as e:                              # noqa: BLE001
+            why = f"{type(e).__name__}: {str(e)[:120]}"
+        PHOTO_MISSING.append((p, campaign))
+        print(f"  PHOTO MISSING on {campaign}: {p.name} -- {why}", flush=True)
+    return sent
+
+
+def _photo_unticks(ws, everyone, live: bool):
+    """Clear a ticked Headshot Photo box for a SPECTRUM rep whose photo is not
+    on Charter and could not be put there (PHOTO_MISSING), so the board shows
+    what is holding them up. AT&T rows are sweep.stale_ticks' job. Backs up
+    first; returns the fresh people when it wrote. Never raises."""
+    names = {_key(p) for p, _c in PHOTO_MISSING if p.charter}
+    if not names:
+        return everyone
+    try:
+        fresh = sweep.people(ws.get_all_values())
+        hits = [p for p in fresh if p.charter and _key(p) in names
+                and "Headshot Photo" in p.cols
+                and p.ticked.get("Headshot Photo")
+                and not sweep._gone(p.final_status)]
+        if not hits:
+            return everyone
+        real = bool(live and config.UNTICK_STALE_LIVE)
+        print(f"\n{'UN-TICKING' if real else 'WOULD un-tick'} Headshot Photo "
+              f"not on Charter: "
+              + ", ".join(f"{p.name} (row {p.row})" for p in hits), flush=True)
+        if not real:
+            return everyone
+        stamp = dt.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+        backup = (ROOT / "output" /
+                  f"obcl-photo-{ws.title.replace(' ', '-')}-{stamp}.json")
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        backup.write_text(json.dumps(
+            {"tab": ws.title, "when": stamp, "note": "values BEFORE",
+             "cleared": [{"row": p.row, "name": p.name,
+                          "Headshot Photo": "TRUE"} for p in hits]},
+            indent=2), encoding="utf-8")
+        ws.batch_update(
+            [{"range": gspread.utils.rowcol_to_a1(
+                p.row, p.cols["Headshot Photo"]),
+              "values": [["FALSE"]]} for p in hits],
+            value_input_option="USER_ENTERED")
+        return sweep.people(ws.get_all_values())
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  ⚠ Headshot un-tick skipped: {type(e).__name__}: "
+              f"{str(e)[:160]}", flush=True)
+        return everyone
+
+
 def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
     """Owner-submit READY Spectrum reps on the Charter campaign (Megan
     2026-11-30). Returns [(person, "Owner Submit")] for every one OwnerVille
@@ -754,6 +864,13 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
         out_docs = _charter_docs_signed(bg_cands, heads, reps)
         out_docs += _charter_verify_all(page, bg_cands, heads, reps,
                                         live=live)
+        if _switched_photos(page, bg_cands, heads, reps,
+                            campaign=config.CHARTER_CAMPAIGN, live=live):
+            # Read again so a rep held up only by the photo goes through on
+            # this same pass.
+            heads, reps, _complete = ov_table.read_table(
+                page, campaign=config.CHARTER_CAMPAIGN)
+            ROSTERS[True] = (heads, reps)
         matched, missing = match(cands, reps)
         for p in missing:
             print(f"  {p.name}: not on {config.CHARTER_CAMPAIGN} — left alone")
@@ -782,7 +899,9 @@ def _charter_submit(everyone, *, live: bool, only: str = "") -> list:
                 print(f"  {p.name}: already submitted on Charter")
                 continue
             if state != "ready":
-                print(f"  {p.name}: {state} — {', '.join(gaps)}")
+                red = ov_table.red_documents(heads, reps[ov_name])
+                print(f"  {p.name}: {state} — {', '.join(gaps)}"
+                      + (f" (missing: {', '.join(red)})" if red else ""))
                 continue
             outcome, detail = owner_submit.submit_one(
                 page, p.name, dry_run=not real,
@@ -955,6 +1074,7 @@ def main(argv=None) -> int:
     OV_BG_SAID.clear()
     ROSTERS.clear()
     SENT_BACK_NOTES.clear()
+    PHOTO_MISSING.clear()
 
     office_key = str(args.office or ALPHALETE_KEY).strip().lower()
     programme = _programme(office_key)
@@ -1007,6 +1127,7 @@ def main(argv=None) -> int:
                 everyone = fresh
             if not args.only:
                 everyone = _rejected_unticks(ws, everyone, args.tick)
+                everyone = _photo_unticks(ws, everyone, args.tick)
                 everyone = _charter_extras(ws, everyone, args.tick)
             _ov_bg_write(ws, everyone, args.tick)
             if not args.only:
@@ -1084,6 +1205,14 @@ def main(argv=None) -> int:
             # are not unread -- they are not enrolled in this programme -- so
             # the read stays complete and they are reported, not searched.
             pass
+        if office_key == ALPHALETE_KEY and complete and _switched_photos(
+                page, [p for p in todo if not p.charter
+                       and not sweep._gone(p.final_status)
+                       and not sweep.no_show(p)],
+                heads, reps, campaign=programme, live=args.tick):
+            heads, reps, complete = ov_table.read_table(
+                page, campaign=programme)
+            matched, missing = match(todo, reps)
     ROSTERS[False] = (heads, reps)
     # OV BG Status for EVERY AT&T row still onboarding, not just the ones with
     # an open box: the roster read above already holds them all, so it costs
@@ -1271,6 +1400,7 @@ def main(argv=None) -> int:
             value_input_option="RAW")
     if not args.only:
         everyone = _rejected_unticks(ws, everyone, args.tick)
+        everyone = _photo_unticks(ws, everyone, args.tick)
         everyone = _charter_extras(ws, everyone, args.tick)
     _ov_bg_write(ws, everyone, args.tick)
     if not args.only:
