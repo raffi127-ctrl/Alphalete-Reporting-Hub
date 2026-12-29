@@ -139,6 +139,8 @@ AGENT_FILES = [
     # computer holding a login that sees more than one office.
     "automations/recruiting_report/__init__.py",
     "automations/recruiting_report/fetch_office.py",
+    # ...which reads an owner between two offices through this (2026-12-29).
+    "automations/recruiting_report/moved_offices.py",
     # The weekend quiet window, the Lucys' own rule (stdlib only).
     "automations/applicant_push/__init__.py",
     "automations/applicant_push/window.py",
