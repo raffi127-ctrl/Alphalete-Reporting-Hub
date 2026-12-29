@@ -215,9 +215,22 @@ def parse_rep_rates(grid: list, owner_prefix: str = OWNER_PREFIX) -> dict:
     return out
 
 
-def reconcile_reps(reps: dict, office: dict, tol: int = 0) -> list:
-    """Rep totals must add up to the office totals. Returns a list of
-    problems (empty = reconciled).
+REP_TOL_PCT = 0.005
+
+
+def _rep_tol(want: float) -> int:
+    """How far the reps may sit from the office total: 0.5%, at least 1.
+
+    The two numbers are separate Tableau downloads, so a sale landing between
+    them leaves them one apart (EVELIZ 2026-12-29: reps 589, office 590), which
+    used to throw the whole office's rates away. A wrong office or a missing
+    seller of any size is off by far more than this."""
+    return max(1, int(want * REP_TOL_PCT))
+
+
+def reconcile_reps(reps: dict, office: dict, tol: int | None = None) -> list:
+    """Rep totals must add up to the office totals, within _rep_tol (or `tol`).
+    Returns a list of problems (empty = reconciled).
 
     This is the whole safety story for the per-rep list: if the reps don't
     sum to the same numbers the office view publishes, the breakdown is
@@ -228,7 +241,7 @@ def reconcile_reps(reps: dict, office: dict, tol: int = 0) -> list:
         for field in ("activated", "sold"):
             got = sum(r[bucket][field] for r in reps.values())
             want = office[bucket][field]
-            if abs(got - want) > tol:
+            if abs(got - want) > (_rep_tol(want) if tol is None else tol):
                 problems.append(
                     f"{bucket} {field}: reps sum to {got} but the office "
                     f"view says {want} (diff {got - want:+d})")

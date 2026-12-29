@@ -88,6 +88,20 @@ def wait_for_chat(phones: List[str], timeout_s: int = FIND_WAIT_S
         time.sleep(5)
 
 
+def _plain(name: str) -> str:
+    """Messages curls apostrophes: "D'Ana" comes back with a curly one."""
+    return (name or "").replace("\u2019", "'").replace("\u2018", "'").strip()
+
+
+def same_name(got: str, wanted: str) -> bool:
+    return bool(got) and _plain(got) == _plain(wanted)
+
+
+def usable_name(got: str) -> bool:
+    """A real '<someone> Upline Chat', even if not the exact one asked for."""
+    return bool(re.match(r"\S.* Upline Chat$", _plain(got)))
+
+
 def chat_name(chat_id: str) -> str:
     cid = chat_id.replace("\\", "\\\\").replace('"', '\\"')
     try:
@@ -731,7 +745,7 @@ def rename_open_chat(chat_id: str, wanted: str) -> str:
     _clear_stray_draft(wanted)
     for _ in range(10):
         time.sleep(1)
-        if chat_name(chat_id) == wanted:
+        if same_name(chat_name(chat_id), wanted):
             return ""
     return "pressed Done but Messages calls it %r" % (chat_name(chat_id) or "(no name)")
 
@@ -1297,7 +1311,7 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
                 continue
             same = 0
             name, c = hits[0]
-            res = {"renamed": chat_name(c["chat_id"]) == c["chat_name"],
+            res = {"renamed": same_name(chat_name(c["chat_id"]), c["chat_name"]),
                    "left": False, "note": ""}
             untouched = res["renamed"] and not (leave and _still_in(els))
             if untouched:
@@ -1323,11 +1337,18 @@ def finish_pending(only: str = "", leave: bool = True, click: bool = True,
                         why = rename_open_chat(c["chat_id"], c["chat_name"])
                         res["renamed"] = not why
                         res["note"] = why
-                    if res["renamed"] and act is not None:
+                    # The members already proved this is the right chat, so on
+                    # Wednesday a name only a little off (first letter
+                    # lost, 2026-12-29) must not cost them their leaders.
+                    ok = res["renamed"]
+                    if not ok and act is not None and usable_name(
+                            chat_name(c["chat_id"])):
+                        ok, res["note"] = True, ""
+                    if ok and act is not None:
                         why = act(name, c)
                         res["acted"] = not why
                         res["note"] = why
-                    if res["renamed"] and leave and not res["note"]:
+                    if ok and leave and not res["note"]:
                         why = leave_open_chat(log=log)
                         res["left"] = not why
                         res["note"] = why

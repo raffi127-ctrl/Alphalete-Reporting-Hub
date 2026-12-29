@@ -1207,14 +1207,22 @@ def _rate_source_manifest(down: dict, log=print) -> None:
             _rm.mark_clean(RATES_SOURCE_ID, kind="source")
             return
         who = ", ".join(sorted(down))
+        # Downloaded fine, but the reps don't add up to the office: the saved
+        # view isn't broken, so don't send anyone to rebuild it.
+        unmatched = all("reps sum to" in v for v in down.values())
         _rm.write_manifest(
             RATES_SOURCE_ID, failed=sorted(down), kind="source",
-            note=("Activation rates did not download for: " + who + ". Their "
+            note=(("Activation rates don't add up (reps vs office) for: "
+                   if unmatched else
+                   "Activation rates did not download for: ") + who + ". Their "
                   "churn tabs ARE today's — only the activation cells (E5/F5 "
                   "and the per-rep list) are stale."),
             remediation=_rm.make_remediation(
                 reason="; ".join(f"{k}: {v[:160]}" for k, v in sorted(down.items())),
-                fix="A re-run will NOT fix a missing worksheet. In ATT TRACKER "
+                fix="Re-run vantura_churn once. If it repeats, open that "
+                    "office's saved view in ATT TRACKER - B2B / ACTIVATION "
+                    "RATES and look for missing reps." if unmatched else
+                    "A re-run will NOT fix a missing worksheet. In ATT TRACKER "
                     "- B2B / ACTIVATION RATES, open that office's saved view "
                     "and check it still shows the 'Activation Office' "
                     "worksheet: a workbook republish breaks saved views and "
