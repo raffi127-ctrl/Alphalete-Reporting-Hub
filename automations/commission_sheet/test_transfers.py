@@ -116,6 +116,14 @@ class Christmas(unittest.TestCase):
         self.assertEqual(P._week1_names(BD, grid, lay),
                          {P._name_key("Bo Ray"), P._name_key("Cy Fox")})
 
+    def test_raf_att_sales_left_off_that_week_only(self):
+        from automations.commission_sheet import pct_payout as P
+        raf = P.RAF_CODE_NAMES[0] if isinstance(P.RAF_CODE_NAMES, (list, tuple)) else sorted(P.RAF_CODE_NAMES)[0]
+        rows = [self.line(raf, "12/18/2026"), self.line("A", "12/18/2026"),
+                self.line(raf, "12/18/2026", _src="Spectrum")]
+        self.assertEqual(P.raf_left_off(rows, dt.date(2026, 12, 27)), rows[1:])
+        self.assertEqual(P.raf_left_off(rows, dt.date(2027, 1, 3)), rows)
+
     def test_christmas_day_internet_only(self):
         from automations.commission_sheet import pct_payout as P
         self.assertEqual(P.date_rate(self.line("A", "12/25/2026"))[0], 0.70)

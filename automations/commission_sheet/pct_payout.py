@@ -201,6 +201,9 @@ RAF_MOVED_NOTE = "Raf's code — Spectrum Sales form: "
 RAF_NO_REP = "Raf's code (no rep)"      # unclaimed -> Extra on DD
 #: ...but Maud always wants to hear about them to find the rep (2026-12-17):
 #: listed on that row's cell note, printed, and in the Spectrum DM.
+#: One week only, not a rule (Maud 2026-12-29): Raf's own AT&T sales on RH
+#: 12.27.26 are left off the sheet and the PNL completely. Spectrum's stay.
+RAF_CODE_LEFT_OFF = {(dt.date(2026, 12, 27), "AT&T")}
 RAF_UNCLAIMED = []                       # [(customer, product, sale date, $)] of the last build
 #: Special deals for a set number of paychecks: rep -> (%, last DD Sunday it
 #: applies to). Maud 2026-12-02: Mason Odonnell 70% for his first 2 paychecks
@@ -1922,6 +1925,20 @@ def raf_owner(rec, form):
     return None
 
 
+def raf_left_off(edited, sunday):
+    """The lines without Raf's-code ones Maud wants off this week's sheet."""
+    raf = {_name_key(n) for n in RAF_CODE_NAMES}
+    out = []
+    for d in edited:
+        if (_name_key(d["Rep Full Name"]) in raf
+                and (sunday, d.get("_src") or "AT&T") in RAF_CODE_LEFT_OFF):
+            print(f"   left off this week (Maud): Raf's code {d['Product']} "
+                  f"{d['Sale Date']} ${d['Total $ to ICD']:,.2f}")
+        else:
+            out.append(d)
+    return out
+
+
 def is_internet(rec):
     """A new-internet line (same test as the Sunday rule)."""
     return bool(rec.get("_new_internet") or NEW_INTERNET.match(str(rec["Product"]).strip()))
@@ -2142,6 +2159,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
     # Raf's-code lines nobody claimed (after the hand moves): no rep -> the
     # office keeps them, PNL "Extra on DD" (Maud 2026-12-17: L Brown)
     raf_keys = {_name_key(n) for n in RAF_CODE_NAMES}
+    edited = raf_left_off(edited, sunday)
     del RAF_UNCLAIMED[:]
     for d in edited:
         if _name_key(d["Rep Full Name"]) in raf_keys:
