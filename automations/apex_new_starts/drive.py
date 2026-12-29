@@ -2878,15 +2878,25 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         return False
 
     posted = []
+    # EVERY NON-GET RESPONSE, matched or not. "nothing posted" has ended the
+    # trail four times: it says no write of OURS landed, not whether the page
+    # spoke at all. A press that sends nothing and a press whose write went
+    # somewhere unexpected are different faults with different fixes, and
+    # this is the line that tells them apart. Reported only on a failed save.
+    heard: list = []
     want = "/employees/%s" % apex_id
 
     def _on(res):
         try:
             if (res.request.method or "GET").upper() == "GET":
                 return
+            url = res.url or ""
+            if len(heard) < 14:
+                heard.append("%s %s %s" % (
+                    (res.request.method or "?").upper(), res.status,
+                    url[:96]))
             if not (200 <= res.status < 400):
                 return
-            url = res.url or ""
             # THIS EMPLOYEE'S URL, OR ANY APEX WRITE. The tax tab posts
             # somewhere other than /employees/<id>, so watching only for that
             # reported a SAVED tab as "nothing was posted" -- Alexandria went
@@ -2995,6 +3005,11 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
                 return True
         log("    NOT SAVED -- pressed %r, nothing posted and the record "
             "still reads empty" % which)
+        for line in heard:
+            log("      the page did send: %s" % line)
+        if not heard:
+            log("      and the page sent NOTHING AT ALL while it was pressed "
+                "-- not a rejected write, no write attempted")
         return False
     page.wait_for_timeout(1500)
     # AND APEX MUST NOT BE OBJECTING. A validation failure posts too, and a

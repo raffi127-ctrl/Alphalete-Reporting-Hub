@@ -619,8 +619,10 @@ def test_a_save_is_only_a_save_when_the_post_comes_back():
     assert not drive.save_tab(page, 42, {}, log=said.append, seconds=1)
     # No write seen AND the record does not read back filled. Either one
     # alone is not enough to call it saved -- see _tab_reads_back_saved.
-    assert "NOT SAVED" in said[-1]
-    assert "nothing posted" in said[-1]
+    assert any("NOT SAVED" in m for m in said)
+    assert any("nothing posted" in m for m in said)
+    # AND IT MUST SAY WHETHER THE PAGE SPOKE AT ALL.
+    assert any("NOTHING AT ALL" in m for m in said)
     assert drive.save_tab(_Saver(post=True), 42, {}, log=lambda *a: None)
 
 
