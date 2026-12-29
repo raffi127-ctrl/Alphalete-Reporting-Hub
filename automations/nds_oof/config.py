@@ -88,6 +88,8 @@ GAPS_EVERY_MIN = 15          # the typed list
 BOARD_EVERY_MIN = 30         # the picture (hourly until 2026-10-26: "send every 30 minutes instead of every hour")
 CALLOUT_EVERY_MIN = 60       # "no dispo, no credit check" lines
 GAP_THRESHOLD_MIN = 15
+# Raf's relayed rows older than this are left out of the gaps (12/29).
+BORROWED_GAP_STALE_MIN = 20
 
 # Post kinds, as the b2b_dispositions text handoff keys them.
 KIND_BOARD = "nds_board"

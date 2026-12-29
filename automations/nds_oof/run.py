@@ -626,6 +626,37 @@ def with_as_of(rows: List[Dict], borrowed: Optional[Dict] = None):
     return shown, relabel
 
 
+def borrowed_gaps(rows: List[Dict], borrowed: Dict[str, Optional[dt.datetime]],
+                   own_names, now: dt.datetime) -> List[Dict]:
+    """Our reps on Raf's Ownerville in the 15 min gaps (Carlos 2026-12-29: "Yes
+    add them"). Raf's relay has no Time Tracker, so the gap is his snapshot
+    time minus their Last Knock -- as of the snapshot, so it can read a few
+    minutes SHORT, never long. A snapshot older than BORROWED_GAP_STALE_MIN is
+    skipped: they may have knocked since. Same {'name', 'minutesSinceLastKnock'}
+    shape as the Time Tracker feed; names already on our own feed are left off."""
+    from automations.total_knocks import pull as knocks
+    from automations.total_knocks import guests as G
+    stale = getattr(C, "BORROWED_GAP_STALE_MIN", 20)
+    mine = {G._norm(n) for n in own_names}
+    out = []
+    for r in rows:
+        rep = str(r.get(knocks.COL_REP, "") or "").strip()
+        at = borrowed.get(rep)
+        last = str(r.get(knocks.COL_LAST_KNOCK, "") or "").strip()
+        if not rep or at is None or not last or G._norm(rep) in mine:
+            continue
+        if (now - at).total_seconds() > stale * 60:
+            continue
+        try:
+            t = dt.datetime.strptime(last.upper().replace(" ", ""), "%I:%M%p").time()
+        except ValueError:
+            continue
+        mins = int((at - dt.datetime.combine(at.date(), t)).total_seconds() // 60)
+        if mins > C.GAP_THRESHOLD_MIN:
+            out.append({"name": rep, "minutesSinceLastKnock": mins})
+    return out
+
+
 def borrowed_rows(today: dt.date, own: List[Dict]) -> List[Dict]:
     """Rows for C.BORROWED_ROWS off today's shared/relayed rows (_borrow_sources),
     matched like total_knocks.guests. A name already on `own` is left off, a
@@ -1276,7 +1307,8 @@ def tick(*, send: bool, force: bool, board: bool, headless: bool = True,
     # Cinthya + Nathaly, knocking on Raf's Ownerville (config.BORROWED_ROWS):
     # on OUR board picture only. `rows` (our own) is what goes to the owners'
     # board share below -- Raf's row there already carries them.
-    board_rows = (rows + borrowed_rows(today, rows)) if want_board else rows
+    borrowed = borrowed_rows(today, rows) if (want_board or want_gaps) else []
+    board_rows = (rows + borrowed) if want_board else rows
     if grid_failed:
         board_rows = []     # never a board of the borrowed reps alone
     if send and want_board and rows:
@@ -1285,7 +1317,17 @@ def tick(*, send: bool, force: bool, board: bool, headless: bool = True,
         from automations.owner_knocks_hourly import config as OK, share
         share.share(OK.CARLOS_NDS_KEY, OK.CARLOS_NAME, today, rows, log=_log)
 
-    body = gaps_text(over, now) if want_gaps else ""
+    gap_rows = list(over)
+    if want_gaps and borrowed:
+        try:
+            extra = borrowed_gaps(borrowed, dict(LAST_BORROW), [r.get("name") or "" for r in over], now)
+            _log("gaps: %d on Raf's Ownerville over %d min%s" % (
+                len(extra), C.GAP_THRESHOLD_MIN,
+                (": " + ", ".join("%s %d" % (g["name"], g["minutesSinceLastKnock"]) for g in extra)) if extra else ""))
+            gap_rows += extra
+        except Exception as e:  # noqa: BLE001 -- our own gaps still go out
+            _log("gaps: Raf's side skipped (%s)" % type(e).__name__)
+    body = gaps_text(gap_rows, now) if want_gaps else ""
     # The picture's rows: the borrowed reps carry "(as of H:MM)".
     shown_rows, relabel = with_as_of(board_rows) if want_board else (board_rows, {})
     since_cols = None
