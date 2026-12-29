@@ -175,12 +175,14 @@ def cmd_set_ownerville_login() -> int:
 
     for attempt in (1, 2):
         try:
-            user = ask.text(
-                "Lucy can't sign in to OwnerVille.\n\nYour OwnerVille "
-                "username:%s" % ("\n\n(currently %s -- leave blank to keep it)"
-                                 % current if current else "")).strip()
-            user = user or current
-            password = ask.password("Your OwnerVille password:")
+            # ONE BOX, ONE QUESTION (Eve 2026-12-29). The username is already
+            # saved and is shown, so a wrong one is noticed (Nigel 12/7); only
+            # a computer with none is asked for it.
+            user = current or ask.text("Lucy can't sign in to OwnerVille.\n\n"
+                                       "Your OwnerVille username:").strip()
+            password = ask.password(
+                "Lucy can't sign in to OwnerVille.\n\nType the password you "
+                "use TODAY to sign in to OwnerVille (username: %s):" % user)
         except ask.Cancelled:
             print("Nothing was changed.")
             return 1
@@ -195,7 +197,9 @@ def cmd_set_ownerville_login() -> int:
         except OSError:
             pass
         try:
-            ov_read.read_knocks(C.today(), log=_log)
+            lines = []
+            ov_read.read_knocks(
+                C.today(), log=lambda m: (lines.append(str(m)), _log(m)))
             ok, why = True, ""
         except Exception as e:  # noqa: BLE001
             ok, why = False, str(e)
@@ -204,6 +208,13 @@ def cmd_set_ownerville_login() -> int:
                 C.OV_SIGNIN_LOCK.unlink()
             except OSError:
                 pass
+        if ok and not any("has lapsed" in m for m in lines):
+            # A live session answered, so the password itself was not tried.
+            ask.message("Saved. Lucy is already signed in to OwnerVille and "
+                        "will use this password next time.\n\nNothing else "
+                        "to do.")
+            print("OK")
+            return 0
         if ok:
             ask.message("That worked -- your knocks board will start again "
                         "within a few minutes.\n\nNothing else to do.")
@@ -879,11 +890,14 @@ def cmd_knocks(headless: bool, dry_run: bool, day: dt.date) -> int:
             try:
                 if ov_read.needs_password_box():
                     from automations.icd_alerts import autoprompt
-                    # The WINDOW, not the box: a saved password that does
-                    # not open a session is fixed by a person signing in
-                    # once in Lucy's browser (Steve, 2026-10-21).
-                    if ov_read.held_on_lock() or not autoprompt.offer("ownerville", log=_log):
-                        autoprompt.offer("ownerville_password", log=_log)
+                    # The BOX, not the window (Eve 2026-12-29): signing in by
+                    # hand in the window never saves the new password, so it
+                    # stops again when that session ends. The box saves it,
+                    # tries it, and opens the window itself if OwnerVille
+                    # still says no (Steve, 2026-10-21).
+                    autoprompt.offer(
+                        "ownerville_password", log=_log,
+                        cooldown_minutes=ov_read.OV_BOX_COOLDOWN_MINUTES)
             except Exception:  # noqa: BLE001 — never cost the fault report
                 pass
             worst = 1

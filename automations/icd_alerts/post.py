@@ -2879,10 +2879,10 @@ SYSTEMS = {
         "what": "Your knocks board and gap list",
         "why": " Lucy's OwnerVille sign-in failed several times in a row, so "
                "she stopped trying to keep the account from getting locked.",
-        "how": "Sit at that computer for a few minutes: an OwnerVille window "
-               "opens by itself. Sign in there once, like you always do.\n"
-               "Nothing opens? Open this on that computer and follow the "
-               "steps:\n" + FINISH_SETUP_PAGE,
+        "how": "Use that computer as normal: a box opens by itself within "
+               "about an hour. Type the OwnerVille password you use today. "
+               "That's it.\n_If somebody closed the box, this brings it "
+               "back:_ " + FINISH_SETUP_PAGE,
     },
 }
 

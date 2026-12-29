@@ -25,11 +25,11 @@ class OvSigninTest(unittest.TestCase):
             self.assertEqual(F._ownerville(lambda *_: None), "nothing to do")
         run.assert_not_called()
 
-    def test_finish_setup_opens_the_window_on_a_failed_signin(self):
+    def test_finish_setup_asks_for_the_password_on_a_failed_signin(self):
         with mock.patch("automations.icd_alerts.ov_read.held_on_lock", return_value=False), \
              mock.patch("automations.icd_alerts.ov_read.ov_hold_message", return_value="failed"), \
              mock.patch("automations.icd_alerts.ov_read.needs_password_box", return_value=True), \
-             mock.patch("automations.icd_alerts.ov_signin.run", return_value=0) as run:
+             mock.patch("automations.icd_alerts.run.cmd_set_ownerville_login", return_value=0) as run:
             self.assertEqual(F._ownerville(lambda *_: None), "done")
         run.assert_called_once()
 

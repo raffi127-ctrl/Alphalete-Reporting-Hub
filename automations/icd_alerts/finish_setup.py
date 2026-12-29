@@ -215,8 +215,8 @@ def _service_cloud(log) -> str:
 
 
 def _ownerville(log) -> str:
-    """Only when OwnerVille has refused Lucy twice or more in a row: open the window so the
-    person signs in once by hand (ov_signin). A lock is not a sign-in problem
+    """Only when OwnerVille has refused Lucy twice or more in a row: ask for today's
+    password, save it and try it (the same box Lucy opens by herself). A lock is not a sign-in problem
     and gets its own message; a clean record needs nothing.
 
     NOT FOR ONE FAILED TRY (Megan 2026-12-28, Roshan's office: a My Service
@@ -225,7 +225,7 @@ def _ownerville(log) -> str:
     within the hour, but this used to open the window for any wait at all --
     so an office here for its Box login got a second login to do."""
     try:
-        from automations.icd_alerts import ov_read, ov_signin
+        from automations.icd_alerts import ov_read, run as _run
         if ov_read.held_on_lock():
             return "account LOCKED by OwnerVille -- email onboarding@ownerville.com to unlock it; nothing to type"
         if not ov_read.ov_hold_message():
@@ -235,9 +235,10 @@ def _ownerville(log) -> str:
     except Exception:  # noqa: BLE001
         return "not available yet"
     log("")
-    log("  The last OwnerVille sign-in did not stick. Lucy's browser opens on")
-    log("  OwnerVille: sign in there by hand once.")
-    return "done" if ov_signin.run(log=log) == 0 else "still needs signing in"
+    log("  OwnerVille is not letting Lucy in. Type the password you use today")
+    log("  in the box that opens.")
+    return "done" if _run.cmd_set_ownerville_login() == 0 \
+        else "still needs signing in"
 
 
 def _resume_push(log) -> str:

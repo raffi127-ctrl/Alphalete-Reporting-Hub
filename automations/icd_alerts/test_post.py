@@ -788,7 +788,7 @@ class FaultReporting(unittest.TestCase):
                                     send=False, log=logged.append)
         text = logged[0]
         self.assertIn("Your knocks board and gap list stopped updating at 13:13", text)
-        self.assertIn("OwnerVille window opens by itself", text)
+        self.assertIn("a box opens by itself", text)
         self.assertIn(P.FINISH_SETUP_PAGE, text)
         self.assertNotIn("password changed", text.lower())
 

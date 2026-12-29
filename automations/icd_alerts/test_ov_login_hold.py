@@ -44,14 +44,17 @@ class OvLoginHoldTest(unittest.TestCase):
         for p in self.patches:
             p.stop()
 
-    def _session(self, login_exc=None, rqst=None):
-        def login(*a, **k):
+    def _session(self, login_exc=None, rqst=None, check="passed",
+                 unsent=False, page=None):
+        def login(*a, log=print, **k):
+            if not unsent and not isinstance(login_exc, K.SecurityCheckPending):
+                log("security check: %s" % check)
             if login_exc:
                 raise login_exc
         with mock.patch.object(K, "capture_rqst", return_value=rqst), \
                 mock.patch.object(K, "login", side_effect=login) as lg:
             try:
-                OV._session(object(), log=quiet)
+                OV._session(page or object(), log=quiet)
                 return lg.call_count, None
             except OV.KnocksProblem as e:
                 return lg.call_count, str(e)
@@ -62,6 +65,62 @@ class OvLoginHoldTest(unittest.TestCase):
             "excessive failed login attempts.\nAdmin unlock required.")))
         self.assertTrue(K.page_says_locked(_Page("LOCKED - CONTACT SUPPORT")))
         self.assertFalse(K.page_says_locked(_Page("Password  Sign In")))
+
+    # --- is it the saved password? (Eve 2026-12-29) ---
+    def test_three_refusals_with_the_check_passed_ask_for_the_password(self):
+        for _ in range(2):      # Atef, Cyrus 12/28: two, then in by itself
+            self._session()
+            self.assertFalse(OV.needs_password_box())
+            self._expire_hold()
+        self._session()
+        self.assertTrue(OV.needs_password_box())
+        self.assertIn("box asking", OV.ov_hold_message())
+
+    def test_bounces_that_prove_nothing_do_not_ask(self):
+        for _ in range(3):
+            self._session(check="none")
+            self._expire_hold()
+        self._session(login_exc=K.SecurityCheckPending("no"))
+        self.assertFalse(OV.needs_password_box())
+
+    def test_no_internet_is_not_a_strike(self):
+        for _ in range(6):
+            self._session(login_exc=RuntimeError("net"), unsent=True)
+            self._expire_hold()
+        hold = json.loads(C.OV_HOLD_PATH.read_text())
+        self.assertEqual((hold["fails"], hold["refused"]), (0, 0))
+        self.assertFalse(OV.needs_password_box())
+
+    def test_told_so_asks_the_first_time(self):
+        self._session(page=_Page("Invalid username or password"))
+        self.assertTrue(OV.needs_password_box())
+        self._expire_hold()
+        hold = json.loads(C.OV_HOLD_PATH.read_text())
+        self.assertEqual(hold["refused"], OV.OV_REFUSED_BEFORE_BOX)
+
+    def test_getting_in_starts_the_count_again(self):
+        for _ in range(2):
+            self._session()
+            self._expire_hold()
+        self._session(rqst="tok")
+        self._session()
+        self.assertFalse(OV.needs_password_box())
+
+    def test_an_hour_waiting_on_the_check_keeps_the_refusal_count(self):
+        for _ in range(2):
+            self._session()
+            self._expire_hold()
+        self._session(login_exc=K.SecurityCheckPending("no"))
+        self._expire_hold()
+        self._session()
+        self.assertTrue(OV.needs_password_box())
+
+    def test_a_stop_from_the_release_before_still_asks(self):
+        """Omar 12/29: stopped at four, with no refusal count in the file."""
+        C.OV_HOLD_PATH.write_text(json.dumps(
+            {"fp": OV._creds_fp(CREDS), "reason": "bad_login", "fails": 4,
+             "until": ""}))
+        self.assertTrue(OV.needs_password_box())
 
     def test_locked_stops_trying_and_says_who_to_email(self):
         n, msg = self._session(login_exc=K.AccountLocked("locked"))
@@ -139,18 +198,16 @@ class OvLoginHoldTest(unittest.TestCase):
     def test_second_failure_waits_three_hours_not_forever(self):
         """Starr 2026-11-30: both tries fell inside an OwnerVille outage and
         her board stopped for the day; Natalia's stopped for eleven."""
-        self._session(login_exc=RuntimeError("x"))
+        self._session()
         self._expire_hold()
-        self._session(login_exc=RuntimeError("x"))
+        self._session()
         self.assertAlmostEqual(self._hours_held(), 3, delta=0.1)
-        n, msg = self._session(login_exc=RuntimeError("x"))
+        n, msg = self._session()
         self.assertEqual(n, 0, "held during the wait")
         self.assertIn("2 times in a row", msg)
         self.assertIn("tries once more after", msg)
-        self.assertIn("box asking for your OwnerVille password", msg)
-        self.assertTrue(OV.needs_password_box(), "a person can still fix it sooner")
         self._expire_hold()
-        n, _ = self._session(rqst=None, login_exc=RuntimeError("x"))
+        n, _ = self._session(rqst=None, )
         self.assertEqual(n, 1, "the wait ends in one more try")
 
     def test_third_failure_waits_a_day_and_says_tomorrow(self):
@@ -221,16 +278,48 @@ class OvPasswordBoxTest(unittest.TestCase):
         import inspect
         from automations.icd_alerts import run as R
         src = inspect.getsource(R.cmd_knocks)
-        self.assertIn('autoprompt.offer("ownerville_password"', src)
+        self.assertIn('"ownerville_password"', src)
+        self.assertNotIn('offer("ownerville"', src)     # the window saves nothing
+
+    def _box(self, logged):
+        from automations.icd_alerts import dialogs as ask, run as R
+        asked, said, saved = [], [], []
+
+        def read(day, log=print):
+            log(logged)
+        with mock.patch.object(ask, "text", side_effect=AssertionError), \
+                mock.patch.object(ask, "password",
+                                  lambda q: asked.append(q) or "today"), \
+                mock.patch.object(ask, "message", lambda m, **k: said.append(m)), \
+                mock.patch.object(C, "save_ownerville_creds",
+                                  lambda *a: saved.append(a)), \
+                mock.patch.object(C, "ownerville_creds", lambda: dict(CREDS)), \
+                mock.patch.object(C, "OV_SIGNIN_LOCK",
+                                  pathlib.Path(tempfile.mkdtemp()) / "lock"), \
+                mock.patch.object(OV, "read_knocks", read):
+            self.assertEqual(R.cmd_set_ownerville_login(), 0)
+        self.assertEqual(saved, [(CREDS["username"], "today")])
+        self.assertEqual(len(asked), 1)
+        self.assertIn("TODAY", asked[0])
+        return said[0]
+
+    def test_one_question_saved_and_tried(self):
+        self.assertIn("That worked", self._box(
+            "OwnerVille session has lapsed — signing in"))
+
+    def test_a_live_session_does_not_claim_the_password_worked(self):
+        self.assertIn("Saved.", self._box("OwnerVille session still good"))
 
     def test_the_box_only_comes_once_trying_has_stopped(self):
         d = pathlib.Path(tempfile.mkdtemp())
         with mock.patch.object(C, "OV_HOLD_PATH", d / "h.json"), \
                 mock.patch.object(C, "ownerville_creds", return_value=CREDS):
             self.assertFalse(OV.needs_password_box())
-            OV._note_failure(CREDS, locked=False, log=quiet)
+            OV._note_failure(CREDS, locked=False, log=quiet, refused=1)
             self.assertFalse(OV.needs_password_box(), "one failure just waits")
-            OV._note_failure(CREDS, locked=False, log=quiet)
+            OV._note_failure(CREDS, locked=False, log=quiet, refused=1)
+            self.assertFalse(OV.needs_password_box(), "so do two")
+            OV._note_failure(CREDS, locked=False, log=quiet, refused=1)
             self.assertTrue(OV.needs_password_box())
             C.OV_HOLD_PATH.unlink()
             OV._note_failure(CREDS, locked=True, log=quiet)
@@ -278,15 +367,16 @@ class PasswordBoxStopsOnALockTest(unittest.TestCase):
         from automations.icd_alerts import dialogs as ask, run as R
         said, typed = [], []
 
-        def _text(*a, **k):
+        def _password(*a, **k):
             typed.append(1)
-            return "J*Figueroa28"
+            return "pw"
 
         def _read(*a, **k):
             raise OV.KnocksProblem("locked")
 
-        with mock.patch.object(ask, "text", _text), \
-                mock.patch.object(ask, "password", lambda *a, **k: "pw"), \
+        with mock.patch.object(ask, "text", side_effect=AssertionError(
+                    "asked for a username it already has")), \
+                mock.patch.object(ask, "password", _password), \
                 mock.patch.object(ask, "message",
                                   lambda m, **k: said.append(m)), \
                 mock.patch.object(ask, "choose",
@@ -303,7 +393,7 @@ class PasswordBoxStopsOnALockTest(unittest.TestCase):
         self.assertEqual(len(said), 1)
         self.assertIn("LOCKED", said[0])
         self.assertIn("onboarding@ownerville.com", said[0])
-        self.assertIn("J*Figueroa28", said[0])
+        self.assertIn(CREDS["username"], said[0])
         self.assertNotIn("did not work either", said[0])
 
     def test_held_on_lock_reads_the_hold(self):

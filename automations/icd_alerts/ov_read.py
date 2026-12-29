@@ -31,6 +31,7 @@ do with an unexplained browser is close it.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Dict, List, Optional
 
 from automations.icd_alerts import config as C
@@ -324,6 +325,22 @@ OV_LOCKED_RECHECK_MINUTES = 180
 OV_SECOND_FAIL_WAIT_MINUTES = 3 * 60
 OV_THIRD_FAIL_WAIT_MINUTES = 24 * 60
 OV_MAX_FAILS = 4
+# WHEN IT IS THE SAVED PASSWORD (Eve 2026-12-29). OwnerVille never says "wrong
+# password": it just shows the login page again, which is also what a slow
+# security check or an outage looks like. The difference is what Lucy did: the
+# check had PASSED, the form was sent, and the login page still came back. Three
+# of those in a row (about four hours, by the waits above) and the box opens.
+# NOT TWO: on 12/21 and 12/28 offices bounced twice an hour apart and got in
+# by themselves, and OwnerVille's 11/30 outage bounced a dozen -- a password
+# box then asks for one that is fine. A failure where the form never went out
+# says nothing about the password and is not counted at all (_note_unsent).
+OV_REFUSED_BEFORE_BOX = 3
+OV_BOX_COOLDOWN_MINUTES = 12 * 60     # twice a day at most, like SaraPlus
+# Not seen yet from OwnerVille, but if it ever does say it, believe it at once.
+_REFUSED_RE = re.compile(
+    r"(?:invalid|incorrect|wrong)[^.\n]{0,40}(?:password|credentials|login)"
+    r"|(?:password|credentials|login)[^.\n]{0,40}(?:invalid|incorrect|wrong)",
+    re.IGNORECASE)
 # SEEN LOCKED TWICE = THE LOCK IS OWNERVILLE'S, not this browser's. Jenny
 # 2026-10-13: fresh cookies and a freshly typed password both landed on the
 # same "Admin unlock required" page. Only OwnerVille support undoes that, so
@@ -357,18 +374,22 @@ _BAD_LOGIN_MSG = (
 _BAD_LOGIN_WAIT_MSG = (
     "Lucy could not sign in to OwnerVille with the saved password %d times in "
     "a row. She waits so the account does not get locked, and tries once more "
-    "after %s. " + _PASSWORD_BOX)
+    "after %s.")
 
 
 def needs_password_box() -> bool:
-    """True while signing in is held on a password that failed twice or more
-    (waiting for the next try, or stopped).
+    """True while signing in is held and it looks like the saved password:
+    OwnerVille turned it down three times in a row with the security check passed, or Lucy
+    has stopped trying altogether.
 
     NOT for a lock: the box was offered for one on 2026-10-13 and Jenny typed
     her password into it twice for nothing -- the lock is OwnerVille's."""
     if not ov_hold_message():
         return False
-    return _read_hold().get("reason") == "bad_login"
+    hold = _read_hold()
+    return (hold.get("reason") != "locked"
+            and (int(hold.get("refused") or 0) >= OV_REFUSED_BEFORE_BOX
+                 or int(hold.get("fails") or 0) >= OV_MAX_FAILS))
 
 
 def held_on_lock() -> bool:
@@ -444,14 +465,21 @@ def ov_hold_message() -> str:
     if at.date() != dt.date.today():
         when = "tomorrow at " + when     # the day-long wait reads as today otherwise
     if hold.get("reason") == "bad_login":
-        return _BAD_LOGIN_WAIT_MSG % (fails, when)
+        return (_BAD_LOGIN_WAIT_MSG % (fails, when)
+                + (" " + _PASSWORD_BOX
+                   if int(hold.get("refused") or 0) >= OV_REFUSED_BEFORE_BOX
+                   else ""))
     return ("The last OwnerVille sign-in failed; Lucy will try once more "
             "after %s." % when)
 
 
-def _note_failure(cr: Dict[str, str], locked: bool, log=print) -> None:
+def _note_failure(cr: Dict[str, str], locked: bool, log=print,
+                  refused: int = 0) -> None:
+    """REFUSED: how much this failure says about the password (see
+    OV_REFUSED_BEFORE_BOX): 0 nothing, 1 sent and bounced, all of it when told so."""
     fp = _creds_fp(cr)
     prev = _read_hold()
+    refused += int(prev.get("refused") or 0) if prev.get("fp") == fp else 0
     fails = (int(prev.get("fails", 0)) if prev.get("fp") == fp else 0) + 1
     now = dt.datetime.now()
     if locked:
@@ -480,6 +508,7 @@ def _note_failure(cr: Dict[str, str], locked: bool, log=print) -> None:
                 "until": until.isoformat(timespec="seconds")}
         log("OwnerVille sign-in failed; not trying again until %s"
             % until.strftime("%H:%M"))
+    hold["refused"] = refused
     _write_hold(hold)
 
 
@@ -490,11 +519,21 @@ def _note_unsent(cr: Dict[str, str], log=print) -> None:
     fp = _creds_fp(cr)
     prev = _read_hold()
     fails = int(prev.get("fails", 0)) if prev.get("fp") == fp else 0
+    refused = int(prev.get("refused") or 0) if prev.get("fp") == fp else 0
     until = dt.datetime.now() + dt.timedelta(minutes=OV_RETRY_MINUTES)
     _write_hold({"fp": fp, "reason": "check", "fails": fails,
+                 "refused": refused,
                  "until": until.isoformat(timespec="seconds")})
     log("OwnerVille sign-in not sent; not trying again until %s"
         % until.strftime("%H:%M"))
+
+
+def _after_login_text(page) -> str:
+    """The words on the page Login landed on, on one line. Never raises."""
+    try:
+        return " ".join(str(page.inner_text("body", timeout=5_000)).split())
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _session(page, log=print) -> str:
@@ -547,7 +586,13 @@ def _session(page, log=print) -> str:
             pass
         raise problem
     except Exception as e:  # noqa: BLE001
-        _note_failure(cr, locked=False, log=log)
+        # login() says "security check: ..." right before it presses Login.
+        # Without that line the form never went out (no internet, a page that
+        # did not load), so it is neither a strike nor a refused password.
+        if any("security check:" in s for s in said):
+            _note_failure(cr, locked=False, log=log)
+        else:
+            _note_unsent(cr, log=log)
         problem = KnocksProblem(
             "Could not sign in to OwnerVille (%s). Lucy waits an hour before "
             "trying again." % type(e).__name__)
@@ -559,9 +604,15 @@ def _session(page, log=print) -> str:
         _note_unsent(cr, log=log)
         raise
 
+    # READ IT NOW: capture_rqst leaves this page, and with it any message.
+    answer = _after_login_text(page)
     rqst = K.capture_rqst(page)
     if not rqst:
-        _note_failure(cr, locked=False, log=log)
+        said.append("right after Login the page said: %s" % (answer[:300] or "nothing"))
+        passed = any("security check: passed" in s for s in said)
+        _note_failure(cr, locked=False, log=log,
+                      refused=OV_REFUSED_BEFORE_BOX if _REFUSED_RE.search(answer)
+                      else int(passed))
         # WHAT THE SIGN-IN LANDED ON. 79 of these on Jenny's laptop
         # (2026-10-12) and not one said what the page showed.
         problem = KnocksProblem(

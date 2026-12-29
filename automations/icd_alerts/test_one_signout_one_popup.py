@@ -3,7 +3,7 @@ out of My Service Cloud must not ask for OwnerVille or AppStream too."""
 import unittest
 from unittest import mock
 
-from automations.icd_alerts import finish_setup as F, ov_read, ov_signin
+from automations.icd_alerts import finish_setup as F, ov_read, run as RUN
 
 QUIET = lambda *a, **k: None  # noqa: E731
 STEPS = ("_update", "_boot_job", "_never_sleeps", "_saraplus",
@@ -16,7 +16,8 @@ class OwnerVilleOnlyWhenAPersonIsNeeded(unittest.TestCase):
         with mock.patch.object(ov_read, "held_on_lock", lambda: locked), \
              mock.patch.object(ov_read, "ov_hold_message", lambda: held), \
              mock.patch.object(ov_read, "needs_password_box", lambda: person), \
-             mock.patch.object(ov_signin, "run", return_value=0) as window:
+             mock.patch.object(RUN, "cmd_set_ownerville_login",
+                               return_value=0) as window:
             return F._ownerville(QUIET), window.called
 
     def test_one_failed_try_opens_nothing(self):
@@ -24,7 +25,7 @@ class OwnerVilleOnlyWhenAPersonIsNeeded(unittest.TestCase):
         self.assertFalse(opened)
         self.assertNotIn("needs", said)     # the summary would say "run again"
 
-    def test_stopped_for_good_still_opens_the_window(self):
+    def test_stopped_for_good_still_asks(self):
         self.assertEqual(self._step("stopped trying", True), ("done", True))
 
     def test_nothing_wrong_opens_nothing(self):
