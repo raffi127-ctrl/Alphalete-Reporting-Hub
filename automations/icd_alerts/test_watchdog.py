@@ -136,6 +136,36 @@ class TheThresholdsAreSaneTest(unittest.TestCase):
         self.assertGreaterEqual(W.DEADLINE_SECONDS, 240)
 
 
+class ACloseThatHangsIsEndedTest(unittest.TestCase):
+    """Sahil, 2026-12-29: cut off at 300s, then the browser close never came
+    back and the run sat until the 20-minute stop. A real child process, since
+    ending it is the point."""
+
+    def _run(self, body):
+        import subprocess, sys
+        code = ("import time\n"
+                "from automations.icd_alerts import watchdog as W\n"
+                "W.CLOSE_GRACE_SECONDS = 1\n" + body)
+        return subprocess.run([sys.executable, "-c", code],
+                              capture_output=True, text=True, timeout=40)
+
+    def test_the_run_ends_soon_after_the_deadline(self):
+        out = self._run(
+            "def fn():\n"
+            "    try:\n        time.sleep(30)\n"
+            "    finally:\n        time.sleep(30)\n"
+            "W.timed('sweep', fn, seconds=1, report=lambda *a, **k: print(a[0], flush=True))\n")
+        self.assertEqual(out.returncode, 3, out.stderr)
+        self.assertIn("run-timeout", out.stdout)
+
+    def test_a_run_that_finishes_is_left_alone(self):
+        out = self._run(
+            "W.timed('sweep', lambda: 1, seconds=1)\n"
+            "time.sleep(4)\nprint('alive')\n")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("alive", out.stdout)
+
+
 class TheWholeRunHasAHardCeilingTest(unittest.TestCase):
     """Kash's iMac, 2026-10-02: a run hung past every stage deadline and never
     exited, so launchd never started another -- three dark days, no fault."""

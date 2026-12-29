@@ -717,6 +717,18 @@ def needs_load_click(rows: List[List[str]]) -> bool:
 # What the last load-records click did, for the empty-read evidence.
 LAST_LOAD_CLICK = {"note": ""}
 
+# HOW LONG TO WAIT FOR THE BUTTON'S POSTBACK, in 1.5s polls. The first press
+# on a page gets the full 45s. Once one has gone unanswered that long, every
+# later press ON THE SAME PAGE gets 15s: Sahil's account (2026-12-25 on) left
+# every grid on the placeholder, so one read paid 45s five times over, took
+# ~285s of the 300s allowed, and anything slower was cut off mid-read (four
+# 20-minute jams on the morning of 12/29). 15s, not 0 -- a grid that does
+# answer still gets read. Kept as the page itself, so a new read (a new page)
+# starts over with the full wait and nothing has to remember to reset it.
+LOAD_POLLS_FULL = 30
+LOAD_POLLS_AFTER_SILENCE = 10
+_LOAD_SILENT = {"page": None}
+
 
 def _click_load_records(page, grid: str, rows: List[List[str]]) -> List[List[str]]:
     note = []
@@ -772,13 +784,19 @@ def _click_load_records(page, grid: str, rows: List[List[str]]) -> List[List[str
         # from the postback (the mark set above is gone) and settled -- rows
         # or not. Only an unanswered postback keeps us waiting, to 45s.
         reloaded_polls = 0
-        for i in range(30 if "input" in sel else 7):
+        polls = 7
+        if "input" in sel:
+            polls = (LOAD_POLLS_AFTER_SILENCE if _LOAD_SILENT["page"] is page
+                     else LOAD_POLLS_FULL)
+        for i in range(polls):
             page.wait_for_timeout(1500)
             try:
                 rows = _grid_rows(page, grid)
             except Exception:  # noqa: BLE001
                 rows = rows
             if not needs_load_click(rows):
+                if "input" in sel:
+                    _LOAD_SILENT["page"] = None   # it answers: full wait again
                 note.append("rows after click: %d (%.0fs)" % (len(rows), 1.5 * (i + 1)))
                 LAST_LOAD_CLICK["note"] = "; ".join(note)
                 return rows
@@ -793,7 +811,9 @@ def _click_load_records(page, grid: str, rows: List[List[str]]) -> List[List[str
                     note.append("page came back from the postback still on the placeholder (%.0fs)" % (1.5 * (i + 1)))
                     break
         else:
-            note.append("still the placeholder %ds after the click" % (45 if "input" in sel else 10))
+            if "input" in sel:
+                _LOAD_SILENT["page"] = page
+            note.append("still the placeholder %.0fs after the click" % (1.5 * polls))
     # Playwright's click lands on the text; the handler may sit on an ancestor
     # that the browser's own click() reaches and a pointer event at the text
     # node does not (Omar 2026-10-28: three selector clicks, grid unchanged).

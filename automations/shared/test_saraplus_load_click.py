@@ -42,5 +42,57 @@ class LoadRecordsPlaceholder(unittest.TestCase):
         self.assertIn("rows after click: 1", S.LAST_LOAD_CLICK["note"])
 
 
+class _ButtonPage:
+    """A grid whose placeholder button can be pressed; `loads_at` is the poll
+    the rows arrive on, None = never."""
+    def __init__(self, loads_at=None):
+        self.loads_at, self.polls = loads_at, 0
+
+    @property
+    def first(self): return self
+    def click(self, timeout=0): self.polls = 0
+    def locator(self, sel): return self
+    def wait_for_timeout(self, ms): self.polls += 1
+    def evaluate(self, js, *grid):
+        if not grid:
+            return False                       # no postback ever comes back
+        if self.loads_at and self.polls >= self.loads_at:
+            return [["", "6_Agent", "A REP", "3"]]
+        return [["", "Clickto load records."]]
+
+
+class AButtonThatNeverAnswers(unittest.TestCase):
+    """Sahil 2026-12-29: 45s on each of five grids put a read at the 300s
+    limit, and the office went dark."""
+    BLANK = [["", "Clickto load records."]]
+
+    def test_only_the_first_press_on_a_page_waits_in_full(self):
+        page = _ButtonPage()
+        S._click_load_records(page, "#a", self.BLANK)
+        self.assertEqual(page.polls, S.LOAD_POLLS_FULL)
+        S._click_load_records(page, "#b", self.BLANK)
+        self.assertEqual(page.polls, S.LOAD_POLLS_AFTER_SILENCE)
+
+    def test_a_new_page_starts_over(self):
+        S._click_load_records(_ButtonPage(), "#a", self.BLANK)
+        page = _ButtonPage()
+        S._click_load_records(page, "#a", self.BLANK)
+        self.assertEqual(page.polls, S.LOAD_POLLS_FULL)
+
+    def test_a_slow_grid_that_does_answer_is_still_read(self):
+        """Omar's takes 20-30s."""
+        rows = S._click_load_records(_ButtonPage(loads_at=20), "#a", self.BLANK)
+        self.assertEqual(rows[0][1], "6_Agent")
+
+    def test_an_answer_brings_the_full_wait_back(self):
+        page = _ButtonPage()
+        S._click_load_records(page, "#a", self.BLANK)
+        page.loads_at = 3
+        S._click_load_records(page, "#b", self.BLANK)
+        page.loads_at = 20
+        rows = S._click_load_records(page, "#c", self.BLANK)
+        self.assertEqual(rows[0][1], "6_Agent")
+
+
 if __name__ == "__main__":
     unittest.main()

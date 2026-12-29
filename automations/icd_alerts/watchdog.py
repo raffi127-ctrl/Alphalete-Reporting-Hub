@@ -51,6 +51,12 @@ SLOW_SECONDS = 180
 # rather than an afternoon.
 DEADLINE_SECONDS = 300
 
+# How long an abandoned stage gets to close its browser. Raising out of the
+# middle of a browser call can leave the close that follows waiting forever:
+# Sahil's sweeps passed 300s on 2026-12-29 and then sat until the 20-minute
+# stop, four times in a morning. Past this, the run is ended (timed()).
+CLOSE_GRACE_SECONDS = 60
+
 
 class SweepTimeout(BaseException):
     """This run was abandoned, so the next one can start clean.
@@ -108,9 +114,20 @@ def timed(stage: str, fn: Callable, *, log=print, report=None,
     testable without a relay.
     """
     started = time.time()
+    backstop = None
     try:
-        with _Deadline(seconds, log=log):
-            return fn()
+        deadline = _Deadline(seconds, log=log)
+        with deadline:
+            if deadline._armed:
+                # A THREAD, because the alarm only gets the main thread to
+                # raise; it cannot help if the close afterwards never returns.
+                backstop = arm_hard_ceiling(seconds + CLOSE_GRACE_SECONDS,
+                                            log=log, report=report)
+            try:
+                return fn()
+            finally:
+                if backstop:
+                    backstop.cancel()
     except SweepTimeout as e:
         took = time.time() - started
         log("%s ABANDONED after %.0fs" % (stage, took))
@@ -228,7 +245,7 @@ def arm_hard_ceiling(seconds: int = HARD_CEILING_SECONDS, *, log=print,
     def _fire():
         msg = ("this whole run was still going after %d minutes, so it was "
                "ended to let the next one start. Nothing is lost -- the "
-               "numbers are a running total." % (seconds // 60))
+               "numbers are a running total." % max(1, seconds // 60))
         try:
             log("HARD STOP: %s" % msg)
         except Exception:  # noqa: BLE001
