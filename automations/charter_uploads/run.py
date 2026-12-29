@@ -45,7 +45,17 @@ def save_state(day: dt.date, st: Dict) -> None:
 
 
 # --- finding the IDs ----------------------------------------------------------
-def _found_for_mail(mail, owed, day: dt.date, log=print) -> Dict[str, dict]:
+def _forget_page_read(base: Path, page: str) -> None:
+    """Drop the kept reading of one page, so the next look really reads it.
+    Without this every "look again" got the first answer back: the page that
+    was called cut off once stayed cut off (12/28, one ID, five ticks)."""
+    if page:
+        (base / "crops" / "reads" / f"{Path(page).stem}.json").unlink(
+            missing_ok=True)
+
+
+def _found_for_mail(mail, owed, day: dt.date, log=print, *,
+                    again: bool = False) -> Dict[str, dict]:
     """{name: {ok, path, why, page}} for the owed people, off one email.
 
     Kept in found.json next to the pages: a later tick only looks again for
@@ -69,8 +79,11 @@ def _found_for_mail(mail, owed, day: dt.date, log=print) -> Dict[str, dict]:
     todo = [p for p in owed
             if p.name not in memo["looked_for"]
             or (p.name in memo["found"] and not memo["found"][p.name]["ok"]
-                and tries.get(p.name, 1) < C.ID_LOOKS)]
+                and (again or tries.get(p.name, 1) < C.ID_LOOKS))]
     if todo:
+        for p in todo:
+            if p.name in memo["found"]:
+                _forget_page_read(base, memo["found"][p.name].get("page", ""))
         log(f"  {mail.subject}: looking for {len(todo)} people on "
             f"{len(pages)} pages")
         for f in id_vision.find_ids(pages, todo, base / "crops", log=log):
@@ -87,11 +100,13 @@ def _found_for_mail(mail, owed, day: dt.date, log=print) -> Dict[str, dict]:
             if n in {p.name for p in owed}}
 
 
-def find_owed_ids(day: dt.date, mails, owed, log=print) -> Dict[str, dict]:
+def find_owed_ids(day: dt.date, mails, owed, log=print, *,
+                  again: bool = False) -> Dict[str, dict]:
     """Best result per person across the day's emails (an ok crop wins)."""
     best: Dict[str, dict] = {}
     for m in mails:
-        for name, r in _found_for_mail(m, owed, day, log=log).items():
+        for name, r in _found_for_mail(m, owed, day, log=log,
+                                       again=again).items():
             if name not in best or (r["ok"] and not best[name]["ok"]):
                 best[name] = r
     return best
@@ -131,7 +146,7 @@ def upload_ids(found: Dict[str, dict], *, live: bool, log=print) -> List[dict]:
     return out
 
 
-def ids(day: dt.date, *, live: bool, log=print) -> Dict:
+def ids(day: dt.date, *, live: bool, again: bool = False, log=print) -> Dict:
     """One pass: today's emails -> owed people -> crops -> uploads."""
     from automations.charter_uploads import id_mail, obcl
     mails = id_mail.todays(day)
@@ -142,7 +157,7 @@ def ids(day: dt.date, *, live: bool, log=print) -> Dict:
         f"still owed an ID: {len(owed)}")
     if not mails or not owed:
         return {"mails": len(mails), "owed": len(owed), "results": []}
-    found = find_owed_ids(day, mails, owed, log=log)
+    found = find_owed_ids(day, mails, owed, log=log, again=again)
     results = upload_ids(found, live=live, log=log)
     missing = [p.name for p in owed if p.name not in found]
     refused = {n: r["why"] for n, r in found.items() if not r["ok"]}
@@ -152,6 +167,21 @@ def ids(day: dt.date, *, live: bool, log=print) -> Dict:
         log(f"  {n}: NOT uploaded -- {why}")
     return {"mails": len(mails), "owed": len(owed), "results": results,
             "missing": missing, "refused": refused}
+
+
+def ids_again(today: dt.date, *, live: bool, log=print) -> int:
+    """By hand: one more look at every refused ID in today's and yesterday's
+    batches, past the ID_LOOKS cap. The 15-minute tick only works the batch on
+    the day it arrives, so an ID refused that evening had no way back in."""
+    bad = 0
+    for day in (today - dt.timedelta(days=1), today):
+        log(f"{day}:")
+        res = ids(day, live=live, again=True, log=log)
+        bad += sum(1 for r in res["results"]
+                   if r["status"] in ("error", "not_found", "ambiguous")
+                   or (r["status"] == "uploaded" and not r.get("verified")))
+        bad += len(res.get("refused") or {})
+    return 1 if bad else 0
 
 
 # --- the Sterling report (done on Raf's ECO box) ------------------------------
@@ -498,6 +528,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="automations.charter_uploads.run")
     ap.add_argument("--ids", action="store_true",
                     help="one Government ID pass for today")
+    ap.add_argument("--ids-again", action="store_true",
+                    help="one more look at the refused IDs in today's and "
+                         "yesterday's batches")
     ap.add_argument("--bg", action="store_true",
                     help="hand today's owed Sterling reports to Raf's ECO "
                          "computer (the charter_bg office job)")
@@ -524,6 +557,8 @@ def main(argv=None) -> int:
         _hub(did, args.live)
         print(f"tick: {did}")
         return 0
+    if args.ids_again:
+        return ids_again(day, live=args.live)
     if args.bg:
         bg_queue(day, live=args.live, dry_job=not args.live)
         return 0

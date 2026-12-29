@@ -324,6 +324,54 @@ class RefusedCropIsLookedAtAgain(unittest.TestCase):
         self.assertEqual(looked, [["Katy Gossett"]] * (C.ID_LOOKS - 1))
 
 
+class LookingAgainReadsThePageAgain(unittest.TestCase):
+    """12/28: one ID was called cut off, and every later look got that same
+    kept reading back."""
+
+    def _run(self, *, tries, again):
+        import json
+        import tempfile
+        from pathlib import Path
+        from automations.charter_uploads import config as C
+        from automations.charter_uploads import run as R
+        d = Path(tempfile.mkdtemp())
+        reads = d / "m1" / "crops" / "reads"
+        reads.mkdir(parents=True)
+        (d / "m1" / "pages").mkdir()
+        for n in ("page-01", "page-02"):
+            (d / "m1" / "pages" / f"{n}.jpg").write_bytes(b"")
+            (reads / f"{n}.json").write_text("{}")
+        (d / "m1" / "found.json").write_text(json.dumps({
+            "looked_for": ["Ana Diaz"], "tries": {"Ana Diaz": tries},
+            "found": {"Ana Diaz": {"ok": False, "path": "",
+                                   "page": "page-02.jpg",
+                                   "why": "the card runs off the page"}}}))
+        looked = []
+
+        def find_ids(pages, todo, out, log=print):
+            looked.append([p.name for p in todo])
+            return []
+        with unittest.mock.patch.object(C, "day_dir", return_value=d), \
+                unittest.mock.patch(
+                    "automations.charter_uploads.id_vision.find_ids",
+                    side_effect=find_ids):
+            R._found_for_mail(P(key="m1", subject="IDS", link="x"),
+                              [P(name="Ana Diaz")], dt.date(2026, 12, 28),
+                              log=lambda *a: None, again=again)
+        return looked, sorted(p.stem for p in reads.glob("*.json"))
+
+    def test_only_the_refused_page_is_read_again(self):
+        self.assertEqual(self._run(tries=1, again=False),
+                         ([["Ana Diaz"]], ["page-01"]))
+
+    def test_past_the_cap_only_when_asked(self):
+        from automations.charter_uploads import config as C
+        self.assertEqual(self._run(tries=C.ID_LOOKS, again=False),
+                         ([], ["page-01", "page-02"]))
+        self.assertEqual(self._run(tries=C.ID_LOOKS, again=True),
+                         ([["Ana Diaz"]], ["page-01"]))
+
+
 class NotOnCharterIsRetriedSoon(unittest.TestCase):
     """12/14: three people answered "not on Charter" before they were added,
     then waited 3 hours. A not_found answer holds them back 30 min only."""

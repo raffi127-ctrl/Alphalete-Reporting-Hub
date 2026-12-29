@@ -5019,6 +5019,32 @@
    },
    "machine": "Lucy 1"
   },
+  "charter_ids_again": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Hand-run only: `lucy rerun charter_ids_again` gives every refused Government ID in today's and yesterday's batches one more look, with the page read fresh, and uploads the ones that pass (charter_uploads/run.py --ids-again). Lucy 1 because the saved pages are there.",
+   "hand_run_only": true,
+   "machine": "Lucy 1",
+   "stay_home": true,
+   "display_name": "Charter IDs - look again at refused ones",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.charter_uploads.run"
+   ],
+   "base_args": [
+    "--ids-again",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": {
+    "type": "not_configured"
+   }
+  },
   "install_charter_uploads_agent": {
    "on_scheduler": false,
    "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Present only so `lucy rerun install_charter_uploads_agent --machine \"Lucy 1\"` installs/refreshes the STANDALONE com.alphalete.charter-uploads LaunchAgent (deploy/charter_uploads_15min.sh, StartInterval 900). install_agent only rewrites and reloads the plist; it touches no Sheet and no report data.",
