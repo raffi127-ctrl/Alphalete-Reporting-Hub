@@ -6016,6 +6016,114 @@
    "depends_on": [],
    "verify": null
   },
+  "install_lobby_tv_lucy6": {
+   "on_scheduler": true,
+   "machine": "Lucy 6",
+   "_note": "MANUAL: `lucy rerun install_lobby_tv_lucy6` installs com.alphalete.lobby-tv: plays the lobby TV's videos 8:00am-4:00pm Mon-Fri (automations/lobby_tv/run.py).",
+   "display_name": "Install lobby TV (Lucy 6)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "lobby-tv"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
+  "lobby_tv_off": {
+   "on_scheduler": true,
+   "machine": "Lucy 6",
+   "_note": "MANUAL: `lucy rerun lobby_tv_off` stops the lobby TV until midnight (automations/lobby_tv/run.py).",
+   "display_name": "Lobby TV: off (Lucy 6)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.lobby_tv.run"
+   ],
+   "base_args": [
+    "--set",
+    "off"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
+  "lobby_tv_on": {
+   "on_scheduler": true,
+   "machine": "Lucy 6",
+   "_note": "MANUAL: `lucy rerun lobby_tv_on` plays the lobby TV now, outside its hours too, until midnight (automations/lobby_tv/run.py).",
+   "display_name": "Lobby TV: on (Lucy 6)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.lobby_tv.run"
+   ],
+   "base_args": [
+    "--set",
+    "on"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
+  "lobby_tv_auto": {
+   "on_scheduler": true,
+   "machine": "Lucy 6",
+   "_note": "MANUAL: `lucy rerun lobby_tv_auto` puts the lobby TV back on its 8:00am-4:00pm hours (automations/lobby_tv/run.py).",
+   "display_name": "Lobby TV: auto (Lucy 6)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.lobby_tv.run"
+   ],
+   "base_args": [
+    "--set",
+    "auto"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
+  "lobby_tv_status": {
+   "on_scheduler": true,
+   "machine": "Lucy 6",
+   "_note": "MANUAL: `lucy rerun lobby_tv_status` says what the lobby TV is doing (automations/lobby_tv/run.py).",
+   "display_name": "Lobby TV: status (Lucy 6)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.lobby_tv.run"
+   ],
+   "base_args": [
+    "--status"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
   "install_lucy_screens_lucy1": {
    "on_scheduler": true,
    "machine": "Lucy 1",
