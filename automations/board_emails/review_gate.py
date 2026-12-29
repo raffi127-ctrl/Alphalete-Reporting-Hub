@@ -492,6 +492,14 @@ def main(argv=None) -> int:
     if args.pdf_only:
         build_pdf(board, run_day, build_preview(board, run_day))
         return 0
+    if args.board == "headcount":
+        # The tab can be put on hold (daily.PAUSE_FILE): then nothing is posted,
+        # refreshed or mailed off it. The 15-minute --check stays quiet; the
+        # morning --post fails, because that day's email did not go out.
+        from automations.org_active_headcount import daily as hc
+        if hc.paused_reason():
+            print(f"PAUSED, nothing sent: {hc.paused_reason()}", flush=True)
+            return 0 if args.check or args.close_day else 1
     # Checked BEFORE --post on purpose: the scheduler entry's base_args are
     # ["--board", "<key>", "--post"], so `lucy rerun <report> --refresh` arrives
     # here as "--post --refresh" and has to mean refresh — otherwise the one

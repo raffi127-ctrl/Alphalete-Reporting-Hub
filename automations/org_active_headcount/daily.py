@@ -72,9 +72,11 @@ Python 3.9-safe (Lucy runtime).
 from __future__ import annotations
 
 import argparse
+import calendar
 import datetime as dt
 import re
 import sys
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 try:
@@ -354,8 +356,30 @@ def find_summary(g, below: int) -> dict:
 def board_sunday(g, today: dt.date) -> dt.date:
     og = find_ongoing(g)
     m = WE_LONG.match(og["wcols"][0][1])
-    d = dt.date(today.year, int(m.group(1)), int(m.group(2)))
-    return d if d <= today + dt.timedelta(days=180) else d.replace(year=today.year - 1)
+    # THE YEAR IS THE ONE THAT PUTS IT NEAREST TODAY. The header has no year,
+    # and assuming this one read 'WE 01.03' on 12/29/2026 as January 2026: the
+    # tab looked 52 weeks behind and every run rolled it one more week -- seven
+    # made-up weeks before anybody looked (2026-12-29).
+    mo, da = int(m.group(1)), int(m.group(2))
+    return min((dt.date(y, mo, da) for y in (today.year - 1, today.year, today.year + 1)
+                if not (mo == 2 and da == 29) or calendar.isleap(y)),
+               key=lambda d: abs((d - today).days))
+
+
+# Rolling clears a week of numbers, so it is never the way to catch up on a
+# long gap: past this the header was misread, or a person has to look.
+MAX_WEEKS_BEHIND = 5
+
+# While this file exists the live tab is not written and its email not built.
+PAUSE_FILE = Path(__file__).with_name("PAUSED")
+
+
+def paused_reason() -> str:
+    """Why the live tab is on hold, or '' when it is not."""
+    try:
+        return PAUSE_FILE.read_text(encoding="utf-8").strip() or "paused"
+    except OSError:
+        return ""
 
 
 # ------------------------------------------------------------------- roll --
@@ -1210,6 +1234,10 @@ def run(apply_changes: bool = False, today: Optional[dt.date] = None,
     from automations.recruiting_report.fill import open_by_key, _retry
     from automations.org_sales_board.week import reporting_sunday, completed_days
     today = today or dt.date.today()
+    if apply_changes and not sandbox and paused_reason():
+        # Not 0: a paused run filled nothing, so it must not read as delivered.
+        logfn(f"PAUSED, nothing written: {paused_reason()}")
+        return 1
     ws = open_tab(sandbox)
     V = ws.get_all_values()
     F = ws.get_all_values(value_render_option="FORMULA")
@@ -1218,6 +1246,10 @@ def run(apply_changes: bool = False, today: Optional[dt.date] = None,
     logfn(f"{ws.title}: tab is on WE {on}, reporting week WE {target} (today {today})")
     if on < target:
         closed = on
+        if (target - on).days > 7 * MAX_WEEKS_BEHIND:
+            raise RuntimeError(
+                f"the tab reads WE {on}, {(target - on).days // 7} weeks before {target} "
+                "-- not rolling; a roll clears a week, so a person has to look first")
         if (target - on).days > 7:
             logfn(f"  ⚠ the tab is {(target - on).days // 7} weeks behind — rolling ONE week; "
                   "run again to roll the next")
