@@ -255,9 +255,14 @@ class LobbyTV(unittest.TestCase):
         self.at(30, 7, 30)
         self.assertEqual((len(self.woken), self.keys), (1, ["KEY_POWER"]))
 
-    def test_weekend_stays_off(self):
+    def test_on_at_seven_on_saturday(self):
         self.power["PowerState"] = "standby"
         self.job.power(dt.datetime(2027, 1, 2, 7, 0, tzinfo=run.CENTRAL))
+        self.assertEqual(len(self.woken), 1)
+
+    def test_sunday_stays_off(self):
+        self.power["PowerState"] = "standby"
+        self.job.power(dt.datetime(2027, 1, 3, 7, 0, tzinfo=run.CENTRAL))
         self.assertEqual((self.keys, self.woken), ([], []))
 
     def test_restart_midday_takes_over_its_own_video(self):
@@ -292,7 +297,8 @@ class LobbyTV(unittest.TestCase):
         at = lambda *a: dt.datetime(*a, tzinfo=run.CENTRAL)
         for when, want in ((at(2026, 12, 30, 7, 59), False), (at(2026, 12, 30, 8, 0), True),
                            (at(2026, 12, 30, 15, 59), True), (at(2026, 12, 30, 16, 0), False),
-                           (at(2027, 1, 2, 10, 0), False)):
+                           (at(2027, 1, 2, 10, 0), True), (at(2027, 1, 2, 16, 0), False),
+                           (at(2027, 1, 3, 10, 0), False)):
             self.assertEqual(run.wanted(when, {}), want, when)
         today = {"mode": "off", "day": "2026-12-30"}
         self.assertFalse(run.wanted(at(2026, 12, 30, 10, 0), today))

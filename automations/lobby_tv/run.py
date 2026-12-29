@@ -1,5 +1,5 @@
 """The lobby TV: plays the videos in output/lobby_tv/videos, in name order, over and
-over, 8:00am-4:00pm Central, Monday to Friday. Runs on Lucy 6:
+over, 8:00am-4:00pm Central, Monday to Saturday. Runs on Lucy 6:
 Lucy 5's Mac blocks Python from reaching other devices on the Wi-Fi.
 
 Megan 2026-12-29: "We need to be able to remotely run it" / "we can run till 4
@@ -36,7 +36,7 @@ HOME = Path(__file__).resolve().parents[2] / "output" / "lobby_tv"
 CENTRAL = ZoneInfo("America/Chicago")
 START, STOP = dt.time(8, 0), dt.time(16, 0)
 TV_ON, TV_OFF = dt.time(7, 0), dt.time(22, 0)
-DAYS = (0, 1, 2, 3, 4)
+DAYS = (0, 1, 2, 3, 4, 5)
 TICK = 5            # seconds between looks at the TV
 HANDS_OFF = 60      # someone stopped it by hand: wait this long before starting again
 WAKE_EVERY = 60
