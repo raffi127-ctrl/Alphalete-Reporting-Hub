@@ -724,6 +724,15 @@ def _send_wave(d: "S.Due", todo: Sequence[str], data: dict, *, send: bool,
                                   label=d.label, reason=reason)
         data = ST.record_failure(data, captain_key=d.captain_key,
                                  label=d.label, reason=reason)
+        # 12/28: the login failed for Jairo's Eastern wave 18 minutes before
+        # its grace closed, and nothing marked his offices as owed a retry --
+        # so the next tick skipped them while single-board failures got theirs.
+        # Mark them mid-retry (setdefault: a dead session is not the board's
+        # own fault, so it never uses up its tries).
+        if retry_boards and send:
+            tries = data.setdefault("board_tries", {})
+            for office in todo:
+                tries.setdefault(ST.office_marker(office, d.local_date), 1)
         ST.save(d.local_date, alert_now(d, data, 1 if fresh else 0,
                                         send=send, logfn=logfn))
         return 0

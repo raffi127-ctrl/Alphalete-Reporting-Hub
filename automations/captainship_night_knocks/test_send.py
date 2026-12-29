@@ -575,6 +575,31 @@ class OneMailPerOffice(unittest.TestCase):
         self.assertTrue(all("board unavailable" not in h
                             for _, h, _ in alerts))
 
+    def test_a_dead_login_is_retried_after_the_grace(self):
+        """12/28: the login failed for a whole wave and the grace closed
+        before the next tick. The wave is still owed, and goes out."""
+        calls, sent, alerts = [], [], []
+
+        def capture(due, logfn=None):
+            calls.append(tuple(due.icds))
+            if len(calls) == 1:
+                raise RuntimeError("ownerville session expired")
+            return [(i, i, None, None) for i in due.icds]
+
+        first = self.NOW
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self._run(d, capture, sent, alerts)
+                self.assertEqual(sent, [])
+                self.NOW = first + dt.timedelta(minutes=75)
+                self._run(d, capture, sent, alerts)
+        finally:
+            self.NOW = first
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sorted(s for s, _, _ in sent),
+                         ["Tue 9/15 - Daily Knocks - Cyrus Wade",
+                          "Tue 9/15 - Daily Knocks - Kash Rai"])
+
     def test_resend_mails_only_the_failed_offices_once(self):
         from automations.captainship_night_knocks import run as R
         night = dt.date(2026, 9, 15)
