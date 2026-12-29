@@ -223,8 +223,10 @@ LOGIN_TIMEOUTS_PATH = C.APP_DIR / "saraplus-login-timeouts.txt"
 # hangs again when that session ends. Colten's ended the day he saved the new
 # one (12/22). So these offices get the password box instead of the window.
 # A hang anywhere else (SaraPlus's home page: Nigel, Raf) clears by itself and
-# never gets the box. ONE OFFICE FIRST; add keys once it holds for Kash.
-STUCK_PASSWORD_BOX_KEYS = frozenset({"kash"})
+# never gets the box. Kash first; Jairo the same day (Eve 2026-12-29: owners never
+# open the link or paste the line). His window signed in 12/28 12:47 and he was
+# stuck again by 12/29 11:33.
+STUCK_PASSWORD_BOX_KEYS = frozenset({"kash", "jairo15"})
 STUCK_BOX_COOLDOWN_MINUTES = 12 * 60     # once a day, not every half hour
 
 

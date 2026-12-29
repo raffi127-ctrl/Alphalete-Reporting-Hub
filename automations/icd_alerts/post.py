@@ -2911,6 +2911,24 @@ def _signin_system(fault: Dict) -> Optional[str]:
     return None
 
 
+def _stuck_box_how(office_key: str) -> str:
+    """The saraplus_stuck steps where the password box opens by itself, or "".
+
+    Owners do not open the link or paste the line (Eve 2026-12-29), so where
+    Lucy asks on the screen the DM says that. The link stays as the way back:
+    a box somebody closed is not offered again for 12 hours."""
+    try:
+        from automations.icd_alerts import sara_read as SR
+        if (office_key or "").strip().lower() not in SR.STUCK_PASSWORD_BOX_KEYS:
+            return ""
+    except Exception:  # noqa: BLE001 -- the usual steps still work
+        return ""
+    return ("Use that computer as normal: a box opens by itself within about "
+            "half an hour. Type the SaraPlus password you use today. That's "
+            "it.\n_If somebody closed the box, this brings it back:_ "
+            + FINISH_SETUP_PAGE)
+
+
 def signed_out_since(office_key: str, system: str, first: str,
                      book) -> Optional[dt.datetime]:
     """When an outage that began on an EARLIER day began, else None.
@@ -3000,8 +3018,10 @@ def ask_office_to_sign_in(office_key: str, when: str = "", *,
         pass
     office = O.get(office_key)
     label = getattr(office, "label", None) or office_key
+    how = (_stuck_box_how(office_key) if system == "saraplus_stuck" else "") \
+        or spec["how"]
     text = spec.get("ask", SIGNIN_ASK) % (label, spec["name"], spec["what"],
-                         when or "the last check-in", spec["why"], spec["how"])
+                         when or "the last check-in", spec["why"], how)
     if book is not None and when:
         try:
             since = signed_out_since(office_key, system, when, book)

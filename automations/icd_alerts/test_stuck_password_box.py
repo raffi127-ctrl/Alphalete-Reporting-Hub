@@ -78,6 +78,10 @@ class WhatOpens(unittest.TestCase):
         self.assertEqual(system, "saraplus_password")
         self.assertEqual(kw["cooldown_minutes"], 720)
 
+    def test_jairo_gets_it_too(self):
+        (system, _), = _offered(_stuck(FORM), "jairo15")
+        self.assertEqual(system, "saraplus_password")
+
     def test_another_office_keeps_the_window(self):
         (system, _), = _offered(_stuck(FORM), "jose")
         self.assertEqual(system, "saraplus")
@@ -85,6 +89,23 @@ class WhatOpens(unittest.TestCase):
     def test_a_home_page_hang_keeps_the_window_at_kash(self):
         (system, _), = _offered(_stuck(HOME), "kash")
         self.assertEqual(system, "saraplus")
+
+
+class WhatTheDmSays(unittest.TestCase):
+    def _said(self, key):
+        from automations.icd_alerts import post as P
+        said = []
+        P.ask_office_to_sign_in(key, "11:33", system="saraplus_stuck",
+                                force=True, log=said.append)
+        return said[-1]
+
+    def test_the_box_where_it_opens_by_itself(self):
+        self.assertIn("a box opens by itself", self._said("jairo15"))
+
+    def test_the_steps_everywhere_else(self):
+        text = self._said("jose")
+        self.assertIn("follow the steps", text)
+        self.assertNotIn("a box opens", text)
 
 
 class TheCooldown(unittest.TestCase):
