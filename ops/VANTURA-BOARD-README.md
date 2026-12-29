@@ -2388,3 +2388,30 @@ Carlos: "a name gotten written over can you frix" → "we put T on oscar and it 
 - **Verizon Sales Board, sheet only:** six team options, Trainer dropdown -> `Stations!$W$5:$W$67` (had shrunk to board rows 31:32), Teams box names are rank formulas like NDS, new starts counted from `Stations!$Y$5:$Y$47`.
 - **Teams box, Verizon new starts (Code.gs):** `_refreshTeamsBoxOn` now writes the `Stations!$Y$5:$Y$47` term into Total Head Count and In Training on the Verizon board only (NDS still gets it from `teams_box.py`). `_teamsBoxStale` calls a Verizon box without that term stale, so the hourly sync repairs one rebuilt by an older saved version (Monday's flip). Checks: `verizon_teams_box_tests_2026-12-25.js`; backups `vantura_script_{before,after}_2026-12-25b.json`.
 - **Approved column (repo, `verizon_office/parse.py`):** Credico's 'Appr. %' started carrying the approved COUNT, so 8 of 9 lines read 800%. `_approval_shares` divides by the rep's lines when any value in the file is above 1. The order log's approval dates gave the same counts (8 of 9, 3 of 15).
+
+## 2026-12-28 — Car rides: week 3 in orange; "New Starts to Car Rides" and NS Later Start
+
+Carlos: "i clicked on the add new starts to car ride button and no one got added" -> "In the car rides, can you color-code someone that's on week 3 as well, moving forward?"
+
+- **Why the button placed nobody:** last week's 8 AT&T new starts were all on **NS Later Start** (set 12/24). The button skips that status, and it only takes Roll Call rows whose Week Ending = board B2. Switching the Status back to New Start **by hand, one cell at a time**, runs `_lsBack`: Status New Start, Week Ending = this week, today's Off cleared, `<name>|LS` closed. They then show in Stations column J (In Training / New Starts, via X5) and the button places them under their Trainer. All 8 checked: week 1.3, trainer set, in column J; by 9:45 all 8 sat in their trainers' cars (green), in the button's order.
+- **Watch:** a pasted or multi-cell Status change skips `_lsBack` (it needs a one-cell edit), so Week Ending keeps the old week. Then the person is missing from column J and the button skips them. Fix: set Week Ending to the board week, or retype the Status cell.
+- **Week 3 colour = light orange `#F9CB9C`** (week 1 green `#B7E1CD`, week 2 yellow `#FFE599`). "Week 3" = the board's Field Status (col N) is "3rd Wk".
+  - **AT&T car rides (C6:F22):** what shows there is the Stations conditional formatting, not the script (rule `=TRUE` white sits last and hides cell fills). New rule right after the "2nd Wk" rule: `=AND(C6<>"",COUNTIFS(INDIRECT("'NDS Sales Board'!$B$5:$B$50"),C6,INDIRECT("'NDS Sales Board'!$N$5:$N$50"),"3rd Wk")>0)`. Order matters: terminated / off / duplicate / new start / 2nd Wk come first. The car rides picture copies it (it reads effective colours).
+  - **Verizon car rides (C38:F48):** no colour rules there; the script paints them. `_recolorCarNewStartsOn` (Code.gs) builds `wk3Set` from every board's col N ("3rd wk", read off `_bd2[i][12]`) and paints ORANGE after green and yellow. HEAD only, no webapp bump needed (the Monday flip's recolor on the old version is repainted by the next edit). The 4 Verizon week-3 riders were painted by hand once so they showed right away.
+- Backups: `vantura_script_{before,after}_wk3_2026-12-28.json`, `stations_cf_before_wk3_2026-12-28.json`.
+
+## 2026-12-28 (noon) — NoShow now counts as off on Stations; MARK OFF auto-list fixed
+
+Carlos: "andrea is marked no show but jenny for whatever is red in the stations" / "andrea is not red on the car rides".
+
+- **Why a NoShow stayed green:** the car-ride red (and the Intro-block red, rep-list grey) comes only from the MARK OFF lists (L5:M25 NDS, L37:M50 Verizon) or the terminated helper U. The MARK OFF **auto-list** (7 rows under the first pick cell: L12 NDS, L44 Verizon) listed only today's Roll Call **"Off"**. A Roll Call "NoShow" was meant to reach MARK OFF through `addToOff` in Code.gs's SIMPLE onEdit, which is best-effort and missed her.
+- **Two more faults in the NDS auto-list:**
+  - It had **no week filter**, so every old week's "Off" on the same weekday listed people off. This Monday it listed 5 people with Offs from April to November, including Carlos and Sebastian, so they showed struck red in the Intro block.
+  - Its direct ranges had **drifted to row 5** (rows inserted at the top of the Roll Call), so it skipped Roll Call rows 3–4.
+- **Fix (sheet, L12 + L44):** `FILTER(INDIRECT Roll Call E, A = 'NDS Sales Board'!B2 (this board week), Status Active/New Start, campaign, today's column = Off OR NoShow OR No Show)`. All ranges go through INDIRECT, so they can't drift. Checked after the change:
+  - L12 lists only Andrea.
+  - Andrea is red and struck through in her car (E6) and in the Intro block (E33), and grey and struck through in the rep list (J13).
+  - Carlos and Sebastian are back to white.
+- **Script:** `stationsHelperGuard` (RollWeek.gs, 6:45 sweep) re-seats these two cells when they are EMPTY. Its template now holds the same two formulas (sheet L12 == template, checked), so a re-seat can't bring back the Off-only version. HEAD only, no webapp bump.
+- **The other pink, not a bug:** Jenny Buondap was in the Intro block twice: C29 (Cinthya's column) and E29 (Nick's "Intro/Week 1's", with the rest of the new-start class). Pink `#F4CCCC` there is the **duplicate** rule. Removing one clears it. Left for Carlos to pick.
+- Backups: `stations_offlist_before_noshow_2026-12-28.json` (old L12/L44 formulas), `vantura_script_{before,after}_noshow_2026-12-28.json`.
