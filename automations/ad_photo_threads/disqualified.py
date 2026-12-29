@@ -15,10 +15,14 @@ bold; inside, the people + photos, then the numbers.
 Who: Qualify = "Disqualify" (we said no). "Disqualify - Declined" (they said
 no) and people with no verdict stay out, the same split the ad threads count
 as DQ vs Declined. A person whose ad isn't known is listed too, under
-"Ad not known". A day or week with nobody posts nothing.
+"Ad not known". Interviews but nobody disqualified: the post still goes up,
+saying so (Eve 12/29). No interviews at all (a holiday): no post.
 
 The sheet's Reasons column is left out on purpose. The interviewer's own note
 is shown, as it already is in the ad threads.
+
+Pins (Eve 12/29): the newest weekly and the two newest dailies stay pinned;
+the one they push out is unpinned, never deleted (keep_pins).
 
 State: state.json[channel]["disqualified"]["d:2026-12-28" / "w:2026-12-28"] =
 {"ts", "done"}. The header's ts is saved before the photos go up, so a post
@@ -37,6 +41,8 @@ from automations.ad_photo_threads import collect, config, post, weekly
 
 DAILY, WEEKLY = "daily", "weekly"
 NO_AD = "Ad not known"
+PINNED = {DAILY: 2, WEEKLY: 1}
+PIN_LOOKBACK_DAYS = 28        # how far back a pinned one is looked for
 KEEP = 60                       # state entries kept per channel
 # A Friday with no 1st rounds (a holiday) still closes its week, from this hour
 # of the office's clock; before it, the sheet may just not be filled in yet.
@@ -78,8 +84,9 @@ def _when(kind: str, day: dt.date) -> str:
     return f"{weekly.DAY_NAMES[day.weekday()]} {day.month}/{day.day}"
 
 
-def header(kind: str, day: dt.date) -> str:
-    return f"*{'Weekly ' if kind == WEEKLY else ''}Disqualified · {_when(kind, day)}*"
+def header(kind: str, day: dt.date, nobody: bool = False) -> str:
+    none = f" -- no disqualifieds {'this week' if kind == WEEKLY else 'today'}" if nobody else ""
+    return f"*{'Weekly ' if kind == WEEKLY else ''}Disqualified · {_when(kind, day)}{none}*"
 
 
 def stats_text(kind: str, day: dt.date, reports: List[collect.DayReport]) -> str:
@@ -109,9 +116,9 @@ def ad_text(item: dict, show_day: bool, missing: Optional[List[str]] = None) -> 
 
 def preview(kind: str, day: dt.date, reports: List[collect.DayReport]) -> str:
     items = by_ad(reports)
-    if not items:
-        return "Nobody disqualified: nothing would be posted."
-    out = [header(kind, day)]
+    if not any(r.candidates for r in reports):
+        return "No 1st rounds: nothing would be posted."
+    out = [header(kind, day, nobody=not items)]
     for i in items:
         out += ["", f"[reply, {len(i['shots'])} screenshot(s)]", ad_text(i, kind == WEEKLY)]
     return "\n".join(out + ["", stats_text(kind, day, reports)])
@@ -146,12 +153,12 @@ def publish(kind: str, day: dt.date, reports: List[collect.DayReport], channel: 
     key = _key(kind, day)
     items = by_ad(reports)
     counts = {"people": sum(len(i["pairs"]) for i in items), "ads": len(items), "photos": 0}
-    if not items:
+    if not any(r.candidates for r in reports):
         if record:
             _remember(channel, key, done=True)
         return counts
     cl = cl or collect._client()
-    text = header(kind, day)
+    text = header(kind, day, nobody=not items)
     ts = _entry(channel, key).get("ts") if record else None
     if ts and not post._thread_alive(cl, channel, ts):
         ts = None
@@ -181,6 +188,45 @@ def publish(kind: str, day: dt.date, reports: List[collect.DayReport], channel: 
     if record:
         _remember(channel, key, done=True)
     return counts
+
+
+def keep_pins(channel: str, cl, now: dt.datetime) -> Dict[str, int]:
+    """Pin the newest PINNED[kind] threads of each kind, unpin older ones. Read
+    off the channel, not the state, so a thread posted by hand counts too. Only
+    Lucy's own Disqualified headers are touched."""
+    me = cl.auth_test()["user_id"]
+    oldest = str((now - dt.timedelta(days=PIN_LOOKBACK_DAYS)).timestamp())
+    heads: Dict[str, List[dict]] = {DAILY: [], WEEKLY: []}
+    cursor = None
+    while True:
+        kw = {"channel": channel, "oldest": oldest, "limit": 200}
+        if cursor:
+            kw["cursor"] = cursor
+        r = cl.conversations_history(**kw)
+        for m in r.get("messages") or []:
+            text = m.get("text") or ""
+            if m.get("user") != me:
+                continue
+            if text.startswith("*Weekly Disqualified · "):
+                heads[WEEKLY].append(m)
+            elif text.startswith("*Disqualified · "):
+                heads[DAILY].append(m)
+        cursor = (r.get("response_metadata") or {}).get("next_cursor")
+        if not cursor:
+            break
+    out = {"pinned": 0, "unpinned": 0}
+    for kind, msgs in heads.items():
+        msgs.sort(key=lambda m: float(m["ts"]), reverse=True)
+        for i, m in enumerate(msgs):
+            want, is_on = i < PINNED[kind], channel in (m.get("pinned_to") or [])
+            if want == is_on:
+                continue
+            err = post._pin(cl, channel, m["ts"], want)
+            if err:
+                print(f"  disqualified {'pin' if want else 'unpin'} failed: {err}")
+            else:
+                out["pinned" if want else "unpinned"] += 1
+    return out
 
 
 def read(kind: str, day: dt.date, *, cl=None, cache: Optional[dict] = None,
@@ -215,4 +261,9 @@ def if_due(o: dict, channel: str, day: dt.date, now: dt.datetime, *,
             continue
         got = publish(kind, day, today if kind == DAILY else reports, channel, cl=cl)
         out.append(f"{kind}: {got['people']} people, {got['photos']} photo(s)")
+    if out:
+        try:
+            print(f"Disqualified pins: {keep_pins(channel, cl, now)}")
+        except Exception as e:                   # noqa: BLE001 — never costs the post
+            print(f"disqualified pins failed: {type(e).__name__}: {str(e)[:160]}")
     return out

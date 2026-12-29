@@ -16,10 +16,27 @@ CH = "CTEST"
 
 
 class Slack(ThreadSlack):
+    def __init__(self):
+        super().__init__()
+        self.pins = set()
+
     def chat_update(self, **kw):
         for m in self.msgs:
             if m["ts"] == kw["ts"]:
                 m["text"] = kw["text"]
+
+    def conversations_history(self, **kw):
+        return {"messages": [dict(m, pinned_to=["CTEST"] if m["ts"] in self.pins else [])
+                             for m in self.msgs if m["ts"] == m["thread_ts"]]}
+
+    def pins_add(self, **kw):
+        self.pins.add(kw["timestamp"])
+
+    def pins_remove(self, **kw):
+        self.pins.remove(kw["timestamp"])
+
+    def pinned(self):
+        return [m["text"] for m in self.msgs if m["ts"] in self.pins]
 
     def headers(self):
         return [m["text"] for m in self.msgs if m["ts"] == m["thread_ts"]]
@@ -98,12 +115,15 @@ class DisqualifiedTest(unittest.TestCase):
         self.due(FRI, 18)
         self.assertEqual(self.cl.headers(), ["*Weekly Disqualified · WE 1.3*"])
 
-    def test_empty_sheet_waits_and_nobody_dq_posts_nothing(self):
+    def test_empty_sheet_waits_and_nobody_dq_says_so(self):
         self.assertEqual(self.due(MON), [])
         self.assertFalse(dq.done(CH, dq.DAILY, MON))
         self.days[MON] = [cand("Bob")]
         self.due(MON)
-        self.assertEqual(self.cl.msgs, [])
+        self.assertEqual(self.cl.headers(),
+                         ["*Disqualified · Monday 12/28 -- no disqualifieds today*"])
+        self.assertEqual(self.cl.pinned(), self.cl.headers())
+        self.assertIn("People seen: *1*", self.cl.thread(self.cl.msgs[0]["ts"])[0])
         self.assertTrue(dq.done(CH, dq.DAILY, MON))
 
     def test_died_halfway_finishes_in_the_same_thread(self):
@@ -121,6 +141,27 @@ class DisqualifiedTest(unittest.TestCase):
         self.due(MON)
         self.assertEqual(len(self.cl.headers()), 1)
         self.assertEqual(len(self.cl.thread(self.cl.msgs[0]["ts"])), 3)
+
+    def test_pins_keep_two_dailies_and_one_weekly(self):
+        ad = self.cl.chat_postMessage(text="*AT&T Sales Agent*")["ts"]
+        self.cl.pins_add(timestamp=ad)
+        fri = FRI - dt.timedelta(days=7)
+        for d in (fri, MON, MON + dt.timedelta(days=1), FRI):
+            self.days[d] = [cand("Ann", ok=False)]
+            self.due(d)
+            if d == MON:
+                self.assertEqual(self.cl.pinned()[1:], [
+                    "*Disqualified · Friday 12/25*", "*Weekly Disqualified · WE 12.27*",
+                    "*Disqualified · Monday 12/28*"])
+        self.assertEqual(self.cl.pinned(), [
+            "*AT&T Sales Agent*", "*Disqualified · Tuesday 12/29*",
+            "*Disqualified · Friday 1/1*", "*Weekly Disqualified · WE 1.3*"])
+
+    def test_a_pin_that_fails_never_costs_the_post(self):
+        self.days[MON] = [cand("Ann", ok=False)]
+        self.cl.conversations_history = mock.Mock(side_effect=RuntimeError("down"))
+        self.assertEqual(len(self.due(MON)), 1)
+        self.assertTrue(dq.done(CH, dq.DAILY, MON))
 
     def test_off_and_sample(self):
         self.days[MON] = [cand("Ann", ok=False)]
