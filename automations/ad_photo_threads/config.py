@@ -83,6 +83,17 @@ def marks_on(key: str) -> bool:
     """Does office `key` get the live/closed mark on its thread titles?"""
     return STATUS_MARK_OFFICES == "all" or key in STATUS_MARK_OFFICES
 
+# Raf + Maddie 12/29: the daily "Disqualified" post and Friday's "Weekly
+# Disqualified" thread (disqualified.py). Empty = off; "all" = every live
+# office; a set of keys = just those. Eve 12/29: Rafael's channel only until
+# Raf and Maddie approve it.
+DISQUALIFIED_OFFICES: object = {"rafael"}
+
+
+def disqualified_on(key: str) -> bool:
+    return DISQUALIFIED_OFFICES == "all" or key in DISQUALIFIED_OFFICES
+
+
 # Eve 10/21: after the evening post, the 1st rounds that landed on no thread
 # (blank Ad Title, or an ad not on a title-only list) are said in the office's
 # indeed-photos channel. Since 10/29: in ONE pinned "no ad" thread, and a blank

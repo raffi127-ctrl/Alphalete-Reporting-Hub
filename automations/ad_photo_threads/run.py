@@ -472,6 +472,7 @@ def _nightly_office(o: dict, day: Optional[dt.date], explicit_date: bool) -> Non
         if not explicit_date:
             _scorecard_if_due(o, channel, day)
             _scorecard_sheet_if_due(o, day)
+            _disqualified_if_due(o, channel, day, now)
         return
     from automations.ad_photo_threads import weekly
     weekly_layout = weekly.is_weekly(channel)
@@ -529,6 +530,8 @@ def _nightly_office(o: dict, day: Optional[dt.date], explicit_date: bool) -> Non
         if not explicit_date:
             _scorecard_if_due(o, channel, day)
             _scorecard_sheet_if_due(o, day)
+    if not failed and not explicit_date:
+        _disqualified_if_due(o, channel, day, now, cache)
     try:
         # Weekly: tomorrow's refresh re-reads the whole week, so a late photo
         # gets in on its own -- retry_late would add a daily-style reply.
@@ -562,6 +565,18 @@ def _scorecard_if_due(o: dict, channel: str, day: dt.date) -> None:
         print(f"Scorecard posted ({day}).")
     except Exception as e:                    # noqa: BLE001
         print(f"scorecard failed: {type(e).__name__}: {str(e)[:200]}")
+
+
+def _disqualified_if_due(o: dict, channel: str, day: dt.date, now: dt.datetime,
+                         cache: Optional[dict] = None) -> None:
+    """Raf + Maddie 12/29: the day's disqualified, and Friday the week's. A
+    failure is retried on the next tick and never costs the threads."""
+    from automations.ad_photo_threads import disqualified
+    try:
+        for line in disqualified.if_due(o, channel, day, now, cache=cache):
+            print(f"Disqualified posted ({day}) {line}")
+    except Exception as e:                    # noqa: BLE001
+        print(f"disqualified post failed: {type(e).__name__}: {str(e)[:200]}")
 
 
 def _scorecard_sheet_if_due(o: dict, day: dt.date) -> None:
@@ -682,6 +697,9 @@ def main(argv=None) -> int:
     ap.add_argument("--sheet-tab", metavar="TAB",
                     help="With --scorecard: also write it into this tab of the "
                          "office's scorecard_book (e.g. 'Ad Scorecard').")
+    mode.add_argument("--disqualified", choices=("daily", "weekly"),
+                      help="Raf 12/29: the disqualified of --date (or its week through "
+                           "--date) for --office. Prints only; --dm / --channel posts a sample.")
     mode.add_argument("--audit", action="store_true",
                       help="1st Round Audit for --office on --date (default today): "
                            "prints what's missing; with --dm / --channel posts it.")
@@ -966,6 +984,18 @@ def main(argv=None) -> int:
         print(appearance.run(o, day, to="preview" if a.dm else ("test" if a.test_dm else None),
                              preview_to=a.dm.split(",") if a.dm else None,
                              all_shots=a.all_shots))
+        return 0
+    if a.disqualified:
+        from automations.ad_photo_threads import disqualified
+        cl = collect._client()
+        reports = disqualified.read(a.disqualified, day, cl=cl)
+        if a.dm or a.channel:
+            channel = a.channel or cl.conversations_open(users=a.dm)["channel"]["id"]
+            print("Disqualified sample:", disqualified.publish(
+                a.disqualified, day, reports, channel, cl=cl, crop=not a.no_crop,
+                record=False))
+        else:
+            print(disqualified.preview(a.disqualified, day, reports))
         return 0
     if a.scorecard:
         from automations.ad_photo_threads import scorecard
