@@ -431,6 +431,38 @@ def settled_for_minutes(series, total: float) -> float:
     return (newest - oldest).total_seconds() / 60.0
 
 
+# A FINISHED DAY CAN SLIP A LITTLE (2026-12-29). Loading only ever ADDS sales. At
+# 12:50 AT&T Monday had read 1,311 for over an hour and the boards were out in
+# every channel; at 1:06 it read 1,300 (B2B 1,158 -> 1,156) and the check called
+# that "still loading", so two alerts said the trackers never went out. Once a
+# total has already settled today, a drop of up to this share is a correction to
+# a finished day. Any rise, or a bigger drop, still has to settle again.
+SMALL_DIP_FRAC = 0.02
+
+
+def settled_before_dip(series, total: float) -> Optional[Tuple[float, float]]:
+    """(settled total, minutes it held) when `total` is only a small dip from a
+    number that had already settled today, else None. Every sample since that
+    number must also sit inside the dip: one that rose means it is loading."""
+    try:
+        pts = [(str(at), float(val)) for at, val in (series or [])]
+    except (TypeError, ValueError):
+        return None
+    i = len(pts) - 1
+    lo = hi = float(total)
+    while i >= 0:
+        val, j = pts[i][1], i
+        while j > 0 and pts[j - 1][1] == val:
+            j -= 1
+        held = _minutes_between(pts[j][0], pts[i][0])
+        if val > total and held >= STABILITY_GAP_MIN:
+            ok = hi <= val and lo >= val * (1 - SMALL_DIP_FRAC)
+            return (val, held) if ok else None
+        lo, hi = min(lo, val), max(hi, val)
+        i = j - 1
+    return None
+
+
 _WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
              "Saturday", "Sunday"]
 
@@ -808,7 +840,9 @@ def _check_stable_total(extract_id: str, cfg: dict, target: dt.date,
     # AFTER the sample is recorded so the day's history stays continuous whether
     # this holds or not — the run that finally sees good data still needs the
     # earlier samples to prove the number settled.
-    long_settled = settled_for_minutes(series, total) >= LONG_SETTLE_MIN
+    dip = settled_before_dip(series, total)
+    long_settled = max(settled_for_minutes(series, total),
+                       dip[1] if dip else 0.0) >= LONG_SETTLE_MIN
     if long_settled:
         log("%s = %g has held for %d+ min — a finished day, so the low-volume "
             "floors stand down" % (target.isoformat(), total, LONG_SETTLE_MIN))
@@ -862,9 +896,15 @@ def _check_stable_total(extract_id: str, cfg: dict, target: dt.date,
     if age >= STABILITY_GAP_MIN:
         return True, ("%s = %g, unchanged for %.0fm — finished loading"
                       % (target.isoformat(), v_now, age))
+    if dip:
+        return True, ("%s = %g, a small dip from %g, which had held for %.0fm — "
+                      "finished loading" % (target.isoformat(), v_now, dip[0],
+                                            dip[1]))
     if differing:
-        return False, ("%s grew %g -> %g since %s — still loading — extract not "
-                       "refreshed" % (target.isoformat(), differing[1], v_now,
+        return False, ("%s %s %g -> %g since %s — still loading — extract not "
+                       "refreshed" % (target.isoformat(),
+                                      "grew" if v_now > differing[1] else "fell",
+                                      differing[1], v_now,
                                       str(differing[0])[11:16]))
     return False, ("%s = %g unchanged, but only %.0fm apart (need %dm) — "
                    "extract not refreshed" % (target.isoformat(), v_now, age,

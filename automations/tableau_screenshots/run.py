@@ -661,7 +661,8 @@ def _alert_held(today: dt.date, held: dict, *, dry_run: bool) -> None:
               flush=True)
 
 
-def owed_holds(held: dict, still_behind: dict, *, late_only: bool) -> dict:
+def owed_holds(held: dict, still_behind: dict, *, late_only: bool,
+               delivered=()) -> dict:
     """The held boards this run must REPORT as missing — a subset of `held`.
 
     WHY (Megan 2026-10-10: "this error keeps happening daily and multiple
@@ -673,11 +674,33 @@ def owed_holds(held: dict, still_behind: dict, *, late_only: bool) -> dict:
       morning run  drop boards that opt into post_when_behind: the catch-up
                    sends them no matter what, captioned.
       late/settle  only what is STILL withheld (`still_behind`, from which the
-                   post_when_behind boards were already removed and sent)."""
+                   post_when_behind boards were already removed and sent).
+
+    `delivered` = boards sitting in every channel. They are never MISSING, however
+    their numbers look: on 2026-12-29 a run posted all ten boards to all 49
+    offices and then alerted that five "didn't land". Numbers that are still
+    moving are the tracker-freshness alert's job, not this one's."""
+    held = {b: r for b, r in held.items() if b not in set(delivered)}
     if late_only:
         return {b: r for b, r in held.items() if b in still_behind}
     from automations.tableau_screenshots import freshness as _fr
     return {b: r for b, r in held.items() if not _fr.post_when_behind(b)}
+
+
+def delivered_boards(channel_boards: list, missed_orgs: list) -> set:
+    """Boards up in EVERY channel that is owed them. `channel_boards` is
+    [(org, board ids in its thread)]; `missed_orgs` could not be posted or read.
+
+    Judged per org, unlike present_everywhere: #domin8-nds-sales never gets the
+    AT&T boards, so a plain intersection says no AT&T board landed anywhere."""
+    seen: set = set()
+    absent: set = set()
+    for org, have in channel_boards:
+        seen |= set(have)
+        absent |= set(sp.tracker_ids_for(org, pages_mod.PAGES)) - set(have)
+    for org in missed_orgs:
+        absent |= set(sp.tracker_ids_for(org, pages_mod.PAGES))
+    return seen - absent
 
 
 def withhold_still_behind(selected: list, still_behind: dict) -> list:
@@ -817,14 +840,19 @@ def _close_rendered_date_alert(today: dt.date, judged: int) -> None:
               f"{str(e)[:120]})", flush=True)
 
 
-def _alert_not_sent(today: dt.date, still_behind: dict, *, dry_run: bool) -> None:
+def _alert_not_sent(today: dt.date, still_behind: dict, *, dry_run: bool,
+                    delivered: bool = False) -> None:
     """Tell #claudecorrections a board was WITHHELD from the catch-up because its
     data never caught up — the end-of-the-line version of _alert_held.
 
     Different message from the morning's on purpose. The morning alert says "held,
     the ~7am catch-up will post it"; this one says the catch-up came and went and
     the board is not going out today at all. Threaded under the same incident so a
-    board that is behind for days is one conversation, not one post per run."""
+    board that is behind for days is one conversation, not one post per run.
+
+    `delivered` = every channel already has these boards, so what is wrong is
+    their numbers, not that they are missing: say that instead."""
+    head = "*Country Trackers* — not sent today, Tableau never caught up"
     lines = [f"Tableau still hasn't loaded yesterday's numbers, so "
              f"{len(still_behind)} tracker(s) did NOT go out today:"]
     for bid, why in still_behind.items():
@@ -841,10 +869,18 @@ def _alert_not_sent(today: dt.date, still_behind: dict, *, dry_run: bool) -> Non
         "`python -m automations.tableau_screenshots.run --only "
         + ",".join(still_behind) + " --fresh`",
     ]
+    if delivered:
+        head = "*Country Trackers* — posted, but Tableau's numbers changed after"
+        lines = [f"{len(still_behind)} tracker(s) are up in every channel, but "
+                 "yesterday's numbers in Tableau have changed since:"]
+        lines += [f"• {(pages_mod.by_id(bid) or {}).get('title') or bid} ({why})"
+                  for bid, why in still_behind.items()]
+        lines += ["", "To post a corrected thread once the numbers stop moving:",
+                  "`lucy rerun tableau_screenshots --fresh --include-late "
+                  "--new-thread --updated`"]
     try:
         from automations.day_orchestrator import notify
-        notify.post_alert("*Country Trackers* — not sent today, Tableau "
-                          "never caught up", lines, tag="tracker-freshness",
+        notify.post_alert(head, lines, tag="tracker-freshness",
                           dry_run=dry_run, incident="tracker-freshness")
     except Exception as e:                            # noqa: BLE001
         print(f"  (corrections alert failed: {type(e).__name__}: {str(e)[:120]})",
@@ -1491,7 +1527,10 @@ def _main(argv=None) -> int:
     # a number is missing is the entire point. An explicit --only still wins.
     if still_behind and not args.only:
         selected = withhold_still_behind(selected, still_behind)
-        _alert_not_sent(today, still_behind, dry_run=args.dry_run)
+        # The live alert waits for the post loop, which is what learns whether
+        # these boards are missing or already up in every channel.
+        if args.dry_run or args.preview_dm:
+            _alert_not_sent(today, still_behind, dry_run=args.dry_run)
 
     # ALREADY IN EVERY CHANNEL -> no browser at all (2026-10-28). The Box
     # catch-up and the half-hourly settle passes share PROFILE_DIR; once a settle
@@ -1605,6 +1644,10 @@ def _main(argv=None) -> int:
         print(f"  (sheet-write failed: {type(e).__name__}: {str(e)[:120]})",
               flush=True)
 
+    if (not captures and still_behind and not args.only
+            and not (args.dry_run or args.preview_dm)):
+        _alert_not_sent(today, still_behind, dry_run=False)
+
     if not captures and still_behind and not failed:
         # Nothing left to send because everything this run could post is STILL
         # behind. That is not a failure — it is the gate working — but the
@@ -1705,6 +1748,7 @@ def _main(argv=None) -> int:
     # if it's genuinely absent from a channel.
     present_everywhere: set = set()
     present_seen = False
+    channel_boards: list = []          # (org, boards its channel carries now)
     # ONE cross-machine claim for the whole posting loop (2026-10-28) — see
     # slack_post.run_lock. Released right after the loop; a run killed mid-loop
     # is covered by the lock's lease.
@@ -1790,6 +1834,7 @@ def _main(argv=None) -> int:
                 p = set(c.get("present_ids") or [])
                 present_everywhere = p if not present_seen else (present_everywhere & p)
                 present_seen = True
+                channel_boards.append((org, p))
         if result.get("no_op"):
             noop_orgs.append(org)
             print(f"↷ [{org}] no board in this run belongs to {label} — nothing "
@@ -1877,7 +1922,12 @@ def _main(argv=None) -> int:
     # held: exactly the silent pass that let 7/29's stale thread go out.
     total_morning = len([p for p in pages_mod.PAGES if not p.get("late")])
     # Only what this run actually leaves missing — see owed_holds.
-    held = owed_holds(held, still_behind, late_only=bool(args.late_only))
+    up_everywhere = delivered_boards(channel_boards, posted_bad + posted_soft)
+    if still_behind and not args.only:
+        _alert_not_sent(today, still_behind, dry_run=args.dry_run,
+                        delivered=set(still_behind) <= up_everywhere)
+    held = owed_holds(held, still_behind, late_only=bool(args.late_only),
+                      delivered=up_everywhere)
     held_titles = [(pages_mod.by_id(i) or {}).get("title") or i for i in held]
     # A held board makes the run INCOMPLETE, never FAILED: ok=False + exit 0 is
     # the soft path (Hub flags it, reconcile can self-heal, no 4:31am page), and
