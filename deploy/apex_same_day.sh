@@ -20,10 +20,17 @@
 # so a tick is picked up within the hour it was made.
 #
 # MODE is the knob: "dry" logs who it WOULD hand over; "live" hands them over.
-# DRY until Megan says otherwise -- these are payroll records with no undo.
+#
+# LIVE since 2026-12-29 (Megan: "turn it live and catch up monday's 42 -- we
+# want them added same day"). It ran dry from 12/28 and read Monday's board
+# correctly -- "the board says 42 turned up on 2026-12-28" -- which is the
+# proof that was wanted before it touched payroll.
+#
+# These are payroll records with no undo. Back to "dry" is one word, and is
+# the right move the moment a run looks wrong.
 #
 # Manual: bash deploy/apex_same_day.sh
-MODE="dry"
+MODE="live"
 set -u
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p output/logs
