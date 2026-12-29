@@ -58,7 +58,7 @@ body{font:600 26px "Avenir Next",Avenir,Helvetica,sans-serif;color:var(--ink);fo
 .sp{position:fixed;animation:tw 3s ease-in-out infinite} @keyframes tw{50%{opacity:.15;transform:scale(.55)}}
 .bk{position:fixed;border-radius:50%;background:radial-gradient(circle,#ffe6b388,#ffd98f44 60%,#ffd98f00 72%)}
 #stage{z-index:1;position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:0 0}
-h1{font:400 88px/1.1 Didot,"Bodoni 72",Georgia,serif;text-align:center;margin:0}
+h1{font:400 88px/1.1 Didot,"Bodoni 72",Georgia,serif;text-align:center;margin:0;padding-bottom:.16em}   /* room for g and p: the gold is cut at the box */
 .hny{display:block;font:600 24px/1.4 "Avenir Next",Avenir,Helvetica,sans-serif;letter-spacing:.34em;text-transform:uppercase}
 h1,.foil{background:linear-gradient(100deg,#ffeec4 5%,#fffdf6 30%,#ffe3a3 50%,#fffaf0 72%,#ffe6ad 95%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 4px #5a1524b0)}
 #stage>h1{position:absolute;left:0;right:0;top:44px}
@@ -434,12 +434,14 @@ def next_page(jobs: List[dict], eco: Optional[dict], now: float) -> str:
     body = f"""<svg class="clk" viewBox="-260 -260 520 520"><circle r="246" fill="#fffdfa" stroke="#f0cd87" stroke-width="14"/>{marks}
 <g id="hh"><rect x="-9" y="-130" width="18" height="150" rx="9" fill="#4a372d"/></g>
 <g id="mh"><rect x="-6" y="-196" width="12" height="216" rx="6" fill="#bf7f84"/></g><circle r="16" fill="#4a372d"/></svg>
-<h1>{HNY}Coming Up Next</h1><div class="next">{rows}</div>
+<div class="now foil" id="now"></div><h1>{HNY}Coming Up Next</h1><div class="next">{rows}</div>
 <div class="btm"><h2>{head}</h2>{cards}</div><div class="note">{stopped(now)}</div>
-<script>function tick(){{var d=new Date(),m=d.getMinutes();
+<script>function tick(){{var d=new Date(),m=d.getMinutes(),h=d.getHours();
+document.getElementById("now").innerHTML=(h%12||12)+":"+String(m).padStart(2,"0")+"<small>"+(h<12?" AM":" PM")+"</small>";
 document.getElementById("hh").setAttribute("transform","rotate("+(d.getHours()%12*30+m/2)+")");
 document.getElementById("mh").setAttribute("transform","rotate("+m*6+")")}}tick();setInterval(tick,1000)</script>"""
-    css = """.clk{position:absolute;left:150px;top:206px;width:430px} .next{position:absolute;left:700px;top:206px;width:1160px}
+    css = """.now{position:absolute;left:150px;top:62px;width:430px;text-align:center;white-space:nowrap;font:400 116px/1.1 Didot,"Bodoni 72",Georgia,serif} .now small{font-size:48px}
+.clk{position:absolute;left:150px;top:206px;width:430px} .next{position:absolute;left:700px;top:206px;width:1160px}
 .nx{display:flex;align-items:center;gap:26px;height:78px;padding:0 30px;border-radius:16px;margin-bottom:10px;background:var(--card);font-size:36px}
 .nx b{width:130px;color:var(--sage)} .nx span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .nx small{font-size:27px;color:var(--soft)}
 .nx.hot{background:linear-gradient(90deg,#f0cd87,#fff0cc)} .nx.hot b,.nx.hot small{color:var(--ink)}
@@ -448,7 +450,7 @@ document.getElementById("mh").setAttribute("transform","rotate("+m*6+")")}}tick(
 .ecos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px} .eco{background:#f8e8e3;border-radius:14px;padding:10px 20px;height:118px;overflow:hidden}
 .eco b,.eco i,.eco small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .eco b{font-size:32px} .eco i{font-style:normal;font-size:21px;line-height:1.5;color:#b3122e} .eco small{font-size:21px;color:var(--soft);font-weight:normal}
 .eco.more{display:grid;place-items:center;font-size:32px} .fine{font-size:44px;color:var(--sage);text-align:center;padding-top:60px} .note{bottom:4px}"""
-    return shell("Coming Up Next", body, css, behind=greenery())
+    return shell("Coming Up Next", body, css, behind=greenery(left=False))   # her clock sits in that corner
 
 
 # --- Lucy 3: her usual page, New Year's colors ------------------------------
