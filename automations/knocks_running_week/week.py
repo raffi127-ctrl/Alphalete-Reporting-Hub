@@ -17,7 +17,7 @@ import datetime as dt
 from automations.total_knocks.aggregate import _rep_key
 from automations.total_knocks.pull import (
     COL_FIRST_KNOCK, COL_ID, COL_INACCESSIBLE, COL_LAST_KNOCK, COL_NO_ANSWER,
-    COL_REP, COL_TALK_TO_NI, COL_TMO_CURRENT, COL_TMO_SALES, COL_TOTAL_GAPS,
+    COL_REP, COL_TALK_TO_NI, COL_TMO_SALES, COL_TOTAL_GAPS,
     COL_TOTAL_KNOCKS, COL_TOTAL_LEADS_KNOCKED, COL_TOTAL_TALK_TO)
 from automations.total_knocks.render import (
     SHAPE_HOUSE, SHAPE_WIRELESS, knocks_shape)
@@ -54,15 +54,11 @@ def talk_tos(rec: dict) -> int:
     2,778, Rashad 540, all exact.
 
     A B2B or Verizon grid keeps its own Total Talk to (its leads include doors
-    with nothing recorded), which the weekly board uses for B2B as well.
-
-    T-Mobile's "Current Customer" comes off too: not a talk-to until Aya says
-    it is, the same as on the daily and the Sunday board."""
+    with nothing recorded), which the weekly board uses for B2B as well."""
     if (knocks_shape([rec]) in (SHAPE_HOUSE, SHAPE_WIRELESS)
             and COL_NO_ANSWER in rec and COL_INACCESSIBLE in rec):
         return max(0, _int(rec.get(COL_TOTAL_LEADS_KNOCKED))
-                   - _int(rec[COL_NO_ANSWER]) - _int(rec[COL_INACCESSIBLE])
-                   - _int(rec.get(COL_TMO_CURRENT)))
+                   - _int(rec[COL_NO_ANSWER]) - _int(rec[COL_INACCESSIBLE]))
     return _int(rec.get(COL_TOTAL_TALK_TO))
 
 
@@ -161,8 +157,8 @@ def rows_from_log(grid: list, office: str, aliases: "dict | None" = None
 def whole(office: str, rows: "list | None") -> bool:
     """Whether a kept day has everything the week needs.
 
-    An office read under two campaigns (Aya) also needs its T-Mobile sales and
-    "Current Customer" kept apart. The log tab has only the fiber columns, so
+    An office read under two campaigns (Aya) also needs its T-Mobile sales
+    kept apart. The log tab has only the fiber columns, so
     its copy of her day would put 0 apps back; that day is pulled instead."""
     from automations.rashad_metrics.knocks_pull import campaigns_to_read
     if not rows:

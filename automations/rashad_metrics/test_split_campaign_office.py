@@ -77,9 +77,9 @@ class Merge(unittest.TestCase):
 
 
 class LiveBoard(unittest.TestCase):
-    def test_dnq_is_a_talk_to_and_current_customer_is_not(self):
+    def test_dnq_and_current_customer_are_talk_tos(self):
         got = {r["Rep"]: r for r in knocks_map.to_rows(K.merge_campaign_rows(ATT, TMO))}
-        self.assertEqual(got["Kaitlyn"][TP.COL_TOTAL_TALK_TO], 6 + 4)
+        self.assertEqual(got["Kaitlyn"][TP.COL_TOTAL_TALK_TO], 6 + 4 + 9)
         self.assertEqual(got["Derrick"][TP.COL_TOTAL_TALK_TO], 6)
         self.assertEqual(knocks_map.shape_of(list(got.values())), "house")
 
@@ -194,7 +194,7 @@ class TotalApps(unittest.TestCase):
                          "Total Talk to": 51}, **k)
         rows = RW.build_rows({DAY: [r(**{COL_TMO_SALES: 5})]},
                              DAY - dt.timedelta(days=DAY.weekday()))
-        self.assertEqual((rows[0][COL_TMO_SALES], rows[0][W.K_TALK_TO]), (5, 51))
+        self.assertEqual((rows[0][COL_TMO_SALES], rows[0][W.K_TALK_TO]), (5, 52))
         with mock.patch.dict(os.environ):
             os.environ.pop("KNOCKS_CAMPAIGN_ID", None)
             self.assertFalse(RW.whole("Aya Al-Khafaji", [r()]))
@@ -250,8 +250,8 @@ class Week(unittest.TestCase):
         self.assertEqual((len(rows), rows[0][W.K_TOTAL_KNOCKS], rows[0][W.K_GAP_MIN]),
                          (1, 300, 10))
 
-    def test_current_customer_is_shown_not_counted(self):
-        self.assertIn("current customer", W._NO_CONTACT)
+    def test_current_customer_counts(self):
+        self.assertNotIn("current customer", W._NO_CONTACT)
 
 
 if __name__ == "__main__":

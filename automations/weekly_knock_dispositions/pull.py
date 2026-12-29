@@ -157,9 +157,7 @@ _AGGREGATES = {_norm(c) for c in (
 # Disposition columns that are NOT talk-tos (nobody answered / nobody
 # reachable) — still SHOWN on the board (Raf's green columns include them),
 # just excluded from the Total Talk To's sum.
-# "Current Customer" is T-Mobile's; not a talk-to until Aya says it is (12/24).
-_NO_CONTACT = {_norm(c) for c in ("No answer", "Inaccessible",
-                                  "Current Customer")}
+_NO_CONTACT = {_norm(c) for c in ("No answer", "Inaccessible")}
 # TeleMapper metadata the live table carries that Raf's sheet doesn't
 # (Megan 2026-08-22: "remove these ones") — never on the board, and NEVER
 # in the talk-to sum: a numeric one ("Total Hours", a bare "% Coverage")

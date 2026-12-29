@@ -240,11 +240,11 @@ def tag_tmobile_sales(rows: "list[dict]", campaign) -> "list[dict]":
 
 
 def extra_talk_to(rec: dict) -> int:
-    """T-Mobile's own talk-to bucket: a DNQ is a conversation (Aya,
-    2026-12-24). "Current Customer" is not counted until she says so. Only on
-    a grid that has both columns, so no fiber board changes."""
+    """T-Mobile's own talk-to buckets: a DNQ is a conversation (Aya,
+    2026-12-24) and so is a "Current Customer" (Eve, 2026-12-29). Only on a
+    grid that has both columns, so no fiber board changes."""
     if COL_TMO_DNQ in rec and COL_TMO_CURRENT in rec:
-        return int(rec.get(COL_TMO_DNQ) or 0)
+        return int(rec.get(COL_TMO_DNQ) or 0) + int(rec.get(COL_TMO_CURRENT) or 0)
     return 0
 
 # Verizon Total Talk to: everyone who opened the door and talked. No answer,
