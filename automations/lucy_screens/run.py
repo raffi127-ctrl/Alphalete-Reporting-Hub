@@ -1,8 +1,9 @@
 """What each Lucy's monitor shows, kept on it. One tick, every minute.
 
 Megan 2026-11-01: "I want the lucy screens to show different things and be on all
-the time." Lucy 1 = the live LucyEco page; Lucy 2 = Lucy's photo; Lucy 3 = every Lucy's reports today (each Lucy writes its
-line to a shared tab each tick); Lucy 4 = every alert still needing a fix.
+the time." Lucy 1 = what runs next + ICDs with ECO problems; Lucy 2 = Lucy's photo; Lucy 3 = every Lucy's reports today (each Lucy writes its
+line to a shared tab each tick); Lucy 4 = every alert still needing a fix;
+Lucy 5 = sales today; Lucy 6 = the live LucyEco page. New Year's looks: new_year.py.
 
 Safari, not Chrome: chrome_guard closes a person's Chrome at 4am, and an open one
 adopts the reports' launches (reference_browser_profile_collisions).
@@ -22,6 +23,8 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
+from automations.lucy_screens import new_year
+
 REPO = Path(__file__).resolve().parents[2]
 ALERTS_PAGE = REPO / "output" / "lucy_screens" / "alerts.html"
 ALERTS = "alerts"
@@ -31,20 +34,27 @@ STATUS_TAB = "Screen Status"
 STALE_AFTER = 300
 PHOTO = "photo"
 PHOTO_PAGE = REPO / "output" / "lucy_screens" / "photo.html"
-# Lucy 1: the live LucyEco page inside a pink frame. The page itself is public
+# Lucy 6: the live LucyEco page inside a pink frame. The page itself is public
 # (ICDs open it), so it keeps its own look; only this screen gets the frame.
 LUCYECO = "lucyeco"
 LUCYECO_URL = "https://lucyeco.streamlit.app/lucyeco"
 LUCYECO_PAGE = REPO / "output" / "lucy_screens" / "lucyeco.html"
-PAGES = {ALERTS: ALERTS_PAGE, RUNS: RUNS_PAGE, PHOTO: PHOTO_PAGE, LUCYECO: LUCYECO_PAGE}
+SALES = "sales"
+SALES_PAGE = REPO / "output" / "lucy_screens" / "sales.html"
+NEXT = "next"
+NEXT_PAGE = REPO / "output" / "lucy_screens" / "next.html"
+PAGES = {ALERTS: ALERTS_PAGE, RUNS: RUNS_PAGE, PHOTO: PHOTO_PAGE, LUCYECO: LUCYECO_PAGE,
+         SALES: SALES_PAGE, NEXT: NEXT_PAGE}
 OPENED = REPO / "output" / "lucy_screens" / "opened.txt"
 SCREENS = {
     # Measured 2026-11-03 20:10-20:16 CT with Lucy 1 OFF this page: the app
     # stalled exactly as often. One open tab here costs it nothing.
-    "Lucy 1": LUCYECO,
+    "Lucy 1": NEXT,      # Megan 2026-12-29; the LucyEco page moved to Lucy 6
     "Lucy 2": PHOTO,
     "Lucy 3": RUNS,
     "Lucy 4": ALERTS,
+    "Lucy 5": SALES,
+    "Lucy 6": LUCYECO,
 }
 HISTORY_DAYS = 7   # Megan 2026-12-12: "everything not in green ... for the last 7 days"
 IDLE_BEFORE_FRONT = 300
@@ -239,9 +249,14 @@ PINK_BG = ("radial-gradient(ellipse at 50% 30%,#fff6f9 0%,#fde4ec 55%,#f8cddd 10
 _BULBS = ("#ff7eb3", "#e8b64c", "#ffffff", "#f06598", "#9fd8c0", "#ffc2d9")
 
 
+_GARLAND_CSS = "\n".join(x for x in new_year.CSS.splitlines() if x.startswith(".gar"))
+
+
 def lights(now: float) -> str:
     """Twinkle lights along the top while Lucy 2 shows Christmas Lucy (Nov 25 -
     Jan 1), so the four screens match. Empty the rest of the year."""
+    if new_year.is_new_year(dt.date.fromtimestamp(now)):
+        return f"<style>{_GARLAND_CSS} .gar{{z-index:0}} body>h1,.sub,.cols,iframe{{position:relative;z-index:1}}</style>{new_year.garland()}"
     if not is_christmas(dt.date.fromtimestamp(now)):
         return ""
     bulbs = "".join(
@@ -256,20 +271,29 @@ def lights(now: float) -> str:
 
 def lucyeco_page(now: float) -> str:
     """Refreshes hourly: picks up the lights coming and going, and a fresh read."""
+    title, edge, brand = "LucyEco &#127872;", "#f39bbd", ""
+    if new_year.is_new_year(dt.date.fromtimestamp(now)):
+        title = 'LucyEco <span style="color:#6f8a6c;font-size:34px">Happy New Year</span>'
+        edge = "#8fa58a"
+        brand = "<style>body{background:radial-gradient(ellipse at 50% 20%,#fdf4ef,#f6dfda 55%,#e9c3c0) fixed;padding-top:52px}h1{color:#7b4f80}</style>"
     return f"""<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="refresh" content="3600"><title>LucyEco</title><style>
 html,body{{height:100%;margin:0;overflow:hidden}}
 body{{background:{PINK_BG};display:flex;flex-direction:column;padding:30px 26px 22px;box-sizing:border-box}}
 h1{{margin:0 0 12px;text-align:center;font:700 44px "Snell Roundhand","Brush Script MT",cursive;line-height:1;color:#c2185b}}
 iframe{{flex:1;width:100%;border:0;border-radius:18px;background:#fff;
-box-shadow:0 0 0 6px #fff,0 0 0 9px #f39bbd,0 12px 30px rgba(194,24,91,.18)}}
-</style></head><body>{lights(now)}<h1>LucyEco &#127872;</h1>
+box-shadow:0 0 0 6px #fff,0 0 0 11px {edge},0 12px 30px rgba(194,24,91,.18)}}
+</style>{brand}</head><body>{lights(now)}<h1>{title}</h1>
 <iframe src="{LUCYECO_URL}?embed=true"></iframe></body></html>"""
 
 
-def write_lucyeco() -> None:
-    LUCYECO_PAGE.parent.mkdir(parents=True, exist_ok=True)
-    LUCYECO_PAGE.write_text(lucyeco_page(time.time()), encoding="utf-8")
+def write_lucyeco(now: Optional[float] = None) -> None:
+    now = now or time.time()
+    today = dt.date.fromtimestamp(now)
+    if new_year.is_balloons(today):     # the "27" beside Lucy 5's "20"
+        _write(LUCYECO_PAGE, new_year.balloons_page(str(new_year.coming_year(today))[2:]))
+    else:
+        _write(LUCYECO_PAGE, lucyeco_page(now))
 
 
 def _age(ts: float, now: float) -> str:
@@ -297,7 +321,34 @@ def _section(cls: str, label: str, items: List[dict], now: float) -> str:
     return f'<h2 class="{cls}">{label} ({len(items)})</h2>{_rows(items, now)}'
 
 
-def page(alerts: Optional[List[dict]], now: float) -> str:
+def by_day(messages: List[dict], alerts: List[dict], now: float) -> List[tuple]:
+    """[(day, fixed, all)] for the last HISTORY_DAYS days, today last: Lucy 4's
+    champagne glasses. Same rule as open_alerts (the newest post for a key
+    decides), so a glass and the list never disagree. An "all is well" post was
+    never an alert, and a superseded one is counted under its newer post."""
+    still, seen, tally = {a["ts"] for a in alerts}, set(), {}
+    for m in sorted(messages, key=lambda x: float(x["ts"]), reverse=True):
+        text = (m.get("text") or "").strip()
+        if (m.get("subtype") in _NOT_POSTS
+                or (m.get("thread_ts") and m.get("thread_ts") != m.get("ts"))):
+            continue
+        hit = _MARK.search(text)
+        key = hit.group(1) if hit else "post-" + str(m["ts"])
+        if key in seen:
+            continue
+        seen.add(key)
+        is_open = float(m["ts"]) in still
+        if not is_open and ((hit and hit.group(2) == "superseded")
+                            or (not hit and text.startswith(_GREEN_OPENERS))):
+            continue
+        fixed, total = tally.get(dt.date.fromtimestamp(float(m["ts"])), (0, 0))
+        tally[dt.date.fromtimestamp(float(m["ts"]))] = (fixed + (not is_open), total + 1)
+    today = dt.date.fromtimestamp(now)
+    days = [today - dt.timedelta(days=k) for k in range(HISTORY_DAYS - 1, -1, -1)]
+    return [("Today" if d == today else d.strftime("%a"), *tally.get(d, (0, 0))) for d in days]
+
+
+def page(alerts: Optional[List[dict]], now: float, days: Optional[List[tuple]] = None) -> str:
     """alerts=None means Slack could not be read: never drawn as all clear.
 
     The headline is every post that is not green (Megan 2026-12-12). Below it,
@@ -306,6 +357,9 @@ def page(alerts: Optional[List[dict]], now: float) -> str:
     an approval (the purple mark)."""
     stamp = dt.datetime.fromtimestamp(now).strftime("%I:%M %p").lstrip("0")
     sections = ""
+    party = new_year.is_new_year(dt.date.fromtimestamp(now))
+    if alerts is None and party:
+        return new_year.alerts_page(None, now, HISTORY_DAYS)
     if alerts is None:
         big, cls = "Can't read Slack right now", "bad"
     else:
@@ -315,6 +369,16 @@ def page(alerts: Optional[List[dict]], now: float) -> str:
                    and not a.get("clean_at")]
         todo = [a for a in alerts if not (a.get("clean_at") or a["working"]
                                           or a.get("waiting"))]
+        if party:
+            def cards(items):
+                return [{"title": a["title"], "age": _age(a["ts"], now),
+                         "who": f"ran clean {_age(a['clean_at'], now)} ago" if a.get("clean_at")
+                         else a.get("who") or ""} for a in items]
+            return new_year.alerts_page(
+                [("Nobody on it yet", "red", cards(todo)),
+                 ("Being worked on", "pink", cards(working)),
+                 ("Waiting on a source or an approval", "purple", cards(waiting)),
+                 ("Ran clean: check it, then \u2705", "green", cards(clean))], now, HISTORY_DAYS, days)
         if not alerts:
             big, cls = "All green", "good"
         else:
@@ -358,7 +422,8 @@ def write_alerts() -> None:
         alerts = None
     ALERTS_PAGE.parent.mkdir(parents=True, exist_ok=True)
     tmp = ALERTS_PAGE.with_suffix(".tmp")
-    tmp.write_text(page(alerts, now), encoding="utf-8")
+    tmp.write_text(page(alerts, now, by_day(msgs, alerts, now) if alerts is not None else None),
+                   encoding="utf-8")
     tmp.replace(ALERTS_PAGE)
 
 
@@ -424,7 +489,7 @@ def snapshot(day: Optional[str] = None) -> dict:
     ps = subprocess.run(["ps", "-axo", "etime=,command="], stdout=subprocess.PIPE,
                         text=True).stdout
     return {"day": day, "at": time.time(), "reports": reports,
-            "running": running_now(ps, _names())}
+            "running": running_now(ps, _names()), "next": new_year.upcoming()}
 
 
 def _status_ws():
@@ -482,6 +547,10 @@ def runs_page(fleet: dict, now: float) -> str:
     # grid is as wide as the boxes that are actually running (it was a fixed
     # 4 until Lucy 5 & 6, 2026-12-16).
     from automations.shared.fleet import ONLINE_RUNNERS
+    title, brand = "Reports Today &#127872;", ""
+    if new_year.is_new_year(dt.date.fromtimestamp(now)):   # colors only, same page
+        title = 'Reports Today <span style="color:#6f8a6c;font-size:30px">Happy New Year</span>'
+        brand = f"<style>{new_year.RUNS_CSS}</style>"
     stamp = dt.datetime.fromtimestamp(now).strftime("%I:%M %p").lstrip("0")
     cols = "".join(_column(m, fleet.get(m), now) for m in ONLINE_RUNNERS)
     n_cols = max(1, len(ONLINE_RUNNERS))
@@ -501,7 +570,7 @@ h2{{margin:0 0 6px;font-size:24px;color:#d6337f}} .n{{margin:4px 0 8px}}
 .list{{border-top:1px solid #f3bfd3;padding-top:6px;margin-top:6px;font-size:13px;line-height:15px}}
 .l{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 .l:before{{content:"● "}} .ok:before{{color:#2f7a3d}} .wait:before{{color:#c9bcc2}} .bad{{color:#b3122e}}
-</style></head><body>{lights(now)}<h1>Reports Today &#127872;</h1>
+</style>{brand}</head><body>{lights(now)}<h1>{title}</h1>
 <div class="sub">Red = problem &middot; grey = still to run &middot; green = done &middot; updated {stamp}
 <span class="stale" id="s"> &middot; THIS SCREEN STOPPED UPDATING</span></div>
 <div class="cols">{cols}</div>
@@ -568,7 +637,11 @@ def write_photo(today: Optional[dt.date] = None) -> None:
     # Inside the page: Safari won't load a local image from another folder, so a
     # file:// src drew nothing on Lucy 2 (2026-11-01).
     PHOTO_PAGE.parent.mkdir(parents=True, exist_ok=True)
-    if is_christmas(today or dt.date.today()):
+    today = today or dt.date.today()
+    if new_year.is_new_year(today):
+        PHOTO_PAGE.write_text(new_year.countdown_page(today), encoding="utf-8")
+        return
+    if is_christmas(today):
         raw = (REPO / "resources" / "lucy-photo-hires.png").read_bytes()
         img = "data:image/png;base64," + base64.b64encode(raw).decode()
         page = CHRISTMAS_PAGE.read_text(encoding="utf-8").replace("__PHOTO__", img)
@@ -585,6 +658,34 @@ def write_photo(today: Optional[dt.date] = None) -> None:
         "body{display:flex;align-items:center;justify-content:center}"
         f'img{{height:80vh;border-radius:50%}}</style></head><body><img src="{img}">'
         "</body></html>", encoding="utf-8")
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def write_sales(now: Optional[float] = None) -> None:
+    now = now or time.time()
+    today = dt.date.fromtimestamp(now)
+    if new_year.is_balloons(today):
+        _write(SALES_PAGE, new_year.balloons_page(str(new_year.coming_year(today))[:2]))
+    else:
+        _write(SALES_PAGE, new_year.sales_page(new_year.sales(now), now))
+
+
+def write_next(now: Optional[float] = None) -> None:
+    now = now or time.time()
+    try:
+        fleet = read_fleet()
+    except Exception as e:  # noqa: BLE001
+        print(f"status read failed: {type(e).__name__}: {str(e)[:120]}")
+        return  # keep the last good page; its stale warning takes over
+    # A Lucy that went quiet still has the times she last sent; those stay true.
+    _write(NEXT_PAGE, new_year.next_page(new_year.merge_next(fleet, now),
+                                         new_year.eco_problems(now), now))
 
 
 def keep_display_on() -> None:
@@ -705,6 +806,10 @@ def main() -> int:
         write_photo()
     elif target == LUCYECO:
         write_lucyeco()
+    elif target == SALES:
+        write_sales()
+    elif target == NEXT:
+        write_next()
     keep_display_on()
     keep_open(target)
     return 0
