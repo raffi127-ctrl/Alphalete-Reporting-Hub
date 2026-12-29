@@ -1,9 +1,11 @@
-"""The New Year's looks, plus Lucy 2's and Lucy 5's everyday screens.
+"""The New Year's and Valentine's looks, plus Lucy 2's and Lucy 5's everyday screens.
 
 Megan 2026-12-29: "redesign the screens of the lucy's to be new years themed and
 we need a screen set for lucy 5 & 6". She picked: Lucy 1 = the countdown; Lucy 5
-and 6 = 2027 balloons through Jan 1. Then Lucy 5 = sales today and Lucy 6 = the
-LucyEco page, because Lucy 2 now shows coming up next and the ECO problems.
+and 6 = 2027 balloons through Jan 1. Then Lucy 5 = sales today and Lucy 6 =
+sales this week (she did not want the LucyEco page there).
+Jan 16 to Feb 14 is Valentine's ("we should go to valentines day next on jan
+16th"): the same pages in red and pink, see VALENTINE below.
 
 Every page here is drawn on a 1920x1080 stage and scaled to the monitor (Lucy 2
 is a MacBook, the rest are 1080p), so nothing falls off the edge of any of them.
@@ -36,6 +38,18 @@ def is_balloons(today: dt.date) -> bool:
     return (today.month, today.day) >= (12, 29) or (today.month, today.day) == (1, 1)
 
 
+def is_valentine(today: dt.date) -> bool:
+    """Jan 16 through Feb 14, straight after New Year's (Megan 2026-12-29)."""
+    return (1, 16) <= (today.month, today.day) <= (2, 14)
+
+
+def holiday(now: float) -> str:
+    """The holiday every screen is dressed for right now; "" = everyday look."""
+    today = dt.date.fromtimestamp(now)
+    return ("Happy New Year" if is_new_year(today)
+            else "Happy Valentine&rsquo;s Day" if is_valentine(today) else "")
+
+
 def coming_year(today: dt.date) -> int:
     return today.year + 1 if today.month == 12 else today.year
 
@@ -64,6 +78,7 @@ h1,.foil{background:linear-gradient(100deg,#ffeec4 5%,#fffdf6 30%,#ffe3a3 50%,#f
 @keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
 .fw{position:absolute;animation:pop 3.6s ease-out infinite backwards}
 @keyframes pop{0%{transform:scale(.15);opacity:0}35%{opacity:1}70%{transform:scale(1);opacity:.9}100%{transform:scale(1.08);opacity:0}}
+.ht{position:fixed;animation:drift 7s ease-in-out infinite} @keyframes drift{50%{transform:translateY(-26px) rotate(5deg)}}
 .note{position:absolute;left:0;right:0;bottom:44px;text-align:center;font-size:28px;color:var(--pale)}
 .stale{display:none;color:#b3122e;background:#fff;padding:0 12px;border-radius:12px}
 """.replace("%BG%", BG)
@@ -72,12 +87,55 @@ FIT = ('<script>function fit(){var s=document.getElementById("stage");if(!s)retu
        's.style.transform="scale("+k+") translate(-50%,-50%)"}fit();'
        'addEventListener("resize",fit)</script>')
 
-HNY = '<span class="hny">Happy New Year</span>'
-
 
 def hny(now: float) -> str:
-    """The line over a title; the pages that stay up all year drop it Jan 16."""
-    return HNY if is_new_year(dt.date.fromtimestamp(now)) else ""
+    """The line over a title; the pages that stay up all year drop it after."""
+    return f'<span class="hny">{holiday(now)}</span>' if holiday(now) else ""
+
+
+# --- VALENTINE: the same pages in red and pink ------------------------------
+
+VAL_BG = "radial-gradient(ellipse at 50% 32%,#ee5f7c,#cf2849 52%,#8c1230)"
+VAL_CSS = """body{background:%BG%;--pale:#ffe3e6;--rose:#cf2849}
+h1,.foil{background-image:linear-gradient(100deg,#ffe6e9 5%,#fff 30%,#ffdde2 52%,#fff 74%,#ffe3e7 95%);filter:drop-shadow(0 3px 4px #4d0718b0)}
+.sb i{background:linear-gradient(90deg,#ff9fb0,#fff)} .nx.hot{background:linear-gradient(90deg,#ffb3c0,#ffe9ec)}
+.clk>circle:first-of-type{stroke:#ffb9c4} .eco{background:#fdebee}""".replace("%BG%", VAL_BG)
+# Reaches x -50..50, y -42..50.
+HEART = "M0 50C-22 28-50 8-50-16-50-32-38-42-25-42-13-42-4-35 0-25 4-35 13-42 25-42 38-42 50-32 50-16 50 8 22 28 0 50Z"
+
+
+def background(now: float) -> str:
+    return VAL_BG if is_valentine(dt.date.fromtimestamp(now)) else BG
+
+
+def hearts() -> str:
+    """Soft hearts drifting behind everything, with a few sparkles."""
+    r = random.Random(14)
+    colors = ("#ffb3c1", "#ffe0e4", "#ff7d95", "#a3142f")
+    soft = "".join(
+        f'<svg class="ht" style="left:{r.uniform(-3, 97):.1f}%;top:{r.uniform(0, 93):.1f}%;width:{r.randint(34, 150)}px;'
+        f'opacity:{r.uniform(.16, .42):.2f};animation-delay:-{r.uniform(0, 7):.1f}s" viewBox="-52 -44 104 98">'
+        f'<path fill="{r.choice(colors)}" transform="rotate({r.randint(-22, 22)})" d="{HEART}"/></svg>' for _ in range(40))
+    stars = "".join(
+        f'<svg class="sp" style="left:{r.uniform(1, 97):.1f}%;top:{r.uniform(1, 96):.1f}%;width:{r.randint(12, 28)}px;'
+        f'animation-delay:-{r.uniform(0, 3):.1f}s" viewBox="-10 -10 20 20"><path fill="#fff" '
+        'd="M0-10Q1-1 10 0 1 1 0 10-1 1-10 0-1-1 0-10Z"/></svg>' for _ in range(22))
+    return soft + stars
+
+
+def _rose(x: int, y: int, size: float, petals: tuple) -> str:
+    """One open rose from above: rings of petals, each ring smaller and turned."""
+    out = []
+    for ring, (n, away, wide) in enumerate(((7, 26, 21), (6, 17, 17), (5, 9, 13), (3, 4, 9))):
+        for k in range(n):
+            out.append(f'<ellipse cx="{away}" rx="{wide * .86:.1f}" ry="{wide}" fill="{petals[(ring + k % 2) % len(petals)]}" '
+                       f'stroke="#7d0f2a" stroke-opacity=".28" transform="rotate({360 / n * k + ring * 29:.0f})"/>')
+    return f'<g transform="translate({x} {y}) scale({size})">{"".join(out)}</g>'
+
+
+_RED = ("#d11f3f", "#e23c58", "#b81635", "#c92a48")
+_BLUSH = ("#ffc4cc", "#ffd9dd", "#f7a9b6", "#ffced5")
+ROSES = (_rose(172, 34, .62, _BLUSH) + _rose(40, 128, .7, _BLUSH) + _rose(104, 62, .95, _RED) + _rose(34, 34, 1.15, _RED))
 
 
 _HAT = """<g transform="rotate(-10 236 90)"><path d="M150 100 L246 -128 L330 100 Z" fill="url(#hat)"/>
@@ -86,21 +144,21 @@ _HAT = """<g transform="rotate(-10 236 90)"><path d="M150 100 L246 -128 L330 100
 <g fill="#fff6e6"><circle cx="246" cy="-132" r="24"/><circle cx="228" cy="-150" r="13"/><circle cx="264" cy="-150" r="13"/><circle cx="224" cy="-122" r="13"/><circle cx="268" cy="-120" r="13"/></g></g>"""
 
 
-def lucy(css: str) -> str:
-    """Lucy in her party hat. The photo travels inside the page: a file:// image
+def lucy(css: str, hat: str = _HAT, trim: str = "#f0cd87") -> str:
+    """Lucy in her party hat, or whatever `hat` is. The photo travels inside the page: a file:// image
     from another folder draws nothing on a Lucy (2026-11-01)."""
     img = "data:image/png;base64," + base64.b64encode(PHOTO_FILE.read_bytes()).decode()
     return (f'<svg class="lucy" style="{css}" viewBox="-24 -190 512 700"><defs>'
             '<linearGradient id="hat" x2="1" y2="1"><stop stop-color="#fff1d6"/>'
             '<stop offset="1" stop-color="#e2b35c"/></linearGradient>'
             '<clipPath id="rd"><circle cx="232" cy="232" r="232"/></clipPath></defs>'
-            '<circle cx="232" cy="232" r="246" fill="none" stroke="#f0cd87" stroke-width="12"/>'
-            f'<image href="{img}" width="464" height="464" clip-path="url(#rd)"/>{_HAT}'
-            '<g transform="translate(232 474)"><path fill="#f0cd87" d="M0 0C-34-46-92-30-80 4-70 32-26 '
+            '<circle cx="232" cy="232" r="246" fill="none" stroke="' + trim + '" stroke-width="12"/>'
+            f'<image href="{img}" width="464" height="464" clip-path="url(#rd)"/>{hat}'
+            '<g transform="translate(232 474)"><path fill="' + trim + '" d="M0 0C-34-46-92-30-80 4-70 32-26 '
             '20 0 0ZM0 0C34-46 92-30 80 4 70 32 26 20 0 0Z"/><circle r="16" fill="#b9525f"/></g></svg>')
 
 
-def _sprig(side: str) -> str:
+def _sprig(side: str, flowers: str = "") -> str:
     """One eucalyptus branch reaching in from a top corner."""
     greens, out = ("#a9ba9f", "#8ea384", "#dfc07d"), []
     for (x0, y0), (x1, y1), (x2, y2), n in (((-10, 10), (190, 20), (400, 96), 12), ((-10, -10), (60, 130), (150, 250), 8)):
@@ -116,11 +174,13 @@ def _sprig(side: str) -> str:
                            f'fill="{greens[(k + s) % 3]}" fill-opacity=".9" '
                            f'transform="translate({x:.1f} {y:.1f}) rotate({a + 58 * s:.1f})"/>')
     flip = "left:0" if side == "left" else "right:0;transform:scaleX(-1)"
-    return f'<svg class="gar" style="{flip}" viewBox="0 0 440 280">{"".join(out)}</svg>'
+    return f'<svg class="gar" style="{flip}" viewBox="0 0 440 280">{"".join(out)}{flowers}</svg>'
 
 
-def greenery(left: bool = True) -> str:
+def greenery(left: bool = True, now: Optional[float] = None) -> str:
     """The same greenery on every screen, like the plants in their office."""
+    if now is not None and is_valentine(dt.date.fromtimestamp(now)):
+        return hearts() + (_sprig("left", ROSES) if left else "") + _sprig("right", ROSES)
     return sparkle() + (_sprig("left") if left else "") + _sprig("right")
 
 
@@ -157,7 +217,10 @@ def burst(x: int, y: int, size: int, color: str, delay: float) -> str:
             f'stroke-width="4" stroke-linecap="round">{rays}</g></svg>')
 
 
-def shell(title: str, body: str, css: str = "", refresh: int = 60, behind: str = "") -> str:
+def shell(title: str, body: str, css: str = "", refresh: int = 60, behind: str = "",
+          now: Optional[float] = None) -> str:
+    if now is not None and is_valentine(dt.date.fromtimestamp(now)):
+        css += VAL_CSS
     return (f'<!doctype html><html><head><meta charset="utf-8">'
             f'<meta http-equiv="refresh" content="{refresh}"><title>{title}</title>'
             f'<style>{CSS}{css}</style></head><body>{behind}'
@@ -200,6 +263,103 @@ tick();setInterval(tick,250)</script>""")
     return shell("Happy New Year", body, css, refresh=600, behind=greenery() + confetti(46))
 
 
+# --- Lucy 1, Jan 16 to Feb 14: days to Valentine's ---------------------------
+
+_BOPPERS = f"""<g fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"><path d="M92 58A220 220 0 0 1 372 58"/><path d="M150 24Q132-50 104-84"/><path d="M314 24Q332-50 360-84"/></g>
+<g fill="#ff4d6d" stroke="#fff" stroke-width="4"><path transform="translate(98 -112) rotate(-14)" d="{HEART}"/><path transform="translate(366 -112) rotate(14)" d="{HEART}"/></g>"""
+
+
+def falling_hearts(n: int) -> str:
+    r = random.Random(214)      # same scatter every rewrite, so no jump
+    colors = ("#ffc4cc", "#fff", "#ff8ba0", "#ffd9dd")
+    return "".join(
+        f'<svg class="cf" style="left:{r.random() * 100:.1f}%;width:{r.randint(18, 40)}px;'
+        f'animation-duration:{r.uniform(10, 19):.1f}s;animation-delay:-{r.uniform(0, 19):.1f}s" '
+        f'viewBox="-52 -44 104 98"><path fill="{r.choice(colors)}" d="{HEART}"/></svg>' for _ in range(n))
+
+
+def valentine_page(today: dt.date) -> str:
+    left = (dt.date(today.year, 2, 14) - today).days
+    words = (f'<h1 class="pre">Valentine&rsquo;s Day in</h1><b>{left}</b><p>{"day" if left == 1 else "days"}</p>' if left
+             else '<h1 class="day">Happy<br>Valentine&rsquo;s<br>Day</h1>')
+    body = lucy("left:150px;top:90px;height:900px", _BOPPERS, "#ffc4cc") + f'<div id="r">{words}</div>'
+    css = """#r{position:absolute;left:840px;top:200px;width:1000px;text-align:center} .pre{font-size:104px;white-space:nowrap} .day{font-size:190px;line-height:1.08;margin-top:-10px}
+#r b{display:block;font:400 420px/1.05 Didot,Georgia,serif;color:#fff;text-shadow:0 6px 18px #4d071899} #r p{margin:0;font-size:52px;color:var(--pale)}"""
+    now = dt.datetime.combine(today, dt.time(12)).timestamp()
+    return shell("Happy Valentine's Day", body, css, behind=greenery(now=now) + falling_hearts(26), now=now)
+
+
+# --- Lucy 5 and 6, Jan 16 to Feb 14 (Megan picked these two, 2026-12-29) -----
+
+# <br> only where the line should turn; every one has to fit the letter.
+NOTES = (
+    "You make every<br>door look easy.", "I&rsquo;d knock every door<br>with you.",
+    "You had me at<br>&ldquo;Sale!&rdquo;", "Every no gets you<br>closer to a yes.",
+    "I&rsquo;m your<br>biggest fan.", "You&rsquo;re my<br>favorite notification.",
+    "One more door?<br>For me?", "This team has<br>my whole heart.",
+    "You light up<br>my sales board.", "Drink some water.<br>I worry about you.",
+    "I saw that sale.<br>I&rsquo;m still smiling.", "Roses are red.<br>Go get that yes.",
+    "Good things happen<br>when you show up.", "I&rsquo;d fetch<br>anything for you.",
+    "You make hard days<br>look good.", "I believe in you.<br>Paws down.",
+    "Somebody out there<br>is waiting to say yes.", "You&rsquo;re the reason<br>my tail wags.",
+    "Be proud of<br>today.", "My heart skips<br>when you hit your goal.",
+    "Teamwork looks<br>so good on you.", "You&rsquo;re my<br>best sale ever.",
+    "Keep going.<br>I&rsquo;m right here.")
+
+
+def note_for(now: float) -> str:
+    """A new one every hour, in order, so none repeats within a day."""
+    t = dt.datetime.fromtimestamp(now)
+    return NOTES[(t.toordinal() * 24 + t.hour) % len(NOTES)]
+
+
+def love_note_page(now: float) -> str:
+    body = f"""<h1>{hny(now)}Love Notes from Lucy</h1><svg class="env" viewBox="0 -90 1400 830">
+<path d="M0 250L672 -70Q700 -84 728 -70L1400 250V740H0Z" fill="#e2788c"/><rect x="110" y="0" width="1180" height="600" rx="14" fill="#fffaf3"/>
+<path d="M0 250L640 590H760L1400 250V712Q1400 740 1372 740H28Q0 740 0 712Z" fill="#ffc4cc"/>
+<path d="M8 732L664 486Q700 472 736 486L1392 732Q1386 740 1372 740H28Q14 740 8 732Z" fill="#ffb3c0"/>
+<g transform="translate(700 560) scale(1.35)"><path d="{HEART}" fill="#cf2849"/></g></svg>
+<div class="ltr"><p>{note_for(now)}</p>Love, Lucy</div><div class="note">{stopped(now)}</div>"""
+    css = """.env{position:absolute;left:280px;top:200px;width:1360px;filter:drop-shadow(0 20px 26px #4d071899)}
+.ltr{position:absolute;left:400px;top:316px;width:1120px;text-align:center;font-size:36px;color:var(--soft)}
+.ltr p{margin:0 0 16px;font:400 88px/1.14 Didot,"Bodoni 72",Georgia,serif;color:#8c1230;white-space:nowrap} .note{bottom:22px}"""
+    return shell("Love Notes", body, css, behind=greenery(now=now), now=now)
+
+
+def heart_page(data: Optional[dict], goal: Optional[int], now: float) -> str:
+    """Fills with today's org sales; full = the same weekday last week. No goal
+    read = a full heart that makes no claim about last week."""
+    head = f"<h1>{hny(now)}Filled with Love</h1>"
+    if data is None:
+        return shell("Filled with Love", f'{head}<div class="big">Can&rsquo;t read sales right now</div>'
+                     f'<div class="note">checked {clock_text(now)}{stopped(now)}</div>',
+                     ".big{position:absolute;left:0;right:0;top:440px;text-align:center;font-size:64px;color:#fff}",
+                     behind=greenery(now=now), now=now)
+    total, day = sum(data["got"].values()), dt.date.fromtimestamp(now).strftime("%A")
+    pct = min(1, total / goal) if goal else 1
+    # The heart is narrow at the bottom: ** .6 makes the AREA covered match the
+    # share of the goal. 104 = the wave's own height clears the top at 1.
+    y = 50 - pct ** .6 * 104
+    if not goal:
+        words = "sales across the org today"
+    elif total >= goal:
+        words = f"sales today. We passed last {day}&rsquo;s {goal:,}!"
+    else:
+        words = f"sales today. The heart is full at {goal:,}, what we did last {day}"
+    late = " &middot; can&rsquo;t read newer numbers right now" if now - data["at"] > SALES_LATE else ""
+    body = f"""{head}<svg class="hrt" viewBox="-55 -47 110 102"><defs><clipPath id="k"><path d="{HEART}"/></clipPath></defs>
+<path d="{HEART}" fill="#fff" fill-opacity=".2"/><g clip-path="url(#k)"><path class="wv" d="M-140 {y:.1f}q10 -5 20 0{'t20 0' * 13}V120H-140Z" fill="#ff8fa3"/></g>
+<path d="{HEART}" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+<text y="13" text-anchor="middle">{total:,}</text></svg><div class="cap">{words}</div>
+<div class="note">as of {clock_text(data["at"])}{late}{stopped(now)}</div>"""
+    css = """.hrt{position:absolute;left:575px;top:200px;width:770px;filter:drop-shadow(0 18px 24px #4d071899)}
+.hrt text{font:400 34px Didot,"Bodoni 72",Georgia,serif;fill:#fff;paint-order:stroke;stroke:#7d0f2a;stroke-width:1.2px}
+.wv{animation:wave 5s linear infinite} @keyframes wave{to{transform:translateX(40px)}}
+.cap{position:absolute;left:0;right:0;top:930px;text-align:center;font-size:40px;color:#fff} .note{bottom:26px}"""
+    return shell("Filled with Love", body, css, now=now,
+                 behind=greenery(now=now) + (falling_hearts(40) if goal and total >= goal else ""))
+
+
 # --- Lucy 5 and 6: the balloons ---------------------------------------------
 
 def balloons_page(digits: str) -> str:
@@ -220,30 +380,67 @@ def balloons_page(digits: str) -> str:
 
 # --- Lucy 5: sales today ----------------------------------------------------
 
-def sales_page(data: Optional[dict], now: float, late: int = SALES_LATE, stop_after: int = 600,
-               empty: str = "No sales in yet today") -> str:
-    """Lucy 5, and Raf's Mac (icd_alerts/sales_screen.py)."""
-    owners = (data or {}).get("got") or {}
-    css = """.tot{position:absolute;left:70px;top:330px;width:640px;text-align:center;font-size:36px;color:var(--pale)}
+SALES_CSS = """.tot{position:absolute;left:70px;top:330px;width:640px;text-align:center;font-size:36px;color:var(--pale)}
 .tot b{display:block;font:400 320px/1.15 Didot,Georgia,serif;color:#fff;text-shadow:0 4px 12px #6b1f2e88}
 .sbs{position:absolute;left:760px;top:280px;width:1090px} .sb{display:flex;align-items:center;gap:24px;font-size:38px;height:92px;color:#fff}
 .sb span{width:430px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .sb div{flex:1;height:34px;background:#ffffff40;border-radius:40px}
 .sb i{display:block;height:100%;border-radius:40px;background:linear-gradient(90deg,#e2b35c,#fff0c8)} .sb b{width:80px;text-align:right}
 .msg{position:absolute;left:0;right:0;top:440px;text-align:center;font-size:64px;color:#fff}"""
+
+
+def _bars(owners: Dict[str, int], most_rows: int) -> str:
+    top = sorted(owners.items(), key=lambda kv: (-kv[1], kv[0]))[:most_rows]
+    most = max(1, top[0][1])
+    return "".join(f'<div class="sb"><span>{html.escape(n)}</span><div><i style="width:'
+                   f'{100 * v / most:.0f}%"></i></div><b>{v}</b></div>' for n, v in top if v)
+
+
+def sales_page(data: Optional[dict], now: float, late: int = SALES_LATE, stop_after: int = 600,
+               empty: str = "No sales in yet today") -> str:
+    """Lucy 5, and Raf's Mac (icd_alerts/sales_screen.py)."""
+    owners = (data or {}).get("got") or {}
+    css = SALES_CSS
     if not owners:
         words = "Can&rsquo;t read sales right now" if data is None else empty
         body, note = f'<div class="msg">{words}</div>', f"checked {clock_text(now)}"
     else:
-        top = sorted(owners.items(), key=lambda kv: (-kv[1], kv[0]))[:7]
-        most = max(1, top[0][1])
-        body = (f'<div class="tot"><b>{sum(owners.values())}</b>sales across the org</div><div class="sbs">'
-                + "".join(f'<div class="sb"><span>{html.escape(n)}</span><div><i style="width:'
-                          f'{100 * v / most:.0f}%"></i></div><b>{v}</b></div>' for n, v in top if v)
-                + "</div>")
+        body = (f'<div class="tot"><b>{sum(owners.values())}</b>sales across the org</div>'
+                f'<div class="sbs">{_bars(owners, 7)}</div>')
         note = f"as of {clock_text(data['at'])}"
         if now - data["at"] > late:
             note += " &middot; can&rsquo;t read newer numbers right now"
-    return shell("Sales Today", f'<h1>{hny(now)}Sales Today</h1>{body}<div class="note">{note}{stopped(now, stop_after)}</div>', css, behind=greenery())
+    return shell("Sales Today", f'<h1>{hny(now)}Sales Today</h1>{body}<div class="note">{note}{stopped(now, stop_after)}</div>', css, behind=greenery(now=now), now=now)
+
+
+# --- Lucy 6: sales this week ------------------------------------------------
+
+def week_page(data: Optional[dict], now: float) -> str:
+    """Lucy 5's page for the whole week, with each day along the bottom."""
+    totals: Dict[str, int] = {}
+    for _, got in (data or {}).get("days") or []:
+        for n, v in got.items():
+            totals[n] = totals.get(n, 0) + v
+    css = SALES_CSS + """.tot{top:200px} .sbs{top:215px} .sb{height:84px}
+.dys{position:absolute;left:70px;right:70px;top:760px;height:170px;display:grid;grid-template-columns:repeat(7,1fr);gap:20px}
+.dy{background:#ffffff2b;border-radius:20px;text-align:center;padding-top:16px;font-size:30px;color:var(--pale)}
+.dy b{display:block;font:400 84px/1.15 Didot,Georgia,serif;color:#fff} .dy.on{background:#fffaf3;color:var(--ink)} .dy.on b{color:var(--rose)} .dy.off{opacity:.55}"""
+    if not totals:
+        words = "Can&rsquo;t read this week&rsquo;s sales right now" if data is None else "No sales in yet this week"
+        body, note = f'<div class="msg">{words}</div>', f"checked {clock_text(now)}"
+    else:
+        by_day = {d.weekday(): sum(got.values()) for d, got in data["days"]}
+        today = dt.date.fromtimestamp(now).weekday()
+        days = "".join(
+            f'<div class="dy{" on" if k == today else "" if k in by_day else " off"}">{"Today" if k == today else name}'
+            f'<b>{by_day.get(k, "&ndash;")}</b></div>'
+            for k, name in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")))
+        body = (f'<div class="tot"><b>{sum(totals.values()):,}</b>sales across the org</div>'
+                f'<div class="sbs">{_bars(totals, 6)}</div><div class="dys">{days}</div>')
+        note = f"Monday through today &middot; as of {clock_text(data['at'])}"
+        if now - data["at"] > SALES_LATE:
+            note += " &middot; can&rsquo;t read newer numbers right now"
+    return shell("Sales This Week", f'<h1>{hny(now)}Sales This Week</h1>{body}<div class="note">{note}{stopped(now)}</div>',
+                 css, behind=greenery(now=now), now=now)
 
 
 # --- Lucy 2: coming up next, and who has an ECO problem -------------------------------------------------
@@ -385,7 +582,7 @@ document.getElementById("mh").setAttribute("transform","rotate("+m*6+")")}}tick(
 .ecos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px} .eco{background:#f8e8e3;border-radius:14px;padding:10px 20px;height:118px;overflow:hidden}
 .eco b,.eco i,.eco small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .eco b{font-size:32px} .eco i{font-style:normal;font-size:21px;line-height:1.5;color:#b3122e} .eco small{font-size:21px;color:var(--soft);font-weight:normal}
 .eco.more{display:grid;place-items:center;font-size:32px} .fine{font-size:44px;color:var(--sage);text-align:center;padding-top:60px} .note{bottom:4px}"""
-    return shell("Coming Up Next", body, css, behind=greenery(left=False))   # her clock sits in that corner
+    return shell("Coming Up Next", body, css, behind=greenery(left=False, now=now), now=now)   # her clock sits in that corner
 
 
 # --- Lucy 3: her usual page, New Year's colors ------------------------------
@@ -396,6 +593,14 @@ RUNS_CSS = """body{background:%BG% fixed;color:#4a372d;font-family:"Avenir Next"
 h1{font:400 40px/1 Didot,"Bodoni 72",Georgia,serif;color:#fff0dc} h2{color:#4a372d} .sub{color:#fff0dc} .idle{color:#8a6f60} .stale{background:#fff}
 .col{border:0;background:#fffdfa;box-shadow:none} .bar{background:#ece4da} .bar i{background:#8ea384} .live{background:#f8e8e3} .list{border-top-color:#e6d3c8}
 .move{background-image:repeating-linear-gradient(90deg,#e2b35c 0 18px,#f8e6c0 18px 36px)}""".replace("%BG%", BG)
+
+
+def runs_css(now: float) -> str:
+    if not is_valentine(dt.date.fromtimestamp(now)):
+        return RUNS_CSS
+    return RUNS_CSS.replace(BG, VAL_BG) + """
+h1,.sub{color:#ffe9ec} .bar i{background:linear-gradient(90deg,#ff8ba0,#d62b4b)} .bar,.live{background:#fdebee}
+.move{background-image:repeating-linear-gradient(90deg,#d62b4b 0 18px,#ffc9d1 18px 36px)}"""
 
 
 # --- Lucy 4: the alerts, as cards in columns --------------------------------
@@ -416,6 +621,18 @@ def day_glass(label: str, fixed: int, total: int) -> str:
             f'stroke-linecap="round" stroke-linejoin="round"/></svg><div><b>{html.escape(label)}</b>{words}</div></div>')
 
 
+def day_heart(label: str, fixed: int, total: int) -> str:
+    """The champagne glass's Valentine's twin: a heart that fills the same way."""
+    pct = fixed / total if total else 1
+    top, gid = -42 + (1 - pct) * 92, "h" + re.sub(r"\W", "", label)
+    words = "none" if not total else "all fixed" if fixed == total else f"{fixed} of {total} fixed"
+    return (f'<div class="dg"><svg viewBox="-55 -47 110 102" style="height:104px"><defs><clipPath id="{gid}">'
+            f'<rect x="-60" y="{top:.0f}" width="120" height="120"/></clipPath></defs>'
+            f'<path d="{HEART}" fill="#ffffff38"/><path d="{HEART}" fill="#ffc4cc" clip-path="url(#{gid})"/>'
+            f'<path d="{HEART}" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>'
+            f'<div><b>{html.escape(label)}</b>{words}</div></div>')
+
+
 def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
                 by_day: Optional[List[tuple]] = None) -> str:
     """run.page's alerts in a new layout (Megan 2026-12-29: "I still want this
@@ -426,7 +643,8 @@ def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
     total = None if groups is None else sum(len(g[2]) for g in groups)
     foot = (f'<div class="note">#claudecorrections-and-requests &middot; last {days} days '
             f'&middot; updated {clock_text(now)}{stopped(now)}</div>')
-    glasses = ('<div class="glasses">' + "".join(day_glass(*d) for d in by_day) + "</div>") if by_day else ""
+    val = is_valentine(dt.date.fromtimestamp(now))
+    glasses = ('<div class="glasses">' + "".join((day_heart if val else day_glass)(*d) for d in by_day) + "</div>") if by_day else ""
     css = """.sub{position:absolute;left:0;right:0;top:172px;text-align:center;font-size:30px;color:var(--pale)} .sub b{color:#fff}
 .glasses{position:absolute;left:60px;right:60px;bottom:116px;height:184px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
 .dg{display:flex;align-items:center;justify-content:center;gap:14px;font-size:22px;color:var(--pale)} .dg svg{height:184px} .dg div{width:118px} .dg b{display:block;font-size:30px;color:#fff}
@@ -443,14 +661,14 @@ def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
 .many .card{font-size:23px;padding:6px 16px;margin-bottom:7px} .many .t{-webkit-line-clamp:1} .many .who{font-size:18px} .many .age{font-size:21px}
 .none,.more{text-align:center;font-size:28px;color:var(--soft);padding:8px}
 .big{position:absolute;left:0;right:0;top:380px;text-align:center;font:400 170px/1.2 Didot,Georgia,serif} .note{bottom:36px} .big{color:#fff;text-shadow:0 4px 12px #6b1f2e88}"""
-    title = f"<h1>{HNY}New Year&rsquo;s Resolutions</h1>"
+    title = f"<h1>{hny(now)}{'Alerts That Need Love' if val else 'New Year&rsquo;s Resolutions'}</h1>"
     if groups is None:
         body = f'{title}<div class="big" style="font-size:96px">Can&rsquo;t read Slack right now</div>'
-        return shell("Alerts", body + foot, css, behind=greenery())
+        return shell("Alerts", body + foot, css, behind=greenery(now=now), now=now)
     if not total:
-        body = (burst(120, 330, 420, "#ffe0a0", 0) + burst(1360, 330, 420, "#fff3e0", .9)
+        body = (("" if val else burst(120, 330, 420, "#ffe0a0", 0) + burst(1360, 330, 420, "#fff3e0", .9))
                 + f'{title}<div class="big">All green</div>{glasses}')
-        return shell("Alerts", body + foot, css, behind=greenery() + confetti(46))
+        return shell("Alerts", body + foot, css, behind=greenery(now=now) + (falling_hearts(40) if val else confetti(46)), now=now)
     colors = {"red": "#d3143c", "pink": "#cf989b", "purple": "#a08672", "green": "#8ea384"}
     cols = ""
     for label, color, items in groups:
@@ -468,6 +686,6 @@ def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
             cards += f'<div class="more">+ {len(items) - len(shown)} more</div>'
         cols += (f'<div class="col{size}"><div class="hd"><b style="background:{colors[color]}">'
                  f'{len(items)}</b><span>{label}</span></div>{cards}</div>')
-    body = (title + f'<div class="sub"><b>{total} not green.</b> Fix every one and this screen turns to fireworks</div>'
+    body = (title + f'<div class="sub"><b>{total} not green.</b> Fix every one and this screen {"rains hearts" if val else "turns to fireworks"}</div>'
             f'<div class="cols">{cols}</div>{glasses}')
-    return shell("Alerts", body + foot, css, behind=greenery())
+    return shell("Alerts", body + foot, css, behind=greenery(now=now), now=now)

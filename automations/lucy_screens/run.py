@@ -3,7 +3,7 @@
 Megan 2026-11-01: "I want the lucy screens to show different things and be on all
 the time." Lucy 1 = Lucy's photo; Lucy 2 = what runs next + ICDs with ECO problems; Lucy 3 = every Lucy's reports today (each Lucy writes its
 line to a shared tab each tick); Lucy 4 = every alert still needing a fix;
-Lucy 5 = sales today; Lucy 6 = the live LucyEco page. New Year's looks: new_year.py.
+Lucy 5 = sales today; Lucy 6 = sales this week. New Year's looks: new_year.py.
 
 Safari, not Chrome: chrome_guard closes a person's Chrome at 4am, and an open one
 adopts the reports' launches (reference_browser_profile_collisions).
@@ -34,16 +34,13 @@ STATUS_TAB = "Screen Status"
 STALE_AFTER = 300
 PHOTO = "photo"
 PHOTO_PAGE = REPO / "output" / "lucy_screens" / "photo.html"
-# Lucy 6: the live LucyEco page inside a pink frame. The page itself is public
-# (ICDs open it), so it keeps its own look; only this screen gets the frame.
-LUCYECO = "lucyeco"
-LUCYECO_URL = "https://lucyeco.streamlit.app/lucyeco"
-LUCYECO_PAGE = REPO / "output" / "lucy_screens" / "lucyeco.html"
+WEEK = "week"
+WEEK_PAGE = REPO / "output" / "lucy_screens" / "week.html"
 SALES = "sales"
 SALES_PAGE = REPO / "output" / "lucy_screens" / "sales.html"
 NEXT = "next"
 NEXT_PAGE = REPO / "output" / "lucy_screens" / "next.html"
-PAGES = {ALERTS: ALERTS_PAGE, RUNS: RUNS_PAGE, PHOTO: PHOTO_PAGE, LUCYECO: LUCYECO_PAGE,
+PAGES = {ALERTS: ALERTS_PAGE, RUNS: RUNS_PAGE, PHOTO: PHOTO_PAGE, WEEK: WEEK_PAGE,
          SALES: SALES_PAGE, NEXT: NEXT_PAGE}
 OPENED = REPO / "output" / "lucy_screens" / "opened.txt"
 SCREENS = {
@@ -54,7 +51,7 @@ SCREENS = {
     "Lucy 3": RUNS,
     "Lucy 4": ALERTS,
     "Lucy 5": SALES,
-    "Lucy 6": LUCYECO,
+    "Lucy 6": WEEK,      # Megan 2026-12-29 of the LucyEco page: "I don't want this one"
 }
 HISTORY_DAYS = 7   # Megan 2026-12-12: "everything not in green ... for the last 7 days"
 IDLE_BEFORE_FRONT = 300
@@ -249,14 +246,14 @@ PINK_BG = ("radial-gradient(ellipse at 50% 30%,#fff6f9 0%,#fde4ec 55%,#f8cddd 10
 _BULBS = ("#ff7eb3", "#e8b64c", "#ffffff", "#f06598", "#9fd8c0", "#ffc2d9")
 
 
-_GARLAND_CSS = "\n".join(x for x in new_year.CSS.splitlines() if x.startswith((".gar", ".sp", ".bk")))
+_GARLAND_CSS = "\n".join(x for x in new_year.CSS.splitlines() if x.startswith((".gar", ".sp", ".bk", ".ht")))
 
 
 def lights(now: float, left: bool = True) -> str:
     """Twinkle lights along the top while Lucy 1 shows Christmas Lucy (Nov 25 -
     Jan 1), so the four screens match. Empty the rest of the year."""
-    if new_year.is_new_year(dt.date.fromtimestamp(now)):
-        return f"<style>{_GARLAND_CSS} .gar{{z-index:0}} body>h1,.sub,.cols,iframe{{position:relative;z-index:1}}</style>{new_year.greenery(left)}"
+    if new_year.holiday(now):
+        return f"<style>{_GARLAND_CSS} .gar{{z-index:0}} body>h1,.sub,.cols,iframe{{position:relative;z-index:1}}</style>{new_year.greenery(left, now)}"
     if not is_christmas(dt.date.fromtimestamp(now)):
         return ""
     bulbs = "".join(
@@ -269,31 +266,15 @@ def lights(now: float, left: bool = True) -> str:
             f'<div class="lights">{bulbs}</div>')
 
 
-def lucyeco_page(now: float) -> str:
-    """Refreshes hourly: picks up the lights coming and going, and a fresh read."""
-    title, edge, brand = "LucyEco &#127872;", "#f39bbd", ""
-    if new_year.is_new_year(dt.date.fromtimestamp(now)):
-        title = 'LucyEco <span style="font:600 18px Avenir Next,Avenir,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:#ffe0a0;margin-left:16px">Happy New Year</span>'
-        edge = "#f0cd87"
-        brand = "<style>body{background:" + new_year.BG + " fixed}h1{font:400 44px/1 Didot,Georgia,serif;color:#fff0dc}</style>"
-    return f"""<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="refresh" content="3600"><title>LucyEco</title><style>
-html,body{{height:100%;margin:0;overflow:hidden}}
-body{{background:{PINK_BG};display:flex;flex-direction:column;padding:30px 26px 22px;box-sizing:border-box}}
-h1{{margin:0 0 12px;text-align:center;font:700 44px "Snell Roundhand","Brush Script MT",cursive;line-height:1;color:#c2185b}}
-iframe{{flex:1;width:100%;border:0;border-radius:18px;background:#fff;
-box-shadow:0 0 0 6px #fff,0 0 0 11px {edge},0 12px 30px rgba(194,24,91,.18)}}
-</style>{brand}</head><body>{lights(now)}<h1>{title}</h1>
-<iframe src="{LUCYECO_URL}?embed=true"></iframe></body></html>"""
-
-
-def write_lucyeco(now: Optional[float] = None) -> None:
+def write_week(now: Optional[float] = None) -> None:
     now = now or time.time()
     today = dt.date.fromtimestamp(now)
     if new_year.is_balloons(today):     # the "27" beside Lucy 5's "20"
-        _write(LUCYECO_PAGE, new_year.balloons_page(str(new_year.coming_year(today))[2:]))
+        _write(WEEK_PAGE, new_year.balloons_page(str(new_year.coming_year(today))[2:]))
+    elif new_year.is_valentine(today):
+        _write(WEEK_PAGE, new_year.heart_page(feeds.sales(now), feeds.last_week(now), now))
     else:
-        _write(LUCYECO_PAGE, lucyeco_page(now))
+        _write(WEEK_PAGE, new_year.week_page(feeds.week(now), now))
 
 
 def _age(ts: float, now: float) -> str:
@@ -357,7 +338,7 @@ def page(alerts: Optional[List[dict]], now: float, days: Optional[List[tuple]] =
     an approval (the purple mark)."""
     stamp = dt.datetime.fromtimestamp(now).strftime("%I:%M %p").lstrip("0")
     sections = ""
-    party = new_year.is_new_year(dt.date.fromtimestamp(now))
+    party = new_year.holiday(now)
     if alerts is None and party:
         return new_year.alerts_page(None, now, HISTORY_DAYS)
     if alerts is None:
@@ -548,9 +529,9 @@ def runs_page(fleet: dict, now: float) -> str:
     # 4 until Lucy 5 & 6, 2026-12-16).
     from automations.shared.fleet import ONLINE_RUNNERS
     title, brand = "Reports Today &#127872;", ""
-    if new_year.is_new_year(dt.date.fromtimestamp(now)):   # colors only, same page
-        title = 'Reports Today <span style="font:600 16px Avenir Next,Avenir,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:#ffe0a0;margin-left:16px">Happy New Year</span>'
-        brand = f"<style>{new_year.RUNS_CSS}</style>"
+    if new_year.holiday(now):   # colors only, same page
+        title = f'Reports Today <span style="font:600 16px Avenir Next,Avenir,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:#ffe0a0;margin-left:16px">{new_year.holiday(now)}</span>'
+        brand = f"<style>{new_year.runs_css(now)}</style>"
     stamp = dt.datetime.fromtimestamp(now).strftime("%I:%M %p").lstrip("0")
     cols = "".join(_column(m, fleet.get(m), now) for m in ONLINE_RUNNERS)
     n_cols = max(1, len(ONLINE_RUNNERS))
@@ -641,6 +622,9 @@ def write_photo(today: Optional[dt.date] = None) -> None:
     if new_year.is_new_year(today):
         PHOTO_PAGE.write_text(new_year.countdown_page(today), encoding="utf-8")
         return
+    if new_year.is_valentine(today):
+        PHOTO_PAGE.write_text(new_year.valentine_page(today), encoding="utf-8")
+        return
     if is_christmas(today):
         raw = (REPO / "resources" / "lucy-photo-hires.png").read_bytes()
         img = "data:image/png;base64," + base64.b64encode(raw).decode()
@@ -672,6 +656,8 @@ def write_sales(now: Optional[float] = None) -> None:
     today = dt.date.fromtimestamp(now)
     if new_year.is_balloons(today):
         _write(SALES_PAGE, new_year.balloons_page(str(new_year.coming_year(today))[:2]))
+    elif new_year.is_valentine(today):
+        _write(SALES_PAGE, new_year.love_note_page(now))
     else:
         _write(SALES_PAGE, new_year.sales_page(feeds.sales(now), now))
 
@@ -804,8 +790,8 @@ def main() -> int:
         write_runs()
     elif target == PHOTO:
         write_photo()
-    elif target == LUCYECO:
-        write_lucyeco()
+    elif target == WEEK:
+        write_week()
     elif target == SALES:
         write_sales()
     elif target == NEXT:
