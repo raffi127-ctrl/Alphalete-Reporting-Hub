@@ -5,8 +5,8 @@
     <key>Label</key>
     <string>com.alphalete.digi-docs-add</string>
 
-    <!-- Install on LUCY 3 with:
-             lucy rerun install_digi_docs_add_agent (add machine "Lucy 3")
+    <!-- Install on LUCY 6 with:
+             lucy rerun install_digi_docs_add_agent (add machine "Lucy 6")
          This pass adds people to OwnerVille, which SENDS THEM THE ONBOARDING
          EMAIL for the campaign they land on. It is a send.
 
@@ -18,7 +18,7 @@
          was written until 2026-11-16, which is why its label resolved to
          no-plist and its Hub card was never wired to the run. -->
 
-    <!-- Path is the laptop placeholder; on Lucy 3, install_agent.py rewrites
+    <!-- Path is the laptop placeholder; on Lucy 6, install_agent.py rewrites
          it to that machine's repo path. -->
     <key>ProgramArguments</key>
     <array>

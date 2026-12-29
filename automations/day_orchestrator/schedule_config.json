@@ -17744,7 +17744,7 @@
   "digi_docs": {
    "on_scheduler": false,
    "_note": "ARMED 2026-08-26 (Megan). Monday 7:45am on LUCY 3 via launchd com.alphalete.digi-docs-monday -> deploy/digi_docs_monday.sh. on_scheduler false and weekdays [] to match blueink_docs (Mon 7:30, Lucy 2) and the headshots jobs (Mon 8:30, Lucy 3): a self-scheduled launchd report is NOT the 4am orchestrator's to run, and `lucy rerun` finds it here regardless — the two digi docs probes are off-scheduler and rerun fine. Setting on_scheduler true instead makes it show up as a phantom '[on-demand]' row in hub_coverage that none of its siblings have. The Hub card carries self_scheduled true, which is what keeps it out of the due-today tallies. The nightly orchestrator-schedule-guard re-bootstraps every timed job, so launchd cannot hold a stale fire time. Install once per machine: `lucy rerun install_digi_docs_monday_agent --machine \"Lucy 3\"`. base_args --both --live runs phase 2 (add) then phase 3 (send); generating a bundle IS the send and cannot be undone.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs",
    "source_type": "browser",
    "data_sources": [],
@@ -17777,7 +17777,7 @@
   "disable_digi_docs_send_agent": {
    "on_scheduler": false,
    "_off_scheduler_note": "STOP the five-minute Digi Docs send tick on Lucy 3 (com.alphalete.digi-docs-send). Added 2026-08-31 because there was no way to stop it: the tick is a launchd job, not a queue row, so it keeps firing whatever the queue is doing, and on a day when every person it touches produces an alert that fills the channel faster than a fix can be deployed. Boots it out and renames the plist .disabled so a re-login cannot re-load it. RE-ENABLE with `lucy rerun install_digi_docs_send_agent --machine \"Lucy 3\"` -- and remember to, because while it is off NOBODY gets their bundle 30 minutes before they start.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs — stop the send tick",
    "source_type": "local",
    "data_sources": [],
@@ -17786,6 +17786,28 @@
    ],
    "base_args": [
     "digi-docs-send"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 5,
+   "verify": null
+  },
+  "disable_digi_docs_add_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "STOP the 10:30 Digi Docs add (com.alphalete.digi-docs-add) on whichever Lucy you name. Added 2026-12-29 to move Digi Docs from Lucy 3 to Lucy 6 (Megan): only ONE Lucy may have the add and the send tick loaded, or people are sent twice. Turn it back on with `lucy rerun install_digi_docs_add_agent`.",
+   "machine": "Lucy 6",
+   "display_name": "Digi Docs — stop the morning add",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.disable_agent"
+   ],
+   "base_args": [
+    "digi-docs-add"
    ],
    "cadence": {
     "weekdays": []
@@ -17838,7 +17860,7 @@
    "depends_on": [],
    "verify": null,
    "timeout_minutes": 5,
-   "machine": "Lucy 3"
+   "machine": "Lucy 6"
   },
   "install_digi_docs_send_agent": {
    "on_scheduler": false,
@@ -17860,12 +17882,12 @@
    "depends_on": [],
    "verify": null,
    "timeout_minutes": 5,
-   "machine": "Lucy 3"
+   "machine": "Lucy 6"
   },
   "digi_docs_roster_check": {
    "on_scheduler": false,
    "_off_scheduler_note": "READ-ONLY answer to 'is everyone actually in OwnerVille?' (Megan 2026-08-31, mid-incident). The add pass died twice mid-cohort and the runs after it refused nearly everyone with 'not in the Add Sales Rep employee list' -- a line that means EITHER already added OR not an available employee, which are opposite and cannot be told apart from the log. This reads View Progress itself: one page load, one campaign walk with Show All, every row. Writes nothing -- no adds, no Sheet, and Slack only on --post, which replies once in the day's thread. weekdays [] so the batch never runs it.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs — roster check (read-only)",
    "source_type": "browser",
    "data_sources": [],
@@ -17885,7 +17907,7 @@
   "digi_docs_roster_probe": {
    "on_scheduler": false,
    "_off_scheduler_note": "READ-ONLY diagnosis of why the View Progress roster read stops at one page (2026-09-21: RES-AT&T read 24, table says 144, INCOMPLETE -- on roster_check AND the add pass). Prints every page-length menu with its visibility and options, then resizes the VISIBLE one and reports the table's own entry count and rows in the DOM. Suspected cause: _show_all_entries takes .first with no :visible, which can resize a hidden table. Changes the table view only: adds nobody, sends nothing, touches no Sheet. Run AFTER 4pm -- Lucy 3 has one OwnerVille session and the send tick uses it all afternoon. weekdays [] so the batch never runs it.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs — roster probe (read-only)",
    "source_type": "browser",
    "data_sources": [],
@@ -17905,7 +17927,7 @@
   "digi_docs_reword_thread": {
    "on_scheduler": false,
    "_off_scheduler_note": "EDIT-IN-PLACE repair for the Digi Docs office thread (Megan 2026-09-14: \"update/edit the slack post to be correct on what's needed\"). Fifteen people who could not be ADDED to OwnerVille were announced as 'could not send' ninety minutes before the first bundle was due, and none of the posts told the three tagged people what to do about it. slack_post.headline_and_need fixes the wording for the NEXT post; this applies the same words to the ones already sitting in the channel. It MUST run on the machine holding the POSTING identity -- chat.update only works for the identity that wrote the message, so from a laptop it returns cant_update_message. Edits existing messages only: posts nothing, sends nothing, adds nobody. DRY BY DEFAULT; pass --live to apply. weekdays [] so the batch never runs it.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs — re-word today's thread (edit in place)",
    "source_type": "slack",
    "data_sources": [],
@@ -17921,7 +17943,7 @@
   "digi_docs_new_reps": {
    "on_scheduler": false,
    "_off_scheduler_note": "CREATE the OwnerVille employee record for a new start who has none (Megan 2026-09-14: 'you need to be able to learn how to add the missing people from OV so that you can fully send to everyone on time for next week'). Fifteen of forty-eight were missing that Monday and nothing in this repo could create them: ownerville.add_sales_rep puts an EXISTING employee on a campaign, and its picker only offers people who already exist. TWO PAGES SHARE THE BUTTON NAME -- View Progress (p=201) 'Add Sales Rep' puts someone on a campaign; Sales Reps (p=20) '+ Add Sales Rep' creates the person. This is the second. Looks people up BY EMAIL, never by name: 9/14 was name matching failing all day, and here a wrong match creates a SECOND record for someone who already has one. Refuses anyone with no email or phone rather than creating them incomplete, and reads the form's own validation before submitting. DRY BY DEFAULT; --live writes. Start with --only for one person before any batch. weekdays [] so the batch never runs it.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs — create missing OwnerVille reps",
    "source_type": "browser",
    "data_sources": [],
@@ -17937,7 +17959,7 @@
   "digi_docs_campaign_probe": {
    "on_scheduler": false,
    "_off_scheduler_note": "READ-ONLY proof that the add path can select RES-AT&T on the live page (Megan 2026-08-31: 'people will only get res at&t - no water or primo?'). The campaign fix was unproven and the usual proofs do not reach it: a DRY add returns 'WOULD add' from find_rep and never gets as far as choosing a campaign, and a LIVE add would prove it by adding a real person, which is not a test. 'found X under RES-AT&T' in the logs is find_rep LOCATING people re-added by hand and says nothing about what our add would pick. So this opens View Progress and runs the real _select_campaign against the real dropdown, printing every option and which one it landed on -- the whole risk being that the label carries an ampersand and there are lookalikes. Selects a dropdown value and reads the page: adds nobody, sends nothing, touches no Sheet. weekdays [] so the batch never runs it.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs — campaign probe (read-only)",
    "source_type": "browser",
    "data_sources": [],
@@ -17957,7 +17979,7 @@
   "digi_docs_attest_probe": {
    "on_scheduler": false,
    "_off_scheduler_note": "READ-ONLY proof that the Set Status attestation sections still open (Megan 2026-08-31). DRUG TEST stopped expanding and every rep in two runs failed there, so nobody's Background Check / Drug Test / Service boxes were ticked all day. _force_expand now works through the plausible toggles instead of guessing one, but that is unit-tested against a FAKE page and a fake page cannot say whether it opens the real one. The normal proof is not available either: the send phase only reaches the attestation step for someone in REQUIRED ACTION, and after a day of manual sends nearly everyone is COMPLETED or PENDING. So this opens ONE named person's modal and asks directly. It never opens the documents portal, never generates a bundle, and calls tick_attestations in DRY mode -- which expands the sections and waits for the boxes without clicking them. Safe to point at anybody, including people who already have their documents. --only is REQUIRED; it refuses without it. weekdays [] so the batch never runs it.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs — attestation probe (read-only)",
    "source_type": "browser",
    "data_sources": [],
@@ -17977,7 +17999,7 @@
   "digi_docs_add_probe": {
    "on_scheduler": false,
    "_off_scheduler_note": "Phase-2 twin of digi_docs_probe (Megan 2026-08-25). base_args is --add-only and NOTHING else, deliberately: mini_control appends rerun args AFTER base_args, so an entry carrying --send-only could be turned into a live SEND by appending --live. This one cannot -- run.py only enters the send phase on --send-only, and only the send phase tints or posts to Slack. Verifying the Add Sales Rep modal needs a real write, so this is the one entry meant to be run with --live, ALWAYS scoped: `lucy --machine 'Lucy 3' rerun digi_docs_add_probe --live --only \"Jose Laureano\"`. ADDING A REP MAILS THEM: OwnerVille sends the onboarding email for the campaign they land on, so a scoped --live run here is a real send to a real person, not a dry poke at a modal. weekdays [] so the batch never auto-runs it. 20 -> 45 MINUTES 2026-08-31: on a jammed Lucy 3 this entry was the only way to re-run the whole add pass, and the 20m cap killed it at 9 of 49 with the 11:30 sends coming. The scheduled path (deploy/digi_docs.sh --add) always had 45; this now matches it. base_args still cannot reach the BUNDLE phase; the cap was never what made this safe, and the onboarding email goes either way.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs — add phase probe",
    "source_type": "browser",
    "data_sources": [],
@@ -17999,7 +18021,7 @@
   "digi_docs_probe": {
    "on_scheduler": false,
    "_off_scheduler_note": "READ-ONLY probe for the Digi Docs build (Megan 2026-08-25): `lucy --machine 'Lucy 3' rerun digi_docs_probe` walks the OwnerVille click-path for this week's cohort WITHOUT --live, so it stops at the per-document form after verifying the required fields and submits nothing. This is how the selectors get verified -- they were transcribed from a Loom and have never met a live page. weekdays [] so the batch never auto-runs it.",
-   "machine": "Lucy 3",
+   "machine": "Lucy 6",
    "display_name": "Digi Docs probe (dry run)",
    "source_type": "browser",
    "data_sources": [],

@@ -6,7 +6,7 @@ machine and its own cadence:
     BG Check Sync    Lucy 1   11:30am + 4pm          -> bg-check-sync
     Blue Ink Packet  Lucy 2   Mon 7:30am + 2h sweep  -> blueink-docs
     Headshot Photo   Lucy 3   Mon 8:30am + 5min tick -> headshot-bot
-    Digi Docs        Lucy 3   Mon 7:45am             -> digi-docs
+    Digi Docs        Lucy 6   Mon 7:45am             -> digi-docs
 
 These were briefly merged onto one card on 2026-08-25 and split back the same
 day (Megan). The merge cited the D2D Office Daily Metrics card as precedent,
@@ -185,7 +185,7 @@ STEPS: list = [
         label="Digi Docs",
         emoji="🗂️",
         column="Digi Docs",
-        machine="Lucy 3",
+        machine="Lucy 6",
         when="Mon 7:45 AM",
         does=("adds each new start to OwnerVille, then generates their "
               "document bundle — which is what mails it — ticks the BG and "

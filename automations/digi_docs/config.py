@@ -293,7 +293,13 @@ TINT_CELL_ONLY = True
 TINT_THE_NAME = False
 NEVER_WRITE_CHECKBOX = True
 
-# --- Machine: LUCY 3 -----------------------------------------------------
+# --- Machine: LUCY 6 -----------------------------------------------------
+# MOVED FROM LUCY 3, 2026-12-29 (Megan: "We can't have digital documents be
+# waiting"). One OwnerVille session per machine, and on 2026-12-28 the hourly
+# ICD Onboarding run on Lucy 3 took it twice while people were due. Lucy 6 is
+# also signed in as Raf (resources/lucy-login-standard.md) and nothing else
+# there drives OwnerVille during the day. What follows is why it was Lucy 3.
+#
 # Both phases run on ONE machine, and it has to be one: they share a single
 # OwnerVille session. Phase 2 flips the activation-date filter to Show All and
 # then works on the reps phase 1 just added -- split across boxes that is two
@@ -322,7 +328,7 @@ NEVER_WRITE_CHECKBOX = True
 # account can kick each other's logins, which is itself a wedge cause. The OV
 # keep-warm holder deliberately runs on ONE box (Lucy 1); Lucy 3 logs in on
 # demand instead. This report follows headshots and does the same.
-MACHINE = "Lucy 3"
+MACHINE = "Lucy 6"
 
 # --- When it runs ---------------------------------------------------------
 # Monday 7:45am, alongside Blue Ink's 7:30 (Megan 2026-08-25). Different

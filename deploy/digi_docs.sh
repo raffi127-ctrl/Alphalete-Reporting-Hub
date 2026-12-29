@@ -1,5 +1,5 @@
 #!/bin/bash
-# Digi Docs on Lucy 3 (machine-local; Lucy 3 is Central, and every time on the
+# Digi Docs on Lucy 6 since 2026-12-29 (machine-local; Lucy 6 is Central, and every time on the
 # tab is Central too). TWO MODES, because Raf wants each person's documents to
 # land 30 minutes before THEIR OWN start time (2026-08-26), not all at once:
 #
