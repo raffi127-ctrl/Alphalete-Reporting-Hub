@@ -1297,6 +1297,7 @@ SECTION_MATCH = {
     "B2B":             re.compile(r"\bb2b\b", re.I),
     "JE":              re.compile(r"\bje\b", re.I),
     "BOX":             re.compile(r"\bbox\b", re.I),
+    "Spectrum":        re.compile(r"\bspectrum\b", re.I),
     "Costco":          re.compile(r"costco", re.I),
     "Frontier":        re.compile(r"frontier", re.I),
     "Revenue over 2K": re.compile(r"revenue", re.I),
@@ -1442,6 +1443,26 @@ def run_all(write: bool = False) -> dict:
     # Frontier removed from the recognition (Maud 2026-06-29). The section is no
     # longer pulled or written; the frontier.py / frontier_email.py modules and
     # the read-only Gmail token are now dormant.
+
+    # Spectrum (Charter, via Credico) — NOT a Tableau campaign. Its per-rep apps
+    # live on Raf's Alphalete Sales Board, read by leaders_call.spectrum (the same
+    # source the deck's Spectrum slide already uses); owner is always Rafael
+    # Hidalgo, threshold 8. Added to the SHEET 2026-12-28 (Maud). Fail-soft: a
+    # board miss leaves the section untouched (key absent → write_report skips it)
+    # rather than writing a scary PULL-FAILED marker — Spectrum runs ~2 days
+    # behind, so a Monday read can legitimately be thin, never a hard failure.
+    try:
+        from automations.leaders_call.spectrum import spectrum_week, THRESHOLD as _SP_T
+        _sp_sun = _target_week()[1]
+        _sw = spectrum_week(_sp_sun)
+        results["Spectrum"] = _sw.rows
+        print(f"\n=== Spectrum: {len(_sw.rows)} >= {_SP_T} "
+              f"(WE {_sp_sun}, {_sw.total} apps total) ===", flush=True)
+        for rep, owner, val in _sw.rows:
+            print(f"   {rep} | {owner} | {val:g}", flush=True)
+    except Exception as e:                            # noqa: BLE001 — fail-soft, say so
+        print(f"\n⚠ Spectrum skipped (Sales Board read failed): {e} — section "
+              "left as-is", flush=True)
 
     if write:
         sh, ws = _open_tab()
