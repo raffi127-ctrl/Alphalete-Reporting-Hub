@@ -72,6 +72,35 @@ CARD_NAME = "Ad Sales Board (weekly Source Report)"
 # watcher's miss reports and this job's own crash posts must share one incident
 # thread instead of talking past each other.
 INCIDENT_KEY = "standalone-ad-sales-board"
+LABEL = "*Ad Sales Board*"
+
+
+def _lane(office_ids=None):
+    """(incident key, label) for THIS run -- one thread per list.
+
+    Three runs share this module: the main list, the SCI list (the wrapper's
+    second pass, INDEED_SOURCE_SPREADSHEET_ID pointed at SCI's workbook) and
+    the 30-minute single-office agent (--office 11580). On ONE key, whichever
+    ran clean next closed the others' failure: 12/29, an SCI office that had
+    failed twice went green twice while still broken. Same split as
+    indeed_source_report. The main list keeps the plain key -- it is the one
+    the watcher files under."""
+    key, label, extra = INCIDENT_KEY, LABEL, []
+    if sheet.SPREADSHEET_ID != sheet.DEFAULT_SPREADSHEET_ID:
+        key += "-sci"
+        extra.append("SCI")
+    if office_ids:
+        ids = sorted({str(o) for o in office_ids})
+        key += "-" + "-".join(ids)
+        extra.append("office " + ", ".join(ids) + " only")
+    if extra:
+        label = "*Ad Sales Board (%s)*" % ", ".join(extra)
+    return key, label
+
+
+# The --office ids of this run; main() sets it, so a crash post lands on the
+# right thread too.
+RUN_OFFICES = None
 
 
 def _publish_outcome(status, headline, details, *, started_at=None, dry_run=False):
@@ -87,15 +116,17 @@ def _publish_outcome(status, headline, details, *, started_at=None, dry_run=Fals
                                        started_at=started_at)
         except Exception:  # noqa: BLE001 — reporting never sinks the report
             pass
+    key, label = _lane(RUN_OFFICES)
+    headline = headline.replace("*Ad Sales Board", label[:-1], 1)
     try:
         if status == "success":
             from automations.shared import incident_thread as _inc
-            _inc.resolve_if_open(INCIDENT_KEY, what="*Ad Sales Board*",
+            _inc.resolve_if_open(key, what=label,
                                  detail="Clean refresh — every office wrote.")
         else:
             from automations.day_orchestrator import notify
-            notify.post_alert(headline, details, tag=INCIDENT_KEY,
-                              incident=INCIDENT_KEY, label="*Ad Sales Board*")
+            notify.post_alert(headline, details, tag=key,
+                              incident=key, label=label)
     except Exception as e:  # noqa: BLE001 — Slack must not fail the run
         print("  (corrections post skipped: %s)" % e, flush=True)
 
@@ -360,7 +391,9 @@ def main(argv=None):
                     action="store_false", help="legacy merged pull")
     a = ap.parse_args(argv)
     global SPLIT_CITIES, NO_ACTIVITY, CANON_ACTIVE, CANON_CLOSED, CANON_SPLIT
+    global RUN_OFFICES
     NO_ACTIVITY = a.no_activity
+    RUN_OFFICES = a.office
     if a.group_subject:
         fetch.GROUP_SUBJECT = True
         SPLIT_CITIES = True

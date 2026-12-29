@@ -11,7 +11,7 @@ auth. Only the tab names are ours:
 from __future__ import annotations  # Lucy 2 / mini run Python 3.9
 
 from automations.indeed_source_report.sheet import (  # noqa: F401 — re-exported
-    API, SPREADSHEET_ID, clear, get_values, put_values, session,
+    API, DEFAULT_SPREADSHEET_ID, SPREADSHEET_ID, clear, get_values, put_values, session,
 )
 
 DATA_TAB = "Ad Sales Data"
