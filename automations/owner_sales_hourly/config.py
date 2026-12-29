@@ -118,7 +118,7 @@ SPECTRUM_OFFICE_KEY = "raf"
 # Applied at the very last step (build_text) -- matching to the Org board, the
 # South Shore split and the ICD Aliases all still use the roster name.
 DISPLAY_NAMES = {
-    "Nicolas Murrugarra": 'Nico Murrugarra "BDN"',     # Megan 2026-11-07
+    "Nicolas Murrugarra": "Nico Murrugarra",     # Megan 2026-12-29: no "BDN"
 }
 
 # LISTED AT 0 BEFORE THEIR FIRST SALE. owner_totals lists only offices with a
