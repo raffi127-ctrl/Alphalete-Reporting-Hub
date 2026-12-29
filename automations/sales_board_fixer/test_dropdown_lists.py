@@ -120,6 +120,18 @@ class LastWeek(unittest.TestCase):
         self.assertEqual([(x.kind, x.where, x.fixable) for x in found],
                          [("dropdown_list_changed", "E", False)])
 
+    def test_option_kept_since_last_week_is_the_right_list(self):
+        more = rule(*(K.DD_LIST + ("Paused",)))
+        rows, rules = tab([("Rep %d" % i, "", more, DD, FIELD) for i in range(6)], free=0)
+        prev = (99, rows, rules)
+        self.assertEqual(K.check_dropdown_lists("Board", 7, rows, rules, prev), [])
+        # one cell with the old list gets the new one, never the other way round
+        rows, rules = tab([("Rep %d" % i, "Paused", more, DD, FIELD) for i in range(6)]
+                          + [("Odd", "", DD, DD, FIELD)], free=0)
+        found = K.check_dropdown_lists("Board", 7, rows, rules, prev)
+        self.assertEqual([(x.kind, x.where) for x in found], [("dropdown_wrong_list", "E10")])
+        self.assertIn("Paused", found[0].after)
+
     def test_column_with_no_good_cell_left_is_only_told(self):
         reps = [("Rep %d" % i, "", DD, DD, None) for i in range(5)] + [("Odd", "", DD, DD, INDEED)]
         rows, rules = tab(reps, free=0)

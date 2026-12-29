@@ -1269,8 +1269,13 @@ def dropdown_list_cols(values, rules=None, prev=None) -> Dict[int, Tuple[frozens
     if prev:
         before = column_lists(prev[1], prev[2])
         for c, key in column_keys(values).items():
-            if c not in out and key in before:
+            if key not in before:
+                continue
+            if c not in out:
                 out[c] = (before[key][0], False)
+            elif before[key][0] > out[c][0]:
+                # an option added last week and left there ('Paused') is right now
+                out[c] = (before[key][0], True)
     return out
 
 
@@ -1287,7 +1292,8 @@ def check_dropdown_lists(tab: str, sheet_id: int, values, rules, prev=None) -> L
     (dropdown_list_changed). A pinned column (RIGHT_LISTS) is put back, unless
     the whole column has the right options PLUS a new one: someone added it
     ('Paused' on Direct Deposit, week of 12/27/2026, two reps already on it), so
-    that is told, not undone.
+    that is told, not undone. Once last week's tab has it too it is part of the
+    right list: not told again, and an odd cell gets the list with it.
 
     The cell copied from last week's tab is one its filter shows: only THIS
     tab's filter is lifted, and Google refuses to copy a filtered-out row
