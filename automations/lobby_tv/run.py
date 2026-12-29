@@ -71,6 +71,8 @@ class Lobby:
         self.n = int(time.time())                    # play number; never reused after a restart
         self.files = {}                              # play number -> video
         self.lined_up = False
+        self.started = False                         # this video has really been on the screen
+        self.tries = 0
         self.quiet_until = self.wake_at = 0.0
         self.playing = False
         self.said = ""
@@ -112,21 +114,24 @@ class Lobby:
         later = [v for v in names if last and v.name.lower() > last.name.lower()]
         return (later or names)[0]
 
-    def play_next(self) -> None:
-        nxt = self._after(self.files.get(self.n))
+    def play_next(self, again: bool = False) -> None:
+        last = self.files.get(self.n)
+        nxt = last if again and last in videos() else self._after(last)
         self.n += 1
         self.files[self.n] = nxt
-        self.lined_up = False
+        self.lined_up = self.started = False
         tv.play(self.screen, self._url(self.n), nxt.stem, nxt.stat().st_size)
         self.playing = True
 
     def _line_up(self) -> None:
         nxt = self._after(self.files.get(self.n))
         self.files[self.n + 1] = nxt
-        self.lined_up = True        # asked once a video; a TV that refuses still loops below
+        self.tries += 1
         try:
             tv.line_up(self.screen, self._url(self.n + 1), nxt.stem, nxt.stat().st_size)
+            self.lined_up = True
         except OSError as e:
+            self.lined_up = self.tries >= 3      # give up on this one; it still loops below
             print(f"couldn't line up the next video: {e}", flush=True)
 
     def keep_playing(self) -> None:
@@ -147,10 +152,14 @@ class Lobby:
                 return self.say("someone else is playing something on the TV; leaving it alone")
             if n == self.n + 1:                       # it moved on to the one lined up
                 self.files.pop(self.n, None)
-                self.n, self.lined_up = n, False
+                self.n, self.lined_up, self.tries = n, False, 0
             elif n != self.n:                         # left over from before a restart
                 self.play_next()
             self.playing, self.quiet_until = True, 0.0
+            if at["state"] == "TRANSITIONING":
+                return self.say("the TV is loading it; if it asks, press Allow with the remote")
+            if not self.started:
+                self.started, self.tries = True, 0
             if not self.lined_up:
                 self._line_up()
             return self.say(f"playing {self.files[self.n].stem}")
@@ -162,8 +171,12 @@ class Lobby:
             self.playing, self.quiet_until = False, time.time() + HANDS_OFF
         if time.time() < self.quiet_until:
             return self.say("someone stopped it; starting again in a minute")
-        self.play_next()
-        self.say(f"playing {self.files[self.n].stem}")
+        # Stopped without ever starting = nobody pressed Allow yet: same video again, and
+        # only move on after a few goes so one bad file can't hold up the rest.
+        again = n == self.n and not self.started and self.tries < 5
+        self.tries = self.tries + 1 if again else 0
+        self.play_next(again)
+        self.say(f"sent {self.files[self.n].stem} to the TV")
 
     def finish(self) -> None:
         """Once, at the end of the day: stop our video and turn the TV off. If someone

@@ -24,7 +24,7 @@ class PretendTV:
     """Answers like the real one and really fetches the video it's told to play."""
 
     def __init__(self, uid, name, lines_up=True):
-        self.uid, self.lines_up = uid, lines_up
+        self.uid, self.lines_up, self.asking = uid, lines_up, False
         self.state, self.url, self.next = "NO_MEDIA_PRESENT", "", ""
         self.asked, self.played, self.pieces = [], [], []
         me = self
@@ -78,8 +78,11 @@ class PretendTV:
         self.page = f"http://127.0.0.1:{self.srv.server_address[1]}/dmr"
 
     def start(self):
-        self.state = "PLAYING"
         self.played.append(self.url)
+        if self.asking:                 # "Allow?" is on the screen
+            self.state = "TRANSITIONING"
+            return
+        self.state = "PLAYING"
         r = urllib.request.Request(self.url, headers={"Range": "bytes=2-5"})
         with urllib.request.urlopen(r, timeout=5) as got:
             self.pieces.append((got.status, got.headers["Content-Range"], got.read()))
@@ -142,6 +145,28 @@ class LobbyTV(unittest.TestCase):
             self.assertEqual(self.names()[-1][0], want)
             self.job.keep_playing()
             self.lobby_tv.finish()
+
+    def test_waits_for_allow_on_the_same_video(self):
+        self.lobby_tv.asking = True
+        for _ in range(3):
+            self.job.keep_playing()
+            self.job.keep_playing()
+            self.assertNotIn("SetNextAVTransportURI", self.lobby_tv.asked)
+            self.lobby_tv.state = "STOPPED"               # nobody answered
+        self.lobby_tv.asking = False
+        self.job.keep_playing()
+        self.assertEqual({n[0] for n in self.names()}, {"1"})
+        self.job.keep_playing()
+        self.lobby_tv.finish()
+        self.job.keep_playing()
+        self.assertEqual(self.names()[-1][0], "2")
+
+    def test_one_bad_file_does_not_hold_up_the_rest(self):
+        self.lobby_tv.asking = True
+        for _ in range(7):
+            self.job.keep_playing()
+            self.lobby_tv.state = "STOPPED"
+        self.assertEqual(self.names()[-1][0], "2")
 
     def test_same_model_tv_is_never_touched(self):
         for _ in range(3):
