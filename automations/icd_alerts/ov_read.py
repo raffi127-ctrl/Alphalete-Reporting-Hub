@@ -483,6 +483,20 @@ def _note_failure(cr: Dict[str, str], locked: bool, log=print) -> None:
     _write_hold(hold)
 
 
+def _note_unsent(cr: Dict[str, str], log=print) -> None:
+    """The form was never sent, so this is NOT a strike: wait the usual hour
+    (a window every two minutes is the alternative) and leave the count of
+    refused passwords exactly where it was."""
+    fp = _creds_fp(cr)
+    prev = _read_hold()
+    fails = int(prev.get("fails", 0)) if prev.get("fp") == fp else 0
+    until = dt.datetime.now() + dt.timedelta(minutes=OV_RETRY_MINUTES)
+    _write_hold({"fp": fp, "reason": "check", "fails": fails,
+                 "until": until.isoformat(timespec="seconds")})
+    log("OwnerVille sign-in not sent; not trying again until %s"
+        % until.strftime("%H:%M"))
+
+
 def _session(page, log=print) -> str:
     """An rqst token, signing in only if the profile's session has lapsed."""
     rqst = K.capture_rqst(page)
@@ -501,8 +515,26 @@ def _session(page, log=print) -> str:
         raise KnocksProblem(held)
 
     log("OwnerVille session has lapsed — signing in")
+    said: List[str] = []            # goes home with a failure: did the check pass?
+
+    def _say(line) -> None:
+        said.append(str(line))
+        log(line)
+    # NEVER AN EMPTY FORM (12/28: 14 offices bounced to the login page in one
+    # day, three of them long enough to stop). The form went in on a fixed 60s
+    # whether or not the security box had passed, and each bounce counted as a
+    # refused password. Same wait the AppStream sign-in has had since 12/9.
+    # ONE go only: a second fresh page would not fit the watchdog's 5 minutes.
     try:
-        K.login(page, cr["username"], cr["password"], log=log)
+        K.login(page, cr["username"], cr["password"], log=_say,
+                wait_for_pass=True)
+    except K.SecurityCheckPending:
+        _note_unsent(cr, log=log)
+        problem = KnocksProblem(
+            "OwnerVille's security check did not finish, so Lucy did not "
+            "press Login. She waits an hour before trying again.")
+        problem.seen = _page_evidence(page, said)
+        raise problem
     except K.AccountLocked:
         _note_failure(cr, locked=True, log=log)
         problem = KnocksProblem(_LOCKED_MSG % cr["username"])
@@ -519,8 +551,13 @@ def _session(page, log=print) -> str:
         problem = KnocksProblem(
             "Could not sign in to OwnerVille (%s). Lucy waits an hour before "
             "trying again." % type(e).__name__)
-        problem.seen = _page_evidence(page, [])
+        problem.seen = _page_evidence(page, said)
         raise problem
+    except BaseException:
+        # The watchdog cut the run off mid sign-in (SweepTimeout is not an
+        # Exception). Without a hold the next tick opens the window again.
+        _note_unsent(cr, log=log)
+        raise
 
     rqst = K.capture_rqst(page)
     if not rqst:
@@ -530,7 +567,7 @@ def _session(page, log=print) -> str:
         problem = KnocksProblem(
             "Signed in to OwnerVille but it did not open a working session. "
             "Lucy waits an hour before trying again.")
-        problem.seen = _page_evidence(page, [])
+        problem.seen = _page_evidence(page, said)
         raise problem
     clear_ov_hold()
     return rqst

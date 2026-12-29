@@ -104,7 +104,7 @@ class TheFormIsNeverSentEmpty(unittest.TestCase):
         self.assertIsNone(raised)
 
     def test_callers_that_did_not_ask_are_unchanged(self):
-        # OwnerVille's callers: the old timer, then submit, box or no box.
+        # A caller that does not ask: the old timer, then submit, box or no box.
         clicked, raised = _drive([0], wait_for_pass=False)
         self.assertTrue(clicked)
         self.assertIsNone(raised)

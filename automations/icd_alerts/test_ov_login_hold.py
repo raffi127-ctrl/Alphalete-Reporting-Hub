@@ -94,6 +94,48 @@ class OvLoginHoldTest(unittest.TestCase):
         return (dt.datetime.fromisoformat(until)
                 - dt.datetime.now()).total_seconds() / 3600
 
+    def test_the_sign_in_waits_for_the_security_check(self):
+        with mock.patch.object(K, "capture_rqst", side_effect=[None, "tok"]), \
+                mock.patch.object(K, "login") as lg:
+            self.assertEqual(OV._session(object(), log=quiet), "tok")
+        self.assertTrue(lg.call_args.kwargs["wait_for_pass"])
+        self.assertFalse(C.OV_HOLD_PATH.exists())
+
+    def test_an_unsent_form_waits_an_hour_and_is_not_a_strike(self):
+        for _ in range(3):
+            self._session(login_exc=RuntimeError("x"))
+            self._expire_hold()
+        for _ in range(3):
+            n, msg = self._session(login_exc=K.SecurityCheckPending("no"))
+            self.assertEqual(n, 1)
+            self.assertIn("security check did not finish", msg)
+            self.assertAlmostEqual(self._hours_held(), 1, delta=0.1)
+            self.assertFalse(OV.needs_password_box())
+            n, _ = self._session(login_exc=RuntimeError("x"))
+            self.assertEqual(n, 0, "held during the hour")
+            self._expire_hold()
+        hold = json.loads(C.OV_HOLD_PATH.read_text())
+        self.assertEqual((hold["reason"], hold["fails"]), ("check", 3))
+        self._session(login_exc=RuntimeError("x"))
+        self.assertIn("stopped trying", OV.ov_hold_message(),
+                      "the real strikes before it still count")
+
+    def test_a_run_cut_off_mid_sign_in_holds_too(self):
+        from automations.icd_alerts.watchdog import SweepTimeout
+        with self.assertRaises(SweepTimeout):
+            self._session(login_exc=SweepTimeout("late"))
+        self.assertAlmostEqual(self._hours_held(), 1, delta=0.1)
+        self.assertEqual(json.loads(C.OV_HOLD_PATH.read_text())["fails"], 0)
+
+    def test_a_bounce_says_whether_the_check_had_passed(self):
+        def login(*a, log=print, **k):
+            log("security check: passed")
+        with mock.patch.object(K, "capture_rqst", return_value=None), \
+                mock.patch.object(K, "login", side_effect=login):
+            with self.assertRaises(OV.KnocksProblem) as got:
+                OV._session(mock.MagicMock(), log=quiet)
+        self.assertIn("security check: passed", got.exception.seen)
+
     def test_second_failure_waits_three_hours_not_forever(self):
         """Starr 2026-11-30: both tries fell inside an OwnerVille outage and
         her board stopped for the day; Natalia's stopped for eleven."""
