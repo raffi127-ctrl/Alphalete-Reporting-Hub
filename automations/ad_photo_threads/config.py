@@ -85,9 +85,9 @@ def marks_on(key: str) -> bool:
 
 # Raf + Maddie 12/29: the daily "Disqualified" post and Friday's "Weekly
 # Disqualified" thread (disqualified.py). Empty = off; "all" = every live
-# office; a set of keys = just those. Eve 12/29: Rafael's channel only until
-# Raf and Maddie approve it.
-DISQUALIFIED_OFFICES: object = {"rafael"}
+# office; a set of keys = just those. Raf 12/29, after seeing it in his own
+# channel: every office.
+DISQUALIFIED_OFFICES: object = "all"
 
 
 def disqualified_on(key: str) -> bool:
