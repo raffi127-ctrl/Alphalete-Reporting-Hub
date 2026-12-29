@@ -55,6 +55,15 @@ class NeverRollsALongWay(unittest.TestCase):
         opened.assert_not_called()
 
 
+class DryRunWins(unittest.TestCase):
+
+    def test_beside_apply(self):
+        for argv, writes in ((["--apply"], True), (["--apply", "--dry-run"], False)):
+            with mock.patch.object(d, "run", return_value=0) as r:
+                d.main(argv)
+            self.assertEqual(r.call_args.kwargs["apply_changes"], writes)
+
+
 class ThePauseFile(unittest.TestCase):
 
     def test_there_or_not(self):

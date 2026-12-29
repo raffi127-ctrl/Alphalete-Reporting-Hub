@@ -1460,8 +1460,12 @@ def main(argv=None) -> int:
     ap.add_argument("--late", action="store_true",
                     help="queued by a tracker that posted late: also refresh the "
                          "headcount review link if it is already out")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="read and plan only, even beside --apply (the scheduler "
+                         "entry always passes --apply, so this is how a queued "
+                         "re-run is a test)")
     a = ap.parse_args(argv)
-    return run(apply_changes=a.apply, today=a.today, sandbox=a.sandbox, late=a.late)
+    return run(apply_changes=a.apply and not a.dry_run, today=a.today, sandbox=a.sandbox, late=a.late)
 
 
 if __name__ == "__main__":
