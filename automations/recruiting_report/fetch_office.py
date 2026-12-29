@@ -16,6 +16,8 @@ from typing import Dict, Optional
 
 from patchright.sync_api import sync_playwright, Page, TimeoutError as PWTimeout
 
+from automations.recruiting_report import moved_offices
+
 CDP_URL = "http://localhost:9222"
 RETENTION_REPORT_PAGE = "p=701"
 
@@ -694,7 +696,14 @@ def _parse_value(raw: str, type_: str) -> Optional[float]:
 
 
 def fetch_one(page: Page, office_id: str, owner_hint: str, week_start: dt.date) -> Dict[str, Optional[float]]:
-    """Switch to one office + week and return the 19 weekly-total metrics."""
+    """Switch to one office + week and return the 19 weekly-total metrics.
+    An owner between two offices reads whichever has numbers (moved_offices)."""
+    return moved_offices.read(
+        office_id, lambda oid: _fetch_one(page, oid, owner_hint, week_start),
+        label=f"{owner_hint} week {week_start}")
+
+
+def _fetch_one(page: Page, office_id: str, owner_hint: str, week_start: dt.date) -> Dict[str, Optional[float]]:
     if not _switch_office(page, office_id, owner_hint, confirm_denial=True):
         return {}
     _ensure_on_retention_report(page)
@@ -796,6 +805,12 @@ def fetch_one_daily(page: Page, office_id: str, owner_hint: str, week_start: dt.
     """Like fetch_one but returns per-day breakdown instead of weekly totals.
     Returns {} if the office is not accessible — a CONFIRMED denial (see
     _switch_office's confirm_denial), never a dropdown that stayed silent."""
+    return moved_offices.read(
+        office_id, lambda oid: _fetch_one_daily(page, oid, owner_hint, week_start),
+        label=f"{owner_hint} week {week_start} (daily)")
+
+
+def _fetch_one_daily(page: Page, office_id: str, owner_hint: str, week_start: dt.date):
     if not _switch_office(page, office_id, owner_hint, confirm_denial=True):
         return {}
     _ensure_on_retention_report(page)
