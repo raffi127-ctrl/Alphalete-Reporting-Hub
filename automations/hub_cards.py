@@ -836,7 +836,7 @@ AUTOMATED_REPORTS = [
             "Every evening it fills a **test copy** of his tab and compares it "
             "with what the interviewers logged in **Camila's web tracker**."
             "\n\n"
-            "Megan gets one DM with the week's numbers side by side, and the "
+            "Megan, Camila and Perla get one group DM with the week's numbers side by side, and the "
             "copy's **Differences** tab lists every applicant who doesn't match. "
             "The tracker and the real ARS tab are never touched."
         ),
@@ -851,7 +851,7 @@ AUTOMATED_REPORTS = [
             "each person's row, on the TEST COPY only.\n"
             "**\u2022** Compares with Camila's tracker (ARS Interview Tracker - "
             "data \u2192 Interviews, Raf's rows) and writes the "
-            "**Differences** tab, then DMs Megan.\n"
+            "**Differences** tab, then DMs Megan, Camila and Perla.\n"
             "\n"
             "WHAT TO WATCH\n"
             "**\u2022** A blank **Done By** in AppStream can't be credited to "
@@ -860,7 +860,7 @@ AUTOMATED_REPORTS = [
             "(`rerun install_interviewer_retention_test_agent --remove` on Lucy 3)."
         ),
         "post_run": {
-            "message_success": "\u2705 Interviewer Retention test \u2014 copy filled and Megan's DM sent.",
+            "message_success": "\u2705 Interviewer Retention test \u2014 copy filled and the group DM sent.",
             "message_failed": "\u274c Interviewer Retention test failed \u2014 see the log above.",
         },
     },

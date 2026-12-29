@@ -11,8 +11,8 @@ day by then), once a day:
   2. compares this week so far: AppStream vs what the interviewers typed in
      Camila's web tracker (tracker.py; read only). It was the real ARS tab
      until 12/11; they stopped typing there (Megan 12/28: "use her sheet");
-  3. DMs Megan a short summary. The restart (12/28) goes to Megan alone;
-     Camila and Perla were on it 12/1-12/11 and go back in TO on her word. It leads with
+  3. sends Megan, Camila and Perla a short summary in one Lucy group DM
+     (Megan alone on 12/28; the other two back 12/29 on her word). It leads with
      what doesn't match and the biggest reasons why (12/1: "too hard to
      understand at a glance where the discrepancies are").
   4. in the thread under it: that day's people by name, grouped by what to
@@ -48,7 +48,7 @@ AFTER = dt.time(19, 0)
 MEGAN = "U04G5HJBGFN"                      # resources/owner-slack-ids.md
 CAMILA = "U07FWSYP3NV"                     # Camila Hornos Kraschinsky (ARS reports)
 PERLA = "U07R68ZGHT6"                      # Perla Falabella (Megan 12/1: "add perla to the DM")
-TO = [MEGAN]                               # the 12/28 restart; add CAMILA, PERLA when Megan says
+TO = [MEGAN, CAMILA, PERLA]                # Camila + Perla back on 12/29 (Megan: "Yes, add them")
 LEDGER = rd.OUT_DIR / "parallel_done.json"
 COPY_URL = f"https://docs.google.com/spreadsheets/d/{wr.TEST_COPY}/edit"
 
@@ -433,7 +433,7 @@ def _run(a, now: dt.datetime, day: dt.date) -> None:
     print("\n--- thread ---\n" + reply)
     if a.dm:
         dm_megan(text, reply)
-        print("sent to Megan (+ the day's names in the thread)")
+        print("sent to Megan, Camila and Perla (+ the day's names in the thread)")
     if a.due:
         _mark(now.date())
 
