@@ -32,13 +32,6 @@ class DisplayStaysOn(unittest.TestCase):
 
 
 class Alerts(unittest.TestCase):
-    def setUp(self):
-        # these pin the everyday page; their tiny timestamps land on Dec 31 1969,
-        # which is New Year's (its own page is in test_new_year)
-        from unittest import mock
-        p = mock.patch.object(run.new_year, "is_new_year", return_value=False)
-        p.start(), self.addCleanup(p.stop)
-
     def test_superseded_and_plain_posts_are_left_out(self):
         got = open_alerts([_m(1, "a", "superseded 2026-10-30"),
                            {"ts": "2", "text": ":large_green_circle: *Nothing to do*"}])
