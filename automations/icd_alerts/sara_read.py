@@ -225,8 +225,8 @@ LOGIN_TIMEOUTS_PATH = C.APP_DIR / "saraplus-login-timeouts.txt"
 # A hang anywhere else (SaraPlus's home page: Nigel, Raf) clears by itself and
 # never gets the box. Kash first; Jairo the same day (Eve 2026-12-29: owners never
 # open the link or paste the line). His window signed in 12/28 12:47 and he was
-# stuck again by 12/29 11:33.
-STUCK_PASSWORD_BOX_KEYS = frozenset({"kash", "jairo15"})
+# stuck again by 12/29 11:33. Jose the same (in 12/28 13:42, stuck 12/29 12:01).
+STUCK_PASSWORD_BOX_KEYS = frozenset({"kash", "jairo15", "jose"})
 STUCK_BOX_COOLDOWN_MINUTES = 12 * 60     # once a day, not every half hour
 
 

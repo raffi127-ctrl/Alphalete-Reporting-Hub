@@ -78,12 +78,13 @@ class WhatOpens(unittest.TestCase):
         self.assertEqual(system, "saraplus_password")
         self.assertEqual(kw["cooldown_minutes"], 720)
 
-    def test_jairo_gets_it_too(self):
-        (system, _), = _offered(_stuck(FORM), "jairo15")
-        self.assertEqual(system, "saraplus_password")
+    def test_jairo_and_jose_get_it_too(self):
+        for key in ("jairo15", "jose"):
+            (system, _), = _offered(_stuck(FORM), key)
+            self.assertEqual(system, "saraplus_password")
 
     def test_another_office_keeps_the_window(self):
-        (system, _), = _offered(_stuck(FORM), "jose")
+        (system, _), = _offered(_stuck(FORM), "drew")
         self.assertEqual(system, "saraplus")
 
     def test_a_home_page_hang_keeps_the_window_at_kash(self):
@@ -103,7 +104,7 @@ class WhatTheDmSays(unittest.TestCase):
         self.assertIn("a box opens by itself", self._said("jairo15"))
 
     def test_the_steps_everywhere_else(self):
-        text = self._said("jose")
+        text = self._said("drew")
         self.assertIn("follow the steps", text)
         self.assertNotIn("a box opens", text)
 
@@ -155,7 +156,7 @@ class TheBox(unittest.TestCase):
         self.assertEqual(order, ["forget", "check"])
 
     def test_other_offices_are_asked_as_before(self):
-        rc, asked, order = self._run("jose", lambda: {"ok": True})
+        rc, asked, order = self._run("drew", lambda: {"ok": True})
         self.assertIn("NEW", asked[0])
         self.assertEqual(order, ["check"])
 
