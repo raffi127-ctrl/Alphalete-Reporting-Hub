@@ -1,7 +1,7 @@
 """What each Lucy's monitor shows, kept on it. One tick, every minute.
 
 Megan 2026-11-01: "I want the lucy screens to show different things and be on all
-the time." Lucy 1 = what runs next + ICDs with ECO problems; Lucy 2 = Lucy's photo; Lucy 3 = every Lucy's reports today (each Lucy writes its
+the time." Lucy 1 = Lucy's photo; Lucy 2 = what runs next + ICDs with ECO problems; Lucy 3 = every Lucy's reports today (each Lucy writes its
 line to a shared tab each tick); Lucy 4 = every alert still needing a fix;
 Lucy 5 = sales today; Lucy 6 = the live LucyEco page. New Year's looks: new_year.py.
 
@@ -49,8 +49,8 @@ OPENED = REPO / "output" / "lucy_screens" / "opened.txt"
 SCREENS = {
     # Measured 2026-11-03 20:10-20:16 CT with Lucy 1 OFF this page: the app
     # stalled exactly as often. One open tab here costs it nothing.
-    "Lucy 1": NEXT,      # Megan 2026-12-29; the LucyEco page moved to Lucy 6
-    "Lucy 2": PHOTO,
+    "Lucy 1": PHOTO,     # Megan 2026-12-29: "swap the lucy 1 and lucy 2 screens"
+    "Lucy 2": NEXT,
     "Lucy 3": RUNS,
     "Lucy 4": ALERTS,
     "Lucy 5": SALES,
@@ -253,7 +253,7 @@ _GARLAND_CSS = "\n".join(x for x in new_year.CSS.splitlines() if x.startswith(("
 
 
 def lights(now: float, left: bool = True) -> str:
-    """Twinkle lights along the top while Lucy 2 shows Christmas Lucy (Nov 25 -
+    """Twinkle lights along the top while Lucy 1 shows Christmas Lucy (Nov 25 -
     Jan 1), so the four screens match. Empty the rest of the year."""
     if new_year.is_new_year(dt.date.fromtimestamp(now)):
         return f"<style>{_GARLAND_CSS} .gar{{z-index:0}} body>h1,.sub,.cols,iframe{{position:relative;z-index:1}}</style>{new_year.greenery(left)}"
@@ -616,7 +616,7 @@ def _needs_open(target: str, boot: str, opened: str, version: str = "") -> bool:
 
 
 def _photo_version(target: str) -> str:
-    """A new look for Lucy 2's photo (Christmas, Jan 2's swap back) opens it once
+    """A new look for Lucy 1's photo (Christmas, Jan 2's swap back) opens it once
     more. The plain page had no refresh of its own, so Safari kept showing the old
     one until a restart (2026-11-25). The other pages refresh themselves: ""."""
     if target != PHOTO or not PHOTO_PAGE.exists():
@@ -629,7 +629,7 @@ CHRISTMAS_PAGE = Path(__file__).with_name("christmas.html")
 
 def is_christmas(today: dt.date) -> bool:
     """Nov 25 through Jan 1. Megan 2026-11-25: a girly Christmas Lucy, pink Santa
-    hat, on Lucy 2's screen. Jan 2 she goes back to the everyday photo by herself."""
+    hat, on Lucy 1's screen. Jan 2 she goes back to the everyday photo by herself."""
     return (today.month, today.day) >= (11, 25) or (today.month, today.day) <= (1, 1)
 
 

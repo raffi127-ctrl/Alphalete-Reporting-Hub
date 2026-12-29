@@ -1,9 +1,9 @@
-"""The New Year's looks, plus Lucy 1's and Lucy 5's everyday screens.
+"""The New Year's looks, plus Lucy 2's and Lucy 5's everyday screens.
 
 Megan 2026-12-29: "redesign the screens of the lucy's to be new years themed and
-we need a screen set for lucy 5 & 6". She picked: Lucy 2 = the countdown; Lucy 5
+we need a screen set for lucy 5 & 6". She picked: Lucy 1 = the countdown; Lucy 5
 and 6 = 2027 balloons through Jan 1. Then Lucy 5 = sales today and Lucy 6 = the
-LucyEco page, because Lucy 1 now shows coming up next and the ECO problems.
+LucyEco page, because Lucy 2 now shows coming up next and the ECO problems.
 
 Every page here is drawn on a 1920x1080 stage and scaled to the monitor (Lucy 2
 is a MacBook, the rest are 1080p), so nothing falls off the edge of any of them.
@@ -174,7 +174,7 @@ def clock_text(ts: float) -> str:
     return f"{t.hour % 12 or 12}:{t.minute:02d}"
 
 
-# --- Lucy 2: the countdown --------------------------------------------------
+# --- Lucy 1: the countdown --------------------------------------------------
 
 def countdown_page(today: dt.date) -> str:
     """Counts to midnight Central and flips by itself, no tick needed. The
@@ -289,7 +289,7 @@ def sales_page(data: Optional[dict], now: float) -> str:
     return shell("Sales Today", f'<h1>{HNY}Sales Today</h1>{body}<div class="note">{note}{stopped(now)}</div>', css, behind=greenery())
 
 
-# --- Lucy 1: coming up next, and who has an ECO problem -------------------------------------------------
+# --- Lucy 2: coming up next, and who has an ECO problem -------------------------------------------------
 
 # Jobs that keep a Lucy healthy, not work anyone waits for.
 _CHORES = re.compile(r"watch|heartbeat|guard|selfheal|awake|holder|probe|autorenew|"
@@ -408,7 +408,7 @@ def _last_seen(stamp: str, now: float) -> str:
 
 
 def next_page(jobs: List[dict], eco: Optional[dict], now: float) -> str:
-    """Lucy 1: a clock, what runs next, and along the bottom the ICDs with an ECO
+    """Lucy 2: a clock, what runs next, and along the bottom the ICDs with an ECO
     problem (Megan 2026-12-29). eco=None = could not be read: says so."""
     marks = "".join(f'<rect x="-5" y="-222" width="10" height="{40 if k % 3 == 0 else 22}" rx="5" '
                     f'fill="#b9a294" transform="rotate({k * 30})"/>' for k in range(12))
