@@ -44,6 +44,8 @@ from automations.new_internet_churn.render import (
 
 # One day per column (the churn image spends 120px on a %+units pair).
 DAY_COL_W = 78
+SALES_COL_W = 92
+SALES_HEADER = "Sales (30d)"
 N_DAYS = 7
 TITLE_H = 36
 AVG_LABEL = "Captainship Avg"
@@ -220,6 +222,18 @@ def visible_days(dates: list) -> int:
     return n
 
 
+def _header_day(text: str) -> Optional[dt.date]:
+    """'Tue 12/29/26' -> date. None when it isn't one."""
+    m = re.search(r"(\d+)/(\d+)/(\d+)", text or "")
+    if not m:
+        return None
+    mo, day, yr = (int(g) for g in m.groups())
+    try:
+        return dt.date(yr if yr > 99 else 2000 + yr, mo, day)
+    except ValueError:
+        return None
+
+
 def render_box(
     ws,
     section: dict,
@@ -236,6 +250,8 @@ def render_box(
     avg_label: str = AVG_LABEL,
     section_hdr_bg=SECTION_HDR_BG,
     office_avg_bg=OFFICE_AVG_BG,
+    sales: Optional[dict] = None,
+    logfn=print,
 ) -> Path:
     """Draw one metrics box as a PNG. `section` is a dict shaped like the ones
     find_boxes()/find_sections() return (header_row, office_avg_row,
@@ -243,7 +259,11 @@ def render_box(
 
     `col_step` = sheet columns per day (2 for a %+units pair); `avg_label` names
     the roll-up row — 'Captainship Avg' everywhere except the local-office ABP
-    tab, whose own label is 'Office Avg'."""
+    tab, whose own label is 'Office Avg'.
+
+    `sales` (captainship_cancel_rate.sales_log.read) adds one column of 30-day
+    sales between the name and the days. Drawn only when it was pulled for the
+    newest day shown: an old volume beside today's rate would be a wrong number."""
     # A box built in Python rather than read off a tab (the NDS activation
     # boxes, drawn from 'NDS Activation Log') hands over its rows ready-made
     # in section["data"] — same shape _read_box returns — plus its own
@@ -253,6 +273,12 @@ def render_box(
     data = pre if pre is not None else _read_box(ws, section, n_days, col_step)
     shown = max(visible_days(data["dates"]), 1)
     dates, avg, reps = data["dates"], data["avg"], data["reps"]
+    if sales and sales["day"] != _header_day(dates[0] if dates else ""):
+        logfn(f"  ⚠ {title}: 30-day sales are from {sales['day']}, not the "
+              f"newest day drawn — column left out")
+        sales = None
+    sales_w = SALES_COL_W if sales else 0
+    names_w = NAME_COL_W + sales_w     # everything left of the first day
     # A rep who is blank TODAY still draws — a blank under today's date says
     # Tableau had nothing for them, which is worth seeing. A rep blank across
     # EVERY shown day says nothing at all, and on the local-office ABP tab
@@ -296,10 +322,10 @@ def render_box(
     # would come out narrower than its own title — 'ONGOING 6+ DAYS SALES RATE'
     # was cut off mid-word on the first render. Floor the width at the title.
     title_w = int(f16b.getlength(title)) + 24 + PAD * 2
-    total_w = max(NAME_COL_W + DAY_COL_W * shown + PAD * 2, title_w)
+    total_w = max(names_w + DAY_COL_W * shown + PAD * 2, title_w)
     # Stretch the day columns over whatever width the title forced, so the
     # grid stays flush right instead of leaving a blank strip.
-    day_w = (total_w - PAD * 2 - NAME_COL_W) / shown
+    day_w = (total_w - PAD * 2 - names_w) / shown
     h = (TITLE_H + ROW_H * 2 + HEADER_BAR_H
          + ROW_H * max(len(reps), 1) + PAD * 2)
 
@@ -308,6 +334,12 @@ def render_box(
 
     x = y = PAD
     inner_w = total_w - PAD * 2
+
+    def _sales_cell(text, ty, fill):
+        if sales and text:
+            tw = d.textlength(text, font=f11b)
+            d.text((x + NAME_COL_W + (sales_w - tw) / 2, ty), text,
+                   fill=fill, font=f11b)
 
     # 1. Title bar (captain's brand color, auto-contrasted text)
     d.rectangle([x, y, x + inner_w, y + TITLE_H], fill=title_bg)
@@ -318,7 +350,7 @@ def render_box(
     # 2. Date band
     d.rectangle([x, y, x + inner_w, y + ROW_H], fill=section_hdr_bg)
     d.text((x + 8, y + 4), "Date", fill=TEXT, font=f11b)
-    cx = x + NAME_COL_W
+    cx = x + names_w
     for i in range(shown):
         # 'Wed 7/29/26' -> '7/29', same shortening the churn band uses
         short = re.sub(r"/\d+$", "", re.sub(r"^\w+ ", "", dates[i] if i < len(dates) else ""))
@@ -330,7 +362,8 @@ def render_box(
     # 3. Captainship Avg row — banded per cell like the sheet's own avg row
     d.rectangle([x, y, x + inner_w, y + ROW_H], fill=office_avg_bg)
     d.text((x + 8, y + 4), avg_label, fill=TEXT, font=f11b)
-    cx = x + NAME_COL_W
+    _sales_cell((sales or {}).get("total"), y + 4, TEXT)
+    cx = x + names_w
     for i in range(shown):
         v = avg[i] if i < len(avg) else ""
         color = _color(data["avg_row"], 1 + i * col_step, v)
@@ -345,7 +378,8 @@ def render_box(
     d.rectangle([x, y, x + inner_w, y + HEADER_BAR_H], fill=COL_HEADER_BG)
     d.text((x + 8, y + 6), section.get("name_header", "Rep"),
            fill=COL_HEADER_FG, font=f14b)
-    cx = x + NAME_COL_W
+    _sales_cell(SALES_HEADER, y + 8, COL_HEADER_FG)
+    cx = x + names_w
     for i in range(shown):
         tw = d.textlength(value_header, font=f11b)
         d.text((cx + (day_w - tw) / 2, y + 8), value_header,
@@ -369,7 +403,9 @@ def render_box(
         bg = "white" if ri % 2 == 0 else ROW_BG
         d.rectangle([x, y, x + inner_w, y + ROW_H], fill=bg)
         d.text((x + 8, y + 4), name[:24], fill=TEXT, font=f11)
-        cx = x + NAME_COL_W
+        _sales_cell((sales or {}).get("owners", {}).get(
+            re.sub(r"\s+", " ", name.strip().upper())), y + 4, TEXT)
+        cx = x + names_w
         for i in range(shown):
             v = values[i] if i < len(values) else ""
             color = _color(sheet_row, 1 + i * col_step, v)

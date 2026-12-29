@@ -53,6 +53,14 @@ def render_captain(captain: Captain, today: dt.date, out_dir: Path,
                       f"on the tab (boxes present: {sorted(sections)})")
                 continue
             path = sub_dir / f"{src.slot}.png"
+            sales = None
+            if src.sales_team:
+                try:
+                    from automations.captainship_cancel_rate import sales_log
+                    sales = sales_log.read(src.sales_team)
+                except Exception as e:  # noqa: BLE001 — the rates still go
+                    logfn(f"  ⚠ {captain.key}/{src.slot}: 30-day sales not "
+                          f"read ({type(e).__name__}: {str(e)[:120]})")
             # A fill module that reads its tab's layout at run time reports it
             # back in the section dict; that always beats the static hint on
             # the BoxSource (Rafael's tabs lost their units column on
@@ -61,7 +69,8 @@ def render_captain(captain: Captain, today: dt.date, out_dir: Path,
                 ws, section, src.title, path, today=today,
                 title_bg=captain.title_bg, title_fg=fg,
                 col_step=section.get("col_step", src.col_step),
-                avg_label=src.avg_label, **captain.band_kwargs())
+                avg_label=src.avg_label, sales=sales, logfn=logfn,
+                **captain.band_kwargs())
             out[src.slot] = path
         except Exception as e:  # noqa: BLE001 — one box must not kill the draft
             logfn(f"  ⚠ {captain.key}/{src.slot}: not rendered "

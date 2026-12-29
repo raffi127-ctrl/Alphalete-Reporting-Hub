@@ -259,6 +259,10 @@ def parse(path: Path, alias_raw: Optional[dict] = None) -> dict:
             "shape": shape}
 
 
+def _thousands(n: float) -> str:
+    return f"{int(round(n)):,}"
+
+
 def _recomputed_030_avg(reps: dict) -> Optional[str]:
     """0-30 cancel rate for a slice, from its own cancels/sales counts.
 
@@ -303,6 +307,9 @@ def for_team(parsed: dict, team: str) -> dict:
         if avg:
             was = (slice_.get("avg") or {}).get(P_030)
             slice_.setdefault("avg", {})[P_030] = avg
+            pairs = [d["counts_030"] for d in slice_["reps"].values()]
+            slice_["avg"]["counts_030"] = (sum(n for n, _ in pairs),
+                                           sum(d for _, d in pairs))
             print(f"  ↺ {team}: 0-30 Captainship Avg recomputed {was} -> {avg} "
                   f"(includes adopted {', '.join(sorted(adopted))})")
         else:
@@ -310,7 +317,10 @@ def for_team(parsed: dict, team: str) -> dict:
                   f"in the slice but the view exported no cancels/sales counts "
                   f"— Captainship Avg left as Tableau's (excludes them)")
     # The counts have done their job; drop them so every remaining value in the
-    # slice is a display string, which is all the fill ever expects.
+    # slice is a display string, which is all the fill ever expects. The sales
+    # half stays, as text, for the captainship mail (sales_log.py).
     for slot in [slice_.get("avg") or {}] + list(slice_["reps"].values()):
-        slot.pop("counts_030", None)
+        counts = slot.pop("counts_030", None)
+        if counts:
+            slot["sales_030"] = _thousands(counts[1])
     return slice_

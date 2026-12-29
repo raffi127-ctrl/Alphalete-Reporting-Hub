@@ -265,6 +265,11 @@ def main(argv=None) -> int:
         if um:
             unmatched_all[cap.tab] = um
 
+    # The volume beside each name on the mail's 0-30 picture (Dylan 2026-12-29).
+    from automations.captainship_cancel_rate import sales_log
+    sales_log.write_safe(parsed, [c.team for c in selected], today,
+                         sandbox=args.sandbox, dry_run=args.dry_run)
+
     for tab, names in unmatched_all.items():
         print(f"\n  ℹ {tab}: Tableau has ICD(s) with no row on the tab — a row "
               f"was appended for each: {', '.join(names)}")

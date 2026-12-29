@@ -387,6 +387,8 @@ class BoxSource:
                                # (% only), 2 on Rafael's and the ABP tab, whose
                                # day is a %+units pair with the date merged
                                # across it
+    sales_team: str = ""       # set = draw each owner's 30-day sales beside the
+                               # name (cancel_rate.sales_log), for this team
     avg_label: str = "Captainship Avg"   # the roll-up row's name in the image;
                                # the local-office ABP tab says 'Office Avg'
 
@@ -406,7 +408,8 @@ def _fiber_boxes(slug: str) -> List[BoxSource]:
     cancel_tab = _cxc.BY_SLUG[slug].tab
     return [
         BoxSource(partial(_cx.open_ws, cancel_tab), _cx.find_sections, "0-30",
-                  "NEW INT 0-30 DAY CANCEL RATE", "cancel-0-30", "cancel"),
+                  "NEW INT 0-30 DAY CANCEL RATE", "cancel-0-30", "cancel",
+                  sales_team=_cxc.BY_SLUG[slug].team),
         BoxSource(partial(_cx.open_ws, cancel_tab), _cx.find_sections, "30-60",
                   "NEW INT 30-60 DAY CANCEL RATE", "cancel-30-60", "cancel"),
         BoxSource(partial(_ax.open_ws, slug), _ax.find_boxes, "0-30",
@@ -494,7 +497,7 @@ def _rafael_boxes() -> List[BoxSource]:
     return [
         BoxSource(partial(_raf_ws, RAFAEL_TABS["cancel"]), _rx.find_boxes,
                   "0-30", "NEW INT 0-30 DAY CANCEL RATE", "cancel-0-30",
-                  "raf-cancel"),
+                  "raf-cancel", sales_team="Raf's Team"),
         BoxSource(partial(_raf_ws, RAFAEL_TABS["cancel"]), _rx.find_boxes,
                   "30-60", "NEW INT 30-60 DAY CANCEL RATE", "cancel-30-60",
                   "raf-cancel"),

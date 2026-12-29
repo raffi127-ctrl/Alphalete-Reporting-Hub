@@ -243,6 +243,17 @@ def main(argv=None) -> int:
         if um:
             unmatched_all[tab] = um
 
+    # The volume beside each name on the mail's 0-30 picture (Dylan 2026-12-29).
+    # A practice copy of the workbook must not feed the real mail.
+    if B.TAB_CANCEL in tabs and not args.reformat and not args.sheet_id:
+        try:
+            from automations.captainship_cancel_rate import pull as _cp, sales_log
+            sales_log.write_safe(_cp.parse(csv_path), [B.TEAM], today,
+                                 dry_run=args.dry_run)
+        except Exception as e:  # noqa: BLE001 — the tabs are already filled
+            print(f"  ⚠ 30-day sales for the mail not saved "
+                  f"({type(e).__name__}: {str(e)[:120]})")
+
     for tab, names in unmatched_all.items():
         print(f"\n  ℹ {tab}: ICD(s) in Tableau with no row on the tab: "
               f"{', '.join(names)}")
