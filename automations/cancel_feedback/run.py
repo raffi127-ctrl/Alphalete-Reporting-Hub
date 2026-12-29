@@ -166,6 +166,9 @@ def select_explanations(replies: List[dict], meta: Dict[str, dict], *,
         if (p not in meta or p in opted or p in explained or p in responded
                 or p in reasoned):
             continue
+        if classify.is_resolved(r["text"]):
+            cand.pop(p, None)      # asked earlier, but has since said it's sorted
+            continue
         if rc.is_opt_out(r["text"]) or not classify.should_explain(r["text"]):
             continue
         cand[p] = r

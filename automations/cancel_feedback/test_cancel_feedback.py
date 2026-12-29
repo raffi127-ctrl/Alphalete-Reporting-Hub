@@ -150,14 +150,38 @@ class TestConfusedClassifier(unittest.TestCase):
             "wdym",
             "I didn't cancel anything",
             "we never disconnected our service",
-            "I still have internet though",
-            "my wifi is working fine",
             "huh?",
             "who is this",
             "I'm confused, what order?",
             "I don't understand this text",
         ):
             self.assertTrue(classify.looks_confused(yes), yes)
+
+    def test_sorted_out_or_just_has_service_does_not_match(self):
+        # Dylan 2026-12-29: only when they don't know what happened or ask.
+        from automations.cancel_feedback import classify
+        for no in (
+            "The reps when to fast explain everything once he was done I was "
+            "confused. I call to cancel but the reps that call me back explain "
+            "everything so I could understand it so now I'm good.",
+            "Everything is good now", "I\u2019m all set thanks",
+            "my wifi is working fine", "I still have internet though",
+            "Yes I have service but I have had many issues with it",
+            "So what happened is a sales rep came to my door",
+            "Yeah I cancelled it..", "I didn't cancel, it's all fixed now",
+        ):
+            self.assertFalse(classify.should_explain(no), no)
+
+    def test_asking_wins_over_working(self):
+        from automations.cancel_feedback import classify
+        for yes in (
+            "it is working fine. I don\u2019t understand why you said something "
+            "is wrong with my order. Explain to me.",
+            "Can you elaborate more. What do you mean?",
+            "Is it canceled ?", "Is there an issue with the order?",
+            "What are you talking about. As far as I know it went through.",
+        ):
+            self.assertTrue(classify.should_explain(yes), yes)
 
     def test_real_feedback_does_not_match(self):
         from automations.cancel_feedback import classify
@@ -280,6 +304,15 @@ class TestSelectExplanations(unittest.TestCase):
         ]
         out = R.select_explanations(replies, self._meta(), opted=set(), explained=set())
         self.assertEqual([r["phone"] for r in out], ["+12148450001"])
+
+    def test_skips_when_a_later_reply_says_sorted(self):
+        from automations.cancel_feedback import run as R
+        replies = [
+            self._reply("+12148450001", "I'm confused, what do you mean?", "m1"),
+            self._reply("+12148450001", "Got it, all good now", "m2"),
+        ]
+        self.assertEqual(R.select_explanations(
+            replies, self._meta(), opted=set(), explained=set()), [])
 
     def test_skips_opted_and_already_explained(self):
         from automations.cancel_feedback import run as R
