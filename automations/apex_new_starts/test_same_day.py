@@ -134,3 +134,65 @@ def test_the_record_does_not_grow_for_ever(tmp_path):
                             _row("Bo", "Castell", "12/28/2026")))
     st = json.loads(path.read_text(encoding="utf-8"))
     assert "raf/2026-01-01" not in st["handed_over"]
+
+
+# --- the office's own answers travel with the job (2026-12-29) -----------
+
+def test_the_job_carries_the_offices_enrolment_answers(monkeypatch, tmp_path):
+    """AN OFFICE COMPUTER HAS NO GOOGLE ACCESS AT ALL.
+
+    So it cannot read the enrolment tab holding State Working In, State to be
+    taxed in and the rate -- the read raises, which reads as "nobody
+    answered", and every person is held back for an answer the office HAS
+    given. Raf's 12/12 send: 26 counted, 0 ready. This job's own 12/29
+    catch-up: all 42 held, while the office's row had said Texas since 11/24.
+    """
+    import datetime as dt
+    from automations.apex_new_starts import same_day as SD
+    from automations.icd_onboarding import office_steps as OS
+    monkeypatch.setattr(OS, "apex_settings",
+                        lambda o, book=None: {"pay_state": "Texas",
+                                              "tax_state": "Texas"})
+    monkeypatch.setattr(OS, "rate_of_pay", lambda o, book=None: "10.00")
+    sent = {}
+
+    def fake_job(office, kind, payload, mode=None):
+        sent.update(payload)
+        return "job-1"
+
+    SD.run(live=True, today=dt.date(2026, 12, 28),
+           path=tmp_path / "s.json", request_job=fake_job,
+           board_rows=_rows(_row("Ada", "Fournier", "12/28/2026")),
+           log=lambda *a: None)
+    assert sent["office_settings"] == {"pay_state": "Texas",
+                                       "tax_state": "Texas", "rate": "10.00"}
+
+
+def test_an_unreadable_enrolment_sends_no_settings_at_all(monkeypatch, tmp_path):
+    """NOT an empty dict, and never a blank state.
+
+    A blank state must not be mistaken for an answered one: it lands on a tax
+    record, where the wrong state is both wrong and invisible. With the key
+    absent the box falls back to its own read and still holds the person back
+    by name.
+    """
+    import datetime as dt
+    from automations.apex_new_starts import same_day as SD
+    from automations.icd_onboarding import office_steps as OS
+
+    def boom(*a, **k):
+        raise RuntimeError("no Google on this machine")
+
+    monkeypatch.setattr(OS, "apex_settings", boom)
+    monkeypatch.setattr(OS, "rate_of_pay", boom)
+    sent = {}
+
+    def fake_job(office, kind, payload, mode=None):
+        sent.update(payload)
+        return "job-1"
+
+    SD.run(live=True, today=dt.date(2026, 12, 28),
+           path=tmp_path / "s.json", request_job=fake_job,
+           board_rows=_rows(_row("Ada", "Fournier", "12/28/2026")),
+           log=lambda *a: None)
+    assert "office_settings" not in sent

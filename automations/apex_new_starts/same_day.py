@@ -117,9 +117,43 @@ def run(*, live: bool = False, today: dt.date = None, office: str = OFFICE,
     # BOTH, ON PURPOSE. `showed_up_on` narrows the week to the day and `only`
     # narrows it to these names: either alone would do, and a board that
     # changes between this read and the box's own read is why both go.
+    # THE OFFICE'S OWN ANSWERS, CARRIED WITH THE JOB. An office computer has
+    # NO GOOGLE ACCESS AT ALL, so it cannot read the enrolment tab where its
+    # State Working In, State to be taxed in and rate of pay live -- the read
+    # raises there, which `values.apex_values` can only treat as "nobody
+    # answered", and every person is then held back for an answer the office
+    # HAS given. That is not a guess: it happened to Raf's 12/12 send (26
+    # counted, 0 ready) and again to this job's own 12/29 catch-up, where all
+    # 42 held with "this office's enrolment has no State Working In" while the
+    # office's row had said Texas for both since 11/24.
+    #
+    # A Lucy CAN read that tab, and this runs on one. Like `genders`, none of
+    # these can add or remove a person from the week.
+    #
+    # UNREADABLE STAYS UNREADABLE: on failure the key is left off entirely
+    # rather than sent empty, so the box falls back to its own read and a
+    # person is still held back and named. A blank state must never be
+    # mistaken for an answered one -- it lands on a tax record, where the
+    # wrong state is both wrong and invisible.
+    settings = {}
+    try:
+        from automations.icd_onboarding import office_steps as OS
+        settings = {k: v for k, v in (OS.apex_settings(office) or {}).items()
+                    if str(v or "").strip()}
+        rate = OS.rate_of_pay(office)
+        if str(rate or "").strip():
+            settings["rate"] = str(rate).strip()
+    except Exception as e:      # noqa: BLE001 -- a read we cannot do is not
+        settings = {}           # a reason to lose the day
+        log("  could not read this office's enrolment answers (%s) -- the box "
+            "will try its own read" % type(e).__name__)
     payload = {"week_start": monday.isoformat(),
                "showed_up_on": today.isoformat(),
                "only": fresh}
+    if settings:
+        payload["office_settings"] = settings
+        log("  carrying this office's answers: %s"
+            % ", ".join(sorted(settings)))
     jid = request_job(office, JOB_KIND, payload, mode="live")
     st.setdefault("handed_over", {}).setdefault(day_key, [])
     st["handed_over"][day_key] = sorted(done | set(fresh))
