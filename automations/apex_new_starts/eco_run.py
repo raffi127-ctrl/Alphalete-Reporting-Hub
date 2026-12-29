@@ -1897,6 +1897,37 @@ def probe_taxsave(office_key: str = "raf", person: str = "",
             page.wait_for_timeout(4000)
             out["requests"] = list(seen[-12:]) or ["(none at all)"]
             out["after_url"] = page.url
+            # AND THE OTHER CONTROL. The tax tab carries a SECOND button,
+            # "Saved -> next", that is none of ours -- nothing in this repo
+            # writes that text -- with no type=submit and no ng-click, so it
+            # is wired by something internal. `find_save` only ever presses a
+            # button whose text is exactly "save", so this one has never been
+            # touched in any run. If the real persist lives here, that alone
+            # explains a Save that sends nothing (2026-12-29).
+            seen.clear()
+            nxt = page.evaluate(
+                r"""() => {
+                     document.querySelectorAll('[data-ans-next]')
+                       .forEach(e => e.removeAttribute('data-ans-next'));
+                     const b = [...document.querySelectorAll(
+                       'button, a, input[type=submit]')].find(e => {
+                         if (!e.offsetParent || e.disabled) return false;
+                         const t = ((e.innerText || e.value || '')
+                           .replace(/\s+/g, ' ').trim()).toLowerCase();
+                         return t !== 'save' && /saved/.test(t); });
+                     if (!b) return '';
+                     b.setAttribute('data-ans-next', '1');
+                     return ((b.innerText || '')
+                       .replace(/\s+/g, ' ').trim()).slice(0, 30); }""")
+            out["next_button"] = nxt or "(not on the page)"
+            if nxt:
+                try:
+                    page.click("[data-ans-next]", timeout=6000)
+                except Exception as e:      # noqa: BLE001
+                    out["next_click_raised"] = type(e).__name__
+                page.wait_for_timeout(4000)
+                out["next_requests"] = list(seen[-12:]) or ["(none at all)"]
+                out["url_after_next"] = page.url
     except Exception as e:      # noqa: BLE001 -- a probe never fails a run
         out["status"] = "error"
         out["error"] = "%s: %s" % (type(e).__name__, str(e)[:160])
