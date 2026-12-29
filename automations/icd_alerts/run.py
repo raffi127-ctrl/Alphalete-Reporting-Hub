@@ -1181,6 +1181,14 @@ def _main(argv=None) -> int:
             except Exception:  # noqa: BLE001 -- a reporter must never break a sweep
                 pass
 
+        # SALES TODAY on Raf's Mac, which sits with the Lucys. Does nothing on a
+        # computer that was never sent the numbers -- every other office.
+        try:
+            from automations.icd_alerts import sales_screen
+            sales_screen.tick(log=_log)
+        except Exception as e:  # noqa: BLE001 — never lose a sweep to this
+            _log("sales screen skipped: %s" % type(e).__name__)
+
         # THIS OFFICE'S ONBOARDING BOARD, hourly 6am-8pm, plus the no-shows
         # walk once a night. Ahead of the gate like headshots and the push:
         # onboarding keeps OFFICE hours, not selling hours, and the people it

@@ -21,10 +21,6 @@ from typing import Dict, List, Optional
 
 REPO = Path(__file__).resolve().parents[2]
 PHOTO_FILE = REPO / "resources" / "lucy-photo-hires.png"
-SALES_CACHE = REPO / "output" / "lucy_screens" / "sales.json"
-SALES_EVERY = 300        # seconds between reads: the Lucys share one Sheets login
-ECO_CACHE = REPO / "output" / "lucy_screens" / "eco_problems.json"
-ECO_EVERY = 900          # about 28 sheet reads each time
 ECO_LATE = 3600
 SALES_LATE = 1200        # older than this and the screen says so
 AGENTS_DIR = Path.home() / "Library" / "LaunchAgents"
@@ -77,6 +73,12 @@ FIT = ('<script>function fit(){var s=document.getElementById("stage");if(!s)retu
        'addEventListener("resize",fit)</script>')
 
 HNY = '<span class="hny">Happy New Year</span>'
+
+
+def hny(now: float) -> str:
+    """The line over a title; the pages that stay up all year drop it Jan 16."""
+    return HNY if is_new_year(dt.date.fromtimestamp(now)) else ""
+
 
 _HAT = """<g transform="rotate(-10 236 90)"><path d="M150 100 L246 -128 L330 100 Z" fill="url(#hat)"/>
 <g stroke="#b9525f" stroke-width="13" fill="none"><path d="M172 48 L262 100"/><path d="M196 -10 L308 54"/><path d="M220 -66 L284 -26"/></g>
@@ -162,10 +164,10 @@ def shell(title: str, body: str, css: str = "", refresh: int = 60, behind: str =
             f'<div id="stage">{body}</div>{FIT}</body></html>')
 
 
-def stopped(now: float) -> str:
+def stopped(now: float, after: int = 600) -> str:
     """The "this screen stopped updating" line every live screen carries."""
     return ('<span class="stale" id="s"> &middot; THIS SCREEN STOPPED UPDATING</span>'
-            f'<script>if(Date.now()-{int(now * 1000)}>600000)'
+            f'<script>if(Date.now()-{int(now * 1000)}>{after * 1000})'
             'document.getElementById("s").style.display="inline"</script>')
 
 
@@ -218,54 +220,9 @@ def balloons_page(digits: str) -> str:
 
 # --- Lucy 5: sales today ----------------------------------------------------
 
-def read_sales(day: dt.date) -> Dict[str, int]:
-    """{owner: sales today}: the same list and TOTAL as the "Alphalete Owner Sales
-    Today" text. 'Lucy Access App' -> 'ICD Relay' -> 'Sales JSON', kept to the
-    owners on the Org Sales Board's top boxes, plus Raf's Spectrum."""
-    from automations.icd_alerts import offices as O
-    from automations.icd_sales_board import relay_read as R
-    from automations.owner_sales_hourly import config as cfg
-    from automations.owner_sales_hourly import run as H
-    offices = O.all_offices()
-    everyone = H.owner_totals(R.read_all(), offices, day)
-    if not everyone:
-        return {}
-    everyone = H.add_spectrum(everyone, offices, H.spectrum_units(day, save=True))
-    org = H.read_org_owners()
-    if not org:
-        raise RuntimeError("Org Sales Board top boxes read empty")
-    kept, _ = H.only_org(everyone, org)
-    return {cfg.DISPLAY_NAMES.get(n, n): v for n, v in kept.items()}
-
-
-def _cached(path: Path, every: int, now: float, read) -> Optional[dict]:
-    """{"day", "at", "got"} for today, or None when today was never read. A failed
-    read keeps today's last good answer and its time, never an empty one."""
-    today = dt.date.fromtimestamp(now)
-    try:
-        last = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        last = {}
-    if last.get("day") != today.isoformat():
-        last = {}
-    if last and now - last["at"] < every:
-        return last
-    try:
-        last = {"day": today.isoformat(), "at": now, "got": read(today)}
-    except Exception as e:  # noqa: BLE001 -- keep the last good answer
-        print(f"{path.stem} read failed: {type(e).__name__}: {str(e)[:120]}")
-        return last or None
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(last), encoding="utf-8")
-    return last
-
-
-def sales(now: float, read=read_sales) -> Optional[dict]:
-    return _cached(SALES_CACHE, SALES_EVERY, now, read)
-
-
-def sales_page(data: Optional[dict], now: float) -> str:
-    """Lucy 5, and Raf's Mac once it has a way to get the numbers."""
+def sales_page(data: Optional[dict], now: float, late: int = SALES_LATE, stop_after: int = 600,
+               empty: str = "No sales in yet today") -> str:
+    """Lucy 5, and Raf's Mac (icd_alerts/sales_screen.py)."""
     owners = (data or {}).get("got") or {}
     css = """.tot{position:absolute;left:70px;top:330px;width:640px;text-align:center;font-size:36px;color:var(--pale)}
 .tot b{display:block;font:400 320px/1.15 Didot,Georgia,serif;color:#fff;text-shadow:0 4px 12px #6b1f2e88}
@@ -274,7 +231,7 @@ def sales_page(data: Optional[dict], now: float) -> str:
 .sb i{display:block;height:100%;border-radius:40px;background:linear-gradient(90deg,#e2b35c,#fff0c8)} .sb b{width:80px;text-align:right}
 .msg{position:absolute;left:0;right:0;top:440px;text-align:center;font-size:64px;color:#fff}"""
     if not owners:
-        words = "Can&rsquo;t read sales right now" if data is None else "No sales in yet today"
+        words = "Can&rsquo;t read sales right now" if data is None else empty
         body, note = f'<div class="msg">{words}</div>', f"checked {clock_text(now)}"
     else:
         top = sorted(owners.items(), key=lambda kv: (-kv[1], kv[0]))[:7]
@@ -284,9 +241,9 @@ def sales_page(data: Optional[dict], now: float) -> str:
                           f'{100 * v / most:.0f}%"></i></div><b>{v}</b></div>' for n, v in top if v)
                 + "</div>")
         note = f"as of {clock_text(data['at'])}"
-        if now - data["at"] > SALES_LATE:
+        if now - data["at"] > late:
             note += " &middot; can&rsquo;t read newer numbers right now"
-    return shell("Sales Today", f'<h1>{HNY}Sales Today</h1>{body}<div class="note">{note}{stopped(now)}</div>', css, behind=greenery())
+    return shell("Sales Today", f'<h1>{hny(now)}Sales Today</h1>{body}<div class="note">{note}{stopped(now, stop_after)}</div>', css, behind=greenery())
 
 
 # --- Lucy 2: coming up next, and who has an ECO problem -------------------------------------------------
@@ -374,28 +331,6 @@ def merge_next(fleet: Dict[str, dict], now: float, limit: int = 7) -> List[dict]
     return out
 
 
-def read_eco_problems(day: dt.date) -> List[dict]:
-    """Offices on Lucy ECO with something wrong right now, in the LucyEco page's
-    own words ("Sara login needed"). Read live, not from the page's saved copy,
-    which can be half a day old."""
-    from automations.icd_sales_board import enrollment as EN
-    rows = EN.rows()
-    if not rows:
-        raise RuntimeError("no offices came back")
-    out = []
-    for r in rows:
-        lines = str(r.get("Last reading") or "").split("\n")
-        issue = next((x for x in lines if x in EN.ISSUES), "")
-        if issue:
-            out.append({"icd": r.get("ICD") or "", "issue": issue,
-                        "last": "" if lines[0] in EN.ISSUES else lines[0]})
-    return out
-
-
-def eco_problems(now: float, read=read_eco_problems) -> Optional[dict]:
-    return _cached(ECO_CACHE, ECO_EVERY, now, read)
-
-
 def _last_seen(stamp: str, now: float) -> str:
     """'2026-12-19 19:54' -> 'last sales reading Dec 19' (a time, if today)."""
     try:
@@ -434,7 +369,7 @@ def next_page(jobs: List[dict], eco: Optional[dict], now: float) -> str:
     body = f"""<svg class="clk" viewBox="-260 -260 520 520"><circle r="246" fill="#fffdfa" stroke="#f0cd87" stroke-width="14"/>{marks}
 <g id="hh"><rect x="-9" y="-130" width="18" height="150" rx="9" fill="#4a372d"/></g>
 <g id="mh"><rect x="-6" y="-196" width="12" height="216" rx="6" fill="#bf7f84"/></g><circle r="16" fill="#4a372d"/></svg>
-<div class="now foil" id="now"></div><h1>{HNY}Coming Up Next</h1><div class="next">{rows}</div>
+<div class="now foil" id="now"></div><h1>{hny(now)}Coming Up Next</h1><div class="next">{rows}</div>
 <div class="btm"><h2>{head}</h2>{cards}</div><div class="note">{stopped(now)}</div>
 <script>function tick(){{var d=new Date(),m=d.getMinutes(),h=d.getHours();
 document.getElementById("now").innerHTML=(h%12||12)+":"+String(m).padStart(2,"0")+"<small>"+(h<12?" AM":" PM")+"</small>";

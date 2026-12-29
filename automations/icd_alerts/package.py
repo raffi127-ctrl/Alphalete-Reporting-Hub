@@ -538,6 +538,11 @@ AGENT_FILES = [
     # failure. On an office box that answer is the RIGHT one -- it is the
     # runner, so every step asked for is its own.
     "automations/icd_onboarding/runs_itself.py",
+    # Sales Today on Raf's Mac (Megan 2026-12-29). Ships everywhere, shows only there.
+    "automations/icd_alerts/sales_screen.py",
+    "automations/lucy_screens/__init__.py",
+    "automations/lucy_screens/new_year.py",
+    "automations/lucy_screens/viewer.js",
 ]
 
 # NEW STARTS -> APEX: DELIVERED 2026-11-24. The list below is kept because the

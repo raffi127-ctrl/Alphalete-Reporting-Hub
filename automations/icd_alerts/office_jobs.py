@@ -1441,6 +1441,11 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             if not out:
                 res["error"] = ("this box is not armed for %s"
                                 % (", ".join(asked or ["any step"])))
+        elif kind == "chrome_state" and (job.get("payload") or {}).get("sales_screen"):
+            # RAF'S SALES TODAY PAGE (Megan 2026-12-29), riding on a kind the
+            # relay already allows -- the same way in as `status_only` above.
+            from automations.icd_alerts import sales_screen
+            res = sales_screen.receive(job["payload"]["sales_screen"], office_key, log=log)
         elif kind == "chrome_state":
             # WHAT THIS BOX'S CHROME IS DOING, because guessing it from here
             # cost two speculative fixes. The seed and the no-shows walk both

@@ -23,6 +23,7 @@ WHY (one of):
            and kept from taking focus
   ours     never runs on an office's computer (a mapping / hub-side tool
            that ships only because its file does)
+  asked    a wall screen asked for by name, on that office's computer only
   owed     opens by itself, in view, today. KNOWN AND TO BE MOVED to
            `hidden`. Nothing new may be added under this word.
 """
@@ -37,7 +38,8 @@ ROOT = Path(__file__).resolve().parents[2]
 FILES_LIST = Path(__file__).with_name("agent_files.txt")
 
 PERSON, HIDDEN, OURS, OWED = "person", "hidden", "ours", "owed"
-WHYS = (PERSON, HIDDEN, OURS, OWED)
+ASKED = "asked"
+WHYS = (PERSON, HIDDEN, OURS, OWED, ASKED)
 
 # file -> (why, the sentence somebody reads before adding the next one)
 ALLOWED: Dict[str, Tuple[str, str]] = {
@@ -144,6 +146,11 @@ ALLOWED: Dict[str, Tuple[str, str]] = {
                  "looking (shipped to offices 2026-11-24; Megan, 2026-11-11: "
                  "\"apex has to run on the ECO machine since it's that ICDs "
                  "independent login\")"),
+    "automations/icd_alerts/sales_screen.py":
+        (ASKED, "Sales Today over the whole screen of RAF'S Mac, which sits "
+                "with the Lucys (Megan 2026-12-29: \"then build out Raf's\"). "
+                "OFFICES = (\"raf\",) and it opens nothing on a computer that "
+                "was never sent the numbers; steps aside when touched"),
     # --- opens by itself, in view. TO BE MOVED. -----------------------------
     "automations/icd_alerts/ov_read.py":
         (OWED, "when the OwnerVille session lapses, Lucy signs in again in a "

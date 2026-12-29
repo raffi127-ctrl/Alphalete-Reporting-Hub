@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from automations.lucy_screens import new_year as ny
+from automations.lucy_screens import feeds, new_year as ny
 from automations.lucy_screens import run
 
 NOON = dt.datetime(2027, 1, 5, 12, 0).timestamp()
@@ -41,13 +41,21 @@ class Seasons(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             s, e = pathlib.Path(d) / "s.html", pathlib.Path(d) / "e.html"
             with mock.patch.object(run, "SALES_PAGE", s), mock.patch.object(run, "LUCYECO_PAGE", e), \
-                    mock.patch.object(ny, "sales", return_value=None):
+                    mock.patch.object(feeds, "sales", return_value=None):
                 for now, five, six in (
                         (dt.datetime(2027, 1, 1, 23, 59), ">0</b>", ">7</b>"),
                         (dt.datetime(2027, 1, 2, 0, 1), "Sales Today", run.LUCYECO_URL)):
                     run.write_sales(now.timestamp()), run.write_lucyeco(now.timestamp())
                     self.assertIn(five, s.read_text(encoding="utf-8"))
                     self.assertIn(six, e.read_text(encoding="utf-8"))
+
+
+class AfterTheHoliday(unittest.TestCase):
+    def test_happy_new_year_comes_off_the_year_round_pages(self):
+        for day, there in ((15, True), (16, False)):
+            now = dt.datetime(2027, 1, day, 12).timestamp()
+            for html in (ny.sales_page(None, now), ny.next_page([], None, now)):
+                self.assertEqual('class="hny"' in html, there, day)
 
 
 class EcoProblems(unittest.TestCase):
@@ -76,10 +84,10 @@ class EcoProblems(unittest.TestCase):
                 {"ICD": "New", "Last reading": EN.NEVER_SET_UP},
                 {"ICD": "Fine", "Last reading": "2027-01-05 11:59"}, {"ICD": "Off ECO", "Last reading": ""}]
         with mock.patch.object(EN, "rows", return_value=rows):
-            got = ny.read_eco_problems(dt.date(2027, 1, 5))
+            got = feeds.read_eco_problems(dt.date(2027, 1, 5))
         self.assertEqual([(x["icd"], x["last"]) for x in got], [("Bad", "2027-01-02 19:54"), ("New", "")])
         with mock.patch.object(EN, "rows", return_value=[]), self.assertRaises(RuntimeError):
-            ny.read_eco_problems(dt.date(2027, 1, 5))
+            feeds.read_eco_problems(dt.date(2027, 1, 5))
 
 
 class Alerts(unittest.TestCase):
@@ -140,28 +148,28 @@ class Sales(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
         self.addCleanup(self.d.cleanup)
-        p = mock.patch.object(ny, "SALES_CACHE", pathlib.Path(self.d.name) / "sales.json")
+        p = mock.patch.object(feeds, "SALES_CACHE", pathlib.Path(self.d.name) / "sales.json")
         p.start(), self.addCleanup(p.stop)
 
     def test_read_every_five_minutes_not_every_tick(self):
         read = mock.Mock(return_value={"A": 3})
         for k in range(5):
-            ny.sales(NOON + 60 * k, read)
+            feeds.sales(NOON + 60 * k, read)
         self.assertEqual(read.call_count, 1)
-        ny.sales(NOON + ny.SALES_EVERY, read)
+        feeds.sales(NOON + feeds.SALES_EVERY, read)
         self.assertEqual(read.call_count, 2)
 
     def test_failed_read_keeps_the_last_good_numbers_and_says_so(self):
-        ny.sales(NOON, lambda d: {"A": 3})
-        got = ny.sales(NOON + 3600, mock.Mock(side_effect=RuntimeError("down")))
+        feeds.sales(NOON, lambda d: {"A": 3})
+        got = feeds.sales(NOON + 3600, mock.Mock(side_effect=RuntimeError("down")))
         self.assertEqual(got["got"], {"A": 3})
         page = ny.sales_page(got, NOON + 3600)
         self.assertIn("as of 12:00", page)
         self.assertIn("read newer numbers", page)
 
     def test_yesterday_never_shows_as_today(self):
-        ny.sales(NOON, lambda d: {"A": 3})
-        got = ny.sales(NOON + 86400, mock.Mock(side_effect=RuntimeError("down")))
+        feeds.sales(NOON, lambda d: {"A": 3})
+        got = feeds.sales(NOON + 86400, mock.Mock(side_effect=RuntimeError("down")))
         self.assertIsNone(got)
         page = ny.sales_page(got, NOON + 86400)
         self.assertIn("read sales right now", page)

@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from automations.lucy_screens import new_year
+from automations.lucy_screens import feeds, new_year
 
 REPO = Path(__file__).resolve().parents[2]
 ALERTS_PAGE = REPO / "output" / "lucy_screens" / "alerts.html"
@@ -673,7 +673,7 @@ def write_sales(now: Optional[float] = None) -> None:
     if new_year.is_balloons(today):
         _write(SALES_PAGE, new_year.balloons_page(str(new_year.coming_year(today))[:2]))
     else:
-        _write(SALES_PAGE, new_year.sales_page(new_year.sales(now), now))
+        _write(SALES_PAGE, new_year.sales_page(feeds.sales(now), now))
 
 
 def write_next(now: Optional[float] = None) -> None:
@@ -685,7 +685,7 @@ def write_next(now: Optional[float] = None) -> None:
         return  # keep the last good page; its stale warning takes over
     # A Lucy that went quiet still has the times she last sent; those stay true.
     _write(NEXT_PAGE, new_year.next_page(new_year.merge_next(fleet, now),
-                                         new_year.eco_problems(now), now))
+                                         feeds.eco_problems(now), now))
 
 
 def keep_display_on() -> None:
@@ -812,6 +812,12 @@ def main() -> int:
         write_next()
     keep_display_on()
     keep_open(target)
+    if machine == "Lucy 3":   # last: a slow relay never holds up her own screen
+        try:
+            from automations.lucy_screens import raf_screen
+            raf_screen.send()
+        except Exception as e:  # noqa: BLE001
+            print(f"raf screen send failed: {type(e).__name__}: {str(e)[:120]}")
     return 0
 
 
