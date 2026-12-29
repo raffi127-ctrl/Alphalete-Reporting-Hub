@@ -22,6 +22,7 @@ import argparse
 import datetime as dt
 import sys
 import time
+from collections import Counter
 from typing import Dict, List, Optional, Tuple
 
 try:
@@ -80,6 +81,9 @@ def run(scope: str = "test", day: Optional[dt.date] = None, *,
     for c, why in skipped:
         log("  skip %s (%s) — %s" % (c["customer_name"] or c["phone"], c["phone"], why))
     log("would text: %d  (skipped %d)" % (len(to_text), len(skipped)))
+    if dry_run:
+        by_office = Counter(c["owner"] for c in to_text)
+        log("by office: " + "; ".join("%s %d" % kv for kv in by_office.most_common()))
 
     # Live sends only inside quiet hours.
     if not dry_run and not _within_quiet_hours():
