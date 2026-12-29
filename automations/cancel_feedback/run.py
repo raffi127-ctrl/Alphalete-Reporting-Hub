@@ -281,10 +281,11 @@ def collect_responses(since: Optional[dt.date] = None, *, dry_run: bool = True,
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="cancel_feedback")
     ap.add_argument("date", nargs="?", default=None, help="YYYY-MM-DD (default: yesterday)")
-    ap.add_argument("--scope", choices=["test", "full", "sahil", "omar", "all"], default="test",
+    ap.add_argument("--scope", choices=["test", "full", "sahil", "omar", "new-offices", "all"], default="test",
                     help="test = Rafael Hidalgo's office only (default); full = whole "
                          "captainship; sahil = Sahil Multani's office only; "
                          "omar = Omar Mohamad's office only; "
+                         "new-offices = Ryan Mcspadden, Vincent Dodson, Hasan Salame; "
                          "all = captainship + Sahil + Omar (the daily send)")
     ap.add_argument("--live", action="store_true", help="actually SEND")
     ap.add_argument("--dry-run", action="store_true", help="the default: print, send nothing")

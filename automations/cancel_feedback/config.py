@@ -167,10 +167,16 @@ def sahil_owners() -> set:
 # texts doesn't change those posts (Dylan 2026-12-18). Both spellings in use.
 OMAR_OWNERS = {"Omar Mohamad", "Omar Mohammad"}
 
+# Offices newly in Raf's captainship, same situation as Omar's: on the
+# captainship boards but not in RAF_OWNERS (Dylan 2026-12-29). The Order Log
+# filter ignores case, so one spelling each covers "McSpadden"/"Mcspadden".
+NEW_OFFICE_OWNERS = {"Ryan Mcspadden", "Vincent Dodson", "Hasan Salame"}
+
 
 def owners_for_scope(scope: str) -> set:
     """'test' => Rafael's office only; 'sahil' => Sahil Multani's office only;
     'omar' => Omar Mohamad's office only;
+    'new-offices' => Ryan Mcspadden, Vincent Dodson and Hasan Salame only;
     'full' => the whole captainship; 'all' => captainship + Sahil + Omar
     (the daily live send; Sahil since 2026-12-17, Omar since 2026-12-18)."""
     if scope == "test":
@@ -179,6 +185,8 @@ def owners_for_scope(scope: str) -> set:
         return sahil_owners()
     if scope == "omar":
         return set(OMAR_OWNERS)
+    if scope == "new-offices":
+        return set(NEW_OFFICE_OWNERS)
     if scope == "all":
         return captainship_owners() | sahil_owners() | OMAR_OWNERS
     return captainship_owners()

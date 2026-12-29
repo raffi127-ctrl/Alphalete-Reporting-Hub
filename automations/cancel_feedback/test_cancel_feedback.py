@@ -93,6 +93,10 @@ class TestScope(unittest.TestCase):
     def test_omar_scope_is_omar_only(self):
         self.assertEqual(C.owners_for_scope("omar"), {"Omar Mohamad", "Omar Mohammad"})
 
+    def test_new_offices_scope(self):
+        self.assertEqual(C.owners_for_scope("new-offices"),
+                         {"Ryan Mcspadden", "Vincent Dodson", "Hasan Salame"})
+
     def test_all_scope_is_captainship_plus_sahil_and_omar(self):
         try:
             full, allo = C.owners_for_scope("full"), C.owners_for_scope("all")
