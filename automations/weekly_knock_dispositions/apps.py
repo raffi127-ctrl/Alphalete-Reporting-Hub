@@ -274,6 +274,31 @@ def merge_apps(*sources: "dict[str, int] | None") -> "dict[str, int] | None":
     return out
 
 
+def add_tmobile_sales(ov_rows: "list[dict]", apps: "dict[str, int] | None"
+                      ) -> "dict[str, int] | None":
+    """`apps` plus each rep's T-Mobile sales off their knock rows.
+
+    Tableau has no T-Mobile, so those come from the OwnerVille "Sale"
+    disposition (Aya, 2026-12-29). Any other office comes back untouched, and
+    None stays None: AT&T sales nobody could read are not a 0. Matched to the
+    Tableau name first, or a rep it spells differently would split in two."""
+    from automations.total_knocks.pull import COL_REP, COL_TMO_SALES
+    extra: dict[str, int] = {}
+    for r in ov_rows or []:
+        if r.get(COL_TMO_SALES):
+            rep = str(r.get(COL_REP, ""))
+            extra[rep] = extra.get(rep, 0) + int(r[COL_TMO_SALES])
+    if apps is None or not extra:
+        return apps
+    from automations.focus_office_att.aliases import _norm_name
+    from automations.weekly_knock_dispositions.board import match_apps
+    matched, taken = match_apps([str(r.get(COL_REP, "")) for r in ov_rows], apps)
+    out = {k: v for k, v in apps.items() if _norm_name(k) not in taken}
+    for rep in {**matched, **extra}:
+        out[rep] = matched.get(rep, 0) + extra.get(rep, 0)
+    return out
+
+
 # What office_apps says about a board's apps columns.
 APPS_OK = "ok"                  # every source it reads came down
 APPS_NONE = "none"              # B2B: no sales source, by design — no columns

@@ -528,6 +528,7 @@ def run(anchor: dt.date | None = None, *, only: list[str] | None = None,
         try:
             gaps_only = B.is_gaps_only(ov_rows)
             office_apps, apps_status = _office_apps_status(cfg)
+            office_apps = A.add_tmobile_sales(ov_rows, office_apps)
             extra = ""
             if gaps_only:
                 extra = " — knock times + gaps (wireless office)"
@@ -566,7 +567,8 @@ def run(anchor: dt.date | None = None, *, only: list[str] | None = None,
                 if other in _lookup and not gaps_only:
                     o_cfg, o_rows, _ = _lookup[other]
                     compare_rows.append(B.totals_row(
-                        o_rows, _office_apps(o_cfg), dispo_cols,
+                        o_rows, A.add_tmobile_sales(
+                            o_rows, _office_apps(o_cfg)), dispo_cols,
                         label=f"{other.upper()} TOTALS"))
             rows = (B.compute_rows_by_team(ov_rows, office_apps, dispo_cols,
                                            book, compare_rows) if book

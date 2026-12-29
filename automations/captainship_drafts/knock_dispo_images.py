@@ -733,6 +733,8 @@ def daily_apps_for_board(rows: list, office_apps: "dict | None"):
     from automations.weekly_knock_dispositions import board as B
     if office_apps is None:
         return rows, None, None
+    from automations.weekly_knock_dispositions.apps import add_tmobile_sales
+    office_apps = add_tmobile_sales(rows, office_apps)
     ov_names = [str(r.get(knocks.COL_REP, "") or "") for r in rows]
     matched, consumed = B.match_apps(ov_names, office_apps)
     out_rows = list(rows)
@@ -1886,6 +1888,7 @@ def capture_sections(captain, today: dt.date, render_dir, *,
                             office_apps = merge_apps(office_apps, nds_week)
                             week_apps_complete = (week_apps_complete
                                                   and nds_week is not None)
+                        office_apps = A.add_tmobile_sales(ov_rows, office_apps)
                         if not ov_rows and not office_apps:
                             # Visible absence, never a blank board (standing
                             # rule): the email says so under this owner.

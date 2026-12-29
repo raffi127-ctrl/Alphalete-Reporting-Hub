@@ -1231,6 +1231,8 @@ def pull_office_days_on_page(page, canonical: str, aliases_raw,
             # confirmed to STILL be on the office we asked for.
             assert_impersonating(page, rqst, canonical, aliases_raw,
                                  verbose=False)
+            if len(camps) > 1:
+                knocks.tag_tmobile_sales(rows, cid)
             if cid == camps[0]:
                 out[target] = rows
                 continue

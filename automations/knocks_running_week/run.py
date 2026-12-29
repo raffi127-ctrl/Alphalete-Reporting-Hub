@@ -109,6 +109,7 @@ def build(name: str, today: dt.date, *, live_pull: bool = True,
     """(png or None when nobody knocked all week, monday, days)."""
     from automations.total_knocks import guests as GUESTS
     from automations.weekly_knock_dispositions import teams as TEAMS
+    from automations.weekly_knock_dispositions.apps import add_tmobile_sales
     from automations.weekly_knock_dispositions.offices import (
         CHAN, compare_targets)
     monday, n = W.window(today)
@@ -135,6 +136,7 @@ def build(name: str, today: dt.date, *, live_pull: bool = True,
     if with_apps and cfg.get("pss_owner") and not gaps_only:
         apps = load_apps([cfg["pss_owner"], *theirs], monday, n, today)
     ours = (apps or {}).get(cfg.get("pss_owner")) if apps else None
+    ours = add_tmobile_sales(rows, ours)
 
     compare = [B.totals_row(r, (apps or {}).get(o) if apps else None, [],
                             label=f"{o.upper()} TOTALS", days=n)

@@ -173,6 +173,10 @@ COL_VZ_CANCELED         = "Sale Canceled"
 # T-Mobile (OwnerVille campaign 9): the house fiber grid plus these two.
 COL_TMO_DNQ             = "DNQ"
 COL_TMO_CURRENT         = "Current Customer"
+CAMPAIGN_TMOBILE        = "9"
+# Not an OwnerVille column: how many of a rep's Sales came off the T-Mobile
+# grid. Only on an office read under more than one campaign (tag_tmobile_sales).
+COL_TMO_SALES           = "T-Mobile Sales"
 COL_GAPS                = "Gaps"               # count of gaps
 COL_TOTAL_GAPS          = "Total Gaps (min)"   # total gap minutes (int)
 # Extra Time Tracker fields, carried ONLY on the standalone gaps-only rows
@@ -220,6 +224,19 @@ COUNT_COLUMNS = {
     COL_VZ_NOT_HOME, COL_VZ_APPOINTMENT, COL_VZ_SALE_STARTED, COL_VZ_CANCELED,
     COL_TMO_DNQ, COL_TMO_CURRENT,
 }
+
+
+def tag_tmobile_sales(rows: "list[dict]", campaign) -> "list[dict]":
+    """Note each rep's T-Mobile sales before two campaigns are added together.
+
+    The weekly board's Total Apps is Tableau, which is AT&T only, so Aya's
+    whole team read 0 the morning the daily showed 21 sales (2026-12-29). Once
+    the campaigns are merged, "Sale" no longer says which one it was."""
+    mine = str(campaign or "") == CAMPAIGN_TMOBILE
+    for rec in rows or []:
+        sale = next((v for k, v in rec.items() if _norm(k) == _norm(COL_SALE)), 0)
+        rec[COL_TMO_SALES] = int(sale or 0) if mine else 0
+    return rows
 
 
 def extra_talk_to(rec: dict) -> int:

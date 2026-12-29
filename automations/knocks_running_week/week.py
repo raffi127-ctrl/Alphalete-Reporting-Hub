@@ -17,8 +17,8 @@ import datetime as dt
 from automations.total_knocks.aggregate import _rep_key
 from automations.total_knocks.pull import (
     COL_FIRST_KNOCK, COL_ID, COL_INACCESSIBLE, COL_LAST_KNOCK, COL_NO_ANSWER,
-    COL_REP, COL_TALK_TO_NI, COL_TOTAL_GAPS, COL_TOTAL_KNOCKS,
-    COL_TOTAL_LEADS_KNOCKED, COL_TOTAL_TALK_TO)
+    COL_REP, COL_TALK_TO_NI, COL_TMO_CURRENT, COL_TMO_SALES, COL_TOTAL_GAPS,
+    COL_TOTAL_KNOCKS, COL_TOTAL_LEADS_KNOCKED, COL_TOTAL_TALK_TO)
 from automations.total_knocks.render import (
     SHAPE_HOUSE, SHAPE_WIRELESS, knocks_shape)
 from automations.weekly_knock_dispositions import pull as P
@@ -54,11 +54,15 @@ def talk_tos(rec: dict) -> int:
     2,778, Rashad 540, all exact.
 
     A B2B or Verizon grid keeps its own Total Talk to (its leads include doors
-    with nothing recorded), which the weekly board uses for B2B as well."""
+    with nothing recorded), which the weekly board uses for B2B as well.
+
+    T-Mobile's "Current Customer" comes off too: not a talk-to until Aya says
+    it is, the same as on the daily and the Sunday board."""
     if (knocks_shape([rec]) in (SHAPE_HOUSE, SHAPE_WIRELESS)
             and COL_NO_ANSWER in rec and COL_INACCESSIBLE in rec):
         return max(0, _int(rec.get(COL_TOTAL_LEADS_KNOCKED))
-                   - _int(rec[COL_NO_ANSWER]) - _int(rec[COL_INACCESSIBLE]))
+                   - _int(rec[COL_NO_ANSWER]) - _int(rec[COL_INACCESSIBLE])
+                   - _int(rec.get(COL_TMO_CURRENT)))
     return _int(rec.get(COL_TOTAL_TALK_TO))
 
 
@@ -73,9 +77,11 @@ def build_rows(days: "dict[dt.date, list]", monday: dt.date) -> "list[dict]":
             a = acc.setdefault(_rep_key(rec), {
                 "id": "", "rep": "", "knocks": None, "leads": [0] * DAYS,
                 "talk": [0] * DAYS, "gaps": None, "tt": [0] * DAYS,
-                "first": [], "last": []})
+                "first": [], "last": [], "tmo": None})
             a["id"] = a["id"] or rec.get(COL_ID, "")
             a["rep"] = a["rep"] or rec.get(COL_REP, "")
+            if COL_TMO_SALES in rec:
+                a["tmo"] = (a["tmo"] or 0) + _int(rec[COL_TMO_SALES])
             if COL_TOTAL_KNOCKS in rec:      # absent = no Disposition page
                 a["knocks"] = a["knocks"] or [0] * DAYS
                 a["knocks"][i] = _int(rec[COL_TOTAL_KNOCKS])
@@ -109,6 +115,8 @@ def build_rows(days: "dict[dt.date, list]", monday: dt.date) -> "list[dict]":
                         P.K_TOTAL_LEADS: sum(a["leads"]),
                         P.K_DAILY_SPAN_MIN: P._daily_spans(
                             a["first"], a["last"], monday, DAYS)})
+        if a["tmo"] is not None:
+            row[COL_TMO_SALES] = a["tmo"]
         if a["gaps"] is not None:
             row.update({P.K_GAP_MIN: sum(a["gaps"]),
                         P.K_DAILY_GAP_MIN: a["gaps"], P.K_TT_DAYS: a["tt"]})
@@ -150,6 +158,19 @@ def rows_from_log(grid: list, office: str, aliases: "dict | None" = None
             if any(str(x.get(COL_TALK_TO_NI, "")).strip() for x in rows)}
 
 
+def whole(office: str, rows: "list | None") -> bool:
+    """Whether a kept day has everything the week needs.
+
+    An office read under two campaigns (Aya) also needs its T-Mobile sales and
+    "Current Customer" kept apart. The log tab has only the fiber columns, so
+    its copy of her day would put 0 apps back; that day is pulled instead."""
+    from automations.rashad_metrics.knocks_pull import campaigns_to_read
+    if not rows:
+        return False
+    return (len(campaigns_to_read(office)) == 1
+            or all(COL_TMO_SALES in r for r in rows))
+
+
 def days_for(offices: "list[str]", days: "list[dt.date]", *,
              live: bool = True, log=print) -> "dict[str, dict]":
     """{office: {day: rows}} for every office and day asked for.
@@ -179,13 +200,13 @@ def days_for(offices: "list[str]", days: "list[dt.date]", *,
         need = []
         for d in days:
             rows, src = S.cached_rows(canonical, d)[0], "saved day"
-            if not rows:
+            if not whole(canonical, rows):
                 rows, src = logged.get(d), "Knocks Daily"
-            if not rows:
+            if not whole(canonical, rows):
                 rows, src = knocks_relay.relayed_rows(
                     knocks_relay.office_key_for(office) or "", office, d,
                     log=log), "its own machine"
-            if rows:
+            if whole(canonical, rows):
                 mine[d] = rows
                 log(f"[week] {office} {d}: {len(rows)} rep(s) ({src})")
             else:

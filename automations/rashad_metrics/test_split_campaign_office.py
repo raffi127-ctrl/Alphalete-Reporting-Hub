@@ -7,6 +7,9 @@ import os
 import unittest
 from unittest import mock
 
+from automations.knocks_running_week import week as RW
+from automations.total_knocks.pull import COL_TMO_SALES
+from automations.weekly_knock_dispositions import apps as A
 from automations.icd_alerts import config as C, knocks_map, run
 from automations.rashad_metrics import knocks_pull as KP
 from automations.shared import ownerville_knocks as K
@@ -166,6 +169,39 @@ class HubPull(unittest.TestCase):
         self.assertEqual((pins, [len(v) for v in got.values()]), (["3"], [2, 2]))
 
 
+class TotalApps(unittest.TestCase):
+    """Tableau has no T-Mobile: 2026-12-29 the weekly said 0 for everyone."""
+
+    def test_added_to_tableau_even_when_it_spells_the_rep_differently(self):
+        rows = [{"Rep": "Gage Sherrill Jr", COL_TMO_SALES: 1},
+                {"Rep": "Kaitlyn Leonard", COL_TMO_SALES: 5},
+                {"Rep": "Sid Large", COL_TMO_SALES: 0}]
+        self.assertEqual(
+            A.add_tmobile_sales(rows, {"Gage Sherrill": 2, "No Doors": 1}),
+            {"Gage Sherrill Jr": 3, "Kaitlyn Leonard": 5, "No Doors": 1})
+
+    def test_unread_tableau_stays_blank_and_others_are_untouched(self):
+        self.assertIsNone(A.add_tmobile_sales([{"Rep": "A", COL_TMO_SALES: 1}], None))
+        apps = {"A": 2}
+        self.assertIs(A.add_tmobile_sales([{"Rep": "A", "Sale": 9}], apps), apps)
+
+    def test_the_running_week(self):
+        def r(**k):
+            return dict({"ID": "1", "Rep": "Kaitlyn", "Total Knocks": 180,
+                         "Total Leads Knocked": 107, "No answer": 53,
+                         "Inaccessible": 2, "Talk To - Not Interested": 32,
+                         "Sale": 5, "DNQ": 0, "Current Customer": 1,
+                         "Total Talk to": 51}, **k)
+        rows = RW.build_rows({DAY: [r(**{COL_TMO_SALES: 5})]},
+                             DAY - dt.timedelta(days=DAY.weekday()))
+        self.assertEqual((rows[0][COL_TMO_SALES], rows[0][W.K_TALK_TO]), (5, 51))
+        with mock.patch.dict(os.environ):
+            os.environ.pop("KNOCKS_CAMPAIGN_ID", None)
+            self.assertFalse(RW.whole("Aya Al-Khafaji", [r()]))
+            self.assertTrue(RW.whole("Aya Al-Khafaji", [r(**{COL_TMO_SALES: 0})]))
+            self.assertTrue(RW.whole("Kash Patel", [r()]))
+
+
 class Week(unittest.TestCase):
     def _day(self, rid, rep, n, **more):
         return dict({W.COL_ID: rid, W.COL_REP: rep, W.COL_FIRST_KNOCK: "1:00 PM",
@@ -199,6 +235,14 @@ class Week(unittest.TestCase):
         self.assertEqual(got["Kaitlyn"][W.K_TALK_TO], 12)
         self.assertEqual(got["Gage"][W.K_GAP_MIN], 10)     # same figure, not doubled
         self.assertEqual(cols, ["Sale", "DNQ"])
+
+    def test_tmobile_sales_are_kept_apart(self):
+        rows, _ = self._week({
+            "3": ([self._day("1", "Gage", 50)], ["Sale"], ["Sale"]),
+            "9": ([self._day("1", "Gage", 5), self._day("3", "Kaitlyn", 100)],
+                  ["Sale"], ["Sale"])})
+        got = {r[W.COL_REP]: r[COL_TMO_SALES] for r in rows}
+        self.assertEqual(got, {"Gage": 6, "Kaitlyn": 6})     # not Gage's AT&T 6
 
     def test_other_offices_unchanged(self):
         rows, cols = self._week({"3": ([self._day("1", "Gage", 50)], ["Sale"], ["Sale"])},

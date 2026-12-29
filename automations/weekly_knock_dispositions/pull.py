@@ -522,7 +522,9 @@ def pull_office_week(page, cfg: dict, aliases_raw, monday: dt.date,
             day = monday
             while day <= saturday and len(camps) > 1:
                 _navigate_day(page, rqst, day, verbose=verbose)
-                _add_day(reads, day, _scrape_day_rows(page, cid),
+                got = _scrape_day_rows(page, cid)
+                knocks.tag_tmobile_sales(got[0], cid)
+                _add_day(reads, day, got,
                          f"campaign {cid}, {cfg['name']}, {day}")
                 day += dt.timedelta(days=1)
             if len(camps) > 1:
@@ -559,6 +561,10 @@ def pull_office_week(page, cfg: dict, aliases_raw, monday: dt.date,
                                          COL_REP: rec.get(COL_REP, "")})
                 for c in day_cols:
                     a[c] = int(a.get(c) or 0) + int(rec.get(c) or 0)
+                if knocks.COL_TMO_SALES in rec:
+                    a[knocks.COL_TMO_SALES] = (
+                        int(a.get(knocks.COL_TMO_SALES) or 0)
+                        + int(rec.get(knocks.COL_TMO_SALES) or 0))
                 if _DAY_LEADS in rec:
                     a[K_TOTAL_LEADS] = (int(a.get(K_TOTAL_LEADS) or 0)
                                         + int(rec.get(_DAY_LEADS) or 0))
