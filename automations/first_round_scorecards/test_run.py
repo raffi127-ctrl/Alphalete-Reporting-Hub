@@ -72,7 +72,16 @@ class OfficeJobTest(unittest.TestCase):
     def test_rule_keeps_the_office_as_a_place(self):
         rules = grade.build()["rules"]
         self.assertIn("office_job: YES if she described the JOB itself as office work", rules)
-        self.assertIn("2nd interview, training or the morning meeting is at the office", rules)
+        self.assertIn("the 2nd interview, training or morning meeting being at the office", rules)
+
+    def test_coming_to_the_office_every_day_is_not_the_flag(self):
+        # Camila 12/29: "it's not remote, you have to come to the office every
+        # day" is the right answer, not calling it an office job -- both scripts
+        for built in (grade.build(), grade.build_new("")):
+            self.assertIn(grade._OFFICE_JOB, built["rules"])
+        self.assertIn("NO if she only said they come to the office every day", grade._OFFICE_JOB)
+        self.assertIn("is it remote, hybrid, retail or a call center?", grade._OFFICE_JOB)
+        self.assertIn("If it could be read either way = NO", grade._OFFICE_JOB)
 
 
 class CancelOkTest(unittest.TestCase):

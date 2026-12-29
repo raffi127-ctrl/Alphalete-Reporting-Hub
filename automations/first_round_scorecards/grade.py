@@ -68,6 +68,24 @@ SHORT = {                      # how a missed item reads in the Slack post
 #   2nd interview -- we should be able to answer all the questions".
 ADDED = {"office_job", "cancel_ok", "pushed_to_2nd"}
 
+# Camila, 2026-12-29: "Lucy is flagging that the team is saying it's an 'in
+# office position' when they are answering if this is retail or remote with a
+# 'you have to come to the office every day'". Coming to the office every day is
+# true and the right answer to that question; only calling the WORK office work
+# is the flag. Same rule on both scripts.
+_OFFICE_JOB = (
+    "YES if she described the JOB itself as office work: called it an office job, an office or "
+    "in-office position or an office environment; said the work is done mostly or all in the "
+    "office, at a desk, or is admin or front desk work; or agreed when an applicant asked if "
+    "it's an office job. NO if she only said they come to the office every day, that the "
+    "position or the place they'd work is at the office, that the day starts there, or where "
+    "the office is. That is true, and it's a right answer to \"is it remote, hybrid, retail or "
+    "a call center?\", \"where would I be working?\" or the commute question (\"it's not "
+    "remote, we're always here in the office\", \"we're not a store, you would come to the "
+    "office every day\" = NO). Also NO: the 2nd interview, training or morning meeting being at "
+    "the office, and work that is face to face or out in the field. If it could be read either "
+    "way = NO.")
+
 # Each office has its own script (Camila, 2026-10-06: Slack folder "1st ROUNDS
 # SCRIPT" in every office channel; PDFs + text in output/1st-round-scripts/).
 # Intro, company, management, commute and wrap-up are word for word the same
@@ -688,11 +706,7 @@ WRAP UP
         sched_bits += " (or: day shifts, 40 hours a week and Saturdays)"
     rule = {
         "retail": "YES only if she said the job is inside a retail store.",
-        "office_job": "YES if she described the JOB itself as office work: an office job, "
-                      "a regular office environment, or working inside an office or at a "
-                      "desk all day. NO if she only said the 2nd interview, training or the "
-                      "morning meeting is at the office, or gave the office address. Saying "
-                      "the work is face to face or out in the field = NO.",
+        "office_job": _OFFICE_JOB,
         "base_pay": "YES if she offered a base pay, hourly pay or salary for the "
                     "ENTRY-LEVEL role. \"Salary\" for the Assistant Manager role is the "
                     "script wording -- that is NOT a flag.",
@@ -994,10 +1008,7 @@ This script has NO question round (no "tell me about yourself" Q&A): never mark 
     rule = {
         "retail": "YES only if she said the job is inside a retail store. Saying \"you're not "
                   "sitting inside a retail store\" is the script, NOT this flag.",
-        "office_job": "YES if she described the JOB itself as office work: an office job, a "
-                      "regular office environment, or working inside an office or at a desk "
-                      "all day. NO if she only said the 2nd interview or training is at the "
-                      "office, or gave the office address. Saying the work is face to face = NO.",
+        "office_job": _OFFICE_JOB,
         "base_pay": "YES if she offered a base pay, hourly pay or salary for the ENTRY-LEVEL "
                     "role. The salary for the management role is the script wording -- that "
                     "is NOT a flag.",
