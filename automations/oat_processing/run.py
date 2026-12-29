@@ -2996,6 +2996,46 @@ def _mark_nophone_blocked(key: str, reason: str) -> int:
     return rec["n"]
 
 
+# --- people never looked at go first -------------------------------------------
+# THE ONES WE ALREADY TRIED WAIT FOR THE END OF THE PASS (Atef's 23467,
+# 2026-12-29). Applicants with no number stay at the front of the queue. When
+# their weekly re-read came due, about 31 resumes were reopened at 10 a pass
+# and the four people who had applied that day were not reached. So a pass
+# reads the resumes nobody has opened yet, and goes back for the others with
+# whatever time is left. Nobody is removed or skipped for good.
+_TRIED_LOOKBACK_DAYS = 30
+
+
+def _tried_before() -> set:
+    """Names whose resume an earlier pass already tried: the daily no-number
+    and blocked files this machine keeps, today's included."""
+    import json as _json
+    out = set(_load_nophone_blocked()) | set(_load_nophone_settled())
+    today = dt.date.today()
+    for path in (_nophone_checked_path(), _nophone_blocked_path()):
+        for back in range(1, _TRIED_LOOKBACK_DAYS + 1):
+            day = (today - dt.timedelta(days=back)).isoformat()
+            old = path.with_name(path.name.replace(today.isoformat(), day))
+            if old == path:
+                break
+            try:
+                out |= set(_json.loads(old.read_text()))
+            except Exception:  # noqa: BLE001 -- no file that day
+                continue
+    return out
+
+
+def _can_wait(a, tried: set) -> bool:
+    """True when reading this applicant again would cost a resume read that
+    someone never looked at should get first."""
+    key = _nophone_key(a)
+    if not key or key not in tried:
+        return False
+    if key in _load_nophone_checked() or not _blocked_due(key):
+        return False                 # free page-turn already, nothing to save
+    return not _looked_up_number(a)  # a number a person found is sent now
+
+
 # --- no contact info anywhere: remove, at most one a week ---------------------
 # Carlos 2026-12-13: "if resume or indeed account doesnt have it then yes youre
 # good to remove for no contact. these should be rare. more than one in a week
@@ -4861,6 +4901,30 @@ def run_walk(page, live: bool = False, limit: int = None,
     # follow are the ATS list re-rendering, not an empty queue — see
     # config.POST_MUTATION_STRIKES.
     after_mutation = False
+    # Already-tried people put off to the end of this pass (see _tried_before).
+    waiting: dict = {}         # walk key -> applicant
+    second_round = False
+    _defer = (live and _ONLY_NAMES is None
+              and getattr(config, "AUTOMATE_PHONE_LOOKUP", False)
+              and not getattr(config, "PREFILL_ONLY", False)
+              and not _start_at and os.environ.get("OAT_WALK_FROM_END") != "1")
+    _tried = _tried_before() if _defer else set()
+
+    def _start_second_round() -> bool:
+        """The queue has been walked once: reopen it for the ones that waited."""
+        nonlocal second_round, no_progress, blank_streak, after_mutation
+        if second_round or not waiting or not _time_for_a_resume_read():
+            return False
+        second_round = True
+        _log(f"[oat] everyone new has been looked at -- going back for "
+             f"{len(waiting)} already-tried applicant(s)")
+        if not (_open_oat_ready(page, tries=2) and assert_on_expected_office(page)):
+            _log("[oat] could not reopen the queue -- they wait for the next pass")
+            return False
+        no_progress = blank_streak = 0
+        after_mutation = False
+        return True
+
     # CURRENT snapshot of who's still flagged (needs a human) THIS walk — the
     # noon/4pm Slack post reads this, NOT the day-cumulative activity log, so the
     # counts match what's actually in the queue right now (Megan 2026-08-06: the
@@ -4893,6 +4957,14 @@ def run_walk(page, live: bool = False, limit: int = None,
             break
         a = read_current_applicant(page, today)
         key = f"{a.email}|{a.first_name} {a.last_name}".strip().lower()
+        if second_round:
+            if not waiting:
+                break                       # everyone who waited was handled
+            if not _time_for_a_resume_read():
+                break                       # the rest wait for the next pass
+            if key in waiting:
+                waiting.pop(key)
+                seen.discard(key)
         # Walk logic that survives the queue shifting under us: after a
         # REMOVE/SEND the app leaves its slot, so the NEXT app becomes
         # current (fresh key → handled below, no Next needed); after a
@@ -4921,7 +4993,10 @@ def run_walk(page, live: bool = False, limit: int = None,
                 _strikes = getattr(config, "END_OF_QUEUE_STRIKES", 3)
             if reopen_strikes:
                 _strikes = max(_strikes, reopen_strikes)
-            _unread = ((_start_total - processed)
+            if second_round:
+                # The ones that waited sit in between people already seen.
+                _strikes = max(_strikes, len(seen) + 4)
+            _unread = ((_start_total - processed - len(waiting))
                        if isinstance(_start_total, int) else 0)
             if (no_progress > _strikes and blank_streak and _unread > 0
                     and reopens < 2 and _ONLY_NAMES is None):
@@ -4934,16 +5009,20 @@ def run_walk(page, live: bool = False, limit: int = None,
                     after_mutation = False
                     # From the top again: everyone kept in the queue so far
                     # (read, not sent or removed) comes first and reads as seen.
-                    reopen_strikes = (processed - actions) + 4
+                    reopen_strikes = (processed - actions) + len(waiting) + 4
                     continue
                 _log("[oat] could not reopen the queue -- ending this walk")
                 break
             if no_progress > _strikes:
+                if _start_second_round():
+                    continue
                 _log(f"[oat] no fresh applicants ({no_progress} blank/seen reads"
                      + (" after a mutation" if after_mutation else "")
                      + f") — end of queue after {processed} processed")
                 break
             if not advance_to_next(page):
+                if _start_second_round():
+                    continue
                 _log(f"[oat] no next control — end of queue after "
                      f"{processed} processed")
                 break
@@ -4972,6 +5051,12 @@ def run_walk(page, live: bool = False, limit: int = None,
                     break
                 continue
         d: Decision = classify(a, today)
+        if (_defer and not second_round and d.action == Action.FLAG_NO_PHONE
+                and _can_wait(a, _tried)):
+            waiting[key] = a
+            _log(f"    already tried before -- after the new ones: "
+                 f"{a.first_name} {a.last_name}")
+            continue
         sig = (f"phone={'Y' if (a.phone or a.cell_phone) else 'N'} "
                f"ovr={int(a.override_button)} blk={int(a.correspondence_blocked)} "
                f"intF={int(a.interview_future)} intN={int(a.interview_past_noshow)} "
@@ -5079,6 +5164,22 @@ def run_walk(page, live: bool = False, limit: int = None,
         # top pages Next past it. This walks the WHOLE queue instead of
         # stopping after the first mutation.
         page.wait_for_timeout(1200 if outcome in MUTATIONS else 400)
+
+    # Whoever waited and was not reached is still in the queue without a number:
+    # on the to-do list and in the "why" counts, exactly as a pass that ran out
+    # of time has always reported them. No attempt is spent.
+    for a in waiting.values():
+        flagged_now["nophone"].append({
+            "name": f"{a.first_name} {a.last_name}".strip(),
+            "account": a.account or "",
+            "days": (today - a.applied_date).days if a.applied_date else None,
+            "ad": (a.position or "").strip()[:40]})
+        counts["flag_no_phone"] = counts.get("flag_no_phone", 0) + 1
+        _why_left("time")
+        processed += 1
+    if waiting:
+        _log(f"[oat] {len(waiting)} already-tried applicant(s) not reached -- "
+             f"next pass")
 
     _flush_queues()
     try:

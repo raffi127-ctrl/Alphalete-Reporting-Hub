@@ -91,6 +91,7 @@ def walk(fq, live=False):
                            lambda a, today, *x, **k: Decision(Action.FLAG_NO_PHONE, "t", a)), \
          mock.patch.object(run, "_DISPATCH", disp), \
          mock.patch.object(run, "_log", lambda *x, **k: None), \
+         mock.patch.object(run, "_write_walk_diag", lambda *x, **k: None), \
          mock.patch.object(config, "OUTPUT_DIR", Path(d), create=True), \
          mock.patch.object(config, "MAX_WALK_SECONDS", 0, create=True), \
          mock.patch.object(config, "WALK_DEADLINE_EPOCH", 0, create=True), \
