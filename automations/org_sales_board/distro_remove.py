@@ -216,6 +216,9 @@ REMOVALS: dict = {
         # 2026-12-16 (Eve), regla de dos semanas: Francisco Castillo (las dos
         # cajas fiber, cero en WE 12.13 y WE 12.06). Sale de RECIPIENTS["pat"].
         ("Francisco Castillo", "f.castillo0021@gmail.com"),
+        # 2026-12-29 (Eve), regla de dos semanas: Nigel Gilbert (las dos cajas
+        # fiber, cero en WE 12.27 y WE 12.20). Sale de RECIPIENTS["pat"].
+        ("Nigel Gilbert", "npgilbert00@gmail.com"),
     ],
     "Khalil's Captainship": [
         ("Ayleen Gonzalez", "agonzalezz25@outlook.com"),

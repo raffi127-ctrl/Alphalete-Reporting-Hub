@@ -1014,7 +1014,8 @@ RECIPIENTS["pat"] = [
     # OUT 2026-12-16 (Eve): f.castillo0021@ — Francisco Castillo, two-week zero
     # rule (las dos cajas Fiber de Pat en 0 WE 12.13 / 12.06). Sale tambien del
     # grupo vivo "Pat's Captainship"; si queda aca seed_groups lo repone.
-    "npgilbert00@gmail.com",         # Nigel Gilbert
+    # OUT 2026-12-29 (Eve): npgilbert00@ — Nigel Gilbert, two-week zero rule
+    # (las dos cajas Fiber de Pat en 0 WE 12.27 / 12.20). Ver distro_remove.
     "jarredhill1906@gmail.com",      # Jarred Hill
     # OUT 2026-09-08: Roberto Luconi (rluconi17@) — regla de dos semanas, fuera
     # de las dos cajas fiber de Pat y del grupo vivo "Pat's Captainship" el mismo
