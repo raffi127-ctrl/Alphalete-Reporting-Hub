@@ -38,6 +38,11 @@ _HUB_CARD = {
     # Published from lucy_transcriber/run.py itself, only when a transcript
     # was delivered (its 2-min wrapper ticks mostly find nothing).
     "lucy_transcriber": "lucy-transcriber",
+    # ONE CARD, MANY CLOCKS. The same-day timer is the SAME report on a second
+    # clock -- hourly 09:10-19:10 on Lucy 3 -- so its fires belong on the Apex
+    # card, not on a second one the resolver would invent from an unmapped id.
+    # Without this line the 12/28 fires published nothing at all (2026-12-29).
+    "apex_same_day": "apex-new-starts",
     # Nico's Verizon daily metrics -> the shared office-metrics card (Megan
     # 2026-11-07: he is "added to the metrics one", no card of his own).
     "verizon_daily_nicolas": "office-metrics",

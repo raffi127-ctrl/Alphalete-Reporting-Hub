@@ -413,3 +413,38 @@ class DuplicateRowsDontHideALiveJob(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- the same-day Apex add (2026-12-29) ---------------------------------
+
+def test_the_same_day_apex_add_is_a_job_this_dict_knows():
+    """THE THIRD TIME a beat went to an id this dict had never heard of.
+
+    The two cases written out above cost one job its whole life and another
+    two separate spells of invisibility. The same-day add joined them: it was
+    installed on Lucy 3 on 2026-12-28, fired correctly at 19:10, and every
+    beat printed "unknown job 'apex_same_day'" and was thrown away. An absent
+    heartbeat and a heartbeat nothing listens to read exactly alike.
+    """
+    from automations.shared import silent_job_watch as S
+    j = S.JOBS["apex_same_day"]
+    assert j["machine"] == "Lucy 3"
+    # fires 09:10-19:10, so the deadline is the first fire plus grace and the
+    # window closes after the last one -- not a weekday-only job, people start
+    # on Saturdays and the OBCL board week is Sun-Sat
+    assert j["first_by"] == "10:10"
+    assert j["active_until"] == "20:10"
+    assert j["weekdays"] is None
+    # what a silent day COSTS, in the terms the person reading the alert needs
+    assert "TeleMapper" in j["means"]
+    assert "install_apex_same_day_agent" in j["fix"]
+
+
+def test_the_same_day_add_publishes_to_the_apex_card():
+    """One card, many clocks: the hourly timer is the same report.
+
+    With no mapping the resolver invents a library card from the unmapped id,
+    and the 12/28 fires in fact published nothing at all.
+    """
+    from automations.day_orchestrator import hub_publish as H
+    assert H._HUB_CARD["apex_same_day"] == "apex-new-starts"

@@ -137,6 +137,25 @@ JOBS: Dict[str, dict] = {
                   "Nothing is sent or lost — only the ticks go cold."),
         "fix": "lucy rerun install_blueink_sweep_agent --machine \"Lucy 2\"",
     },
+    "apex_same_day": {
+        "name": "New Starts \u2192 Apex (same day)",
+        "machine": "Lucy 3",
+        # Fires 11 times, 09:10-19:10, ten past because com.alphalete.obcl-ov-sweep
+        # runs on the hour and is what ticks `Showed Up` -- the column this reads.
+        "first_by": "10:10",       # first fire 09:10 + 60 min grace
+        "max_gap_min": 150,        # hourly \u2192 2.5h tolerates one skipped pass
+        "active_until": "20:10",   # last fire 19:10 + grace
+        # EVERY DAY. People start Saturdays, and the OBCL board week is Sun-Sat.
+        "weekdays": None,
+        "watch_from": "2026-12-29",
+        "means": ("somebody who turned up today does not reach Apex today. If "
+                  "OwnerVille terminates them before the next pass lands, their "
+                  "Apex record goes read-only through TeleMapper and NOTHING on "
+                  "our side can set them Active afterwards -- which is exactly "
+                  "the hole this job was written to close. They worked the days "
+                  "they worked and still have to be paid for them."),
+        "fix": "lucy rerun install_apex_same_day_agent --machine \"Lucy 3\"",
+    },
     # (the per-machine icd_onboarding rows are built after this table)
     # WHO WAS MARKED NO IN APPLICANTSTREAM, the signal that somebody is not
     # starting. Its wrapper has beaten under this id since 2026-11-16 and this
