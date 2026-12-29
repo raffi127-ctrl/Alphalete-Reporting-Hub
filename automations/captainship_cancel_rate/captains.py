@@ -173,6 +173,9 @@ INACTIVE_ICDS: dict[str, str] = {
     # the ORG SB (PUSH 8c8a4607f) and the Country Sales Board (2026-12-10).
     # Blank on both windows from 12/10. Row stays for the history.
     "steven rogers": "off Pat's captainship 2026-12-08 (zero rule, Eve)",
+    # Pat's Team. Zero rule 2026-12-16 (Eve): 0 in WE 12.06 and WE 12.13, last
+    # sale WE 11.29. Blank on both windows. Row stays for the history.
+    "francisco castillo": "off Pat's captainship 2026-12-16 (zero rule, Eve)",
 }
 
 
