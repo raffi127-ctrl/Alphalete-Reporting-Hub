@@ -117,7 +117,7 @@ class SharedOut(unittest.TestCase):
         P.share_out(ed, labels, [self.rec("A", "Support", 200.0, note), self.rec("B", "Support", 100.0, note)])
         self.assertEqual([d["Rep Full Name"] for d in ed], ["A", "B"])
         self.assertEqual(labels, [])
-        self.assertEqual(P.rate_tags(ed), [(1.0, P.SHARED_NOTE)])     # all of it to the rep
+        self.assertEqual(P.rate_tags(ed), [(0.6, P.SHARED_NOTE)])     # same % for every rep
         ed = [self.rec("Spectrum Incentives", "Spectrum Incentives", 100.0)]
         with self.assertRaises(RuntimeError):
             P.share_out(ed, labels, [self.rec("A", "Support", 200.0, note)])

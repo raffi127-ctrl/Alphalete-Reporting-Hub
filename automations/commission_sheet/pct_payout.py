@@ -882,14 +882,18 @@ def _training_bonus(b, sh, title, by_date, dd_sunday):
 
 
 def last_week_pay(sheet_id):
-    """({name: Final Pay} of everyone paid, sheet title) from last week's RH sheet."""
+    """({name: Final Pay} of everyone paid, sheet title, {name: AT&T / Spectrum})
+    from last week's RH sheet."""
     from automations.recruiting_report.fill import open_by_key
     sh = open_by_key(sheet_id)
     pay = _payout_ws(sh).get_values(value_render_option="UNFORMATTED_VALUE")
     c = _hcol(pay[0], "Final Pay") if pay else 0
+    s = _hcol(pay[0], SOURCE_HEADER) if pay else 0
+    src = {str(r[0]).strip(): str(r[s]).strip() for r in pay[1:]
+           if len(r) > s and str(r[0]).strip() and str(r[s]).strip()}
     return {str(r[0]).strip(): float(r[c]) for r in pay[1:]
             if len(r) > c and str(r[0]).strip() not in ("", "TOTAL")
-            and isinstance(r[c], (int, float)) and r[c] > 0}, sh.title
+            and isinstance(r[c], (int, float)) and r[c] > 0}, sh.title, src
 
 
 def zero_pay_reps(board, have, last_paid):
@@ -2003,8 +2007,8 @@ MOVED_NOTE = "Moved by hand from "
 #: (Maud 2026-12-29: Credico paid the Charter outage as one lump sum). They
 #: live on the sheet's Edited tab, and a re-make reads them back off it.
 SHARED_NOTE = "Shared out from "
-#: ... and all of it goes to the rep, no % (Maud 2026-12-29).
-SHARED_PCT = 1.0
+#: ... and every rep gets this % of it, whatever their own % is (Maud 2026-12-29).
+SHARED_PCT = 0.6
 
 
 def shared_lines(sheet_id):
@@ -2324,7 +2328,11 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         last_paid, last_title = {}, ""
         if carry_from:
             try:
-                last_paid, last_title = last_week_pay(carry_from)
+                last_paid, last_title, last_src = last_week_pay(carry_from)
+                # off the boards with no DD line: still say AT&T or Spectrum
+                # (Maud 2026-12-29), from last week's sheet
+                for n_, s_ in last_src.items():
+                    board.campaigns.setdefault(_name_key(n_), s_)
             except Exception as e:                  # noqa: BLE001
                 print(f"!! could not read last week's pay ({type(e).__name__}: {e})")
         zero = zero_pay_reps(board, have, last_paid)
@@ -2440,15 +2448,17 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
             ns_rev = f'SUMIFS({J},{A},A{i},{K},"*{NS_TAG}*")'
             # special-rate lines (Thanksgiving 70%, "70% gross revenue bonus"):
             # paid the rep's % above, plus the top-up to that rate if it's higher
+            # (shared-out lines: exactly that rate, even for a rep on a higher %)
             top = "".join(
                 f'+(SUMIFS({J},{A},A{i},{K},"*{t}*")-SUMIFS({J},{A},A{i},{K},"*{t}*{SPLIT}*")'
-                f'-SUMIFS({J},{A},A{i},{K},"*{t}*",{K},"*{NS_TAG}*"))*MAX(0,{r}-{pb})'
+                f'-SUMIFS({J},{A},A{i},{K},"*{t}*",{K},"*{NS_TAG}*"))*'
+                + (f'({r}-{pb})' if t == SHARED_NOTE else f'MAX(0,{r}-{pb})')
                 for r, t in tags)
             wr.cell(i, PC["Commission"], f'=IF({pb}="","",({rv}-N({sg})-{ns_rev})*{pb}'
                     f'+N({sg})*MAX({pb},{SUNDAY_INTERNET_PCT}){top})').number_format = MONEY
             # % Bonus typed -> Extra Bonus = the difference (Maud 2026-12-09)
             bp = L_[PCT_BONUS]
-            # (shared-out lines are already paid in full: no % Bonus on them)
+            # (shared-out lines are paid at SHARED_PCT: no % Bonus on them)
             full = (f'-SUMIFS({J},{A},A{i},{K},"*{SHARED_NOTE}*")'
                     if any(t == SHARED_NOTE for _r, t in tags) else "")
             wr.cell(i, PC["Extra Bonus"],
