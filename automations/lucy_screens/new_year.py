@@ -491,10 +491,10 @@ def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
             f'&middot; updated {clock_text(now)}{stopped(now)}</div>')
     glasses = ('<div class="glasses">' + "".join(day_glass(*d) for d in by_day) + "</div>") if by_day else ""
     css = """.sub{position:absolute;left:0;right:0;top:172px;text-align:center;font-size:30px;color:var(--pale)} .sub b{color:#fff}
-.glasses{position:absolute;left:60px;right:60px;bottom:78px;height:200px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
-.dg{display:flex;align-items:center;justify-content:center;gap:14px;font-size:22px;color:var(--pale)} .dg svg{height:196px} .dg div{width:118px} .dg b{display:block;font-size:30px;color:#fff}
+.glasses{position:absolute;left:60px;right:60px;bottom:116px;height:184px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
+.dg{display:flex;align-items:center;justify-content:center;gap:14px;font-size:22px;color:var(--pale)} .dg svg{height:184px} .dg div{width:118px} .dg b{display:block;font-size:30px;color:#fff}
 .bb{animation:up 2.6s linear infinite} @keyframes up{to{transform:translateY(-150px);opacity:0}}
-.cols{position:absolute;left:60px;right:60px;top:232px;bottom:290px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:26px}
+.cols{position:absolute;left:60px;right:60px;top:232px;bottom:328px;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:26px}
 .col{background:#fff6ecd9;border-radius:22px;padding:16px 20px;overflow:hidden}
 .hd{display:flex;align-items:center;gap:14px;min-height:64px;font-size:30px;line-height:1.15;margin-bottom:10px} .hd span{flex:1}
 .hd b{min-width:60px;height:60px;padding:0 14px;border-radius:40px;display:grid;place-items:center;font-size:36px;color:#fff}
@@ -505,7 +505,7 @@ def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
 .mid .card{font-size:25px;line-height:1.2;padding:8px 18px;margin-bottom:9px} .mid .w .t{-webkit-line-clamp:1}
 .many .card{font-size:23px;padding:6px 16px;margin-bottom:7px} .many .t{-webkit-line-clamp:1} .many .who{font-size:18px} .many .age{font-size:21px}
 .none,.more{text-align:center;font-size:28px;color:var(--soft);padding:8px}
-.big{position:absolute;left:0;right:0;top:380px;text-align:center;font:400 170px/1.2 Didot,Georgia,serif} .big{color:#fff;text-shadow:0 4px 12px #6b1f2e88}"""
+.big{position:absolute;left:0;right:0;top:380px;text-align:center;font:400 170px/1.2 Didot,Georgia,serif} .note{bottom:36px} .big{color:#fff;text-shadow:0 4px 12px #6b1f2e88}"""
     title = f"<h1>{HNY}New Year&rsquo;s Resolutions</h1>"
     if groups is None:
         body = f'{title}<div class="big" style="font-size:96px">Can&rsquo;t read Slack right now</div>'
