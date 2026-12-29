@@ -232,8 +232,8 @@ DATE_RATES = {dt.date(2026, 11, 26): (0.70, "Thanksgiving 70%"),
               dt.date(2026, 12, 25): (0.70, "Christmas Owner's Pay 70%")}
 #: Make-up Sundays: worked in place of a holiday -> {Sunday: the day off}.
 #: Maud 2026-12-29 (12/20 made up for Christmas): no Sunday Owner's Pay on that
-#: day's sales, except reps in week 1 of their own code, i.e. "(Wk 2)" on that
-#: Sunday's board; and in the holiday's week the guarantee counts the Sunday's
+#: day's sales, except reps in week 1 of their own code, i.e. in the New Starts
+#: box on that Sunday's board; and in the holiday's week the guarantee counts the Sunday's
 #: roll call instead of the holiday's.
 MAKEUP_SUNDAYS = {dt.date(2026, 12, 20): dt.date(2026, 12, 25)}
 #: One-day internet bonus (Maud 2026-12-29, Christmas Eve): sale date -> label,
@@ -931,12 +931,13 @@ def _worked_sunday(BD, grid, lay):
 
 
 def _week1_names(BD, grid, lay):
-    """Name keys tagged "(Wk 2)" = their first week selling under their own code."""
-    out = set()
+    """Name keys in week 1 on this board: its New Starts box (they show as
+    "(Wk 2)" on the next board), or tagged "(Wk 1)" (Maud 2026-12-29)."""
+    out = {_name_key(BD._cell(grid, r, lay.box_name_col)) for r in _box_rows(BD, grid, lay)}
     for r in lay.roster_rows:
         raw = str(BD._cell(grid, r, lay.name_col) or "")
         m = _WK_RE.search(raw)
-        if m and m.group(1) == "2":
+        if m and m.group(1) == "1":
             out.add(_name_key(raw))
     return out
 

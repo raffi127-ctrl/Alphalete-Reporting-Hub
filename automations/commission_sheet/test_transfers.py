@@ -107,6 +107,15 @@ class Christmas(unittest.TestCase):
         self.assertEqual([r["Description Detail"] for r in rows],
                          [P.SUNDAY_NOTE, "x", P.SUNDAY_NOTE])
 
+    def test_week_1_is_the_new_starts_box_not_wk_2(self):
+        from types import SimpleNamespace as NS
+        from automations.commission_sheet import pct_payout as P
+        from automations.terminated_reps import board as BD
+        grid = [["Name"], ["Ann Lee (Wk 2)"], ["Bo Ray (Wk 1)"], ["Cy Fox"]]
+        lay = NS(roster_rows=[2, 3], name_col=1, box_first_row=4, box_name_col=1)
+        self.assertEqual(P._week1_names(BD, grid, lay),
+                         {P._name_key("Bo Ray"), P._name_key("Cy Fox")})
+
     def test_christmas_day_internet_only(self):
         from automations.commission_sheet import pct_payout as P
         self.assertEqual(P.date_rate(self.line("A", "12/25/2026"))[0], 0.70)
