@@ -998,6 +998,10 @@ _APPEARANCE_ONLY = [
     ("nicolas", "Nicolas Lujan", ARS_M_TO_Q, "Nicolás Luján", "",
      "C0C2W413YJ3", r"summit\s*promotions.*1st\s*rounds?"),
 ]
+# Company names an interviewer's Zoom tile may carry (appearance._is_company),
+# for offices above whose `stream` is the owner's name.
+APPEARANCE_COMPANIES = ["Imperial Marketing", "Vanguard Management",
+                        "Elevare Management", "Summit Promotions"]
 OFFICES += [
     {
         "key": key, "owner": owner, "tz": "America/Chicago", "live": False,

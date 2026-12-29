@@ -116,7 +116,8 @@ def _system() -> str:
         "or a typo is fine; a host badge or the presenter position may help; "
         "if no tile carries their name but one has a generic label such as "
         "'Hiring Manager', 'HR', 'Recruiter', 'ARS ZOOM 5' or a room/computer "
-        "name, that tile IS the interviewer; 'Hiring Manager' is an OK name, "
+        "name, or only a company name ('Peak Management, Inc.'), that tile IS "
+        "the interviewer; 'Hiring Manager' or a company name is an OK name, "
         "the other generic labels are a problem under the name rule) "
         "and return its rectangle in pixels of the screenshot as given "
         "(x0,y0 top-left, x1,y1 bottom-right). Then check ONLY that tile "
@@ -261,7 +262,7 @@ def _mirrored_person_logo(who: str, item: str, reason: str) -> bool:
 
 
 _GENERIC_TILE = re.compile(
-    r"^(hr|recruit(er|ing)?|interviewer|host|ars\s*zoom\s*\d*|"
+    r"^(hr|recruit(er|ing)?|interviewer|host|ars\s*(zoom)?\s*\d*|"
     r"zoom(\s*user)?|meeting|room\s*\d*|.*\b(iphone|ipad|android|galaxy|pixel|"
     r"desktop|laptop|macbook|pc)\b.*|[\d\s()+-]+)$", re.I)
 
@@ -279,15 +280,45 @@ def _name_is_fine(item: str, label: str) -> bool:
     return bool(core) and not _GENERIC_TILE.match(core) and not _GENERIC_TILE.match(label.strip())
 
 
+def _company(s: str) -> str:
+    s = re.sub(r"\(.*?\)", " ", s or "")
+    return " ".join(w for w in _norm(s).split() if w not in ("inc", "llc", "hr"))
+
+
+def _is_company(label: str) -> bool:
+    """The tile says only the name of one of OUR companies (any office's:
+    interviewers rotate). Offices whose stream is the owner's own name don't
+    count -- "Samuel Acay" on a tile is the owner, not Sharon."""
+    lab = _company(label)
+    owners = {_company(o.get("owner", "")) for o in config.OFFICES}
+    names = {_company(n) for n in config.APPEARANCE_COMPANIES}
+    names |= {_company(x.get("stream", "")) for o in config.OFFICES
+              for x in o.get("sources") or []}
+    return bool(lab) and lab in names - owners
+
+
+def _nickname_hr(label: str, interviewer: str) -> bool:
+    """"EVA HR" = Evangelina: the tile says HR and its name is the start of
+    the interviewer's. The HR is needed: a plain "Eva" can be a candidate."""
+    words = _norm(label).split()
+    if "hr" not in words:
+        return False
+    return any(len(t) >= 3 and w.startswith(t)
+               for t in words if t != "hr" for w in _norm(interviewer).split())
+
+
 def _tile_is_theirs(label: str, interviewer: str) -> bool:
     """The tile the model picked must carry the interviewer's name (lenient:
     any word close enough, so typos/accents pass) or a generic label (Hiring
-    Manager, HR, ARS ZOOM 5...). A tile with another person's name is a
+    Manager, HR, ARS ZOOM 5, ARS 24...), our company's name or a nickname
+    with HR (Eve 12/29). A tile with another person's name is a
     candidate: Camila 12/4, Vincent's Angela -- Lucy flagged a candidate's
     tile as the interviewer."""
     import difflib
     lab = _norm(re.sub(r"\bhr\b", " ", label or "", flags=re.I))
     if not lab or _GENERIC_TILE.match(lab) or "hiring manager" in lab:
+        return True
+    if _is_company(label) or _nickname_hr(label, interviewer):
         return True
     words = [w for w in _norm(interviewer).split() if len(w) > 1]
     if not words:
@@ -318,7 +349,9 @@ def check_shot(data: bytes, interviewer: str, file_id: str = "", client=None,
     """{"found", "label_seen", "problems": [(item, reason)], "tile": PNG bytes}.
     Cached per (screenshot, interviewer, rules), so new criteria re-check."""
     from PIL import Image
-    key = hashlib.sha1(f"{file_id}|{_norm(interviewer)}|{_rules_hash()}"
+    # "names2": bump when what counts as the interviewer's tile changes, or a
+    # cached "not found" outlives the fix.
+    key = hashlib.sha1(f"names2|{file_id}|{_norm(interviewer)}|{_rules_hash()}"
                        .encode()).hexdigest()[:16]
     jp, tp = CACHE_DIR / f"{key}.json", CACHE_DIR / f"{key}.png"
     if use_cache and file_id and jp.exists():

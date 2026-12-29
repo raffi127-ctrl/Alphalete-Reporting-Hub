@@ -134,6 +134,21 @@ class NameTests(unittest.TestCase):
                            ("", "Ana"), ("Sofía", "Sofia")):
             self.assertTrue(appearance._tile_is_theirs(label, who), label)
 
+    def test_company_name_ars_number_and_hr_nickname_are_theirs(self):
+        # 12/29: these five were skipped, and three offices went unchecked.
+        for label, who in (("EVA HR", "Evangelina Roca"), ("ARS 24", "Rafaela Ali"),
+                           ("Peak Management, Inc.", "Sofia Schilder"),
+                           ("VANGUARD MANAGEMENT", "Amy Bustillo"),
+                           ("Alphalete Marketing | HR", "Ana")):
+            self.assertTrue(appearance._tile_is_theirs(label, who), label)
+        for label, who in (("Samuel Acay", "Sharon Moran"),     # the owner
+                           ("Jose Velasquez", "Ana"), ("Eva", "Evangelina Roca"),
+                           ("Ana HR", "Evangelina Roca"), ("Arsenio", "Rafaela Ali"),
+                           ("John | Peak Management", "Sofia Schilder")):
+            self.assertFalse(appearance._tile_is_theirs(label, who), label)
+        self.assertFalse(appearance._name_is_fine("Name on Zoom", "ARS 24"))
+        self.assertTrue(appearance._name_is_fine("Name on Zoom", "VANGUARD MANAGEMENT"))
+
     def test_owner_is_not_a_person_to_check(self):
         r = rep(cand("A", "Owner", "F1"), cand("B", "Ana", "F2"))
         self.assertEqual(list(appearance.first_shots(r)), ["Ana"])
