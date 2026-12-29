@@ -222,6 +222,7 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
     if col is None:
         raise RuntimeError(f"no {label!r} block on {TABS[0]!r}")
     writes, adds, unplaced, leader, short = {}, [], [], [], {}
+    off_pnl = {}              # {rep: $} unpaid, off the boards, no PNL row
     trainers = trainer_info(dds)
     prev_off = _prev_off(dds, log)
     seen = set()
@@ -240,6 +241,9 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
                 team = f_team or (info[1] if info else "") or _main_team(ft)
                 info = (info[0] if info else "(set by hand)", team, info[2] if info else "")
                 home = (ft, None)
+            if not home and not info and not got and rule.startswith(P.NOTE_NOT_ON):
+                off_pnl[name] = brought      # -> Extra on DD (Maud 2026-12-29)
+                continue
             if not home:
                 unplaced.append(name + (f" (trainer {info[0]!r} not on a PNL tab)" if info
                                         else " (not on the board — no trainer)"))
@@ -312,7 +316,10 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
                 leader.append(f"{nm}: N (terminated last week, no money this week)")
 
     extra_dd = round(sum(_num(r[c_rev]) for r in pay[1:]
-                         if len(r) > c_rule and str(r[c_rule]) == P.NOTE_EXTRA), 2)
+                         if len(r) > c_rule and str(r[c_rule]) == P.NOTE_EXTRA)
+                     + sum(off_pnl.values()), 2)
+    for nm, x in off_pnl.items():
+        log(f"   !! rep PNL: {nm}: ${x:,.2f} in Extra on DD (off the boards, not paid)")
     sw = sh.worksheet(SUMMARY_TAB)
     top = sw.get_values("1:1")
     top = top[0] if top else []
@@ -335,7 +342,7 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
 
     tot = next((_num(r[c_rev]) for r in pay[1:] if r and r[0] == "TOTAL"), 0)
     placed = sum(b for nm, b, _g, _r in reps
-                 if not any(nm.startswith(u.split(" (")[0]) for u in unplaced))
+                 if nm not in off_pnl and not any(nm.startswith(u.split(" (")[0]) for u in unplaced))
     held = round(sum(carried.values()), 2)
     log(f"   rep PNL check: on rep tabs ${placed:,.2f} + Extra on DD ${extra_dd:,.2f}"
         + (f" + held last week ${held:,.2f}" if held else "")

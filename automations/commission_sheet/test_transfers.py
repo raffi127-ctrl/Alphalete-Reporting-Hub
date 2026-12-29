@@ -105,6 +105,24 @@ class Owed(unittest.TestCase):
         self.assertEqual(rows(True), ["Rep", "Owed from WE 1.2", "Extra Bonus"])
 
 
+class SharedOut(unittest.TestCase):
+    def rec(self, rep, prod, amt, note=""):
+        return {"Rep Full Name": rep, "Product": prod, "Description Detail": note,
+                "Total $ to ICD": amt, "_src": "Spectrum"}
+
+    def test_lump_sum_goes_to_the_reps_and_still_adds_up(self):
+        from automations.commission_sheet import pct_payout as P
+        note = P.SHARED_NOTE + "Spectrum Incentives · Worked"
+        ed, labels = [self.rec("Spectrum Incentives", "Spectrum Incentives", 300.0)], ["Spectrum Incentives"]
+        P.share_out(ed, labels, [self.rec("A", "Support", 200.0, note), self.rec("B", "Support", 100.0, note)])
+        self.assertEqual([d["Rep Full Name"] for d in ed], ["A", "B"])
+        self.assertEqual(labels, [])
+        self.assertEqual(P.rate_tags(ed), [(1.0, P.SHARED_NOTE)])     # all of it to the rep
+        ed = [self.rec("Spectrum Incentives", "Spectrum Incentives", 100.0)]
+        with self.assertRaises(RuntimeError):
+            P.share_out(ed, labels, [self.rec("A", "Support", 200.0, note)])
+
+
 class Christmas(unittest.TestCase):
     def line(self, rep, day, product="Internet 1000", note="", **k):
         return dict({"Rep Full Name": rep, "Sale Date": day, "Product": product, "Description": "",

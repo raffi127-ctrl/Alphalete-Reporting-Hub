@@ -1985,6 +1985,7 @@ def date_rate(rec):
 def rate_tags(edited):
     """[(%, note)] of every special-rate tag on this week's lines."""
     tags = {v for v in DATE_RATES.values()} | {(x[3], x[4]) for x in SOURCE_DATE_RATES}
+    tags.add((SHARED_PCT, SHARED_NOTE))
     tags |= {(float(m.group(1)) / 100, m.group(0))
              for d in edited for m in [re.search(
                  RATE_NOTE.replace("{:.0%}", r"(\d+)%"), str(d[NOTE_COL] or ""))] if m}
@@ -1998,9 +1999,51 @@ def rate_tags(edited):
 MOVED_NOTE = "Moved by hand from "
 
 
+#: Description Detail tag on lines that share out a no-rep DD line by hand
+#: (Maud 2026-12-29: Credico paid the Charter outage as one lump sum). They
+#: live on the sheet's Edited tab, and a re-make reads them back off it.
+SHARED_NOTE = "Shared out from "
+#: ... and all of it goes to the rep, no % (Maud 2026-12-29).
+SHARED_PCT = 1.0
+
+
+def shared_lines(sheet_id):
+    """This sheet's own shared-out lines (not ones carried from last week)."""
+    from automations.recruiting_report.fill import open_by_key
+    v = open_by_key(sheet_id).worksheet(TAB_EDITED).get_values()
+    out = []
+    for r in v[1:]:
+        rec = dict(zip(v[0], r + [""] * len(v[0])))
+        note = str(rec.get(NOTE_COL) or "")
+        if SHARED_NOTE in note and "Carried from" not in note:
+            rec["Total $ to ICD"] = money(rec["Total $ to ICD"])
+            out.append(rec)
+    return out
+
+
+def share_out(edited, extra_labels, lines):
+    """Add shared-out lines and take their total off the no-rep line they came
+    from, so the sheet still adds up to the DD. Raises if it doesn't fit."""
+    for prod in sorted({str(d[NOTE_COL]).split(SHARED_NOTE)[1].split(" · ")[0] for d in lines}):
+        mine = [d for d in lines if f"{SHARED_NOTE}{prod}" in str(d[NOTE_COL])]
+        total = round(sum(d["Total $ to ICD"] for d in mine), 2)
+        src = [d for d in edited if d["Rep Full Name"] == prod and d["Product"] == prod]
+        if len(src) != 1 or total > src[0]["Total $ to ICD"] + 0.005:
+            raise RuntimeError(f"{prod}: ${total:,.2f} shared out doesn't fit the DD line(s) "
+                               f"{[d['Total $ to ICD'] for d in src]}")
+        src[0]["Total $ to ICD"] = round(src[0]["Total $ to ICD"] - total, 2)
+        if not src[0]["Total $ to ICD"]:
+            edited.remove(src[0])
+            extra_labels[:] = [x for x in extra_labels if x != prod]
+        for d in mine:
+            edited.append(dict(d, _src=src[0].get("_src")))
+        print(f"   shared out: {prod} ${total:,.2f} over {len(mine)} line(s), "
+              f"{len({d['Rep Full Name'] for d in mine})} rep(s)")
+
+
 def main(src, out, use_board=True, carry_from=None, run_date=None,
          pending_file=None, transfers=True, write_transfers=False, moves=None,
-         spectrum=None, spectrum_pending=None):
+         spectrum=None, spectrum_pending=None, shared=None):
     """moves: [{"customer", "to", optional "from" / "product" / "sale_date"}] —
     DD lines moved to another rep by hand (see MOVED_NOTE)."""
     rows = read_crosstab(Path(src))
@@ -2050,6 +2093,9 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         print(f"   Spectrum: {len(sp_raw)} Credico line(s), "
               f"${sum(r['Total $ to ICD'] for r in edited if r.get('_src') == CR.SOURCE):,.2f} "
               f"({CR.week_saturday(sp_raw, sp_head):%m/%d/%Y} report)")
+
+    if shared:
+        share_out(edited, extra_labels, shared)
 
     carried, carried_from, carried_bonus = [], None, {}
     if carry_from:
@@ -2402,8 +2448,11 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                     f'+N({sg})*MAX({pb},{SUNDAY_INTERNET_PCT}){top})').number_format = MONEY
             # % Bonus typed -> Extra Bonus = the difference (Maud 2026-12-09)
             bp = L_[PCT_BONUS]
+            # (shared-out lines are already paid in full: no % Bonus on them)
+            full = (f'-SUMIFS({J},{A},A{i},{K},"*{SHARED_NOTE}*")'
+                    if any(t == SHARED_NOTE for _r, t in tags) else "")
             wr.cell(i, PC["Extra Bonus"],
-                    f'=IF(OR(N({bp})=0,{pb}=""),"",ROUND(MAX(0,({rv}-N({sg})-{ns_rev})*(N({bp})-{pb}))'
+                    f'=IF(OR(N({bp})=0,{pb}=""),"",ROUND(MAX(0,({rv}-N({sg})-{ns_rev}{full})*(N({bp})-{pb}))'
                     f'+N({sg})*MAX(0,N({bp})-MAX({pb},{SUNDAY_INTERNET_PCT})),2))')
         cb = cust_bonus.get(key, []) if bonus_ok else []
         if cust_bonus.get(key) and not bonus_ok and pay:
@@ -2865,12 +2914,13 @@ def hand_moves(sheet_id):
 
 
 def rebuild(old_id, dd, out, name, order_log=None, carry_from=None,
-            moves=(), log=print, spectrum=None, write_transfers=False):
+            moves=(), log=print, spectrum=None, write_transfers=False, shared=None):
     """Re-make a live sheet from the DD: keeps its hand moves (plus any new
     `moves`), then remake() keeps every other hand entry."""
     mv = hand_moves(old_id) + list(moves)
     main(dd, out, carry_from=carry_from, pending_file=order_log, moves=mv,
-         spectrum=spectrum, write_transfers=write_transfers)
+         spectrum=spectrum, write_transfers=write_transfers,
+         shared=shared or shared_lines(old_id))
     return remake(old_id, out, name, log=log)
 
 
