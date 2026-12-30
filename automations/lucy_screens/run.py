@@ -406,7 +406,9 @@ _GOOD = {"DONE"}
 _WAIT = {"PENDING", "STILL_TRYING"}
 # The batch itself (shown as its reports) and this screen are not reports.
 _NOT_REPORTS = {"automations.lucy_screens.run", "automations.day_orchestrator.run"}
-_RUN_MOD = re.compile(r"-m\s+(automations\.[\w.]+\.run)\b(.*)")
+# `runner` too: office_metrics and b2b_metrics are named that, so a Lucy busy
+# with office metrics read "Nothing running right now" (Lucy 5, 2026-12-30).
+_RUN_MOD = re.compile(r"-m\s+(automations\.[\w.]+\.run(?:ner)?)\b(.*)")
 
 
 def _seconds(etime: str) -> int:

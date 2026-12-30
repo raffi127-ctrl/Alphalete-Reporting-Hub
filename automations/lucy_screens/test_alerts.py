@@ -130,6 +130,16 @@ class Runs(unittest.TestCase):
                                [(["--office", "joe"], "Joe"), (["--office", "al"], "Al")]})
         self.assertEqual(got, [{"name": "Joe", "secs": 600}])
 
+    def test_office_metrics_show_under_their_real_module_name(self):
+        """Lucy 5 ran Kash's metrics while the screen said nothing was running
+        (2026-12-30). Uses the real schedule, so a rename breaks this."""
+        ps = ("  03:01 python3.9 -u -m automations.office_metrics.runner "
+              "--office kash --live --only order_log --fresh\n"
+              "  00:20 python3.9 -u -m automations.b2b_metrics.runner --all --post\n")
+        got = running_now(ps, run._names())
+        self.assertEqual(len(got), 2)
+        self.assertIn("Kash", got[0]["name"])
+
     def test_silent_lucy_is_never_drawn_as_idle(self):
         html = _column("Lucy 1", {"at": 0, "reports": [], "running": []}, 1000)
         self.assertIn("No update", html)
