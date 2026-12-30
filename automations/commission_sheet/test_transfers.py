@@ -130,6 +130,15 @@ class SharedOut(unittest.TestCase):
         self.assertEqual(P.dd_lines_left_off(rows, dt.date(2027, 1, 3)), rows)
 
 
+class RepNote(unittest.TestCase):
+    def test_not_shown_to_the_rep(self):
+        from automations.commission_sheet import pct_payout as P
+        self.assertEqual(P.rep_note("LinkedIn"), "")
+        self.assertEqual(P.rep_note("LinkedIn · Guarantee (5 of 6 days) · $20.00 owed from WE 12.20 (Saturday wasn't counted)"),
+                         "Guarantee (5 of 6 days)")
+        self.assertEqual(P.rep_note("Level 1 · $1,000.00 bonus from Raf"), "Level 1")
+
+
 class Christmas(unittest.TestCase):
     def line(self, rep, day, product="Internet 1000", note="", **k):
         return dict({"Rep Full Name": rep, "Sale Date": day, "Product": product, "Description": "",

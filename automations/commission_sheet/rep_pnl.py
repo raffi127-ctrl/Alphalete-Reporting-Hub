@@ -63,6 +63,9 @@ TRAINER_TAB = {"jay turnage": "OG-Alphaletes PNL",
                "mj malhas": "MJ-Alphaletes PNL"}      # board spells Amjad "Mj Malhas"
 SUMMARY_TAB, EXTRA_ON_DD = "RAF PNL (NEW)", "extra on dd"
 OFF = "all week — not paid"
+#: Rows on the rep tabs that aren't a rep: typed by hand, never cleared or
+#: marked N (Maud 2026-12-30: Spectrum outage money, its own row on OG).
+OFFICE_ROWS = {"spectrum outage income"}
 MIN_EXTRA = 3                       # keep at least this many EXTRA rows per tab
 
 
@@ -301,7 +304,7 @@ def fill(rh_sheet_id, write=False, log=_log, _again=True):
     # Carmen / Kaylon) -> the week's Brought In / Got Paid go back to blank
     for t in tabs:
         for i, f, nm in t.rows:
-            if (t.title, i) in seen or i - 1 >= len(t.v):
+            if (t.title, i) in seen or i - 1 >= len(t.v) or nm.lower() in OFFICE_ROWS:
                 continue
             cur = list(t.v[i - 1]) + [""] * (col + 2)
             if _num(cur[col]) or _num(cur[col + 1]):

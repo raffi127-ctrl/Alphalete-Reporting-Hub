@@ -479,6 +479,22 @@ def _extra_row(e):
             -abs(amt) if typ in ("Clawback", GIVEN) else amt, "")
 
 
+#: Left out of the note on the rep's own tab (the payout tab keeps it): their
+#: LinkedIn status, pay owed and why (it has its own row above Final Pay), who
+#: a bonus comes from (Maud 2026-12-30).
+REP_NOTE_HIDE = (r"LinkedIn( · )?",
+                 r"( · )?\$[0-9,.]+ owed from WE [0-9.]+( *\([^)]*\))?",
+                 r"( · )?\$[0-9,.]+ bonus from Raf")
+
+
+def rep_note(note):
+    """Level / Note as the rep's own tab shows it."""
+    note = str(note or "")
+    for x in REP_NOTE_HIDE:
+        note = re.sub(x, "", note)
+    return note.strip()
+
+
 def top_spec(rep, show, cb, extras):
     """The rep tab's top block as [(A, B, C)] rows, back to back.
     show = {payout column: bool}; cb = [(label, amount)] customer bonuses;
@@ -516,6 +532,10 @@ def top_spec(rep, show, cb, extras):
             # "Guarantee (5 of 6 days)" in Level / Note -> "Worked 5/6 days"
             rows.append((label, f'=IFERROR("Worked "&REGEXREPLACE(REGEXEXTRACT({idx},'
                                 f'"\\d+ of \\d+ days"),"(\\d+) of (\\d+) days","$1/$2 days"),"")', ""))
+        elif label == "Level / Note":
+            for x in REP_NOTE_HIDE:
+                idx = f'REGEXREPLACE({idx},"{x}","")'
+            rows.append((label, f'=IFERROR({idx},"")', ""))
         else:
             rows.append((label, f'=IFERROR({idx},"")', ""))
     # NPA / Clawback are NOT in Final Pay (Maud 11/24) -> listed after it
@@ -547,12 +567,13 @@ def raf_unclaimed_text(sep="; "):
     return sep.join(f"{c} {pr} ({sd}) ${a:,.2f}" for c, pr, sd, a in RAF_UNCLAIMED)
 
 
-def final_pay_formula(i):
-    """Total Payout + Extra Bonus - Given to New Start (Extra Payouts)."""
+def final_pay_formula(i, none='""'):
+    """Total Payout + Extra Bonus - Given to New Start (Extra Payouts).
+    none = what to show when there is nothing at all."""
     X = f"'{TAB_EXTRA}'!"
     tpc, xb = PL["Total Payout"], PL["Extra Bonus"]
     given = f'SUMIFS({X}$C:$C,{X}$A:$A,$A{i},{X}$B:$B,"{GIVEN}")'
-    return (f'=IF(AND({tpc}{i}="",N({xb}{i})=0,{given}=0),"",'
+    return (f'=IF(AND({tpc}{i}="",N({xb}{i})=0,{given}=0),{none},'
             f'N({tpc}{i})+N({xb}{i})-ABS({given}))')
 
 
@@ -812,6 +833,11 @@ def paid_before(dd_sunday):
 FULL_WEEK_DAYS = 6
 
 
+#: Days worked Maud corrects by hand, over the board's roll call: (rep, days,
+#: DD Sunday).
+DAYS_SET = [("Anushree Natesh", 3, dt.date(2026, 12, 27))]      # 2026-12-30
+#: AT&T / Spectrum set by hand, whatever their DD lines say (Maud 2026-12-30).
+SOURCE_SET = {"Leo Buholtz": "Spectrum"}
 #: Guarantees Maud gives by hand (not on the board): (rep, weekly $, days
 #: worked, DD Sunday). 2026-12-09: new starts paid 1 day like Lance.
 #: 2026-12-16: same reps for WE 12.13, days from that board's attendance.
@@ -886,8 +912,8 @@ def _training_bonus(b, sh, title, by_date, dd_sunday):
 
 
 def last_week_pay(sheet_id):
-    """({name: Final Pay} of everyone paid, sheet title, {name: AT&T / Spectrum})
-    from last week's RH sheet."""
+    """({name: Final Pay} of everyone paid, sheet title, {name: AT&T / Spectrum},
+    {name: Team}) from last week's RH sheet."""
     from automations.recruiting_report.fill import open_by_key
     sh = open_by_key(sheet_id)
     pay = _payout_ws(sh).get_values(value_render_option="UNFORMATTED_VALUE")
@@ -895,9 +921,12 @@ def last_week_pay(sheet_id):
     s = _hcol(pay[0], SOURCE_HEADER) if pay else 0
     src = {str(r[0]).strip(): str(r[s]).strip() for r in pay[1:]
            if len(r) > s and str(r[0]).strip() and str(r[s]).strip()}
+    t = _hcol(pay[0], "Team") if pay else 0
+    team = {str(r[0]).strip(): str(r[t]).strip() for r in pay[1:]
+            if len(r) > t and str(r[0]).strip() and str(r[t]).strip()}
     return {str(r[0]).strip(): float(r[c]) for r in pay[1:]
             if len(r) > c and str(r[0]).strip() not in ("", "TOTAL")
-            and isinstance(r[c], (int, float)) and r[c] > 0}, sh.title, src
+            and isinstance(r[c], (int, float)) and r[c] > 0}, sh.title, src, team
 
 
 def zero_pay_reps(board, have, last_paid):
@@ -1235,6 +1264,9 @@ def read_board(dd_sunday, run_date=None):
             b.guarantee[k] = (amt, "set by Maud")
             b.worked[k] = days
             b.held.discard(k)                     # a guarantee is never held
+    for rep_, days, week in DAYS_SET:
+        if week == dd_sunday:
+            b.worked[_name_key(rep_)] = days
     for rep_ in ALWAYS_PAID:                      # T doesn't stop their pay
         k = _name_key(rep_)
         b.off.pop(k, None)
@@ -1642,13 +1674,16 @@ def style_workbook(wb):
         wr.conditional_formatting.add(rng, CellIsRule(operator="lessThan", formula=["0"],
                                                       fill=PROFIT_DOWN, stopIfTrue=True))
     if pcols >= PC["Level / Note"]:
-        # Orange = nothing paid this week; clears by itself once a % or a bonus
-        # is typed in (Maud 2026-12-23)
+        # Orange = nothing paid this week AND off the last 2 boards or X / T all
+        # week; clears by itself once a % or a bonus is typed in. Leaders and
+        # reps paid last week who get $0 stay white (Maud 2026-12-30).
         nt = f'${PL["Level / Note"]}2'
         wr.conditional_formatting.add(
             f"A2:{get_column_letter(pcols)}{last}",
             FormulaRule(formula=[f'AND($A2<>"",$A2<>"TOTAL",N(${PL["Final Pay"]}2)=0,'
-                                 f'LEFT({nt},9)<>"New start",{nt}<>"{NOTE_EXTRA}")'],
+                                 f'OR(LEFT({nt},{len(NOTE_NOT_ON)})="{NOTE_NOT_ON}",'
+                                 f'LEFT({nt},10)="T all week",LEFT({nt},10)="X all week",'
+                                 f'LEFT({nt},12)="X/T all week"))'],
                         fill=MISSING_FILL, stopIfTrue=True))
     if pcols >= PC["Lost Leadership Pay"]:
         # Lost leadership pay — auto-filled or typed in — turns the row pink.
@@ -2349,11 +2384,14 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         last_paid, last_title = {}, ""
         if carry_from:
             try:
-                last_paid, last_title, last_src = last_week_pay(carry_from)
+                last_paid, last_title, last_src, last_team = last_week_pay(carry_from)
                 # off the boards with no DD line: still say AT&T or Spectrum
                 # (Maud 2026-12-29), from last week's sheet
                 for n_, s_ in last_src.items():
                     board.campaigns.setdefault(_name_key(n_), s_)
+                # ... and their Team, so they show in their team's list
+                for n_, t_ in last_team.items():
+                    board.teams.setdefault(_name_key(n_), t_)
             except Exception as e:                  # noqa: BLE001
                 print(f"!! could not read last week's pay ({type(e).__name__}: {e})")
         zero = zero_pay_reps(board, have, last_paid)
@@ -2424,7 +2462,8 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         L_ = {hd: f"{c}{i}" for hd, c in PL.items()}   # this row's cells by header
         wr.cell(i, 1, name)
         wr.cell(i, PC["Team"], team_for(board, name) or None)
-        wr.cell(i, PC[SOURCE_HEADER], " + ".join(sorted(srcs.get(key, ())))
+        wr.cell(i, PC[SOURCE_HEADER], {_name_key(k): v for k, v in SOURCE_SET.items()}.get(key)
+                or " + ".join(sorted(srcs.get(key, ())))
                 or campaign_for(board, name) or None)
         paid = pct is not None and key not in no_comm
         leader = paid and kind == "leader"
@@ -2512,7 +2551,9 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                     f'=IF(N({L_["Total Payout"]})>={mp:g},"",{mp:g}-N({L_["Total Payout"]}))')
         # Final Pay leaves NPA / Clawback out (Maud 2026-11-24)
         tpc, xb = L_["Total Payout"], L_["Extra Bonus"]
-        wr.cell(i, PC["Final Pay"], final_pay_formula(i)).number_format = MONEY
+        # not paid: $0.00, not blank, so nobody is missed (Maud 2026-12-30)
+        wr.cell(i, PC["Final Pay"], final_pay_formula(
+            i, '""' if name in extras or kind == KIND_HELD else "0")).number_format = MONEY
         results[name] = (pct if not lost else lpct, kind, note, lost, g_amt, base,
                          bonus[0] if bonus else None, gas, cb)
         if pay and kind != KIND_HELD and not note.startswith(NOTE_NOT_ON) and name not in zero:
@@ -2543,7 +2584,7 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
                 "Apps = board Apps that week (Level 1-3: what their % used; '(DD)' = not on that "
                 "board, counted from their DD customers). Light yellow = type in. "
                 "Orange = no pay this week (type a % or an Extra Bonus and it clears): not on the "
-                "boards, a leader with no T, or someone paid last week. Purple = new start, paid next week. "
+                "last 2 boards, or X / T all week. Purple = new start, paid next week. "
                 "Green = guarantee (not LinkedIn). Grey = DD line with no rep. Pink = lost leadership pay.")
     wr[note_cell].font = Font(italic=True)
     # level % reference, always there (Maud 2026-12-03), from the rules above
@@ -3346,7 +3387,7 @@ def refresh_rep_tabs(sheet_id, log=print, force=False):
         show = {PL["Commission %"]: v["Commission %"] not in (None, "") and _nz(v["Commission"]),
                 PL["Lost Leadership Pay"]: is_lost(v["Lost Leadership Pay"]),
                 "Lost Guarantee Pay": bool(re.search(r"\d+ of \d+ days", str(v["Level / Note"]))),
-                "Level / Note": str(v["Level / Note"]).strip() != "",
+                "Level / Note": rep_note(v["Level / Note"]) != "",
                 "App Last Week": str(v[APPS_HEADER]).strip() != "",
                 PL["Total Payout"]: True,
                 **{PL[h]: _nz(v[h]) for h in (
