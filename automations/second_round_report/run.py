@@ -223,10 +223,23 @@ def read_appstream(lo: dt.date, hi: dt.date) -> Dict[dt.date, Dict[str, int]]:
     return out
 
 
+# Carlos 2026-12-30: "when you're tracking like how many second rounds I did, if
+# one was for Verizon, let's make a second row for me and just put parentheses
+# Verizon, and then all the ones that I do that go towards Verizon go on that
+# row. I'm really the only one that will probably do second rounds for a
+# different campaign". So: his second round on a VERIZON-campaign row counts for
+# Verizon, as "Carlos Hidalgo (Verizon)". Nobody else: before September the
+# Verizon board's leaders ran AT&T campaigns, and those rows stay theirs.
+CROSS_CAMPAIGN = ("carloshidalgo",)
+
+
 def assign_teams(rows: List[Dict], rosters) -> None:
     for r in rows:
         team, shown = team_of(r["who"], rosters)
         r["how"] = "interviewer"
+        if (team == "AT&T" and campaign_team(r["camp"]) == "Verizon"
+                and re.sub(r"[^a-z]", "", (r["who"] or "").lower()) in CROSS_CAMPAIGN):
+            team, shown = "Verizon", "%s (Verizon)" % shown
         if team is None:
             team = campaign_team(r["camp"])
             shown = ("(no interviewer listed)" if r["who"] in ("", "?")

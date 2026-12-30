@@ -3602,6 +3602,44 @@
    ],
    "base_args": []
   },
+  "daily_update_vantura": {
+   "on_scheduler": false,
+   "machine": "Lucy 2",
+   "_note": "Carlos 2026-12-30: 'moving forward, you update the daily update ... check the day priors in case there was an update made on an applicant ... check the notes ... Update it at 4 o'clock, check it at 5 o'clock, 6 p.m. and 7 p.m.' Fills his Vantura 'Daily Update' tab from ApplicantStream 11580 (Retention Details per-person lists + each day's calendar: follow-up, offer, outcome, notes): new rows for today + the 7 days before, and only forward moves on rows already there (show, Offered, BOB Status, Orientation, Status, Campaign, Classroom). A calendar note naming Verizon / Nico makes the row VERIZON; the leader page then counts Carlos's ones as 'Carlos Hidalgo (Verizon)'. Plan only unless --write. Every change -> control sheet tab 'DU Fill Log (Vantura)'; calendar rows read -> 'DU Fill Calendar (Vantura)'. Real schedule: com.alphalete.daily-update-vantura (16:00/17:00/18:00/19:00 daily, --write). By hand: `lucy rerun daily_update_vantura -- --through yesterday` = plan only.",
+   "display_name": "Carlos's Daily Update fill (Vantura, from ApplicantStream)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.daily_update_fill.vantura"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P2",
+   "timeout_minutes": 45,
+   "verify": null
+  },
+  "install_daily_update_vantura_agent": {
+   "on_scheduler": false,
+   "_note": "Installer for com.alphalete.daily-update-vantura on Lucy 2: deploy/daily_update_vantura.sh -> automations.daily_update_fill.vantura --write at 16:00, 17:00, 18:00, 19:00 every day (Carlos 2026-12-30). `lucy rerun install_daily_update_vantura_agent` after `lucy update`; `... --remove` to stop it.",
+   "display_name": "Install Carlos Daily Update fill agent (4/5/6/7 PM)",
+   "source_type": "none",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "daily-update-vantura"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null
+  },
   "raf_daily_update": {
    "on_scheduler": false,
    "machine": "Lucy 2",

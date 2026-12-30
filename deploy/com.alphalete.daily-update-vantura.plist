@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.alphalete.daily-update-vantura</string>
+
+    <!-- Carlos 2026-12-30: "moving forward, you update the daily update ...
+         Update it at 4 o'clock, check it at 5 o'clock, 6 p.m. and 7 p.m. And
+         those are the only times you should need to check it for updates."
+         Daily on LUCY 2 (the ApplicantStream console lives there). Each tick
+         reads ApplicantStream 11580 for today and the 7 days before and writes
+         his Vantura 'Daily Update' tab: new rows, and forward moves on rows
+         already there. Runs before the 8:05 PM Verizon pass that reads the tab.
+         Install: install_daily_update_vantura_agent.
+         Log: output/logs/daily-update-vantura-<date>.log -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/daily_update_vantura.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/megan/1st Claude Folder</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/megan/1st Claude Folder</string>
+    </dict>
+
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>19</integer><key>Minute</key><integer>0</integer></dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/daily-update-vantura.launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/daily-update-vantura.launchd.err.log</string>
+</dict>
+</plist>
