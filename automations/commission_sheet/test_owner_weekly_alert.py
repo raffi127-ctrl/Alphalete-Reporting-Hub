@@ -17,6 +17,11 @@ class Explain(unittest.TestCase):
 
 
 class Alert(unittest.TestCase):
+    def setUp(self):                          # never write a real delivery record
+        p = mock.patch.object(W, "_record_delivery")
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_groups_owners_by_reason(self):
         title, body = W.alert_lines("sync", 31, {
             "A": "reason 1", "B": "reason 1", "C": "reason 2"})
@@ -67,6 +72,49 @@ class Alert(unittest.TestCase):
             self.assertEqual(W.main(["sync"]), 0)
         post.assert_not_called()
         self.assertEqual(why.call_args[0][1], "")
+
+
+class DeliveryRecord(unittest.TestCase):
+    """A clean, fully emailed sync closes its own alert (2026-12-30)."""
+
+    def record(self, mode="sync", why=None, sent=("A", "B"), no_dd=(), **kw):
+        sunday = W.last_sunday()
+        state = {f"{o}|{sunday.isoformat()}": "x" for o in sent}
+        with mock.patch("automations.commission_sheet.owner_email._sent", lambda: state), \
+             mock.patch.object(W, "_no_dd", lambda o, s, remember=False: o in no_dd), \
+             mock.patch("automations.shared.run_manifest.write_manifest") as wm:
+            W._record_delivery(mode, ["A", "B"], why or {}, **kw)
+        return wm
+
+    def test_all_synced_and_emailed_is_delivered(self):
+        k = self.record().call_args[1]
+        self.assertEqual(k["failed"], [])
+        self.assertTrue(k["alert"])           # this is what closes the ticket
+
+    def test_unsent_email_is_not_delivered_and_does_not_page(self):
+        k = self.record(sent=("A",)).call_args[1]
+        self.assertEqual(k["failed"], ["B (email not sent yet)"])
+        self.assertEqual(k["succeeded"], ["A"])
+        self.assertFalse(k["alert"])
+
+    def test_no_dd_owner_is_not_owed_an_email(self):
+        self.assertEqual(self.record(sent=("A",), no_dd=("B",)).call_args[1]["failed"], [])
+
+    def test_failed_owner_replaces_an_earlier_clean_record(self):
+        k = self.record(why={"B": "boom"}).call_args[1]
+        self.assertEqual(k["failed"], ["B"])
+        self.assertFalse(k["alert"])
+
+    def test_failed_build_is_recorded(self):
+        self.assertEqual(self.record("build", why={"B": "late"}).call_args[1]["failed"], ["B"])
+
+    def test_clean_build_and_one_owner_run_record_nothing(self):
+        self.record("build").assert_not_called()
+        self.record(one_owner=True).assert_not_called()
+
+    def test_a_broken_record_never_sinks_the_run(self):
+        with mock.patch.object(W, "not_emailed", side_effect=OSError("x")):
+            W._record_delivery("sync", ["A"], {})
 
 
 class NoDDLaterSync(unittest.TestCase):

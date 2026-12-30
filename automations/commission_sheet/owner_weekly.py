@@ -240,8 +240,43 @@ def main(argv=None):
         if not ok:
             bad.append(o)
     _log(f"done — {len(todo) - len(bad)}/{len(todo)} ok" + (f"; check: {bad}" if bad else ""))
+    _record_delivery(a.mode, todo, why, one_owner=bool(a.owner))
     _report(a.mode, len(todo), why)
     return 1 if bad else 0
+
+
+def not_emailed(todo, sunday):
+    """Owners still owed this week's email (no-DD owners aren't owed one)."""
+    from automations.commission_sheet import owner_email
+    sent = owner_email._sent()
+    return [o for o in todo
+            if O.OWNERS.get(o, {}).get("email", True)
+            and f"{o}|{sunday.isoformat()}" not in sent
+            and not _no_dd(o, sunday)]
+
+
+def _record_delivery(mode, todo, why, one_owner=False):
+    """Proof of delivery for shared/delivery_check, so a clean run closes its own
+    alert ("ran clean, but nothing can confirm it DELIVERED", 2026-12-30).
+
+    Delivered = every owner synced AND this week's email is out. One small file,
+    overwritten each run. alert=False on a miss: _report() already posts the
+    owner-by-owner alert. A build alone delivers nothing, so a clean one records
+    nothing; a one-owner run can't speak for the rest. Never sinks the run."""
+    if one_owner or (mode == "build" and not why):
+        return
+    try:
+        from automations.shared import run_manifest
+        owed = [] if mode == "build" else [
+            o for o in not_emailed(todo, last_sunday()) if o not in why]
+        missed = list(why) + [f"{o} (email not sent yet)" for o in owed]
+        run_manifest.write_manifest(
+            "owner_comm_sheets", kind="owner", failed=missed,
+            succeeded=[o for o in todo if o not in why and o not in owed],
+            retry_args=["sync", "--email"], alert=not missed)
+        _log(f"   delivery record: {len(todo) - len(missed)}/{len(todo)} owners done")
+    except Exception as e:                           # noqa: BLE001
+        _log(f"   (delivery record skipped: {type(e).__name__}: {e})")
 
 
 def alert_lines(mode, total, why):
