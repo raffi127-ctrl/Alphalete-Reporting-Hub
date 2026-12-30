@@ -18,7 +18,7 @@ class RafFromApplicantStream(unittest.TestCase):
     def test_summary(self):
         P = lambda d, lbl, who: {"day": d, "label": lbl, "who": who}
         first = dt.date(2026, 12, 7)
-        people = [P(TUE, RL.SHOWED, "Tiffani Brown"), P(TUE, RL.SHOWED, "TIFFANI BROWN"),
+        people = [dict(P(TUE, RL.SHOWED, "Tiffani Brown"), offered=True), P(TUE, RL.SHOWED, "TIFFANI BROWN"),
                   P(TUE, RL.OFFERED, "Tiffani Brown"), P(TUE, RL.BOB_L, "Tiffani Brown"),
                   P(dt.date(2026, 12, 28), RL.NS, "Bill Hirwa"), P(dt.date(2026, 12, 28), RL.NS_SHOWED, "Bill Hirwa"),
                   P(dt.date(2027, 1, 4), RL.NS, "Tiffani Brown"),
@@ -30,6 +30,18 @@ class RafFromApplicantStream(unittest.TestCase):
         self.assertEqual(T["ahead"]["Tiffani Brown"], [0, 1, 0, 0])
         self.assertEqual(T["total"]["conducted"], 2)
 
+
+    def test_offered_from_the_calendar(self):
+        self.assertTrue(RL.cal_offered({"offer": "Yes"}))
+        self.assertTrue(RL.cal_offered({"follow": "BOB - Waiting Answer"}))
+        self.assertTrue(RL.cal_offered({"outcome": "Declined (12-29 1:15 PM)"}))
+        self.assertFalse(RL.cal_offered({"offer": "No", "follow": "BOB - Called | SMS Sent"}))
+        self.assertFalse(RL.cal_offered({"follow": "Left Message", "outcome": "First Day of Sales | Decline"}))
+        S = {"day": TUE, "label": RL.SHOWED, "who": "X", "email": "", "phone": "2145550101", "name": "ann one"}
+        S2 = dict(S, phone="2145550102", name="bo two")
+        n = RL.mark_offered([S, S2], {TUE: [{"phone": "2145550101", "name": "Ann One", "offer": "Yes"},
+                                            {"phone": "2145550102", "name": "Bo Two", "offer": "No"}]})
+        self.assertEqual((S["offered"], S2["offered"], n), (True, False, (0, 1)))
 
     def test_leader_names(self):
         self.assertEqual(RL.leader("ana Griffin"), "Ana Griffin")

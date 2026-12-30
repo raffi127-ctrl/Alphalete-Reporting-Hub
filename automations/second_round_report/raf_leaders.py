@@ -91,17 +91,62 @@ def fill_leaders(people: List[Dict]) -> int:
     return left
 
 
+def cal_offered(c: Dict) -> bool:
+    """A calendar second-interview row says the job was offered (Carlos 12/30:
+    "You can see if they got offered the job on the calendar")."""
+    o, f = (c.get("offer") or "").strip().lower(), (c.get("follow") or "").strip().lower()
+    if o == "no":
+        return False
+    return (o == "yes" or f.startswith("bob -")
+            or bool(re.match(r"\s*(brought on board|in training|declined)", c.get("outcome") or "", re.I)))
+
+
+def mark_offered(people: List[Dict], cals: Dict[dt.date, List[Dict]]) -> Tuple[int, int]:
+    """Set p['offered'] on every showed person: on that day's offered list, or
+    their calendar row says offered. Returns (from the list, from the calendar only)."""
+    by_list = by_cal = 0
+    offered = [q for q in people if q["label"] == OFFERED]
+    for p in people:
+        if p["label"] != SHOWED:
+            continue
+        on_list = any(q["day"] == p["day"] and _same(p, q) for q in offered)
+        cal = [c for c in cals.get(p["day"], [])
+               if (p.get("phone") and c.get("phone") == p["phone"])
+               or (p.get("name") and " ".join((c.get("name") or "").lower().split()) == p["name"])]
+        on_cal = any(cal_offered(c) for c in cal)
+        p["offered"] = on_list or on_cal
+        by_list += on_list
+        by_cal += (on_cal and not on_list)
+    return by_list, by_cal
+
+
+def read_calendars(days: List[dt.date]) -> Dict[dt.date, List[Dict]]:
+    """Each day's calendar rows in 11280 (follow-up, Offer Position, outcome),
+    read with the Daily Update fill's reader. Reads only."""
+    from automations.applicant_tracker.applicantstream import session
+    from automations.daily_update_fill import vantura as V
+    out: Dict[dt.date, List[Dict]] = {}
+    with session() as app:
+        _log("calendar: office %s = %s" % (RAF_OFFICE, app.select_office(RAF_OFFICE)))
+        for d in days:
+            out[d] = V.read_calendar(app, d)
+    return out
+
+
 def summarize(people: List[Dict], first: dt.date, through: dt.date, ahead: List[Dict]) -> Dict:
     """people: dicts with day (date), label, who (Done By 2nd)."""
     inside = lambda p: first <= p["day"] <= through
     per: "OrderedDict[str, Counter]" = OrderedDict()
     tot = Counter()
     for p in people:
-        k = {SHOWED: "sec", OFFERED: "off", BOB_L: "acc", NS: "sch", NS_SHOWED: "sh"}.get(p["label"])
+        k = {SHOWED: "sec", BOB_L: "acc", NS: "sch", NS_SHOWED: "sh"}.get(p["label"])
         if not k or not inside(p):
             continue
         per.setdefault(leader(p["who"]), Counter())[k] += 1
         tot[k] += 1
+        if k == "sec" and p.get("offered"):      # offered = a showed person marked offered (mark_offered)
+            per[leader(p["who"])]["off"] += 1
+            tot["off"] += 1
     coming: Dict[str, List[int]] = {}
     coming_tot = [0] * len(ahead)
     for p in people:
@@ -115,7 +160,7 @@ def summarize(people: List[Dict], first: dt.date, through: dt.date, ahead: List[
 
     def blocks(c):
         b = {"conducted": c["sec"], "offered": c["off"], "accepted": c["acc"],
-             "close_pct": c["acc"] / c["sec"] if c["sec"] else 0.0}
+             "close_pct": c["acc"] / c["off"] if c["off"] else 0.0}     # Carlos 12/30: accepted / offered
         n = {"scheduled": c["sch"], "showed": c["sh"], "show_pct": c["sh"] / c["sch"] if c["sch"] else 0.0}
         return b, n
     ls = []
@@ -188,7 +233,7 @@ def render(L: Dict, through: dt.date, weeks: int, months: str) -> str:
         rows += ("<tr><td class='nm'>%s</td><td>%d</td><td>%d</td><td>%d</td><td class='pc'>%s</td>"
                  "<td>%d</td><td>%d</td><td class='pc'>%s</td>%s</tr>"
                  % (html.escape(name), b["conducted"], b["offered"], b["accepted"],
-                    R.pct(b["close_pct"]) if b["conducted"] else "—", n["scheduled"], n["showed"],
+                    R.pct(b["close_pct"]) if b["offered"] else "—", n["scheduled"], n["showed"],
                     R.pct(n["show_pct"]) if n["scheduled"] else "—", coming((T.get("ahead") or {}).get(name) or none)))
     b, n = T["total"], T["ns"]
     rows += ("<tr class='tot'><td class='nm'>Office total</td><td>%d</td><td>%d</td><td>%d</td><td class='pc'>%s</td>"
@@ -209,7 +254,9 @@ def render(L: Dict, through: dt.date, weeks: int, months: str) -> str:
             "<div class='wk'>Through %s</div></div>"
             "<div class='sect'>BY LEADER <span>&nbsp;%s</span></div>"
             "<div class='sub1'>Last %d weeks through %s, straight from ApplicantStream office 11280, by the leader in "
-            "Done By 2nd. Offered = offered job from the 2nd round. Accepted = BOB, counted on the day it was booked. "
+            "Done By 2nd. Offered = marked offered on the calendar (Offer Position Yes, a BOB follow-up, brought on board "
+            "or declined) or on ApplicantStream's offered list. Accepted = BOB, on the day it was booked. "
+            "Closing %% = accepted &divide; offered. "
             "New starts = ApplicantStream's new starts scheduled / showed up.%s</div><div class='stack'>%s</div>%s"
             % (through.strftime("%a %b %-d, %Y"), span, weeks, R._md(through),
                "<br>New starts scheduled = start days that have already come. WE columns = everyone scheduled to "
@@ -237,6 +284,9 @@ def main(text_now: Optional[str] = None, force: bool = False, out: Optional[str]
                "name": " ".join(("%s %s" % (r[2], r[3])).lower().split()), "email": (r[4] or "").strip().lower(),
                "phone": re.sub(r"\D", "", r[5] or "")[-10:]} for r in raw]
     left = fill_leaders(people)
+    days = sorted({p["day"] for p in people if p["label"] == SHOWED and first <= p["day"] <= through})
+    by_list, by_cal = mark_offered(people, read_calendars(days))
+    _log("offered: %d on ApplicantStream's offered list, %d more marked offered on the calendar" % (by_list, by_cal))
     got = Counter(p["label"] for p in people if first <= p["day"] <= through)
     _log("ApplicantStream 11280, %s .. %s: %s | starts ahead to %s: %d | rows with no leader found: %d"
          % (first, through, dict(got), end, sum(1 for p in people if p["label"] == NS and p["day"] > through), left))

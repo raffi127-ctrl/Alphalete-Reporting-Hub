@@ -23,7 +23,8 @@ LM / Letting us know = waiting; Didn't offer them), Orientation Date (= the new
 start day), Classroom Retention ("Showed To CR" = the new start showed).
 
   conducted   = a 2nd round marked Showed, by 2nd-round date
-  closing %   = accepted (BOB) / conducted
+  closing %   = accepted (BOB) / offered (Carlos 12/30: "The closing I think is going off how
+                many 2nd rounds conducted not how many got offered the job"; was / conducted)
   NS scheduled= orientation date in the period; NS showed = Showed To CR
   NS ahead    = --view leaders only: everyone with a start day in each of the
                 next 3 Mon-Sun weeks (WE = that Sunday). Not in NS scheduled: a
@@ -257,7 +258,7 @@ def second_block(rs: List[Dict]) -> Dict:
     return {"conducted": n, "offered": o, "accepted": a,
             "declined": sum(r["declined"] for r in rs), "waiting": sum(r["waiting"] for r in rs),
             "not_offered": sum(r["not_offered"] for r in rs),
-            "offer_pct": o / n if n else 0.0, "close_pct": a / n if n else 0.0}
+            "offer_pct": o / n if n else 0.0, "close_pct": a / o if o else 0.0}
 
 
 def ns_block(rs: List[Dict]) -> Dict:
@@ -744,7 +745,7 @@ def render_leaders(L: Dict, through: dt.date, weeks: int, months: str = "") -> s
             rows += ("<tr><td class='nm'>%s</td><td>%d</td><td>%d</td><td>%d</td><td class='pc'>%s</td>"
                      "<td>%d</td><td>%d</td><td class='pc'>%s</td>%s</tr>"
                      % (html.escape(name), b["conducted"], b["offered"], b["accepted"],
-                        pct(b["close_pct"]) if b["conducted"] else "—", n["scheduled"], n["showed"],
+                        pct(b["close_pct"]) if b["offered"] else "—", n["scheduled"], n["showed"],
                         pct(n["show_pct"]) if n["scheduled"] else "—",
                         coming((T.get("ahead") or {}).get(name) or none)))
         b, n = T["total"], T["ns"]
@@ -768,7 +769,7 @@ def render_leaders(L: Dict, through: dt.date, weeks: int, months: str = "") -> s
             if months else ("BY LEADER <span>&middot; 2ND ROUNDS &amp; NEW STARTS</span>", span))
     body = ("<div class='band'><h1>%s</h1><div class='wk'>%s</div></div>%s"
             "<div class='sub1'>Last %d weeks through %s, by the leader who did the 2nd round on the Daily Update. "
-            "New starts count for the leader who did their 2nd round. Accepted = BOB.%s</div>"
+            "New starts count for the leader who did their 2nd round. Accepted = BOB. Closing %% = accepted &divide; offered.%s</div>"
             "<div class='stack'>%s%s</div>%s"
             % (band[0], band[1],
                "<div class='sect'>BY LEADER <span>&nbsp;%s</span></div>" % span if months else "", weeks, _md(through),

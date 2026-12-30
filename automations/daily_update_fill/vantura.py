@@ -488,7 +488,8 @@ def interviews(data: Dict[dt.date, Dict], now: dt.datetime, rosters) -> List[Dic
                 out.append(p)
                 continue
             outcome = BOB if booked else res["outcome"]
-            was_offered = bool(find(p, offered)) or outcome in (BOB, DECLINED, LETTING, LM)
+            was_offered = (bool(find(p, offered)) or outcome in (BOB, DECLINED, LETTING, LM)
+                           or _low((cal or {}).get("offer")) == "yes")     # Carlos 12/30: "on the calendar"
             if outcome == "no":
                 was_offered = False
             bob = (BOB if outcome == BOB else DECLINED if outcome == DECLINED else

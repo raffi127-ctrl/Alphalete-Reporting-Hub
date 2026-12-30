@@ -50,9 +50,12 @@ def test_summary_and_day_gaps():
     assert "off by 1" in note and "B is marked N" in note
 
 
-def test_closing_pct_is_accepted_over_conducted():
+def test_closing_pct_is_accepted_over_offered():
+    # Carlos 12/30: closing goes off how many got offered the job, not 2nd rounds conducted
     b = R.second_block([_row(accepted=True), _row(), _row(), _row()])
     assert b["close_pct"] == 0.25 and b["offer_pct"] == 1.0
+    b = R.second_block([_row(accepted=True), _row(), _row(offered=False), _row(offered=False)])
+    assert b["close_pct"] == 0.5 and b["offer_pct"] == 0.5
 
 
 def test_same_leader_and_carlos():
