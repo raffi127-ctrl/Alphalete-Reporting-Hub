@@ -75,6 +75,13 @@ class NewRows(unittest.TestCase):
         self.assertEqual(got["Ed Five"], ("No Show", "", "", "", "", "Not Active"))
         self.assertEqual([r["row"] for r in new], [100, 101, 102, 103, 104])
 
+    def test_no_show_keeps_the_admin_and_a_clean_ad(self):
+        e = rr("Ed", "Five", done2="")
+        e[9] = "[Action required] New application for Verizon Sales Representative, Fort Worth, TX"
+        new, _ = self.run_plan({TUE: day(roster=[e])})
+        self.assertEqual((new[0]["second"], new[0]["ad"]),
+                         ("Admin One", "Verizon Sales Representative, Fort Worth, TX"))
+
     def test_carlos_verizon_note(self):
         a = rr("Ann", "One", done2="CARLOS HIDALGO")
         b = rr("Bo", "Two", done2="CARLOS HIDALGO")

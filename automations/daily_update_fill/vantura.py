@@ -413,7 +413,10 @@ def interviews(data: Dict[dt.date, Dict], now: dt.datetime, rosters) -> List[Dic
                        now >= dt.datetime.combine(today, t, CENTRAL) + dt.timedelta(minutes=GRACE_MIN))
                 if not due:
                     continue               # still to come, or just now: the next check reads them
-            p.update(day=d, first_round=_n(r[5]), second_round=_n(r[6]), ad=_n(r[9]),
+            # The office's way: a no-show's 2nd round is the admin who booked it,
+            # and the ad without Indeed's e-mail subject in front (12/30).
+            ad = re.sub(r"^\[Action required\]\s*New application for\s*", "", _n(r[9]), flags=re.I)
+            p.update(day=d, first_round=_n(r[5]), second_round=_n(r[6]) or (_n(r[5]) if not did_show else ""), ad=ad,
                      vz=bool(cal and cal.get("vz")), start=res["start"],
                      raw_email=_n(r[2]), raw_phone=_n(r[3]))
             if not did_show and not booked:
