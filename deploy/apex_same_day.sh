@@ -29,8 +29,24 @@
 # These are payroll records with no undo. Back to "dry" is one word, and is
 # the right move the moment a run looks wrong.
 #
+# SUPERSEDED 2026-12-30 -- THE OFFICE BOX RUNS THIS ITSELF NOW.
+# Megan: "This is only supposed to be running on Raf's eco machine." The whole
+# pass (its own clock, its own board read through the relay, its own typing)
+# is automations/apex_new_starts/same_day_local.py, called from the agent's
+# tick in icd_alerts.office_jobs.maybe_run. Nothing has to be awake but the
+# office's own computer.
+#
+# MODE IS "dry" AND MUST STAY THAT WAY while the box runs its own pass. The
+# two keep SEPARATE records of who has been handed over -- this one in
+# output/apex_new_starts/same_day.json, the box in its own config dir -- so
+# both running live would add the same person twice. These are payroll
+# records with no undo.
+#
+# Kept, not deleted: it is still the way to hand a day over from a Lucy by
+# hand if an office box is down, with --live typed deliberately.
+#
 # Manual: bash deploy/apex_same_day.sh
-MODE="live"
+MODE="dry"
 set -u
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p output/logs

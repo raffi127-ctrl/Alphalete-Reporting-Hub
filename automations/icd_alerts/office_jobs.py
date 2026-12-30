@@ -1005,6 +1005,20 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
                     "--office-settings",
                     json.dumps(dict(payload.get("office_settings") or {})),
                     "--answer-job", jid]
+            # REMEMBER THE OFFICE'S ANSWERS. This box cannot read the
+            # enrolment tab -- no Google access at all -- but every apex_week
+            # job carries that office's State Working In, State to be taxed
+            # in and rate of pay. Keeping the last set is what lets the box
+            # run the same-day add on its own clock instead of waiting for a
+            # Lucy to read the tab and hand the names over
+            # (Megan 2026-12-30: "only supposed to be running on Raf's eco
+            # machine"). An empty delivery never erases what is known.
+            try:
+                from automations.apex_new_starts import same_day_local as SDL
+                SDL.remember(payload.get("office_settings") or {})
+            except Exception as e:      # noqa: BLE001 -- never lose the job
+                log("office jobs: could not remember this office's Apex "
+                    "answers (%s)" % type(e).__name__)
             if status_only:
                 # READ ONLY: no --live, no week to fill, nothing to save.
                 args = ["--office", str(_appstream_id(office_key)),
@@ -1704,6 +1718,19 @@ def maybe_run(log=print) -> bool:
                                           traceback.format_exc().splitlines()[-4:])[:400]))
         raise
     _say_why(state, True, "asked", log=log)
+    # THE SAME-DAY ADD, ON THIS BOX'S OWN CLOCK. It used to be an hourly
+    # LaunchAgent on Lucy 3 that read the board and handed the names over the
+    # relay; the typing was always here. One machine waiting on another is
+    # what the fleet is not supposed to do, so the whole pass runs here now
+    # (Megan 2026-12-30). Cheap when nothing is due, and it never takes the
+    # tick down with it: a payroll pass that raises must not stop this box
+    # answering the relay.
+    try:
+        from automations.apex_new_starts import same_day_local as SDL
+        SDL.tick(log=log)
+    except BaseException as e:  # noqa: BLE001 -- said, never re-raised
+        log("office jobs: the same-day Apex pass raised (%s: %s)"
+            % (type(e).__name__, str(e)[:160]))
     return True
 
 

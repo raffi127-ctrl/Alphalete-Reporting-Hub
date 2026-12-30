@@ -386,6 +386,12 @@ AGENT_FILES = [
     "automations/apex_new_starts/blueink_data.py",
     "automations/apex_new_starts/ssn_prompt.py",
     "automations/apex_new_starts/eco_run.py",
+    # THE SAME-DAY ADD RUNS HERE NOW, not on a Lucy that hands the names over
+    # (Megan 2026-12-30: "only supposed to be running on Raf's eco machine").
+    # same_day is wanted for `showed_up_today` alone -- its own `run()` reads
+    # the enrolment tab and belongs on a Lucy.
+    "automations/apex_new_starts/same_day.py",
+    "automations/apex_new_starts/same_day_local.py",
     # THE TWO THAT ACTUALLY TYPE THE RECORD. Declared on the ship list
     # 2026-11-08 and never added to the list an office downloads, so an
     # apex_week job on an office machine answered "no module named
@@ -601,6 +607,8 @@ AGENT_FILES = [
 APEX_WEEK_FILES = [
     "automations/apex_new_starts/__init__.py",
     "automations/apex_new_starts/eco_run.py",
+    "automations/apex_new_starts/same_day.py",
+    "automations/apex_new_starts/same_day_local.py",
     "automations/apex_new_starts/values.py",
     "automations/apex_new_starts/apex.py",
     "automations/apex_new_starts/blueink_data.py",

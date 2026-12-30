@@ -1,6 +1,6 @@
 # The files that make up the Lucy Reports agent, one per line.
 # Generated from package.AGENT_FILES -- see test_knocks.UpdateScriptTests.
-# release: 2026.12.30.3
+# release: 2026.12.30.4
 automations/icd_alerts/__init__.py
 automations/icd_alerts/config.py
 automations/icd_alerts/relay.py
@@ -161,6 +161,8 @@ automations/apex_new_starts/field_map.json
 automations/apex_new_starts/blueink_data.py
 automations/apex_new_starts/ssn_prompt.py
 automations/apex_new_starts/eco_run.py
+automations/apex_new_starts/same_day.py
+automations/apex_new_starts/same_day_local.py
 automations/apex_new_starts/drive.py
 automations/apex_new_starts/filler.py
 automations/blueink_docs/__init__.py
