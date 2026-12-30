@@ -188,10 +188,10 @@ class RepTabs(unittest.TestCase):
             import gc
             gc.collect()     # rep_files leaves a read-only handle; Windows won't delete it
 
-    def test_daily_post_keeps_install_weeks_until_live(self):
+    def test_pay_sections_live_and_install_weeks_still_build(self):
         import tempfile
         from openpyxl import load_workbook
-        self.assertFalse(run.PAY_SECTIONS_LIVE)
+        self.assertTrue(run.PAY_SECTIONS_LIVE)
         with tempfile.TemporaryDirectory() as d:
             p = run.to_xlsx([self._rec(**{"Install Date": "12/1/2026"})], Path(d) / "x.xlsx",
                             dt.date(2026, 12, 3), pay_sections=False)

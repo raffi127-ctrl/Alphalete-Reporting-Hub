@@ -46,10 +46,10 @@ MAUD_SLACK_ID = "U045USN7NCD"  # resources/owner-slack-ids.md
 # Raf OK'd the re-sent sample 12/06 ("This looks good") -> posting is back on.
 # Set True again to pause --post (incl. the daily Metrics step); samples still work.
 HOLD_POST = False
-# Rep tabs by WHEN the line gets paid (SCI call 12/21, paid.py). Samples always
-# use it; --post (the daily Metrics step) keeps the install-week tabs until Raf
-# OKs the sample (Eve 12/21: sample to Raf + Eve first). Flip to True then.
-PAY_SECTIONS_LIVE = False
+# Tabs by WHEN the line gets paid (SCI call 12/21, paid.py). In the daily post
+# since 12/30/2026 (Megan + Eve: release it, adjust if anyone asks).
+# False = --post goes back to the install-week tabs.
+PAY_SECTIONS_LIVE = True
 METRICS_CHANNEL = "C068PH3RFSM"   # #alphalete-sales (same as the AT&T log)
 NON_REP_TABS = {"Order Log", "By Rep"}
 
@@ -590,7 +590,7 @@ def _add_rep_tabs(wb, recs: "list[dict]", border, head_font) -> int:
     return len(per_rep)
 
 
-# The layout the channel had until the pay sections are OK'd (PAY_SECTIONS_LIVE).
+# The layout the channel had until 12/30/2026; still the fallback when the DDs can't be read.
 INSTALL_WEEK_NOTE = ("Weeks below = week the line was INSTALLED "
                      "(Spectrum's Install Date).")
 def week_label(start, wk) -> str:
@@ -918,12 +918,14 @@ def main(argv=None) -> int:
     pay_sections = sample or PAY_SECTIONS_LIVE or not args.post
     try:
         dds = PAID.load(PROGRAM_START) if pay_sections else PAID.Paid()
+        if pay_sections and not dds.dds:
+            raise RuntimeError("no DD found in the RH workbooks")
     except Exception as e:  # noqa: BLE001
         if not args.post:
             raise      # a sample must show the real paid lines -- fail loud
         print(f"  ⚠ could not read the DDs ({type(e).__name__}: {str(e)[:200]}) -- "
-              f"nothing marked paid, past DDs moved to the coming one")
-        dds = PAID.Paid()
+              f"posting the install-week tabs today")
+        pay_sections = False   # never show an already paid line as 'to be paid'
     if pay_sections:
         PAID.place_all(recs, dds, today)
         PAID.print_status_check(recs, today)
