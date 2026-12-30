@@ -11,8 +11,12 @@ browser, nothing on Lucy's own screen.
 The TV itself is never turned off (Megan 2026-12-30: "keep it on"). After a night off it
 had left the Wi-Fi and couldn't be woken; a few minutes after going off, it can. So it's
 looked at all day and night and turned back on if it goes off. When no videos should
-play it shows output/lobby_tv/black.mp4, so it looks off. Someone who picks up the
-remote then keeps the TV until 10:00pm.
+play it shows output/lobby_tv/black.mp4, so it looks off.
+
+4:00pm-11:00pm on the same days it plays output/lobby_tv/evening instead (Megan 2026-12-30:
+"the clips and map and promos and some photos all on a roll"). The map and promotions in
+there are links to the daytime ones, so a new week's promotions show up in both. Nothing in
+there = black. After 4:00pm someone who picks up the remote keeps the TV until 11:00pm.
 
     python -m automations.lobby_tv.run                 the job (always on)
     python -m automations.lobby_tv.run --find          list the TVs, plays nothing
@@ -38,7 +42,7 @@ from automations.lobby_tv import server, tv
 HOME = Path(__file__).resolve().parents[2] / "output" / "lobby_tv"
 CENTRAL = ZoneInfo("America/Chicago")
 START, STOP = dt.time(8, 0), dt.time(16, 0)
-NIGHT = dt.time(22, 0)      # black again from here, whatever the evening left on the screen
+NIGHT = dt.time(23, 0)      # black from here, whatever the evening left on the screen
 DAYS = (0, 1, 2, 3, 4, 5)
 TICK = 5            # seconds between looks at the TV
 HANDS_OFF = 60      # someone stopped it by hand: wait this long before starting again
@@ -59,9 +63,13 @@ def _write(name: str, data: dict) -> None:
     tmp.replace(HOME / name)
 
 
-def videos() -> List[Path]:
-    d = HOME / "videos"
-    return sorted((p for p in d.glob("*.mp4") if not p.name.startswith(".")),
+def videos(reel: str = "videos") -> List[Path]:
+    """reel = "videos" (daytime), "evening" (the roll after 4pm) or "black". is_file: the
+    evening's promotions link leads nowhere in a week without promotions, so it's skipped."""
+    if reel == "black":
+        return [HOME / "black.mp4"]
+    d = HOME / reel
+    return sorted((p for p in d.glob("*.mp4") if not p.name.startswith(".") and p.is_file()),
                   key=lambda p: p.name.lower()) if d.is_dir() else []
 
 
@@ -73,9 +81,11 @@ def wanted(when: dt.datetime, choice: dict) -> bool:
 
 
 def stretch(when: dt.datetime) -> str:
-    """Which quiet stretch this is: the day until 10:00pm, or the night until 8:00am."""
+    """Which stretch this is: the day, the evening (4:00pm on, playing days) or the night
+    until 8:00am."""
     if START <= when.time() < NIGHT:
-        return f"{when.date()} day"
+        evening = when.time() >= STOP and when.weekday() in DAYS
+        return f"{when.date()} {'evening' if evening else 'day'}"
     return f"{when.date() - dt.timedelta(days=when.time() < START)} night"
 
 
@@ -90,7 +100,7 @@ class Lobby:
         self.quiet_until = self.press_at = 0.0
         self.wakes = self.misses = 0
         self.playing = False
-        self.black = False                           # showing the black picture, not the videos
+        self.reel = "videos"                         # which of videos() is on the TV
         self.said = ""
         self.srv = server.start(self.files.get, lambda: (self.screen or {}).get("ip", ""), port)
         self.port = self.srv.server_address[1]
@@ -140,17 +150,15 @@ class Lobby:
 
     def _after(self, last: Optional[Path]) -> Path:
         """The next video by name, read fresh, so a file added or swapped just joins in."""
-        if self.black:
-            return HOME / "black.mp4"
-        names = videos()
+        names = videos(self.reel)
         later = [v for v in names if last and v.name.lower() > last.name.lower()]
         return (later or names)[0]
 
-    def _show(self, black: bool) -> None:
-        """Change over between the videos and black. Skips the number already lined up on
-        the TV, so whatever it's on now counts as old and gets replaced."""
-        if self.black != black:
-            self.black = black
+    def _show(self, reel: str) -> None:
+        """Change over between the videos, the evening roll and black. Skips the number already
+        lined up on the TV, so whatever it's on now counts as old and gets replaced."""
+        if self.reel != reel:
+            self.reel = reel
             self.n += 2
             self.files[self.n] = None
             self.lined_up = self.started = False
@@ -169,7 +177,7 @@ class Lobby:
 
     def play_next(self, again: bool = False) -> None:
         last = self.files.get(self.n)
-        nxt = last if again and last in videos() else self._after(last)
+        nxt = last if again and last in videos(self.reel) else self._after(last)
         self.n += 1
         self.files[self.n] = nxt
         self.lined_up = self.started = False
@@ -196,7 +204,7 @@ class Lobby:
             self.turn_on()
             return self.say("the TV is off or not on the Wi-Fi; trying to wake it")
         self.wakes = 0
-        self._show(black=False)
+        self._show("videos")
         at = tv.now(self.screen)
         n = self._number(at["url"])
         if at["state"] in ("PLAYING", "TRANSITIONING"):
@@ -255,9 +263,10 @@ class Lobby:
         else:
             tv.wake(_read("tv.json").get("mac", ""))
 
-    def keep_on(self, when: dt.datetime) -> None:
-        """When no videos should play: the TV stays on, and black. Black goes up once a
-        stretch; if someone leaves it with the remote, the TV is theirs until the next one."""
+    def keep_on(self, when: dt.datetime, clips: bool = True) -> None:
+        """Outside the daytime videos: the TV stays on, with the evening clips or black. They
+        go up once a stretch; if someone leaves them with the remote, the TV is theirs until
+        the next one."""
         if not _read("tv.json").get("id"):
             return self.say("no TV chosen yet")
         state = self._power()
@@ -274,9 +283,11 @@ class Lobby:
                 self.finish()
                 self.playing = False
             return self.say("the TV is on; no black picture in the folder")
-        self._show(black=True)
+        now = stretch(when)
+        reel = "evening" if clips and now.endswith("evening") and videos("evening") else "black"
+        self._show(reel)
         self.playing = False
-        at, now = tv.now(self.screen), stretch(when)
+        at = tv.now(self.screen)
         busy = at["state"] in ("PLAYING", "TRANSITIONING")
         n = None if at["state"] == "NO_MEDIA_PRESENT" else self._number(at["url"])
         if busy and n is not None and n == self.n + 1:
@@ -287,30 +298,35 @@ class Lobby:
                 if _read("black.json").get("stretch") != now:
                     _write("black.json", {"stretch": now})
                 self._on_screen()
-            return self.say("black until the next start time")
+            return self.say("black until the next start time" if reel == "black"
+                            else f"playing {self.files[self.n].stem}")
         if n is None:                                      # not one of ours: a person, or just turned on
             if _read("black.json").get("stretch") == now:
                 return self.say("someone is using the TV; leaving it alone")
-            if busy and now.endswith("day"):
+            if busy and not now.endswith("night"):
                 return self.say("someone else is playing something on the TV; leaving it alone")
         again = n == self.n and not self.started
+        if again and self.tries >= 5 and reel == "evening":
+            again = False                                  # one bad clip can't hold up the rest
         if again and self.tries >= 5:
-            return self.say("the TV won't show the black picture")
+            return self.say(f"the TV won't show {self.files[self.n].stem}")
         self.tries = self.tries + 1 if again else 0
         self.play_next(again)
         self.playing = False
         _write("black.json", {"stretch": now})
-        self.say("sent the black picture to the TV")
+        self.say(f"sent {self.files[self.n].stem} to the TV")
 
     def loop(self) -> None:
         while True:
             when = dt.datetime.now(CENTRAL)
-            on = wanted(when, _read("choice.json"))
+            choice = _read("choice.json")
+            on = wanted(when, choice)
+            off = choice.get("mode") == "off" and choice.get("day") == when.date().isoformat()
             try:
-                self.keep_playing() if on else self.keep_on(when)
+                self.keep_playing() if on else self.keep_on(when, clips=not off)
             except OSError as e:
                 self.say(f"the TV didn't answer: {str(e)[:120]}")
-            time.sleep(TICK if on or not self.started else 20)
+            time.sleep(TICK if self.reel != "black" or not self.started else 20)
 
 
 def pair(name: str) -> int:
@@ -358,6 +374,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         s = _read("status.json")
         print(json.dumps({"now": s.get("now"), "seconds_ago": int(time.time() - s.get("at", 0)),
                           "tv": _read("tv.json").get("name"), "videos": [v.name for v in videos()],
+                          "evening": [v.name for v in videos("evening")],
                           "choice": _read("choice.json")}, indent=1))
         return 0
     Lobby().loop()

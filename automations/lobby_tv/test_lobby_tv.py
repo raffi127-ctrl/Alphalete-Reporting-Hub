@@ -251,14 +251,14 @@ class LobbyTV(unittest.TestCase):
         self.job.keep_playing()
         self.assertEqual(self.names()[-1], "1 cancun.mp4")
 
-    def test_remote_wins_until_ten(self):
+    def test_remote_wins_until_eleven(self):
         self.black()
         self.at(2026, 12, 30, 16, 0)
         self.lobby_tv.state = "NO_MEDIA_PRESENT"             # someone pressed Home
         self.at(2026, 12, 30, 16, 5)
-        self.at(2026, 12, 30, 21, 59)
+        self.at(2026, 12, 30, 22, 59)
         self.assertEqual(len(self.lobby_tv.played), 1)
-        self.at(2026, 12, 30, 22, 0)
+        self.at(2026, 12, 30, 23, 0)
         self.assertEqual(len(self.lobby_tv.played), 2)
         self.lobby_tv.state = "NO_MEDIA_PRESENT"
         self.at(2026, 12, 31, 3, 0)                          # still the same night
@@ -281,8 +281,76 @@ class LobbyTV(unittest.TestCase):
         self.lobby_tv.url, self.lobby_tv.state = "http://phone/clip.mp4", "PLAYING"
         self.at(2026, 12, 30, 16, 0)
         self.assertEqual(self.lobby_tv.played, [])
-        self.at(2026, 12, 30, 22, 0)
+        self.at(2026, 12, 30, 23, 0)
         self.assertEqual(self.names(), ["black.mp4"])
+
+    def evening(self, *names):
+        self.black()
+        (self.home / "evening").mkdir(exist_ok=True)
+        for n in names:
+            (self.home / "evening" / n).write_bytes(b"clipclipcl")
+
+    def test_evening_clips_loop_from_four_then_black_at_eleven(self):
+        self.evening("a.mp4", "b.mp4")
+        self.job.keep_playing()
+        order = []
+        for m in range(3):
+            self.at(2026, 12, 30, 16, m)
+            self.at(2026, 12, 30, 16, m)
+            order.append(self.names()[-1])
+            self.lobby_tv.finish()
+        self.assertEqual(order, ["a.mp4", "b.mp4", "a.mp4"])
+        self.at(2026, 12, 30, 22, 59)
+        self.assertEqual(self.names()[-1], "b.mp4")
+        self.at(2026, 12, 30, 23, 0)
+        self.assertEqual(self.names()[-1], "black.mp4")
+        self.job.keep_playing()
+        self.assertEqual(self.names()[-1], "1 cancun.mp4")
+
+    def test_evening_links_follow_the_daytime_promotions(self):
+        self.evening("a.mp4")
+        day = self.home / "videos" / "1b Promotions.mp4"
+        day.write_bytes(b"promotions")
+        link = self.home / "evening" / "b Promotions.mp4"
+        try:
+            link.symlink_to(day)
+        except OSError:
+            self.skipTest("this computer doesn't allow links")
+        self.assertEqual([v.name for v in run.videos("evening")], ["a.mp4", "b Promotions.mp4"])
+        day.unlink()                                         # a week with no promotions
+        self.assertEqual([v.name for v in run.videos("evening")], ["a.mp4"])
+
+    def test_no_evening_clips_on_sunday_or_when_switched_off(self):
+        self.evening("a.mp4")
+        self.at(2027, 1, 3, 18, 0)
+        self.assertEqual(self.names()[-1], "black.mp4")
+        self.job.keep_on(dt.datetime(2026, 12, 30, 18, 0, tzinfo=run.CENTRAL), clips=False)
+        self.assertEqual(set(self.names()), {"black.mp4"})
+
+    def test_remote_wins_over_the_evening_clips(self):
+        self.evening("a.mp4")
+        self.at(2026, 12, 30, 16, 0)
+        self.lobby_tv.state = "NO_MEDIA_PRESENT"
+        for h in (17, 20, 22):
+            self.at(2026, 12, 30, h, 0)
+        self.assertEqual(self.names(), ["a.mp4"])
+        self.at(2026, 12, 30, 23, 0)
+        self.assertEqual(self.names()[-1], "black.mp4")
+
+    def test_clips_added_in_the_evening_start_by_themselves(self):
+        self.black()
+        self.at(2026, 12, 30, 17, 0)
+        self.evening("a.mp4")
+        self.at(2026, 12, 30, 17, 1)
+        self.assertEqual(self.names()[-1], "a.mp4")
+
+    def test_one_bad_clip_does_not_hold_up_the_evening(self):
+        self.evening("a.mp4", "b.mp4")
+        self.lobby_tv.asking = True
+        for _ in range(7):
+            self.at(2026, 12, 30, 18, 0)
+            self.lobby_tv.state = "STOPPED"
+        self.assertEqual(self.names()[-1], "b.mp4")
 
     def test_turned_back_on_day_night_and_sunday_then_black(self):
         self.black()
@@ -317,7 +385,7 @@ class LobbyTV(unittest.TestCase):
     def test_restart_at_night_puts_its_own_black_back(self):
         self.black()
         self.at(2026, 12, 30, 23, 0)
-        self.job.n, self.job.black = self.job.n + 100, False
+        self.job.n, self.job.reel = self.job.n + 100, "videos"
         self.job.files.clear()
         self.at(2026, 12, 30, 23, 1)
         self.assertEqual(len(self.lobby_tv.played), 2)

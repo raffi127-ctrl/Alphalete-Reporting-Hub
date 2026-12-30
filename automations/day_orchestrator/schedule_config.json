@@ -6057,7 +6057,7 @@
   "install_lobby_tv_lucy6": {
    "on_scheduler": true,
    "machine": "Lucy 6",
-   "_note": "MANUAL: `lucy rerun install_lobby_tv_lucy6` installs com.alphalete.lobby-tv: plays the lobby TV's videos 8:00am-4:00pm Mon-Sat and keeps the TV on, black, the rest of the time (automations/lobby_tv/run.py).",
+   "_note": "MANUAL: `lucy rerun install_lobby_tv_lucy6` installs com.alphalete.lobby-tv: plays the lobby TV's videos 8:00am-4:00pm and the after-hours roll 4:00pm-11:00pm Mon-Sat, and keeps the TV on, black, the rest of the time (automations/lobby_tv/run.py).",
    "display_name": "Install lobby TV (Lucy 6)",
    "source_type": "local",
    "data_sources": [],
