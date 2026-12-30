@@ -3419,6 +3419,21 @@ def _mark_cf_cleared() -> None:
     _CF_CLEARED, _CF_WALLED = True, False
 
 
+# A BLANK PAGE IS NOT INDEED'S CHECK (Atef's office, 2026-12-30). The first
+# resume of a run opened as "Indeed for Employers" with an empty body: no check
+# on it, nothing to tick. It was taken for the wall, so the run read nobody
+# else and the office was told to go and verify a human. Now a blank one is
+# left for a later run and the walk reads on. Several in a row with nothing
+# ever opening is Indeed not serving resumes: stop opening them this run, and
+# still ask nobody for a tick.
+BLANK_READS_MAX = 3
+_BLANK_READS = 0
+
+
+def _blank_stop() -> bool:
+    return _BLANK_READS >= BLANK_READS_MAX and not _CF_CLEARED
+
+
 def _cf_walled() -> bool:
     return _CF_WALLED
 
@@ -3440,8 +3455,9 @@ def reset_cf_session() -> None:
     """Forget the session's Cloudflare verdict. Called when a fresh browser session
     opens, so one tick's wall never silences the next tick's read."""
     global _CF_CLEARED, _CF_WALLED, _WALL_TAB_KEPT, _WALL_TAB_PAGE
-    global _QUIET_REFUSED
+    global _QUIET_REFUSED, _BLANK_READS
     _QUIET_REFUSED = False
+    _BLANK_READS = 0
     _CF_CLEARED, _CF_WALLED, _WALL_TAB_KEPT = False, False, False
     _WALL_TAB_PAGE = None
     CF_STATS.clear()
@@ -3822,12 +3838,13 @@ def flag_no_phone(page, a: Applicant, live: bool) -> str:
     _cat = ("no_number" if already_checked
             else "indeed" if cooling_off else "unread")
     if (live and getattr(config, "AUTOMATE_PHONE_LOOKUP", False)
-            and not already_checked and not cooling_off and _cf_walled()):
+            and not already_checked and not cooling_off
+            and (_cf_walled() or _blank_stop())):
         # Indeed's check is closed for this whole browser session (the first read
         # proved it). Flag WITHOUT reading and WITHOUT caching or counting an
         # attempt: this applicant is not a confirmed no-number one, and the next
         # tick opens a fresh browser that usually gets straight in.
-        _log(f"    [cf] session is walled — flagging unread (no attempt spent): "
+        _log(f"    [cf] {'session is walled' if _cf_walled() else 'Indeed keeps opening blank pages'} — flagging unread (no attempt spent): "
              f"{a.first_name} {a.last_name}")
         _cat = "indeed"
     elif (live and getattr(config, "AUTOMATE_PHONE_LOOKUP", False)
@@ -4238,6 +4255,7 @@ def lookup_resume_phone(page, attachment_tried: bool = False):
     way Megan opens it), which gets past Cloudflare where a cold page.goto now hits
     the 'Just a moment…' block (2026-08-02). Falls back to loading the signed href."""
     global _LAST_RESUME_EMAIL, _WALL_TAB_KEPT, _WALL_TAB_PAGE, _QUIET_REFUSED
+    global _BLANK_READS
     _LAST_RESUME_EMAIL = ""
     # DOWNLOAD FIRST (Carlos, 2026-09-20/23: "what if you download the resume?
     # when you open it on the right there's a download option"). The AppStream
@@ -4434,6 +4452,9 @@ def lookup_resume_phone(page, attachment_tried: bool = False):
                 CF_STATS["checks"] = CF_STATS.get("checks", 0) + 1
             if challenged and _quiet and _i >= QUIET_CHECK_S:
                 break       # a real click gets past it; see below
+            if _first_of_session and not challenged and not body \
+                    and not _met_check and _i >= 40:
+                break       # blank, not a check: the long wait is for a check
             if not challenged and body and _first_of_session \
                     and "first" not in CF_STATS:
                 CF_STATS["first"] = "auto" if _met_check else "clean"
@@ -4505,7 +4526,14 @@ def lookup_resume_phone(page, attachment_tried: bool = False):
         _shot(page, "applicant-panel")
         _shot(newpg, "viewer-" + ("blocked" if reason else "no-number"))
         # A page that opened past the check is not the wall, whatever it drew.
-        _walled = bool(reason) and not (_picture and _cf_session_cleared())
+        # Nor is one that never showed the check at all: blank, not walled.
+        _walled = bool(reason) and not (
+            _picture and (_cf_session_cleared() or not _met_check))
+        if _picture and not _walled and not _cf_session_cleared():
+            _BLANK_READS += 1
+            _log("    [resume] blank page, no check on it (%d in a row) -- %s"
+                 % (_BLANK_READS, "no more resumes this run" if _blank_stop()
+                    else "leaving this one, reading on"))
         if _walled and _first_of_session and "first" not in CF_STATS:
             CF_STATS["first"] = "wall"
         if _walled and _first_of_session:

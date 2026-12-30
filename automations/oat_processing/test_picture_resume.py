@@ -136,6 +136,38 @@ def test_real_check_still_walls_the_session():
     assert seen["looks"] == 0 and seen["downloads"] == 0
 
 
+def test_a_blank_first_page_is_not_the_check():
+    """Atef's office, 12/30: "Indeed for Employers", empty body, no check."""
+    (ph, why), _s, walled = _read(_Tab("Indeed for Employers", ""), [""])
+    assert ph is None and R._is_blocked_detail(why), why
+    assert not walled, "nobody can tick a box that is not there"
+
+
+def test_blank_after_the_check_showed_is_still_the_wall():
+    class Flip(_Tab):
+        n = 0
+        def title(self):
+            self.n += 1
+            return "Just a moment..." if self.n == 1 else "Indeed for Employers"
+    (ph, _w), _s, walled = _read(Flip("", ""), [""])
+    assert ph is None and walled
+
+
+def test_blank_pages_in_a_row_stop_the_reads_and_a_good_one_does_not():
+    R.reset_cf_session()
+    try:
+        R._BLANK_READS = R.BLANK_READS_MAX - 1
+        assert not R._blank_stop()
+        R._BLANK_READS += 1
+        assert R._blank_stop() and not R._cf_walled()
+        R._mark_cf_cleared()
+        assert not R._blank_stop()
+        R.reset_cf_session()
+        assert R._BLANK_READS == 0
+    finally:
+        R.reset_cf_session()
+
+
 def test_which_reasons_are_worth_a_look():
     assert R._unread_not_walled("viewer chrome only — resume body never rendered")
     assert R._unread_not_walled("resume page never rendered (empty body)")
