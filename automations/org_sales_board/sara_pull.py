@@ -259,6 +259,9 @@ def pull_retail_crosstab(out_dir: Path, page, today: Optional[dt.date] = None,
     return out_path
 
 
+SARA_MEASURES = {"wireless lines", "internet", "aia", "dtv", "atv"}
+
+
 def parse_sara_crosstab_byday(path: Path, today: Optional[dt.date] = None
                               ) -> Dict[str, Dict[str, Dict[dt.date, int]]]:
     """Parse the SARA by-day CROSSTAB → {normalized owner: {measure: {date: n}}}
@@ -268,7 +271,9 @@ def parse_sara_crosstab_byday(path: Path, today: Optional[dt.date] = None
 
     Since 2026-12-30 the view no longer shows 'ICD Owner Name'; then the owner is
     'Owner & Office' ("AMJAD MALHAS[lmg consulting, inc.]", the bracket is
-    stripped) and the measure column follows that one."""
+    stripped). The measure column is NOT always the next one, so it is found by
+    what it holds. No measure or no day column raises: read as "nobody sold", it
+    put zeros on the live board that day."""
     from automations.org_sales_board.section_pull import _day_for_header
     from automations.org_sales_board import week as _wk
     today = today or dt.date.today()
@@ -287,12 +292,22 @@ def parse_sara_crosstab_byday(path: Path, today: Optional[dt.date] = None
         return {}
     header = rows[hdr_idx]
     owner_i = next(i for i, c in enumerate(header) if label in (c or ""))
-    measure_i = owner_i + 1     # blank-header measure column sits right after
     day_cols = {i: d for i, c in enumerate(header)
                 if (d := _day_for_header(c, monday))}
+    body = rows[hdr_idx + 1:]
+    print(f"  Sara by day layout: {[r[:8] for r in rows[:hdr_idx + 4]]}", flush=True)
+    hits = {i: sum(1 for r in body if i < len(r)
+                   and (r[i] or "").strip().lower() in SARA_MEASURES)
+            for i in range(len(header)) if i not in day_cols and i != owner_i}
+    measure_i = max(hits, key=hits.get) if hits else None
+    if body and (not day_cols or not measure_i or not hits[measure_i]):
+        raise RuntimeError(f"Sara by day: no measure or day column in {path.name}; "
+                           f"header {header[:12]}")
+    if not body:
+        return {}
     out: Dict[str, Dict[str, Dict[dt.date, int]]] = {}
     for r in rows[hdr_idx + 1:]:
-        if len(r) <= measure_i:
+        if len(r) <= max(owner_i, measure_i):
             continue
         owner = tableau_http._norm_owner(r[owner_i])
         measure = (r[measure_i] or "").strip()

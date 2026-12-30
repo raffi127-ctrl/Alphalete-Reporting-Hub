@@ -45,9 +45,22 @@ class LayoutTest(unittest.TestCase):
                'Owner & Office \t\tMon (12-28)\tTue (12-29)\n'
                '"AMJAD MALHAS\n[lmg consulting, inc.]"\tWireless Lines\t40\t7\n')
 
+    # Something sits between the owner and the measure.
+    EXTRA = ('\t\t\tOrder Date\tOrder Date\n'
+             'Owner & Office \t\t\tMon (12-28)\tTue (12-29)\n'
+             '"AMJAD MALHAS\n[lmg consulting, inc.]"\tx\tWireless Lines\t40\t7\n')
+
+    def test_no_measure_column_is_an_error_not_a_zero(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "x.csv"
+            f.write_text(self.WITHOUT.replace("Wireless Lines", "x"), encoding="utf-16")
+            with self.assertRaises(RuntimeError):
+                sp.parse_sara_crosstab_byday(f, today=dt.date(2026, 12, 30))
+
     def test_both_layouts(self):
         import tempfile
-        for text in (self.WITH, self.WITHOUT):
+        for text in (self.WITH, self.WITHOUT, self.EXTRA):
             with tempfile.TemporaryDirectory() as d:
                 f = Path(d) / "x.csv"
                 f.write_text(text, encoding="utf-16")
