@@ -50,9 +50,10 @@ def _gray_world_wb(arr: np.ndarray, strength: float = 0.6) -> np.ndarray:
 
 
 def _shadow_lift(img: Image.Image, gamma: float = 0.92) -> Image.Image:
-    """Gentle midtone/shadow lift (gamma < 1) without blowing highlights."""
-    inv = 1.0 / gamma
-    lut = [min(255, int((i / 255.0) ** inv * 255 + 0.5)) for i in range(256)]
+    """Gentle midtone/shadow lift (gamma < 1) without blowing highlights.
+    The exponent is gamma itself: on 0..1 values a power BELOW 1 brightens.
+    (It was 1/gamma until 2026-12-30, which darkened every dim photo.)"""
+    lut = [min(255, int((i / 255.0) ** gamma * 255 + 0.5)) for i in range(256)]
     return img.point(lut * len(img.getbands()))
 
 
