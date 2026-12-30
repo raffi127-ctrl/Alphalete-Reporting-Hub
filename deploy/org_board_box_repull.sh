@@ -68,21 +68,29 @@
 #
 # Manual test without writing:  bash deploy/org_board_box_repull.sh --dry-run
 # (passes through to the module; --dry-run is appended and wins.)
+#
+# ORG_REPULL_SECTIONS="Spectrum" (alphalete_production/watch.py, 2026-12-30): same
+# steps for other sections, when Raf types Spectrum late. That caller needs the
+# real exit code (75 = another run was going, try later) and it leaves no beat:
+# the beat only means "the 06:52 job ran".
 set -u
 cd "$(dirname "$0")/.." || exit 1
+SECTIONS="${ORG_REPULL_SECTIONS:-BOX,Spectrum}"
+SKIP_RC=0
+[ -n "${ORG_REPULL_SECTIONS:-}" ] && SKIP_RC=75
 
 # Overlap guard: the 06:58 pass must not fight a 06:52 one still downloading,
 # and it must never collide with an orchestrator fill that is running long.
 if pgrep -f "automations.org_sales_board.run" > /dev/null 2>&1; then
     echo "[$(date)] box re-pull SKIPPED — an org_sales_board run is still going"
-    exit 0
+    exit $SKIP_RC
 fi
 # ...and not while the All Campaigns re-fill below is still going either. That
 # step inserts roster rows and re-ranks three blocks of the same tab; two of
 # them at once is how a rep ends up carrying someone else's campaign.
 if pgrep -f "automations.all_campaigns_board.run" > /dev/null 2>&1; then
     echo "[$(date)] box re-pull SKIPPED — an all_campaigns_board run is still going"
-    exit 0
+    exit $SKIP_RC
 fi
 
 VENV_PY=".venv/bin/python3.14"
@@ -103,7 +111,7 @@ echo "[$(date)] BOX top-off starting (extra args: ${*:-none})" > "$LOG_FILE"
 # (a sheet read, no Tableau), typed by hand. 12/28 had 30 there and the board's
 # morning fill had copied a 0, which is what the email showed.
 "$VENV_PY" -u -m automations.org_sales_board.run \
-    --step daily --skip-compare --no-manifest --sections "BOX,Spectrum" "$@" >> "$LOG_FILE" 2>&1
+    --step daily --skip-compare --no-manifest --sections "$SECTIONS" "$@" >> "$LOG_FILE" 2>&1
 ST=$?
 echo "[$(date)] BOX top-off finished exit=$ST" >> "$LOG_FILE"
 
@@ -143,6 +151,8 @@ echo "[$(date)] re-filling the All Campaigns board (${ACB_ARGS:-dry-run})" >> "$
 "$VENV_PY" -u -m automations.all_campaigns_board.run $ACB_ARGS >> "$LOG_FILE" 2>&1
 ACB_ST=$?
 echo "[$(date)] All Campaigns re-fill finished exit=$ACB_ST" >> "$LOG_FILE"
+
+[ -n "${ORG_REPULL_SECTIONS:-}" ] && exit $ST
 
 # DELIBERATELY SILENT on failure. A late or empty Box is the normal case this
 # script was written to tolerate, and the 07:05 post must go out either way.

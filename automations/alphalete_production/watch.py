@@ -27,6 +27,13 @@ sale_transfers -- before the re-post, so the new picture has the sale on the
 right rep. It keeps its own small state (TRANSFERS_PATH) and does not depend on
 the 4am post or on MAX_REPOSTS.
 
+THE ORG SALES BOARD TOO (Eve 2026-12-30). Spectrum on that board is copied off
+this one at fixed times; Raf typed 12/29's 25 apps after the morning copies and
+the board kept a 0. When yesterday's Spectrum total has held for two ticks and
+the ORG board shows another number, it re-pulls Spectrum there (and All
+Campaigns, which adds it up). It runs last: it takes minutes and must not delay
+the re-post. A failed or skipped re-pull is tried again on the next tick.
+
     python -m automations.alphalete_production.watch --dry-run         # compare, post nothing
     python -m automations.alphalete_production.watch --preview-dm U..  # test: send to a DM
     python -m automations.alphalete_production.watch                   # live
@@ -37,6 +44,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -46,6 +54,8 @@ from automations.alphalete_production import capture
 STATE_PATH = (Path(__file__).resolve().parents[2] / "output" / "alphalete_production"
               / "watch_state.json")
 TRANSFERS_PATH = STATE_PATH.with_name("watch_transfers_state.json")
+ORG_PATH = STATE_PATH.with_name("watch_org_board_state.json")
+ORG_SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "org_board_box_repull.sh"
 REPOST_IDS = ("highrollers", "spectrum_sales")
 # Per day. Was 1 until 2026-12-13: a 6:23 correction to two Friday numbers used
 # it up, so the 34 Spectrum apps Raf typed an hour later were never re-posted.
@@ -171,6 +181,63 @@ def run_transfers(today: dt.date, fp: str, dry_run: bool) -> bool:
     return go
 
 
+def org_board_spectrum(rows, day: dt.date):
+    """What the ORG board's daily Spectrum section shows for `day`'s weekday:
+    a number, or None when the cell is blank. Found by labels."""
+    from automations.org_sales_board import spectrum_pull as S
+    name, col = day.strftime("%A").lower(), None
+    for r in rows:
+        cells = [str(c).strip() for c in r]
+        low = [c.lower() for c in cells]
+        if cells and cells[0] == S.SECTION and "monday" in low:
+            col = low.index(name)
+        elif col is not None and S.ICD in cells[:2]:
+            v = cells[col] if col < len(cells) else ""
+            return int(_number(v)) if v else None
+    raise LookupError("no daily Spectrum row on the ORG Sales Board")
+
+
+def refresh_org_board(grid, today: dt.date, dry_run: bool) -> None:
+    """Never raises: this must not touch the re-post's exit code."""
+    try:
+        _refresh_org_board(grid, today, dry_run)
+    except Exception as e:                                 # noqa: BLE001
+        print(f"[watch] ORG board Spectrum check failed ({type(e).__name__}: {e})",
+              flush=True)
+
+
+def _refresh_org_board(grid, today: dt.date, dry_run: bool) -> None:
+    from automations.org_sales_board import spectrum_pull as S
+    from automations.org_sales_board import run as org
+    if S.SOURCE != "board":
+        return
+    day = capture.last_completed_day(today)
+    sunday = day + dt.timedelta(days=6 - day.weekday())
+    n = S.count_board({sunday: grid}).get(day, 0)
+    try:
+        state = json.loads(ORG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    go, new_state = decide_transfers(state, today, f"{day}:{n}")
+    if go:
+        rows = capture.open_by_key(org.SHEET_ID).worksheet(org.SANDBOX_TAB).get("A1:J400")
+        shown = org_board_spectrum(rows, day)
+        go = shown != n
+        print(f"[watch] Spectrum {day}: Sales Board {n}, ORG board {shown} -> "
+              f"{'re-pull' if go else 'same'}", flush=True)
+    if dry_run:
+        return
+    if go:
+        rc = subprocess.call(["bash", str(ORG_SCRIPT)],
+                             env=dict(os.environ, ORG_REPULL_SECTIONS="Spectrum"))
+        print(f"[watch] ORG board Spectrum re-pull exit={rc}", flush=True)
+        if rc != 0:
+            return                                         # next tick tries again
+    if new_state != state:
+        ORG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        ORG_PATH.write_text(json.dumps(new_state, indent=2), encoding="utf-8")
+
+
 def _run_post(extra: list) -> int:
     cmd = [sys.executable, "-m", "automations.alphalete_production.run",
            "--only", *REPOST_IDS, *extra]
@@ -193,20 +260,29 @@ def main() -> int:
 
     ss = capture.open_by_key(capture.SHEET_ID)
     ws = capture.find_week_tab(ss, capture.last_completed_day(today))
-    fp = board_fingerprint(ws.get_all_values(), today)
+    grid = ws.get_all_values()
+    fp = board_fingerprint(grid, today)
     if run_transfers(today, fp, args.dry_run):
-        fp = board_fingerprint(ws.get_all_values(), today)
+        grid = ws.get_all_values()
+        fp = board_fingerprint(grid, today)
+    try:
+        return _repost_if_changed(ws.title, fp, today, args.dry_run)
+    finally:
+        refresh_org_board(grid, today, args.dry_run)
+
+
+def _repost_if_changed(tab: str, fp: str, today: dt.date, dry_run: bool) -> int:
     state = load_state()
     if needs_rebaseline(state, today):
         print(f"[watch] {today} baseline is from an older version -> re-saved as "
               f"{fp}, nothing posted", flush=True)
-        if not args.dry_run:
+        if not dry_run:
             save_state(dict(state, posted=fp, pending=None, fp_version=FP_VERSION))
         return 0
     action, new_state = decide(state, today, fp)
-    print(f"[watch] {today} tab={ws.title} now={fp} posted={state.get('posted')} "
+    print(f"[watch] {today} tab={tab} now={fp} posted={state.get('posted')} "
           f"-> {action}", flush=True)
-    if args.dry_run:
+    if dry_run:
         return 0
     if not ENABLED:
         print("[watch] OFF (watch.ENABLED = False) -- nothing posted", flush=True)

@@ -77,7 +77,7 @@ def _adapter_sara_retail(ctx: AdapterContext) -> PullDict:
         ctx.logfn(f"  [sara_retail] offline CSV {csv_path}")
     else:
         try:
-            csv_path = sara_pull.pull_retail_crosstab(
+            return sara_pull.pull_retail_byday(
                 ctx.out_dir, ctx.page, today=ctx.today, logfn=ctx.logfn)
         except RuntimeError as e:
             # A WEEK NOBODY SOLD RETAIL IN. Retail is three ICDs, so an empty

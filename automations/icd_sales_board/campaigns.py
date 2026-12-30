@@ -77,9 +77,9 @@ CAMPAIGNS: dict[str, Campaign] = {
         owner_col="ICD Owner Name",
         filters="Measure = 'Wireless Lines'. UPGRADES EXCLUDED by a saved filter "
                 "on the view (Megan 2026-07-03).",
-        notes="SARA-sourced, relative to this week. The upgrade exclusion lives "
-              "ONLY as a saved filter — the scrape reads no sale-type column, so "
-              "if that view resets, upgrades creep back in silently."),
+        notes="SARA-sourced, relative to this week. That saved filter was lost "
+              "on 2026-12-30; the ORG board now sends TN Type = new,port in the "
+              "URL (org_sales_board.sara_pull.NEW_LINE_TN_TYPES)."),
     "retail_internet": Campaign(
         key="retail_internet", section="Retail Internet",
         label="Retail — Internet", families=(INTERNET,),

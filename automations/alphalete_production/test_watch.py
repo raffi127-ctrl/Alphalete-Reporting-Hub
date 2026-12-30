@@ -138,5 +138,45 @@ class TransfersTest(unittest.TestCase):
         self.assertTrue(W.decide_transfers(st, TODAY, "a")[0])
 
 
+class OrgBoardTest(unittest.TestCase):
+    ROWS = [["Spectrum", "", "30", "136"],                 # product summary
+            ["1", "Rafael Hidalgo", "30", "136"],
+            ["Spectrum", "", "Monday", "Tuesday", "Wednesday"],
+            ["1", "Rafael Hidalgo", "30", "0", ""]]
+
+    def test_reads_the_daily_section(self):
+        self.assertEqual(W.org_board_spectrum(self.ROWS, dt.date(2026, 12, 28)), 30)
+        self.assertEqual(W.org_board_spectrum(self.ROWS, dt.date(2026, 12, 29)), 0)
+        self.assertIsNone(W.org_board_spectrum(self.ROWS, dt.date(2026, 12, 30)))
+
+    def _ticks(self, counts, shown, rc=0):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from automations.org_sales_board import spectrum_pull as S
+        ws = mock.Mock()
+        rows = [list(r) for r in self.ROWS]
+        rows[3][3] = str(shown)
+        ws.worksheet.return_value.get.return_value = rows
+        today, day = dt.date(2026, 12, 30), dt.date(2026, 12, 29)
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(W, "ORG_PATH", Path(d) / "s.json"), \
+                mock.patch.object(W.capture, "open_by_key", return_value=ws), \
+                mock.patch.object(W.subprocess, "call", return_value=rc) as call:
+            for n in counts:
+                with mock.patch.object(S, "count_board", return_value={day: n}):
+                    W.refresh_org_board([], today, False)
+        return call.call_count
+
+    def test_late_sales_repull_once(self):
+        self.assertEqual(self._ticks([0, 0, 25, 25, 25], shown=0), 1)
+
+    def test_same_number_does_nothing(self):
+        self.assertEqual(self._ticks([25, 25, 25], shown=25), 0)
+
+    def test_failed_repull_is_retried(self):
+        self.assertEqual(self._ticks([25, 25, 25], shown=0, rc=75), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

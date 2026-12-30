@@ -180,8 +180,56 @@ def pull_retail_nl_byday(
 RETAIL_CROSSTAB_SHEET = "Sara Plus Sales ICD (by day)"
 
 
+# UPGRADES ARE NOT NEW LINES. The exclusion used to live only in the custom view's
+# saved 'TN Type' filter, and on 2026-12-30 Tableau stopped loading it ("could not
+# load all the changes of the custom view"): Wireless Lines came back with upgrades
+# in. Without 'upgrade' the view gives exactly what the board had for the closed
+# week of 12/20 (Amjad 203, Akib 173; with it 249 and 238). So the filter goes in
+# the URL. It has no NULL member there (neither 'NULL' nor '%null%' is accepted),
+# and Internet rows ARE null, so Internet comes from a second, unfiltered download.
+NEW_LINE_TN_TYPES = "new,port"
+
+
+def pull_retail_byday(out_dir: Path, page, today: Optional[dt.date] = None,
+                      logfn=print) -> Dict[str, Dict[str, Dict[dt.date, int]]]:
+    """{owner: {measure: {date: n}}} with upgrades out of Wireless Lines."""
+    from automations.org_sales_board import section_pull
+    full = parse_sara_crosstab_byday(
+        pull_retail_crosstab(out_dir, page, today=today, logfn=logfn), today=today)
+    if not full:
+        return {}
+    try:
+        lines = parse_sara_crosstab_byday(
+            pull_retail_crosstab(out_dir, page, today=today, logfn=logfn,
+                                 tn_types=NEW_LINE_TN_TYPES), today=today)
+    except RuntimeError as e:
+        if not section_pull.is_empty_crosstab_dialog(e):
+            raise
+        lines = {}
+    return merge_new_lines(full, lines)
+
+
+def merge_new_lines(full, lines):
+    """`full` with its Wireless Lines replaced by the no-upgrades ones. An owner
+    or day missing from `lines` sold only upgrades: 0. Nothing at all in `lines`
+    while `full` has wireless is a broken filter, never a day of zeros."""
+    sold = any(n for m in full.values()
+               for n in m.get(METRIC_WIRELESS_LINES, {}).values())
+    if sold and not any(m.get(METRIC_WIRELESS_LINES) for m in lines.values()):
+        raise RuntimeError("Retail: the TN Type filter (new, port) returned no "
+                           "wireless lines while the unfiltered view has them")
+    out = {}
+    for owner, measures in full.items():
+        out[owner] = {m: dict(d) for m, d in measures.items()}
+        if METRIC_WIRELESS_LINES in measures:
+            new = lines.get(owner, {}).get(METRIC_WIRELESS_LINES, {})
+            out[owner][METRIC_WIRELESS_LINES] = {
+                d: new.get(d, 0) for d in measures[METRIC_WIRELESS_LINES]}
+    return out
+
+
 def pull_retail_crosstab(out_dir: Path, page, today: Optional[dt.date] = None,
-                         logfn=print) -> Path:
+                         logfn=print, tn_types: str = "") -> Path:
     """Download the SARA 'Sara Plus Sales ICD (by day)' crosstab worksheet.
 
     Pin the view's Min Date / Max Date filters to the REPORTING week's
@@ -197,10 +245,14 @@ def pull_retail_crosstab(out_dir: Path, page, today: Optional[dt.date] = None,
     lo, hi = _wk.reporting_monday(td), _wk.reporting_sunday(td)
     url = (f"{RETAIL_NL_VIEW_URL}?{quote('Min Date')}={lo.isoformat()}"
            f"&{quote('Max Date')}={hi.isoformat()}")
+    if tn_types:
+        url += f"&{quote('TN Type')}={tn_types}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / "org_sales_board_retail_crosstab.csv"
+    out_path = out_dir / ("org_sales_board_retail_new_lines.csv" if tn_types
+                          else "org_sales_board_retail_crosstab.csv")
     logfn(f"  Retail: Download → Crosstab ('{RETAIL_CROSSTAB_SHEET}') "
-          f"— date range {lo.isoformat()}..{hi.isoformat()}…")
+          f"— date range {lo.isoformat()}..{hi.isoformat()}"
+          f"{' — TN Type ' + tn_types if tn_types else ''}…")
     download_crosstab_patchright(url, RETAIL_CROSSTAB_SHEET,
                                  out_path, page=page, verbose=False)
     logfn(f"  saved {out_path}")
