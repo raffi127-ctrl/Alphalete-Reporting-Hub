@@ -1,5 +1,5 @@
 {
-  "confirmed_count": 59,
+  "confirmed_count": 60,
   "needs_review_count": 0,
   "skip_count": 42,
   "confirmed": [
@@ -438,6 +438,14 @@
       "note": "tab added 2026-12-29 (Raf, #lucy-projects 12/28). New fiber owner, first sales WE 11/22/2026. Own AppStream 20633 (Maud 12/11). Tab name spelled as Tableau spells him, no hyphen."
     },
     {
+      "sheet_tab": "Jaden Prevost",
+      "office_id": "24313",
+      "as_owner": "Jaden Prevost",
+      "as_company": "MGM Management Group, Inc.",
+      "confidence": 1.0,
+      "note": "tab added 2026-12-30 (Raf). New fiber owner, first sale 2026-11-24. AppStream 24313 seen live 2026-12-30 (same number as OwnerVille); recruiting loaded WE 11/22-12/27."
+    },
+    {
       "sheet_tab": "Miguel Zaragoza",
       "office_id": "24145",
       "as_owner": "Miguel Zaragoza",
@@ -665,12 +673,6 @@
       "promote_when_visible": true
     },
     {
-      "sheet_tab": "Jaden Prevost",
-      "as_owner": "Jaden Prevost",
-      "reason": "tab added 2026-12-30 (Raf). New fiber owner, first sale 2026-11-24. AppStream access requested 2026-12-30, not visible yet, so recruiting rows cannot fill. Tableau spells him 'Jaden Prevost', so sales + OPT fill. OwnerVille office is 24313; AppStream number not confirmed.",
-      "promote_when_visible": true
-    },
-    {
       "sheet_tab": "Calvin Ribera (BOX)",
       "as_owner": "Calvin Ribera",
       "office_id_was": "22162",
@@ -678,5 +680,5 @@
       "opt_source": "b2b"
     }
   ],
-  "sales_only_count": 4
+  "sales_only_count": 3
 }
