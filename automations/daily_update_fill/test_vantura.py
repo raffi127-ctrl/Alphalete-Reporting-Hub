@@ -156,6 +156,13 @@ class DaysBefore(unittest.TestCase):
                                       cal=[cal(a, text="going to verizon w/ Nico")])}, tab, 100, NOW, ROSTERS)
         self.assertEqual([(c["field"], c["now"]) for c in changes], [("campaign", "VERIZON")])
 
+    def test_retyped_under_nico_goes_back_to_carlos_verizon(self):
+        a = rr("Ann", "One", done2="CARLOS HIDALGO")
+        tab = [self.tab_row(second="Nico Murrugarra", campaign="VERIZON")]
+        _, changes = V.plan({TUE: day(roster=[a], showed=[a], offered=[a],
+                                      cal=[cal(a, text="sending to Nico")])}, tab, 100, NOW, ROSTERS)
+        self.assertEqual([(c["field"], c["now"]) for c in changes], [("second", "CARLOS HIDALGO")])
+
     def test_late_show_takes_the_leader(self):
         a = rr("Ann", "One", done2="Sebastian Avellaneda")
         tab = [self.tab_row(show="No Show", second="Admin One", offered="", bob="", campaign="")]

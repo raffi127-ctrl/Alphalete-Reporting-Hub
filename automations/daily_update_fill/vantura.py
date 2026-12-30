@@ -78,7 +78,7 @@ LOG_TAB = "DU Fill Log (Vantura)"
 LOG_HEADER = ["When", "Run", "Row", "Name", "2nd round day", "Field", "Was", "Now", "Why"]
 CAL_TAB = "DU Fill Calendar (Vantura)"
 CAL_HEADER = ["Day", "First", "Last", "Phone", "Follow-up", "Offer", "Outcome", "Note says Verizon",
-              "Selects", "Row text", "Tips", "Read at"]
+              "Selects", "Row text", "Tips", "Read at", "Done By", "App id", "Notes"]
 LOOKBACK = 7
 GRACE_MIN = 30                      # today's interviews count 30 minutes after their time
 
@@ -192,7 +192,29 @@ def find(p: Dict, rows: List[Dict]) -> Optional[Dict]:
 # 11580: the five-section calendar, 'Show Notes Column' on). `text` is the
 # row with every <select> removed, so the Done By list of leader names never
 # reads as a note; `tips` are titles / tooltips, where a note may sit hidden.
-CAL_JS = r"""() => {
+CAL_JS = r"""async (leaders) => {
+  // The calendar's own ids, copied out of the page's world (window.cal is
+  // invisible to this isolated script) through a body attribute.
+  const s = document.createElement('script');
+  s.textContent = `try { document.body.setAttribute('data-du-cal', JSON.stringify(
+      {rqst: cal.rqst, userId: cal.userId, accId: cal.accId})); } catch (e) {}`;
+  document.head.appendChild(s);
+  let ids = {};
+  try { ids = JSON.parse(document.body.getAttribute('data-du-cal') || '{}'); } catch (e) {}
+  // A row's notes: the same read-only GET the note icon makes (estreamui.js
+  // noteview, datasource.get = cc.cfc getNoteLogAjax). Asked only for rows
+  // the named leaders did -- Carlos 12/30: he is the one who sends 2nd rounds
+  // to Verizon, and the note says so.
+  const notesFor = async (aid) => {
+    if (!aid || !ids.rqst) return '';
+    const q = new URLSearchParams({method: 'getNoteLogAjax', rqst: ids.rqst, userId: ids.userId || '',
+      appsFK: aid, location: 'calendarMaster/notes', accountId: ids.accId || '', timezoneOffset: '0', userLocale: 'en'});
+    try {
+      const r = await fetch('/components/cc.cfc?' + q.toString(), {credentials: 'same-origin'});
+      const j = await r.json();
+      return (j.data || []).map(n => (n.notes || '').replace(/<[^>]+>/g, ' ').trim()).filter(Boolean).join(' || ');
+    } catch (e) { return '!' + e; }
+  };
   const clean = el => { const c = el.cloneNode(true);
     c.querySelectorAll('select,option,script,style').forEach(x => x.remove());
     return (c.textContent || '').replace(/\s+/g, ' ').trim(); };
@@ -209,14 +231,24 @@ CAL_JS = r"""() => {
       if (id) { const t = document.getElementById(id); if (t) tips.push((t.textContent || '').trim()); }
     });
     const offer = tr.querySelector('select[name="sOfferPosition"]');
+    const lead = tr.querySelector('select[id^="bobLeader_"]');
+    const nw = tr.querySelector('.showNotesWin,[data-apps-id]');
+    const aid = nw ? (nw.getAttribute('data-apps-id') || ((nw.className || '').match(/appsId_(\d+)/) || [])[1] || '') : '';
     out.push({first: cells[1] || '', last: cells[2] || '', phone: cells[3] || '',
+              leader: pick(lead), aid: aid,
               follow: pick(sel), offer: pick(offer),
               sels: [...tr.querySelectorAll('select')].map(s => (s.name || s.id || '?') + '=' + pick(s)).join('; '),
               outcome: cells[cells.length - 1] || '',
               text: clean(tr).slice(0, 1500), tips: tips.join(' | ').slice(0, 1500)});
   });
+  const want = (leaders || []).map(x => x.toLowerCase().replace(/[^a-z]/g, ''));
+  for (const r of out) {
+    r.note = want.includes((r.leader || '').toLowerCase().replace(/[^a-z]/g, '')) ? await notesFor(r.aid) : '';
+  }
   return out;
 }"""
+# Whose rows get their notes read (Carlos 12/30).
+NOTE_LEADERS = ["CARLOS HIDALGO"]
 
 
 def note_verizon(c: Dict) -> bool:
@@ -235,15 +267,17 @@ def read_calendar(app, day: dt.date) -> List[Dict]:
             log("  !! calendar did not move to %s: that day's follow-ups and notes are not read" % day)
             return []
         _settled(app)
-        rows = app.page.evaluate(CAL_JS) or []
+        rows = app.page.evaluate(CAL_JS, NOTE_LEADERS) or []
     except Exception as e:  # noqa: BLE001
         log("  !! calendar read failed for %s (%s: %s)" % (day, type(e).__name__, e))
         return []
     for r in rows:
         r.update(person(r["first"], r["last"], "", r["phone"]))
         r["vz"] = note_verizon(r)
-    log("  calendar %s: %d second-interview row(s), %d with a Verizon note"
-        % (day, len(rows), sum(r["vz"] for r in rows)))
+    asked = [r for r in rows if r.get("aid") and _low(r.get("leader")) in [x.lower() for x in NOTE_LEADERS]]
+    log("  calendar %s: %d row(s); notes read for %d (%d with a note, %d errors); %d with a Verizon note"
+        % (day, len(rows), len(asked), sum(1 for r in asked if r.get("note") and not r["note"].startswith("!")),
+           sum(1 for r in asked if str(r.get("note", "")).startswith("!")), sum(r["vz"] for r in rows)))
     return rows
 
 
@@ -369,6 +403,10 @@ def want_status(cur: str, bob: str, orient: Optional[dt.date], cr: str, today: d
     if bob == BOB and orient and orient >= today:
         return ORIENT if cur in ("", NOT_ACTIVE) else cur
     return cur or NOT_ACTIVE
+
+
+def _is_carlos(who) -> bool:
+    return "carloshidalgo" in re.sub(r"[^a-z]", "", str(who or "").lower())
 
 
 def campaign_for(second_round: str, vz_note: bool, rosters) -> str:
@@ -500,6 +538,10 @@ def plan(data: Dict[dt.date, Dict], rows: List[Dict], first_empty: int, now: dt.
                     % (rec["name"], rec["row"], p["bob"]))
             if not rec["campaign"] or (p["vz"] and rec["campaign"].upper() != VERIZON):
                 change(rec, "campaign", p["campaign"], "calendar note: Verizon" if p["vz"] else "blank before")
+            if p["vz"] and _is_carlos(p["second_round"]) and not _is_carlos(rec["second"]):
+                # The office used to retype these under the Verizon leader. Carlos
+                # 12/30: his Verizon 2nd rounds go on his own "(Verizon)" line.
+                change(rec, "second", p["second_round"], "Carlos did it, note sends it to Verizon")
         if _low(rec["bob"]) == "bob" and p.get("start"):
             if rec["orient_d"] != p["start"]:
                 change(rec, "orient", mdy(p["start"]), "start day on the calendar")
@@ -590,7 +632,8 @@ def write_logs(new: List[Dict], changes: List[Dict], cal_rows: List[List[str]], 
 def cal_dump(data: Dict[dt.date, Dict]) -> List[List[str]]:
     stamp = dt.datetime.now(CENTRAL).strftime("%Y-%m-%d %H:%M")
     return [[d.isoformat(), c["first"], c["last"], c["phone"], c["follow"], c["offer"], c["outcome"],
-             "yes" if c.get("vz") else "", c.get("sels", ""), c.get("text", ""), c.get("tips", ""), stamp]
+             "yes" if c.get("vz") else "", c.get("sels", ""), c.get("text", ""), c.get("tips", ""), stamp,
+             c.get("leader", ""), c.get("aid", ""), c.get("note", "")[:1500]]
             for d in sorted(data) for c in data[d]["cal"]]
 
 
