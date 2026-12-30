@@ -122,6 +122,13 @@ class SharedOut(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             P.share_out(ed, labels, [self.rec("A", "Support", 200.0, note)])
 
+    def test_left_off_that_week_only_shared_or_not(self):
+        from automations.commission_sheet import pct_payout as P
+        rows = [self.rec("Spectrum Incentives", "Spectrum Incentives", 300.0), self.rec("A", "Internet", 50.0),
+                self.rec("A", "Support", 200.0, P.SHARED_NOTE + "Spectrum Incentives · Worked")]
+        self.assertEqual(P.dd_lines_left_off(rows, dt.date(2026, 12, 27)), rows[1:2])
+        self.assertEqual(P.dd_lines_left_off(rows, dt.date(2027, 1, 3)), rows)
+
 
 class Christmas(unittest.TestCase):
     def line(self, rep, day, product="Internet 1000", note="", **k):

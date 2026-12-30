@@ -204,6 +204,10 @@ RAF_NO_REP = "Raf's code (no rep)"      # unclaimed -> Extra on DD
 #: One week only, not a rule (Maud 2026-12-29): Raf's own AT&T sales on RH
 #: 12.27.26 are left off the sheet and the PNL completely. Spectrum's stay.
 RAF_CODE_LEFT_OFF = {(dt.date(2026, 12, 27), "AT&T")}
+#: No-rep DD lines left off that week's sheet and PNL completely, shared out or
+#: not. Maud 2026-12-29: the Spectrum outage lump sum on RH 12.27.26 — its reps
+#: are paid for it another way. (The Raw tab still shows the line.)
+DD_LINES_LEFT_OFF = {(dt.date(2026, 12, 27), "Spectrum Incentives")}
 RAF_UNCLAIMED = []                       # [(customer, product, sale date, $)] of the last build
 #: Special deals for a set number of paychecks: rep -> (%, last DD Sunday it
 #: applies to). Maud 2026-12-02: Mason Odonnell 70% for his first 2 paychecks
@@ -1967,6 +1971,22 @@ def raf_left_off(edited, sunday):
     return out
 
 
+def dd_lines_left_off(edited, sunday):
+    """The lines without the no-rep ones Maud wants off this week's sheet
+    (DD_LINES_LEFT_OFF), or any lines shared out of them."""
+    out = edited
+    for wk, prod in DD_LINES_LEFT_OFF:
+        if wk != sunday:
+            continue
+        off = [d for d in out if d["Rep Full Name"] == prod
+               or f"{SHARED_NOTE}{prod}" in str(d[NOTE_COL] or "")]
+        if off:
+            print(f"   left off this week (Maud): {prod} "
+                  f"${sum(d['Total $ to ICD'] for d in off):,.2f}")
+        out = [d for d in out if not any(d is x for x in off)]
+    return out
+
+
 def is_internet(rec):
     """A new-internet line (same test as the Sunday rule)."""
     return bool(rec.get("_new_internet") or NEW_INTERNET.match(str(rec["Product"]).strip()))
@@ -2106,9 +2126,10 @@ def main(src, out, use_board=True, carry_from=None, run_date=None,
         carried, carried_from = carried_lines(carry_from)
         carried_bonus = carried_customer_bonus(carry_from)
         edited += carried
-    extras = sorted(set(extra_labels), key=str.lower)
-
     sunday = dd_sunday(raw, ix)
+    edited = dd_lines_left_off(edited, sunday)
+    extras = sorted(set(extra_labels) - {p for w, p in DD_LINES_LEFT_OFF if w == sunday},
+                    key=str.lower)
     board = Board()
     if use_board and sunday:
         try:
