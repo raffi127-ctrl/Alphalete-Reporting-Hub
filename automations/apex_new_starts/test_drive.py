@@ -2899,3 +2899,24 @@ def test_the_filter_boxes_come_from_the_visible_tab():
             "search then filters a tab nobody is looking at" % fn.__name__)
         assert ".tab-pane.active" in src, \
             "%s must scope its boxes to the visible tab" % fn.__name__
+
+def test_the_kendo_lookup_tries_the_hidden_partner():
+    """Apex puts the widget on the HIDDEN half. Measured 2026-12-30:
+    MaritalStatus_input is on screen with no widget at all, while the hidden
+    MaritalStatus carries the kendoComboBox. Looking only under the name in
+    TAX_PICKS found the empty display box, set nothing, and left Marital
+    Status and State To Be Taxed In blank -- so Apex held the record at
+    Pending and the person never went Active."""
+    src = inspect.getsource(drive)
+    assert "widgetFor" in src, "the partner-aware widget lookup is gone"
+    assert "replace(/_input$/i, '')" in src, (
+        "the lookup no longer strips _input to reach the bound half")
+    i = src.index("widgetFor")
+    assert "no-widget" in src[i:], "it stopped reporting a genuinely absent widget"
+
+
+def test_the_tax_picks_are_the_display_halves():
+    """If these ever stop ending in _input the partner step above is moot."""
+    keys = [k for k, _ in drive.TAX_PICKS]
+    assert keys, "TAX_PICKS is empty"
+    assert all(k.endswith("_input") for k in keys), keys

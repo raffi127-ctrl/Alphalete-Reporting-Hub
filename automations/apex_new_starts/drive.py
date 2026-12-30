@@ -3121,16 +3121,52 @@ def _set_through_kendo(page, wanted: dict, log=print) -> bool:
                                 'kendoAutoComplete', 'kendoNumericTextBox',
                                 'kendoMaskedTextBox', 'kendoDatePicker'];
                  const found = [], set = [], missed = [];
+                 /* THE WIDGET IS ON THE HIDDEN HALF, NOT THE ONE ON
+                    SCREEN. Measured on a real Pending record, 2026-12-30:
+
+                      MaritalStatus_input   visible, kendo widget: NONE
+                      MaritalStatus         hidden,  kendoComboBox
+
+                    TAX_PICKS names the display halves (`..._input`), because
+                    those are what a person types into. Looking the widget up
+                    under that exact name finds the box on screen, which
+                    carries no widget at all -- so every run logged
+                    "MaritalStatus_input:no-widget", set nothing, and the
+                    later ng-model step skips MaritalStatus on purpose
+                    (its model tail ends in `ID`). Marital Status and State
+                    To Be Taxed In therefore stayed EMPTY on the tax page
+                    while the run still reported the person as saved, and
+                    Apex holds a record at Pending until that page is
+                    complete -- which is why 24 people were added and never
+                    went Active (Megan, 2026-12-30: "once all 3 pages are
+                    fully complete they will go active").
+
+                    So each key is tried as given and then as its partner
+                    with `_input` stripped, and the first element that
+                    actually carries a widget wins. */
+                 const widgetFor = (key) => {
+                   const names = [key];
+                   if (/_input$/i.test(key))
+                     names.push(key.replace(/_input$/i, ''));
+                   else names.push(key + '_input');
+                   const all = [...document.querySelectorAll('input, select')];
+                   for (const n of names) {
+                     const el = all.find(e => (e.name || e.id || '')
+                                  .toLowerCase() === n.toLowerCase());
+                     if (!el) continue;
+                     const data = jq(el).data() || {};
+                     const kind = KINDS.find(k => data[k]);
+                     if (kind) return {el: el, data: data, kind: kind, as: n};
+                   }
+                   return null;
+                 };
                  for (const key of Object.keys(want)) {
                    if (/ssn|social/i.test(key)) continue;
-                   const el = [...document.querySelectorAll('input, select')]
-                     .find(e => (e.name || e.id || '').toLowerCase()
-                                  === key.toLowerCase());
-                   if (!el) { missed.push(key + ':no-input'); continue; }
-                   const data = jq(el).data() || {};
-                   const kind = KINDS.find(k => data[k]);
-                   if (!kind) { missed.push(key + ':no-widget'); continue; }
-                   found.push(key + '=' + kind.replace('kendo', ''));
+                   const hit = widgetFor(key);
+                   if (!hit) { missed.push(key + ':no-widget'); continue; }
+                   const el = hit.el, data = hit.data, kind = hit.kind;
+                   found.push(key + '=' + kind.replace('kendo', '')
+                              + (hit.as === key ? '' : ' (on ' + hit.as + ')'));
                    try {
                      const w = data[kind];
                      w.value(want[key]);
