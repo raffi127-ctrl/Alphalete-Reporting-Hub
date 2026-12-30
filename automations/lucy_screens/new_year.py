@@ -828,7 +828,7 @@ document.getElementById("mh").setAttribute("transform","rotate("+m*6+")")}}tick(
 # Megan 2026-12-29: "I really like the current layout of lucy 3 so don't change
 # the content just the branding". Colors only: nothing here moves or hides a thing.
 RUNS_CSS = """body{background:%BG% fixed;color:#4a372d;font-family:"Avenir Next",Avenir,Helvetica,sans-serif}
-h1{font:400 40px/1 Didot,"Bodoni 72",Georgia,serif;color:#fff0dc} h2{color:#4a372d} .sub{color:#fff0dc} .idle{color:#8a6f60} .stale{background:#fff}
+h1{font:400 40px/1 Didot,"Bodoni 72",Georgia,serif;color:#fff0dc} h2{color:#4a372d} .sub{color:#fff0dc} .idle{color:#8a6f60} .stale{background:#fff} .cap{color:#8a5a45} .list{color:#7d6a5e}
 .col{border:0;background:#fffdfa;box-shadow:none} .bar{background:#ece4da} .bar i{background:#8ea384} .live{background:#f8e8e3} .list{border-top-color:#e6d3c8}
 .move{background-image:repeating-linear-gradient(90deg,#e2b35c 0 18px,#f8e6c0 18px 36px)}""".replace("%BG%", BG)
 

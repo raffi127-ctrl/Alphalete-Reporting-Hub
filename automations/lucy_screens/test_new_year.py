@@ -302,6 +302,19 @@ class Runs(unittest.TestCase):
         self.assertNotIn(ny.RUNS_CSS, plain)
 
 
+class RunsText(unittest.TestCase):
+    def test_what_is_left_is_big_and_nothing_is_dropped(self):
+        snap = {"at": NOON, "running": [{"name": "Live One", "secs": 90}], "reports": [
+            {"name": "Good One", "status": "DONE"}, {"name": "Broken One", "status": "FAILED"}]
+            + [{"name": "Same Name", "status": "PENDING"}] * 3 + [{"name": "Later One", "status": "STILL_TRYING"}]}
+        page = run.runs_page({"Lucy 1": snap}, NOON)
+        big = page[page.index('<div class="big">'):page.index('<div class="list">')]
+        for words in ("Live One", "Broken One", "Left to run (4)", "<b>3&times;</b> Same Name", "Later One"):
+            self.assertIn(words, big)
+        self.assertNotIn("Good One", big)
+        self.assertIn("Done (1)", page)
+
+
 class Sales(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()

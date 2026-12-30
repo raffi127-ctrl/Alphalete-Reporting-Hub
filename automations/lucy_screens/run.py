@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import List, Optional
 
@@ -510,12 +511,30 @@ def _column(machine: str, snap: Optional[dict], now: float) -> str:
         f'<div class="live"><div class="r"><span>{html.escape(r["name"])}</span>'
         f'<b>{_clock(r["secs"])}</b></div><div class="move"></div></div>'
         for r in snap.get("running") or []) or '<div class="idle">Nothing running right now</div>'
-    order = sorted(reports, key=lambda r: (
-        0 if r["status"] not in _GOOD | _WAIT else 1 if r["status"] in _WAIT else 2))
-    rows = "".join(
-        f'<div class="l {"ok" if r["status"] in _GOOD else "wait" if r["status"] in _WAIT else "bad"}">'
-        f'{html.escape(r["name"])}</div>' for r in order)
-    return f'<div class="col">{title}{bar}{live}<div class="list">{rows}</div></div>'
+    bad = [r["name"] for r in reports if r["status"] not in _GOOD | _WAIT]
+    wait = [r["name"] for r in reports if r["status"] in _WAIT]
+    done = [r["name"] for r in reports if r["status"] in _GOOD]
+    # Big: what is running, broken or left (Megan 2026-12-30: "it's hard for me to
+    # see what is running / what is left to run"). _FIT sizes it to the column.
+    big = _lines("bad", bad)
+    if wait:
+        big += f'<div class="cap">Left to run ({len(wait)})</div>' + _lines("wait", wait)
+    small = f'<div class="list"><div class="cap">Done ({len(done)})</div>{_lines("ok", done)}</div>' if done else ""
+    return f'<div class="col">{title}{bar}<div class="big">{live}{big}</div>{small}</div>'
+
+
+def _lines(cls: str, names: List[str]) -> str:
+    """One line per name; the same name many times is one line with its count."""
+    return "".join(f'<div class="l {cls}">{f"<b>{k}&times;</b> " if k > 1 else ""}{html.escape(n)}</div>'
+                   for n, k in Counter(names).items())
+
+
+# Largest text that still shows every report left, with room under it for some of
+# the done ones. A long list drops to one line per report before it gets small.
+_FIT = """<script>document.querySelectorAll(".col").forEach(function(c){var b=c.querySelector(".big"),d=c.querySelector(".list");
+if(!b)return;var room=c.getBoundingClientRect().bottom-12-(d?Math.min(d.scrollHeight,130):0);
+[24,23,22,21,20,19,18,17,16,-17,-16,-15,-14,-13].some(function(s){b.style.fontSize=Math.abs(s)+"px";b.className=s<0?"big one":"big";
+return b.getBoundingClientRect().bottom<=room})})</script>"""
 
 
 def runs_page(fleet: dict, now: float) -> str:
@@ -543,13 +562,15 @@ h2{{margin:0 0 6px;font-size:24px;color:#d6337f}} .n{{margin:4px 0 8px}}
 .move{{height:6px;margin-top:5px;border-radius:9px;background:repeating-linear-gradient(90deg,#e05a8d 0 18px,#f8d7e4 18px 36px);background-size:72px 6px;animation:m 2s linear infinite}}
 @keyframes m{{to{{background-position:72px 0}}}}
 .idle{{color:#b0477a;margin-bottom:6px}} .off{{color:#b3122e;font-size:20px}}
-.list{{border-top:1px solid #f3bfd3;padding-top:6px;margin-top:6px;font-size:13px;line-height:15px}}
-.l{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-.l:before{{content:"● "}} .ok:before{{color:#2f7a3d}} .wait:before{{color:#c9bcc2}} .bad{{color:#b3122e}}
+.list{{border-top:1px solid #f3bfd3;padding-top:6px;margin-top:8px;font-size:13px;line-height:15px}} .list .l,.one .l{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.big{{font-size:20px;line-height:1.18}} .big .l{{margin-bottom:.28em;padding-left:1em;text-indent:-1em}} .big .cap{{margin:.5em 0 .3em}} .big .l b{{white-space:nowrap}}
+.one .l{{margin-bottom:.12em!important}} .big .idle{{font-size:.82em;white-space:nowrap}} .big .r span{{overflow-wrap:anywhere}} .big .r b{{white-space:nowrap}}
+.l:before{{content:"● "}} .ok:before{{color:#2f7a3d}} .wait:before{{color:#a99aa1}} .bad{{color:#b3122e}}
 </style>{brand}</head><body>{lights(now, left=False)}<h1>{title}</h1>
 <div class="sub">Red = problem &middot; grey = still to run &middot; green = done &middot; updated {stamp}
 <span class="stale" id="s"> &middot; THIS SCREEN STOPPED UPDATING</span></div>
 <div class="cols">{cols}</div>
+{_FIT}
 <script>if(Date.now()-{int(now * 1000)}>600000)document.getElementById("s").style.display="inline"</script>
 </body></html>"""
 
