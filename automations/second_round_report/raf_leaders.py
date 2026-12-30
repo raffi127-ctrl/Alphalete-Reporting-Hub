@@ -34,7 +34,9 @@ from typing import Dict, List, Optional, Tuple
 RAF_OFFICE = "11280"
 TEAM = "AT&T"
 WEEKS_AHEAD = 3
+ROSTER = "Total Second Interviews"
 SHOWED, OFFERED, BOB_L = "Second Interviews Showed Up", "Offered Job From Second Round", "Total Daily Bob"
+LOOK_BACK = 45        # days of 2nd rounds read before the window, to name the leader of an early start
 NS, NS_SHOWED = "Total New Starts Scheduled", "New Starts Showed Up"
 NO_LEADER = "(no Done By)"
 
@@ -61,6 +63,31 @@ def weeks_ahead(through: dt.date, n: int = WEEKS_AHEAD) -> List[Dict]:
         lo = sun + dt.timedelta(days=1 + 7 * i)
         out.append({"lo": lo, "hi": lo + dt.timedelta(days=6), "this_week": False})
     return out
+
+
+def _same(a: Dict, b: Dict) -> bool:
+    if a.get("email") and a["email"] == b.get("email"):
+        return True
+    if a.get("phone") and a["phone"] == b.get("phone"):
+        return True
+    return bool(a.get("name")) and a["name"] == b.get("name")
+
+
+def fill_leaders(people: List[Dict]) -> int:
+    """Lists with no leader column (BOB, some new-start pages) take the leader
+    of that person's latest 2nd round on or before the row's day. Returns how
+    many rows still have none."""
+    roster = sorted((p for p in people if p["label"] == ROSTER and p["who"]), key=lambda p: p["day"])
+    left = 0
+    for p in people:
+        if p["who"] or p["label"] == ROSTER:
+            continue
+        hit = [q for q in roster if q["day"] <= p["day"] and _same(p, q)]
+        if hit:
+            p["who"] = hit[-1]["who"]
+        else:
+            left += 1
+    return left
 
 
 def summarize(people: List[Dict], first: dt.date, through: dt.date, ahead: List[Dict]) -> Dict:
@@ -200,12 +227,18 @@ def main(text_now: Optional[str] = None, force: bool = False, out: Optional[str]
     monday, first = R.week_window(through, weeks)
     ahead = weeks_ahead(through)
     end = ahead[-1]["hi"]
-    labels = lambda d: [SHOWED, OFFERED, BOB_L, NS, NS_SHOWED] if d <= through else [NS]
-    raw = AP.pull(first, end, RAF_OFFICE, log=_log, labels_for=labels)
-    people = [{"day": dt.date.fromisoformat(r[0]), "label": r[1], "who": r[7]} for r in raw]
-    got = Counter(p["label"] for p in people if p["day"] <= through)
-    _log("ApplicantStream 11280, %s .. %s: %s | starts ahead to %s: %d"
-         % (first, through, dict(got), end, sum(1 for p in people if p["label"] == NS and p["day"] > through)))
+    start = first - dt.timedelta(days=LOOK_BACK)
+    labels = lambda d: ([ROSTER] if d < first else [ROSTER, SHOWED, OFFERED, BOB_L, NS, NS_SHOWED] if d <= through
+                        else [ROSTER, NS])
+    raw = AP.pull(start, end, RAF_OFFICE, log=_log, labels_for=labels)
+    import re
+    people = [{"day": dt.date.fromisoformat(r[0]), "label": r[1], "who": (r[7] or "").strip(),
+               "name": " ".join(("%s %s" % (r[2], r[3])).lower().split()), "email": (r[4] or "").strip().lower(),
+               "phone": re.sub(r"\D", "", r[5] or "")[-10:]} for r in raw]
+    left = fill_leaders(people)
+    got = Counter(p["label"] for p in people if first <= p["day"] <= through)
+    _log("ApplicantStream 11280, %s .. %s: %s | starts ahead to %s: %d | rows with no leader found: %d"
+         % (first, through, dict(got), end, sum(1 for p in people if p["label"] == NS and p["day"] > through), left))
     L = summarize(people, first, through, ahead)
     for name, b, n, _k in L["teams"][TEAM]["leaders"]:
         _log("  %-26s 2nd %3d off %3d acc %3d  NS %2d/%2d" % (name, b["conducted"], b["offered"], b["accepted"],

@@ -31,5 +31,15 @@ class RafFromApplicantStream(unittest.TestCase):
         self.assertEqual(T["total"]["conducted"], 2)
 
 
+    def test_leader_from_the_2nd_round(self):
+        P = lambda d, lbl, who, email: {"day": d, "label": lbl, "who": who, "email": email, "phone": "", "name": ""}
+        people = [P(dt.date(2026, 12, 21), RL.ROSTER, "Tiffani Brown", "a@x.com"),
+                  P(dt.date(2026, 12, 22), RL.BOB_L, "", "a@x.com"),
+                  P(dt.date(2027, 1, 4), RL.NS, "", "a@x.com"),
+                  P(dt.date(2026, 12, 22), RL.BOB_L, "", "nobody@x.com")]
+        self.assertEqual(RL.fill_leaders(people), 1)
+        self.assertEqual([p["who"] for p in people[1:3]], ["Tiffani Brown", "Tiffani Brown"])
+
+
 if __name__ == "__main__":
     unittest.main()
