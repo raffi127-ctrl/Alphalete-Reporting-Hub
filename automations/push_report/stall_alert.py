@@ -32,11 +32,34 @@ STATS_STAGE = "probe-push-stats"
 HEALTH_STAGE = "probe-push-health"
 
 
-def _when(s: str) -> Optional[dt.datetime]:
+def _when(s) -> Optional[dt.datetime]:
+    """The time in a cell: as shown, or the sheet's own number for it."""
+    if isinstance(s, (int, float)):
+        t = dt.datetime(1899, 12, 30) + dt.timedelta(days=s)
+        return (t + dt.timedelta(microseconds=500000)).replace(microsecond=0)
     try:
         return dt.datetime.strptime((s or "").strip(), "%m/%d/%Y %H:%M:%S")
     except ValueError:
         return None
+
+
+def read_rows(ws) -> List[list]:
+    """The tab, with Last At as the sheet's real value and not as displayed.
+
+    12/30 1:11 pm the tab was compacted and its time cells came back showing
+    the date alone. Read as displayed, every office had "no push run has
+    finished today": Khalil's (51 sent) and Raf's groups were told so at 2:00.
+    Never raises on the second read -- the displayed text is the fallback."""
+    rows = ws.get_all_values()
+    try:
+        real = ws.get("H1:H%d" % len(rows),
+                      value_render_option="UNFORMATTED_VALUE")
+        for r, v in zip(rows, real):
+            if len(r) > 7 and v and isinstance(v[0], (int, float)):
+                r[7] = v[0]
+    except Exception:  # noqa: BLE001
+        pass
+    return rows
 
 
 def collect(rows: List[list], today: str) -> Tuple[dict, dict]:
@@ -127,6 +150,10 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
         if office_day_off(now, office):
             continue
         s = stats.get((key, office))
+        if s and not s.get("last"):
+            # It DID report today; only the time cannot be read. That is our
+            # problem, never an alarm to the owner.
+            continue
         why = ""
         done_all = (not h.get("due")) and not (h.get("lock_min") or 0)
         if office in (h.get("past_stop") or []) or (
@@ -186,7 +213,7 @@ def run(client, megan: str, offices, book, now: Optional[dt.datetime] = None,
     now = now or dt.datetime.now()
     try:
         from automations.push_report import run as PR
-        rows = book.worksheet(PR.RELAY_FAULTS_TAB).get_all_values()
+        rows = read_rows(book.worksheet(PR.RELAY_FAULTS_TAB))
         stats, health = collect(rows, now.date().isoformat())
         try:
             state = json.loads(state_path().read_text())

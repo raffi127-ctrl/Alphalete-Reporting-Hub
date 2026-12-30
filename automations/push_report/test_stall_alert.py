@@ -14,6 +14,30 @@ def H(**k):
     return {"raf": base}
 
 
+class TimesShownAsDates(unittest.TestCase):
+    """12/30 2:00 pm: "Khalil 11901 -- apps aren't going out: no push run has
+    finished today", with 51 sent. The sheet was showing the date alone."""
+
+    ROW = ["raf", "2026-11-25", SA.STATS_STAGE, "push stats 24065",
+           '{"office": "24065", "sent_today": 51, "end": 3}', "30", "",
+           "11/25/2026"]
+
+    def test_the_real_value_is_read(self):
+        row, serial = list(self.ROW), 46351 + (10 * 60 + 47) / 1440.0
+
+        class WS:
+            def get_all_values(self): return [["h"] * 8, row]
+            def get(self, *_a, **_k): return [["Last At"], [serial]]
+        stats, _h = SA.collect(SA.read_rows(WS()), "2026-11-25")
+        self.assertEqual(stats[("raf", "24065")]["last"],
+                         dt.datetime(2026, 11, 25, 10, 47))
+
+    def test_an_unreadable_time_is_never_an_alarm(self):
+        stats, _h = SA.collect([["h"] * 8, list(self.ROW)], "2026-11-25")
+        self.assertIsNone(stats[("raf", "24065")]["last"])
+        self.assertEqual(SA.check(NOW, OFF[:1], stats, H(), {}), [])
+
+
 class Stall(unittest.TestCase):
     def test_no_run_for_an_hour_alerts_once_then_recovers(self):
         st = {}
