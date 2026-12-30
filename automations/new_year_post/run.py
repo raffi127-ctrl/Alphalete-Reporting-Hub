@@ -134,6 +134,20 @@ def _client_for(office_key: str):
     return OS.client_for(office_key)
 
 
+def _words(text: str) -> str:
+    """The message with its emoji and spacing taken out. Slack hands a
+    scheduled message back with every emoji rewritten as a :code: and some
+    punctuation escaped, so the same message never compares equal as typed --
+    on 2026-12-30 a second --schedule "replaced" all 43 instead of leaving
+    them alone (harmless, one each either way, but not what it said it did)."""
+    import html
+    import re
+    t = html.unescape(text or "")
+    t = re.sub(r":[a-z0-9_+\-]+:", "", t)
+    t = "".join(ch for ch in t if ch.isalnum() or ch.isspace() or ch in ".,!?'*():")
+    return " ".join(t.split())
+
+
 def _held_at(client, channel: str, when: int) -> List[Dict]:
     """What this app already has scheduled in `channel` for that minute."""
     resp = client.chat_scheduledMessages_list(channel=channel, oldest=str(when - 1),
@@ -153,7 +167,7 @@ def schedule(rows: List[Dict], client_for: Callable = _client_for, log=print) ->
         try:
             client = client_for(r["offices"][0])
             there = _held_at(client, r["channel"], r["post_at"])
-            if any((m.get("text") or "") == r["text"] for m in there):
+            if any(_words(m.get("text") or "") == _words(r["text"]) for m in there):
                 done["already"] += 1
                 log("ALREADY  %s" % tag)
                 continue
@@ -167,6 +181,33 @@ def schedule(rows: List[Dict], client_for: Callable = _client_for, log=print) ->
         except Exception as e:  # noqa: BLE001 -- one room never costs the rest
             done["failed"] += 1
             log("FAILED   %s -- %s: %s" % (tag, type(e).__name__, str(e)[:160]))
+    return done
+
+
+def check(rows: List[Dict], client_for: Callable = _client_for, log=print) -> Dict[str, int]:
+    """Read only: what Slack is holding for each room right now. Has to run on
+    a Lucy -- Slack shows a scheduled message only to the login that set it,
+    so from anyone else's computer every room reads as empty."""
+    done = {"one": 0, "none": 0, "extra": 0, "other_wording": 0, "failed": 0}
+    for r in rows:
+        tag = "%s (%s)" % (r["name"], r["channel"])
+        try:
+            there = _held_at(client_for(r["offices"][0]), r["channel"], r["post_at"])
+        except Exception as e:  # noqa: BLE001
+            done["failed"] += 1
+            log("FAILED   %s -- %s: %s" % (tag, type(e).__name__, str(e)[:160]))
+            continue
+        if not there:
+            done["none"] += 1
+            log("NOT SET  %s" % tag)
+        elif len(there) > 1:
+            done["extra"] += 1
+            log("%d HELD   %s -- more than one would post" % (len(there), tag))
+        elif _words(there[0].get("text") or "") != _words(r["text"]):
+            done["other_wording"] += 1
+            log("OLD TEXT %s" % tag)
+        else:
+            done["one"] += 1
     return done
 
 
@@ -227,12 +268,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--schedule", action="store_true", help="hand the messages to Slack")
     ap.add_argument("--cancel", action="store_true", help="take every scheduled one back")
+    ap.add_argument("--check", action="store_true", help="read what Slack is holding (sends nothing)")
     ap.add_argument("--preview", action="store_true", help="DM the message to Megan only")
     ap.add_argument("--dry-run", action="store_true", help="list what would go where (the default)")
     ap.add_argument("--year", type=int, default=0, help="the year starting (default: the next January 1)")
     a = ap.parse_args(argv)
-    if sum(map(bool, (a.schedule, a.cancel, a.preview))) > 1:
-        ap.error("one of --schedule, --cancel, --preview")
+    if sum(map(bool, (a.schedule, a.cancel, a.preview, a.check))) > 1:
+        ap.error("one of --schedule, --cancel, --preview, --check")
     now = dt.datetime.now().astimezone()
     new_year = a.year or new_year_for(now)
     p = plan(new_year, now)
@@ -241,6 +283,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.preview:
         preview(p, new_year)
         return 0
+    if a.check:
+        done = check(p["send"])
+        print("holding one each: %(one)d of %(total)d rooms | not set %(none)d, more than one "
+              "%(extra)d, older wording %(other_wording)d, could not read %(failed)d"
+              % dict(done, total=len(p["send"])))
+        return 0 if done["one"] == len(p["send"]) else 1
     if a.cancel:
         done = cancel(p["send"])
         print("cancelled %(cancelled)d, nothing to cancel in %(nothing)d, failed %(failed)d" % done)

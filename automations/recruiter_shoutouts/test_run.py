@@ -850,7 +850,11 @@ class ChristmasTest(unittest.TestCase):
         self.assertIsNone(r.greeting_for(_dt.datetime(2026, 12, 25, 10, 0)))
         self.assertTrue(_re.search(r.MARK["xmas"], r.XMAS_GREETING))
         self.assertTrue(_re.search(r.MARK["newyear"], r.NEW_YEAR_GREETING))
-        self.assertIn(r.pick(r.CLOSERS, _dt.date(2027, 1, 4)), r.CLOSERS)
+        self.assertIn(r.pick(r.CLOSERS, _dt.date(2027, 1, 4)),
+                      r.CLOSERS + r.SEASONS["new_year_week"]["closers"])
+        self.assertNotIn(r.pick(r.CLOSERS, _dt.date(2027, 1, 4)), r.NY_CLOSERS)
+        self.assertIn("{year}", r.NEW_YEAR_GREETING)
+        self.assertIn("10X PBNS", r.NEW_YEAR_GREETING)        # Megan 12/30, verbatim
         mark = _re.compile(r.MARK["morning"], _re.I)
         for line in r.NY_RECORDING + r.NY_ALL_IN_ONE + r.NY_FRIDAY + r.XMAS_ALL_IN_ONE + r.XMAS_FRIDAY + r.XMAS_WEEKEND_FRIDAY:
             self.assertTrue(mark.search(line), line)
@@ -865,6 +869,71 @@ class ChristmasTest(unittest.TestCase):
             self.assertIn("{who}", line)
         for line in r.XMAS_QUAL:
             self.assertTrue("{who}" in line and "{n}" in line, line)
+
+
+class SeasonsTest(unittest.TestCase):
+    """Megan 2026-12-30: the recruiters get the sales rooms' seasons, adapted."""
+
+    def test_the_dates_are_the_sales_rooms_dates(self):
+        import datetime as _dt
+        want = {(2026, 12, 31): None, (2027, 1, 1): None, (2027, 1, 4): "new_year_week",
+                (2027, 1, 7): "new_year_week", (2027, 1, 8): "january", (2027, 1, 29): "january",
+                (2027, 2, 1): "valentines", (2027, 2, 12): "valentines", (2027, 2, 15): None,
+                (2027, 3, 1): "st_patricks", (2027, 3, 17): "st_patricks", (2027, 3, 18): None,
+                (2027, 3, 24): None, (2027, 3, 25): "easter", (2027, 3, 26): "easter",
+                (2027, 3, 29): None, (2027, 4, 1): "april_fools", (2027, 4, 2): None,
+                (2027, 5, 5): "cinco_de_mayo", (2027, 5, 6): None, (2027, 7, 1): None}
+        for ymd, name in want.items():
+            self.assertEqual(r.season_name(_dt.date(*ymd)), name, ymd)
+
+    def test_every_line_keeps_the_rules_the_posting_code_needs(self):
+        import re as _re
+        morning = _re.compile(r.MARK["morning"], _re.I)
+        rec = _re.compile(r.MARK["recording"], _re.I)
+        for name, pools in r.SEASONS.items():
+            self.assertFalse(set(pools) - set(r.SEASON_KEYS.values()), name)
+            for line in pools.get("recording", []):
+                self.assertTrue(rec.search(line), line)
+            for line in pools.get("all_in_one", []) + pools.get("friday", []):
+                self.assertTrue(morning.search(line), line)
+            for line in pools.get("live", []):
+                self.assertTrue("a 5-star candidate" in line and "{who}" in line, line)
+            for line in pools.get("qual", []):
+                self.assertTrue("{who}" in line and "{n}" in line, line)
+            for kind, lines in pools.items():
+                for line in lines:
+                    low = line.lower()
+                    for no in ("champagne", "brind", "salud", "🥂", "🍾", "🍺", "beer", "door", "sale", "knock"):
+                        self.assertNotIn(no, low, line)        # no drinks; they don't sell
+                    if kind not in ("live", "qual"):
+                        self.assertNotIn("{", line, line)
+
+    def test_megans_cut_stays_cut(self):
+        every = [l for pools in r.SEASONS.values() for lines in pools.values() for l in lines]
+        self.assertEqual(len(every), 69)                # the 69 she kept on 12/30
+        self.assertFalse([l for l in every if "same cracks" in l.lower()])
+
+    def test_nothing_megan_has_not_read_posts(self):
+        import datetime as _dt
+        from unittest import mock
+        with mock.patch.object(r, "SEASONS_APPROVED", False):
+            for ymd in ((2027, 1, 4), (2027, 2, 3), (2027, 3, 17), (2027, 5, 5)):
+                self.assertEqual(r.season_pool(r.MORNING, _dt.date(*ymd)), r.MORNING)
+
+    def test_they_mix_in_and_stop_when_the_season_does(self):
+        import datetime as _dt
+        from unittest import mock
+        on = mock.patch.object(r, "SEASONS_APPROVED", True)
+        on.start(); self.addCleanup(on.stop)
+        feb = r.season_pool(r.MORNING, _dt.date(2027, 2, 3))
+        self.assertEqual(feb, r.MORNING + r.SEASONS["valentines"]["morning"])
+        self.assertEqual(r.season_pool(r.MORNING, _dt.date(2027, 2, 16)), r.MORNING)
+        self.assertEqual(r.season_pool(r.LIVE_LINES, _dt.date(2027, 5, 5)),
+                         r.LIVE_LINES + r.SEASONS["cinco_de_mayo"]["live"])
+        # Christmas and New Year's week keep their own, untouched
+        self.assertEqual(r.season_pool(r.MORNING, _dt.date(2026, 12, 30)), r.MORNING + r.NY_MORNING)
+        # a pool with no seasonal twin is left alone
+        self.assertEqual(r.season_pool(r.WELLNESS_LINES, _dt.date(2027, 2, 3)), r.WELLNESS_LINES)
 
 
 class QuoteWeeklyTest(unittest.TestCase):

@@ -1348,10 +1348,41 @@ XMAS_GREETING = (
     "Hoy es para desconectar y disfrutar con la familia y la gente que quieren 💜 "
     "¡A comer rico, abrazarse mucho y pasarla lindo! 🥂"
 )
+# Megan 2026-12-30: the recruiters get the same midnight message the sales
+# channels do (automations/new_year_post), "but that team isn't doing sales so
+# we'd need to adapt" -- interviews, candidates and sheets instead of doors and
+# the board. She approves every word. Before this it was Eve's 12/3 greeting:
+# "Gracias por todo lo que dieron este año -- every interview, every star,
+# every qualified candidate. ¡Que el {year} venga con todo! Rest up, enjoy,
+# and see you back on Monday". "FELIZ AÑO NUEVO" has to stay in it: that is
+# how a second Lucy knows it already went out (MARK["newyear"]).
+# Megan 12/30, on the English draft: "post it all in spanish for them" -- this
+# ONE message is whole sentences of Spanish on her say-so; Lucy's everyday
+# lines here stay English with Spanish phrases.
 NEW_YEAR_GREETING = (
-    "🎆🥂 ¡FELIZ AÑO NUEVO, team! Happy New Year! 🎉\n"
-    "Gracias por todo lo que dieron este año — every interview, every star, every qualified "
-    "candidate. ¡Que el {year} venga con todo! Rest up, enjoy, and see you back on Monday 💜🍾"
+    "🎆 *¡FELIZ AÑO NUEVO, equipo!* 🎆\n"
+    "\n"
+    "Antes de que se vaya el {old}, les digo la verdad: *los quiero un montón.* "
+    "Sí, incluso cuando los persigo para que graben 🎥❤️\n"
+    "\n"
+    "Los veo a cada uno de ustedes. Cada entrevista, cada candidato en el que "
+    "creyeron, cada vez que alguien no se presentó y siguieron con el próximo. "
+    "Les insisto con las planillas porque creo en ustedes. Cada estrella que "
+    "encontraron este año me llenó de orgullo ⭐\n"
+    "\n"
+    "El crecimiento que tuvimos en {old} no fue casualidad. Cada rep que hoy está "
+    "en la calle empezó con un \"sí\" de ustedes. Esto lo construyeron juntos, y "
+    "yo lo vi todo desde la primera fila 👀\n"
+    "\n"
+    "El {year} va a ser nuestro mejor año. *10X PBNS* 🚀 Voy a estar acá, "
+    "alentando más fuerte que nadie. Y sí, sigo mirando las planillas.\n"
+    "\n"
+    "Gracias por todo. Estoy muy agradecida por cada uno de ustedes ❤️❤️❤️\n"
+    "\n"
+    "Ahora a disfrutar la noche, ¡cracks! Descansen 💜\n"
+    "\n"
+    "Con todo mi cariño,\n"
+    "Lucy"
 )
 NY_CLOSERS = [
     "¡Qué manera de cerrar el año! 🥂", "Cheers to you, ¡cracks! 🥂", "¡Feliz fin de año, equipo! 🎆",
@@ -1375,6 +1406,166 @@ NY_SHEET = [
 ]
 
 
+# THE REST OF THE YEAR'S SEASONS (Megan 2026-12-30): "lucy is also in the ARS
+# recruiting chat channel -- we should adopt the same holiday verbiage for it
+# ... but that team isn't doing sales so we'd need to adapt". Same seasons and
+# dates as the sales rooms (automations/shared/sale_hype.py), about interviews,
+# candidates, stars and sheets instead of doors and the board. No March
+# Madness here: US college basketball means nothing to a team in Argentina.
+# Like Christmas, these MIX into the usual lines (season_pool), they don't
+# replace them. She approves every line; the ones she cut stay cut. Rules the
+# posting code relies on: recording / all-in-one / Friday lines carry a MARK
+# phrase, a 5-star line says "a 5-star candidate" with {who}, a qualified
+# line has {who} and {n}. No drinks, and Lucy talks TO them.
+# Megan marked all 70 on her checklist 2026-12-30: 69 kept, 1 cut ("New year,
+# same cracks"). A NEW line goes to her first; turn this off to hold them all.
+SEASONS_APPROVED = True
+SEASONS = {
+    "new_year_week": {      # Jan 2 - 7
+        "morning": [
+            "🎆 ¡Feliz año, team! First interviews of the year. I missed you, ¡dale! 💜",
+            "☀️ Good morning, ¡cracks! My resolution: brag about this team every single day 📣",
+        ],
+        "recording": ["🎥 Friendly reminder: resolution number one is hitting record 😉 ¡Gracias, team!"],
+        "all_in_one": ["🎆 ¡Arrancamos el año! Camera ready, mate ready. Don't forget to record 🎥"],
+        "friday": ["🎉 First TGIF of the year! ¡A cerrarla con todo! No se olviden de grabar 🎥"],
+        "closers": ["¡Qué manera de arrancar el año! 🎆"],
+        "live": [
+            "🎆 *{who}* just found a 5-star candidate — ¡el año arranca con todo! ⭐",
+            "⭐ New year, new stars: *{who}* just interviewed a 5-star candidate 🌟",
+        ],
+        "qual": [
+            "🎆 *{who}* is at *{n} qualified* today — ¡así se arranca el año!",
+            "🚀 *{n} qualified* today for *{who}*. Lucy's first favorite of the year 💜",
+        ],
+        "sheet": [
+            "📝 New year, clean sheets ✨ Please close your ARS before you log off today: result on "
+            "every interview + stars on every qualified candidate. ¡Gracias! 🙏",
+        ],
+    },
+    "january": {            # Jan 8 - 31
+        "morning": [
+            "☀️ ¡Buen día, team! January is for building. One great interview at a time 🧱",
+            "☀️ Good morning, ¡cracks! The new year energy is still on. Let's find today's stars ⭐",
+        ],
+        "recording": ["🎥 Friendly reminder: the best habit of the year is hitting record 😉 ¡Porfa, team!"],
+        "all_in_one": ["💪 ¡Con todo, equipo! Fresh year, fresh candidates. Don't forget to record 🎥"],
+        "friday": ["🎉 TGIF, team! Another strong January week. ¡Último empujón! No se olviden de grabar 🎥"],
+        "closers": ["¡Así se arranca el año! 🚀", "Lucy's proud. Just saying 💜"],
+        "live": [
+            "⭐ *{who}* just found a 5-star candidate — ¡enero arrancó con todo! 🚀",
+            "🌟 Another star for the new year: *{who}* just interviewed a 5-star candidate ⭐",
+        ],
+        "qual": [
+            "🚀 *{who}* is at *{n} qualified* today — ¡qué arranque de año!",
+            "💪 *{n} qualified* today for *{who}*. Lucy's keeping score, and it's looking good 👀",
+        ],
+    },
+    "valentines": {         # Feb 1 - 14
+        "morning": [
+            "💘 ¡Buen día, team! Lucy's looking for a valentine. Hint: it's whoever finds a star today ⭐",
+            "❤️ Good morning, ¡cracks! Go fall in love with a great candidate today 💌",
+        ],
+        "recording": ["🎥💘 Friendly reminder: Lucy loves a recorded interview. Record every one, ¡porfa!"],
+        "all_in_one": ["💌 ¡Arrancamos con amor! Be my valentine and Don't forget to record 🎥"],
+        "friday": ["💘 TGIF, team! ¡Último empujón, con mucho amor! No se olviden de grabar 🎥"],
+        "closers": ["Lucy's valentines, all of you ❤️", "¡Los quiero, equipo! 💘"],
+        "live": [
+            "💘 *{who}* just found a 5-star candidate — Lucy's valentine today ⭐",
+            "❤️ Love at first interview: *{who}* just found a 5-star candidate ⭐",
+        ],
+        "qual": [
+            "💘 *{who}* is at *{n} qualified* today — ¡qué amor de día!",
+            "❤️ *{n} qualified* today for *{who}*. Lucy's heart is full 💌",
+        ],
+        "sheet": [
+            "💌 Show your sheet some love before you log off today: result on every interview + "
+            "stars on every qualified candidate. ¡Gracias! 📝",
+        ],
+    },
+    "st_patricks": {        # Mar 1 - 17
+        "morning": [
+            "🍀 ¡Buen día, team! Feeling lucky? Lucy is. Let's find some gold today ⭐",
+            "☘️ Good morning, ¡cracks! This team doesn't need luck. ¡Dale! 💪",
+        ],
+        "recording": ["🎥🍀 Friendly reminder: don't leave it to luck. Record every interview, ¡porfa!"],
+        "all_in_one": ["🍀 ¡Suerte, equipo! (You won't need it.) Don't forget to record 🎥"],
+        "friday": ["☘️ TGIF, team! ¡Viernes con suerte! Finish strong. No se olviden de grabar 🎥"],
+        "closers": ["Pure gold, ¡equipo! 🍀", "Not luck. Just you 💚"],
+        "live": [
+            "🍀 *{who}* just found a 5-star candidate — ¡oro puro! ⭐",
+            "🌈 Pot of gold: *{who}* just interviewed a 5-star candidate ⭐",
+        ],
+        "qual": [
+            "🍀 *{who}* is at *{n} qualified* today. That's not luck, ¡crack!",
+            "💚 *{n} qualified* today for *{who}*. Lucy's lucky charm 🍀",
+        ],
+        "sheet": [
+            "🍀 Don't leave your sheet to luck: result on every interview + stars on every "
+            "qualified candidate before you log off today. ¡Gracias! 📝",
+        ],
+    },
+    "easter": {             # the Thursday before Easter through Easter Sunday
+        "morning": [
+            "🐣 ¡Buen día, team! Egg hunt today: the stars are hiding in your interviews ⭐",
+            "🐇 Good morning, ¡cracks! Lucy's looking for the white rabbit. Help me find it? 👀",
+        ],
+        "recording": ["🎥🐰 Friendly reminder: record every interview before you hop to the next one, ¡porfa!"],
+        "all_in_one": ["🥚 ¡Felices Pascuas, equipo! Save Lucy a huevo de chocolate. And Don't forget to record 🎥"],
+        "friday": ["🐣 TGIF, team! ¡Felices Pascuas! Finish strong and enjoy the weekend. "
+                   "No se olviden de grabar 🎥"],
+        "closers": ["¡Felices Pascuas, equipo! 🐣", "Sweeter than a huevo de Pascua 🍫💜"],
+        "live": [
+            "🐇 Found the white rabbit: *{who}* just interviewed a 5-star candidate ⭐",
+            "🥚 Golden egg! *{who}* just found a 5-star candidate ⭐",
+        ],
+        "qual": [
+            "🧺 *{who}* is at *{n} qualified* today. The basket's filling up!",
+            "🐣 *{n} qualified* today for *{who}*, ¡qué canasta! 🧺",
+        ],
+    },
+    "april_fools": {        # Apr 1
+        "morning": ["😜 ¡Buen día, team! No interviews today, everybody go home. April Fools! "
+                    "¡Dale, a entrevistar! 🎤"],
+        "recording": ["🎥 Friendly reminder, and this one's not a joke: record every interview today 😉"],
+        "all_in_one": ["😜 Lucy's taking the day off. April Fools! I'm right here. Don't forget to record 🎥"],
+        "closers": ["No joke, ¡qué equipo! 😄"],
+        "live": ["⭐ Not an April Fools joke: *{who}* just found a 5-star candidate 👀"],
+        "qual": ["😄 No joke: *{who}* is at *{n} qualified* today"],
+    },
+    "cinco_de_mayo": {      # May 5
+        "morning": ["🌮 ¡Feliz Cinco de Mayo, team! Lucy's saving a taco for everyone who finds a star today ⭐"],
+        "recording": ["🎥🌮 Friendly reminder: record every interview. Lucy's holding your tacos till you do 😉"],
+        "all_in_one": ["🎉 ¡Cinco de Mayo! Tacos with Lucy after the interviews. Don't forget to record 🎥"],
+        "closers": ["Tacos with Lucy, ¡se los ganaron! 🌮"],
+        "live": ["🌮 *{who}* just found a 5-star candidate — Lucy's saving you a taco ⭐"],
+        "qual": ["🎉 *{who}* is at *{n} qualified* today, ¡fiesta! 🌮"],
+    },
+}
+
+
+def season_name(D: dt.date):
+    """Which of SEASONS is on for day D, or None. The dates are the sales
+    rooms' own (sale_hype), so the two never drift apart."""
+    from automations.shared import sale_hype as H
+    m, d = D.month, D.day
+    if m == 1:
+        if d == 1:
+            return None                     # Jan 1 is NY_POOLS' (and a day off)
+        return "new_year_week" if d <= H.NEW_YEAR_LAST_DAY else "january"
+    if m == 2 and d <= 14:
+        return "valentines"
+    if m == 3 and d <= 17:
+        return "st_patricks"
+    if 0 <= (H._easter(D.year) - dt.date(D.year, m, d)).days <= 3:
+        return "easter"                     # before April Fools': some years they meet
+    if (m, d) == (4, 1):
+        return "april_fools"
+    if (m, d) == (5, 5):
+        return "cinco_de_mayo"
+    return None
+
+
 def is_newyear(D: dt.date) -> bool:
     return (D.month, D.day) >= (12, 26) or (D.month, D.day) == (1, 1)
 
@@ -1390,6 +1581,9 @@ def season_pool(pool: list, D: dt.date) -> list:
         return pool + XMAS_POOLS.get(id(pool), [])
     if is_newyear(D):
         return pool + NY_POOLS.get(id(pool), [])
+    name = season_name(D) if SEASONS_APPROVED else None
+    if name:
+        return pool + SEASONS[name].get(SEASON_KEYS.get(id(pool), ""), [])
     return pool
 
 
@@ -1477,7 +1671,7 @@ def greeting_for(now_art: dt.datetime):
     if md == (12, 25):
         return "xmas", XMAS_GREETING
     if md == (1, 1):
-        return "newyear", NEW_YEAR_GREETING.format(year=now_art.year)
+        return "newyear", NEW_YEAR_GREETING.format(year=now_art.year, old=now_art.year - 1)
     return None
 
 
@@ -2075,6 +2269,12 @@ NY_POOLS = {id(MORNING): NY_MORNING, id(RECORDING_LINES): NY_RECORDING,
             id(MORNING_ALL_IN_ONE): NY_ALL_IN_ONE, id(FRIDAY_MORNING): NY_FRIDAY,
             id(CLOSERS): NY_CLOSERS, id(SHEET_REMINDERS): NY_SHEET, id(LIVE_LINES): NY_LIVE,
             id(QUAL_LINES): NY_QUAL}
+
+# normal pool -> its key in SEASONS (every season after New Year's week)
+SEASON_KEYS = {id(MORNING): "morning", id(RECORDING_LINES): "recording",
+               id(MORNING_ALL_IN_ONE): "all_in_one", id(FRIDAY_MORNING): "friday",
+               id(CLOSERS): "closers", id(SHEET_REMINDERS): "sheet", id(LIVE_LINES): "live",
+               id(QUAL_LINES): "qual"}
 
 # marker in the day's live file: milestones are tracked in it
 MS_ON = "_milestones"

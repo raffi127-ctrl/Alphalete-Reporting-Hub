@@ -123,6 +123,27 @@ class Scheduling(unittest.TestCase):
         self.assertEqual(done, {"scheduled": 0, "already": 5, "replaced": 0, "passed": 0, "failed": 0})
         self.assertTrue(all(len(v) == 1 for v in s.held.values()))
 
+    def test_slack_rewriting_the_emoji_is_still_the_same_message(self):
+        s = FakeSlack()
+        R.schedule(the_plan()["send"], lambda k: s, log=lambda *_: None)
+        for held in s.held.values():            # how Slack hands it back
+            held[0]["text"] = (held[0]["text"].replace("🎆", ":fireworks:").replace("❤️", ":heart:")
+                               .replace("🚀", ":rocket:").replace("👀", ":eyes:")
+                               .replace("🤌", ":pinched_fingers:").replace("🚪", ":door:")
+                               .replace("😘", ":kissing_heart:").replace("'", "&#39;"))
+        done = R.schedule(the_plan()["send"], lambda k: s, log=lambda *_: None)
+        self.assertEqual((done["already"], done["replaced"]), (5, 0))
+
+    def test_check_reads_and_changes_nothing(self):
+        s = FakeSlack()
+        rows = the_plan()["send"]
+        self.assertEqual(R.check(rows, lambda k: s, log=lambda *_: None)["none"], 5)
+        R.schedule(rows, lambda k: s, log=lambda *_: None)
+        before = {k: list(v) for k, v in s.held.items()}
+        done = R.check(rows, lambda k: s, log=lambda *_: None)
+        self.assertEqual((done["one"], done["none"], done["extra"]), (5, 0, 0))
+        self.assertEqual(before, {k: list(v) for k, v in s.held.items()})
+
     def test_new_wording_replaces_the_old(self):
         s = FakeSlack()
         R.schedule(the_plan()["send"], lambda k: s, log=lambda *_: None)
