@@ -44,17 +44,24 @@ class Seasons(unittest.TestCase):
         self.assertIn("All green", run.page([], late))
         self.assertIn("grid-template-columns", run.runs_page({}, late))
 
-    def test_five_and_six_swap_on_jan_2(self):
-        with tempfile.TemporaryDirectory() as d:
-            s, e = pathlib.Path(d) / "s.html", pathlib.Path(d) / "e.html"
-            with mock.patch.object(run, "SALES_PAGE", s), mock.patch.object(run, "WEEK_PAGE", e), \
-                    mock.patch.object(feeds, "sales", return_value=None):
-                for now, five, six in (
-                        (dt.datetime(2027, 1, 1, 23, 59), ">2</b>", "<title>Clock</title>"),
-                        (dt.datetime(2027, 1, 2, 0, 1), "Sales Today", "Sales This Week")):
-                    run.write_sales(now.timestamp()), run.write_week(now.timestamp())
-                    self.assertIn(five, s.read_text(encoding="utf-8"))
-                    self.assertIn(six, e.read_text(encoding="utf-8"))
+    def test_lucy_5_through_the_season(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "SALES_PAGE", pathlib.Path(d) / "s.html"), \
+                mock.patch.object(feeds, "sales", return_value=None):
+            for day, words in ((dt.datetime(2027, 1, 1, 23, 59), ">7</b>"), (dt.datetime(2027, 1, 2, 0, 1), "Sales Today"),
+                               (dt.datetime(2027, 1, 16, 9), "Love Notes from Lucy"),
+                               (dt.datetime(2027, 2, 14, 9), "Love Notes from Lucy"),
+                               (dt.datetime(2027, 2, 15, 9), "Sales Today")):
+                run.write_sales(day.timestamp())
+                self.assertIn(words, run.SALES_PAGE.read_text(encoding="utf-8"), day)
+
+    def test_lucy_6_is_the_clock_every_month(self):
+        self.assertEqual(run.SCREENS["Lucy 6"], run.CLOCK)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "CLOCK_PAGE", pathlib.Path(d) / "c.html"):
+            for month in range(1, 13):
+                run.write_clock(dt.datetime(2027, month, 5, 9).timestamp())
+                self.assertIn("<title>Clock</title>", run.CLOCK_PAGE.read_text(encoding="utf-8"))
+            self.assertIn("Happy New Year", ny.clock_page(NOON))
+            self.assertNotIn("Happy ", ny.clock_page(dt.datetime(2027, 3, 5).timestamp()))
 
 
 class AfterTheHoliday(unittest.TestCase):
@@ -70,8 +77,7 @@ class Valentine(unittest.TestCase):
 
     def pages(self, now):
         return (ny.sales_page(None, now), ny.next_page([], None, now), run.page([], now), run.page(None, now),
-                run.runs_page({}, now), ny.week_page(None, now), ny.love_note_page(now),
-                ny.heart_page(None, None, now))
+                run.runs_page({}, now), ny.love_note_page(now), ny.clock_page(now))
 
     def test_takes_over_from_new_year_on_jan_16_on_every_screen(self):
         for day, words, bg in ((dt.date(2027, 1, 15), "Happy New Year", ny.BG),
@@ -94,40 +100,9 @@ class Valentine(unittest.TestCase):
                 run.write_photo(day)
                 self.assertEqual("Valentine" in run.PHOTO_PAGE.read_text(encoding="utf-8"), there, day)
 
-    def test_five_and_six_are_love_notes_and_the_heart_only_in_season(self):
-        with tempfile.TemporaryDirectory() as d:
-            s, w = pathlib.Path(d) / "s.html", pathlib.Path(d) / "w.html"
-            with mock.patch.object(run, "SALES_PAGE", s), mock.patch.object(run, "WEEK_PAGE", w), \
-                    mock.patch.object(feeds, "sales", return_value=None), mock.patch.object(feeds, "week", return_value=None), \
-                    mock.patch.object(feeds, "last_week", return_value=None):
-                for day, five, six in ((dt.date(2027, 1, 15), "Sales Today", "Sales This Week"),
-                                       (dt.date(2027, 1, 16), "Love Notes from Lucy", "Filled with Love"),
-                                       (dt.date(2027, 2, 14), "Love Notes from Lucy", "Filled with Love"),
-                                       (dt.date(2027, 2, 15), "Sales Today", "Sales This Week")):
-                    now = dt.datetime.combine(day, dt.time(9)).timestamp()
-                    run.write_sales(now), run.write_week(now)
-                    self.assertIn(five, s.read_text(encoding="utf-8"), day)
-                    self.assertIn(six, w.read_text(encoding="utf-8"), day)
-
     def test_a_new_note_every_hour_none_twice_in_a_workday(self):
         self.assertEqual(len({ny.note_for(self.DAY + h * 3600) for h in range(-5, 12)}), 17)
         self.assertEqual(ny.note_for(self.DAY), ny.note_for(self.DAY + 3540))
-
-    def test_the_heart_is_full_at_last_weeks_same_day(self):
-        def page(n, goal):
-            return ny.heart_page({"at": self.DAY, "got": {"A": n}}, goal, self.DAY)
-        self.assertIn("full at 1,200, what we did last Monday", page(300, 1200))
-        self.assertIn("We passed last Monday&rsquo;s 1,200!", page(1200, 1200))
-        for words in ("last Monday", "full at"):
-            self.assertNotIn(words, page(300, None))
-        self.assertIn("read sales right now", ny.heart_page(None, 5, self.DAY))
-
-    def test_last_week_is_the_same_weekday_and_nothing_is_not_a_goal(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(feeds, "LAST_WEEK_CACHE", pathlib.Path(d) / "l.json"):
-            self.assertIsNone(feeds.last_week(self.DAY, lambda day: {}))
-            read = mock.Mock(return_value={"A": 3, "B": 4})
-            self.assertEqual([feeds.last_week(self.DAY, read), feeds.last_week(self.DAY + 600, read)], [7, 7])
-            read.assert_called_once_with(dt.date(2027, 1, 25))
 
     def test_hearts_say_what_the_glasses_said(self):
         got = run.page([{"title": "A", "ts": self.DAY - 60, "working": False, "waiting": False, "who": ""}],
@@ -259,41 +234,6 @@ class Sales(unittest.TestCase):
         page = ny.sales_page({"at": NOON, "got": {f"O{k}": 2 for k in range(12)}}, NOON)
         self.assertIn("<b>24</b>sales across the org", page)
         self.assertEqual(page.count('class="sb"'), 7)
-
-
-class Week(unittest.TestCase):
-    WED = dt.datetime(2027, 1, 20, 14, 0).timestamp()
-
-    def setUp(self):
-        d = tempfile.TemporaryDirectory()
-        self.addCleanup(d.cleanup)
-        for name in ("WEEK_CACHE", "SALES_CACHE"):
-            p = mock.patch.object(feeds, name, pathlib.Path(d.name) / f"{name}.json")
-            p.start(), self.addCleanup(p.stop)
-
-    def test_adds_monday_through_today_and_reads_a_finished_day_once(self):
-        read = mock.Mock(side_effect=lambda d: {"A": d.day, "B": 1})
-        for _ in range(2):
-            got = feeds.week(self.WED, read)
-        self.assertEqual([str(d) for d, _ in got["days"]], ["2027-01-18", "2027-01-19", "2027-01-20"])
-        self.assertEqual(read.call_count, 3)
-        html = ny.week_page(got, self.WED)
-        self.assertIn("<b>60</b>sales across the org", html)      # 18+19+20 and 1 a day
-        self.assertIn("Today<b>21</b>", html)
-        self.assertEqual(html.count("&ndash;"), 4)                # Thu to Sun
-
-    def test_a_missing_day_is_never_shown_as_a_whole_week(self):
-        def read(d):
-            if d.day == 19:
-                raise RuntimeError("x")
-            return {"A": 1}
-        self.assertIsNone(feeds.week(self.WED, read))
-        self.assertIn("read this week", ny.week_page(None, self.WED))
-
-    def test_monday_starts_over(self):
-        read = mock.Mock(return_value={"A": 5})
-        feeds.week(self.WED, read)
-        self.assertEqual(len(feeds.week(self.WED + 5 * 86400, read)["days"]), 1)
 
 
 class Next(unittest.TestCase):

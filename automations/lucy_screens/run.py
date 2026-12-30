@@ -3,7 +3,7 @@
 Megan 2026-11-01: "I want the lucy screens to show different things and be on all
 the time." Lucy 1 = Lucy's photo; Lucy 2 = what runs next + ICDs with ECO problems; Lucy 3 = every Lucy's reports today (each Lucy writes its
 line to a shared tab each tick); Lucy 4 = every alert still needing a fix;
-Lucy 5 = sales today; Lucy 6 = sales this week. New Year's looks: new_year.py.
+Lucy 5 = sales today; Lucy 6 = a large clock. New Year's looks: new_year.py.
 
 Safari, not Chrome: chrome_guard closes a person's Chrome at 4am, and an open one
 adopts the reports' launches (reference_browser_profile_collisions).
@@ -34,13 +34,13 @@ STATUS_TAB = "Screen Status"
 STALE_AFTER = 300
 PHOTO = "photo"
 PHOTO_PAGE = REPO / "output" / "lucy_screens" / "photo.html"
-WEEK = "week"
-WEEK_PAGE = REPO / "output" / "lucy_screens" / "week.html"
+CLOCK = "clock"
+CLOCK_PAGE = REPO / "output" / "lucy_screens" / "clock.html"
 SALES = "sales"
 SALES_PAGE = REPO / "output" / "lucy_screens" / "sales.html"
 NEXT = "next"
 NEXT_PAGE = REPO / "output" / "lucy_screens" / "next.html"
-PAGES = {ALERTS: ALERTS_PAGE, RUNS: RUNS_PAGE, PHOTO: PHOTO_PAGE, WEEK: WEEK_PAGE,
+PAGES = {ALERTS: ALERTS_PAGE, RUNS: RUNS_PAGE, PHOTO: PHOTO_PAGE, CLOCK: CLOCK_PAGE,
          SALES: SALES_PAGE, NEXT: NEXT_PAGE}
 OPENED = REPO / "output" / "lucy_screens" / "opened.txt"
 SCREENS = {
@@ -51,7 +51,7 @@ SCREENS = {
     "Lucy 3": RUNS,
     "Lucy 4": ALERTS,
     "Lucy 5": SALES,
-    "Lucy 6": WEEK,      # Megan 2026-12-29 of the LucyEco page: "I don't want this one"
+    "Lucy 6": CLOCK,     # Megan 2026-12-30: "I want to keep the clock on 6 each month"
 }
 HISTORY_DAYS = 7   # Megan 2026-12-12: "everything not in green ... for the last 7 days"
 IDLE_BEFORE_FRONT = 300
@@ -266,15 +266,8 @@ def lights(now: float, left: bool = True) -> str:
             f'<div class="lights">{bulbs}</div>')
 
 
-def write_week(now: Optional[float] = None) -> None:
-    now = now or time.time()
-    today = dt.date.fromtimestamp(now)
-    if new_year.is_balloons(today):     # beside Lucy 5's 2027
-        _write(WEEK_PAGE, new_year.clock_page())
-    elif new_year.is_valentine(today):
-        _write(WEEK_PAGE, new_year.heart_page(feeds.sales(now), feeds.last_week(now), now))
-    else:
-        _write(WEEK_PAGE, new_year.week_page(feeds.week(now), now))
+def write_clock(now: Optional[float] = None) -> None:
+    _write(CLOCK_PAGE, new_year.clock_page(now or time.time()))
 
 
 def _age(ts: float, now: float) -> str:
@@ -790,8 +783,8 @@ def main() -> int:
         write_runs()
     elif target == PHOTO:
         write_photo()
-    elif target == WEEK:
-        write_week()
+    elif target == CLOCK:
+        write_clock()
     elif target == SALES:
         write_sales()
     elif target == NEXT:

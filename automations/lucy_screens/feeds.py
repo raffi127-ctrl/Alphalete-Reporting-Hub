@@ -11,8 +11,6 @@ from typing import Dict, List, Optional
 REPO = Path(__file__).resolve().parents[2]
 SALES_CACHE = REPO / "output" / "lucy_screens" / "sales.json"
 SALES_EVERY = 300        # seconds between reads: the Lucys share one Sheets login
-WEEK_CACHE = REPO / "output" / "lucy_screens" / "week.json"
-LAST_WEEK_CACHE = REPO / "output" / "lucy_screens" / "last_week.json"
 ECO_CACHE = REPO / "output" / "lucy_screens" / "eco_problems.json"
 ECO_EVERY = 900          # about 28 sheet reads each time
 
@@ -61,45 +59,6 @@ def _cached(path: Path, every: int, now: float, read) -> Optional[dict]:
 
 def sales(now: float, read=read_sales) -> Optional[dict]:
     return _cached(SALES_CACHE, SALES_EVERY, now, read)
-
-
-def last_week(now: float, read=read_sales) -> Optional[int]:
-    """The org's total on this same weekday last week, read once a day."""
-    def total(day: dt.date) -> int:
-        n = sum(read(day - dt.timedelta(days=7)).values())
-        if not n:
-            raise RuntimeError("last week came back with no sales")
-        return n
-    got = _cached(LAST_WEEK_CACHE, 86400, now, total)
-    return got and got["got"]
-
-
-def week(now: float, read=read_sales) -> Optional[dict]:
-    """{"at", "days": [(date, {owner: sales})...]}, Monday through today (the Org
-    Sales Board's week). A finished day is read once more after midnight and then
-    kept. None = some day could not be read: a short week is never shown as whole."""
-    today, live = dt.date.fromtimestamp(now), sales(now, read)
-    if live is None:
-        return None
-    try:
-        kept = json.loads(WEEK_CACHE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        kept = {}
-    monday = today - dt.timedelta(days=today.weekday())
-    past = [monday + dt.timedelta(days=k) for k in range(today.weekday())]
-    kept = {d.isoformat(): kept[d.isoformat()] for d in past if d.isoformat() in kept}
-    try:
-        for d in past:
-            if d.isoformat() not in kept:
-                got = read(d)
-                if got:     # nothing at all is asked again next time, not kept
-                    kept[d.isoformat()] = got
-                    WEEK_CACHE.parent.mkdir(parents=True, exist_ok=True)
-                    WEEK_CACHE.write_text(json.dumps(kept), encoding="utf-8")
-    except Exception as e:  # noqa: BLE001 -- the page says it can't read
-        print(f"week read failed: {type(e).__name__}: {str(e)[:120]}")
-        return None
-    return {"at": live["at"], "days": [(d, kept.get(d.isoformat(), {})) for d in past] + [(today, live["got"])]}
 
 
 def read_eco_problems(day: dt.date) -> List[dict]:

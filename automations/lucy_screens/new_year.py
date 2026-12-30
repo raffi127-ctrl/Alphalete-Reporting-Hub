@@ -2,9 +2,9 @@
 
 Megan 2026-12-29: "redesign the screens of the lucy's to be new years themed and
 we need a screen set for lucy 5 & 6". She picked: Lucy 1 = the countdown; Lucy 5
-= 2027 balloons and Lucy 6 = a big clock through Jan 1 (12/30: the whole year on
-one screen, not half on each). Then Lucy 5 = sales today and Lucy 6 =
-sales this week (she did not want the LucyEco page there).
+= 2027 balloons through Jan 1 (12/30: the whole year on one screen, not half on each). Then Lucy 5 = sales today.
+Lucy 6 = a large clock, always ("I want to keep the clock on 6 each month"), dressed
+for whatever holiday it is.
 Jan 16 to Feb 14 is Valentine's ("we should go to valentines day next on jan
 16th"): the same pages in red and pink, see VALENTINE below.
 
@@ -35,7 +35,7 @@ def is_new_year(today: dt.date) -> bool:
 
 
 def is_balloons(today: dt.date) -> bool:
-    """Through Jan 1 (Megan 2026-12-29); Jan 2 Lucy 5 and 6 become useful."""
+    """Through Jan 1 (Megan 2026-12-29); Jan 2 Lucy 5 becomes sales today."""
     return (today.month, today.day) >= (12, 29) or (today.month, today.day) == (1, 1)
 
 
@@ -290,7 +290,7 @@ def valentine_page(today: dt.date) -> str:
     return shell("Happy Valentine's Day", body, css, behind=greenery(now=now) + falling_hearts(26), now=now)
 
 
-# --- Lucy 5 and 6, Jan 16 to Feb 14 (Megan picked these two, 2026-12-29) -----
+# --- Lucy 5, Jan 16 to Feb 14 (Megan picked it, 2026-12-29) -----------------
 
 # <br> only where the line should turn; every one has to fit the letter.
 NOTES = (
@@ -327,41 +327,7 @@ def love_note_page(now: float) -> str:
     return shell("Love Notes", body, css, behind=greenery(now=now), now=now)
 
 
-def heart_page(data: Optional[dict], goal: Optional[int], now: float) -> str:
-    """Fills with today's org sales; full = the same weekday last week. No goal
-    read = a full heart that makes no claim about last week."""
-    head = f"<h1>{hny(now)}Filled with Love</h1>"
-    if data is None:
-        return shell("Filled with Love", f'{head}<div class="big">Can&rsquo;t read sales right now</div>'
-                     f'<div class="note">checked {clock_text(now)}{stopped(now)}</div>',
-                     ".big{position:absolute;left:0;right:0;top:440px;text-align:center;font-size:64px;color:#fff}",
-                     behind=greenery(now=now), now=now)
-    total, day = sum(data["got"].values()), dt.date.fromtimestamp(now).strftime("%A")
-    pct = min(1, total / goal) if goal else 1
-    # The heart is narrow at the bottom: ** .6 makes the AREA covered match the
-    # share of the goal. 104 = the wave's own height clears the top at 1.
-    y = 50 - pct ** .6 * 104
-    if not goal:
-        words = "sales across the org today"
-    elif total >= goal:
-        words = f"sales today. We passed last {day}&rsquo;s {goal:,}!"
-    else:
-        words = f"sales today. The heart is full at {goal:,}, what we did last {day}"
-    late = " &middot; can&rsquo;t read newer numbers right now" if now - data["at"] > SALES_LATE else ""
-    body = f"""{head}<svg class="hrt" viewBox="-55 -47 110 102"><defs><clipPath id="k"><path d="{HEART}"/></clipPath></defs>
-<path d="{HEART}" fill="#fff" fill-opacity=".2"/><g clip-path="url(#k)"><path class="wv" d="M-140 {y:.1f}q10 -5 20 0{'t20 0' * 13}V120H-140Z" fill="#ff8fa3"/></g>
-<path d="{HEART}" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
-<text y="13" text-anchor="middle">{total:,}</text></svg><div class="cap">{words}</div>
-<div class="note">as of {clock_text(data["at"])}{late}{stopped(now)}</div>"""
-    css = """.hrt{position:absolute;left:575px;top:200px;width:770px;filter:drop-shadow(0 18px 24px #4d071899)}
-.hrt text{font:400 34px Didot,"Bodoni 72",Georgia,serif;fill:#fff;paint-order:stroke;stroke:#7d0f2a;stroke-width:1.2px}
-.wv{animation:wave 5s linear infinite} @keyframes wave{to{transform:translateX(40px)}}
-.cap{position:absolute;left:0;right:0;top:930px;text-align:center;font-size:40px;color:#fff} .note{bottom:26px}"""
-    return shell("Filled with Love", body, css, now=now,
-                 behind=greenery(now=now) + (falling_hearts(40) if goal and total >= goal else ""))
-
-
-# --- Lucy 5 and 6 through Jan 1: the balloons and the clock -----------------
+# --- Lucy 5 through Jan 1: the balloons -------------------------------------
 
 def balloons_page(digits: str) -> str:
     """The whole year in gold foil and champagne balloons, on Lucy 5."""
@@ -379,17 +345,24 @@ def balloons_page(digits: str) -> str:
     return shell("Happy New Year", body, css, refresh=600, behind=greenery() + confetti(40))
 
 
-def clock_page() -> str:
-    """Lucy 6 beside the balloons: the time, big enough to read across the office."""
+# --- Lucy 6: the clock ------------------------------------------------------
+
+def clock_page(now: float) -> str:
+    """Lucy 6, all year: the time, big enough to read across the office. Only the
+    colors and the line over it change with the holiday."""
+    val = is_valentine(dt.date.fromtimestamp(now))
+    light, deep, edge, sec = (("#fff", "#ff8fa3", "#ffe3e7", "#cf2849") if val
+                              else ("#fff1d0", "#d9a648", "#ffe9b0", "#cd6f79"))
+    mark = "#cf2849" if val else "#c98f35"
     marks = "".join(f'<rect x="-{w / 2}" y="-226" width="{w}" height="{h}" rx="{w / 2}" fill="{c}" transform="rotate({k * 6})"/>'
-                    for k in range(60) for w, h, c in [(7, 22, "#c98f35") if k % 5 == 0 else (2.4, 10, "#cdb7a6")])
+                    for k in range(60) for w, h, c in [(7, 22, mark) if k % 5 == 0 else (2.4, 10, "#cdb7a6")])
     nums = "".join(f'<text x="{172 * math.sin(math.radians(30 * n)):.1f}" y="{-172 * math.cos(math.radians(30 * n)) + 18:.1f}">{n}</text>'
                    for n in range(1, 13))
-    body = f"""<svg class="clk" viewBox="-262 -262 524 524"><defs><linearGradient id="gd" x2="1" y2="1"><stop stop-color="#fff1d0"/><stop offset=".5" stop-color="#d9a648"/><stop offset="1" stop-color="#ffe9b0"/></linearGradient></defs>
+    body = f"""<svg class="clk" viewBox="-262 -262 524 524"><defs><linearGradient id="gd" x2="1" y2="1"><stop stop-color="{light}"/><stop offset=".5" stop-color="{deep}"/><stop offset="1" stop-color="{edge}"/></linearGradient></defs>
 <circle r="248" fill="#fffdfa" stroke="url(#gd)" stroke-width="20"/>{marks}<g class="num">{nums}</g>
 <g id="hh"><rect x="-7" y="-118" width="14" height="140" rx="7" fill="#4a372d"/></g><g id="mh"><rect x="-4.5" y="-196" width="9" height="222" rx="4.5" fill="#4a372d"/></g>
-<g id="sh"><rect x="-1.5" y="-206" width="3" height="246" rx="1.5" fill="#cd6f79"/></g><circle r="13" fill="#d9a648"/></svg>
-<div class="dig"><span class="hny foil">Happy New Year</span><div class="t foil"><b id="t"></b><small id="ap"></small></div><p id="d"></p></div>
+<g id="sh"><rect x="-1.5" y="-206" width="3" height="246" rx="1.5" fill="{sec}"/></g><circle r="13" fill="{mark}"/></svg>
+<div class="dig"><div class="foil">{hny(now)}</div><div class="t foil"><b id="t"></b><small id="ap"></small></div><p id="d"></p></div>
 <script>function tick(){{var d=new Date(),h=d.getHours(),m=d.getMinutes(),s=d.getSeconds();function g(i){{return document.getElementById(i)}}
 function rot(i,a){{g(i).setAttribute("transform","rotate("+a+")")}}
 g("t").textContent=(h%12||12)+":"+String(m).padStart(2,"0");g("ap").textContent=h<12?"AM":"PM";
@@ -400,7 +373,7 @@ rot("hh",h%12*30+m/2);rot("mh",m*6+s/10);rot("sh",s*6)}}tick();setInterval(tick,
 .dig{position:absolute;left:1050px;top:285px;width:820px;text-align:center} .dig .hny{font-size:34px}
 .t{white-space:nowrap;font:400 270px/1.15 Didot,"Bodoni 72",Georgia,serif} .t b{font-weight:400} .t small{font-size:80px;margin-left:16px}
 .dig p{margin:10px 0 0;font-size:60px;line-height:1.3;color:#fff}"""
-    return shell("Clock", body, css, refresh=600, behind=greenery())
+    return shell("Clock", body, css, behind=greenery(now=now), now=now)
 
 
 # --- Lucy 5: sales today ----------------------------------------------------
@@ -435,37 +408,6 @@ def sales_page(data: Optional[dict], now: float, late: int = SALES_LATE, stop_af
         if now - data["at"] > late:
             note += " &middot; can&rsquo;t read newer numbers right now"
     return shell("Sales Today", f'<h1>{hny(now)}Sales Today</h1>{body}<div class="note">{note}{stopped(now, stop_after)}</div>', css, behind=greenery(now=now), now=now)
-
-
-# --- Lucy 6: sales this week ------------------------------------------------
-
-def week_page(data: Optional[dict], now: float) -> str:
-    """Lucy 5's page for the whole week, with each day along the bottom."""
-    totals: Dict[str, int] = {}
-    for _, got in (data or {}).get("days") or []:
-        for n, v in got.items():
-            totals[n] = totals.get(n, 0) + v
-    css = SALES_CSS + """.tot{top:200px} .sbs{top:215px} .sb{height:84px}
-.dys{position:absolute;left:70px;right:70px;top:760px;height:170px;display:grid;grid-template-columns:repeat(7,1fr);gap:20px}
-.dy{background:#ffffff2b;border-radius:20px;text-align:center;padding-top:16px;font-size:30px;color:var(--pale)}
-.dy b{display:block;font:400 84px/1.15 Didot,Georgia,serif;color:#fff} .dy.on{background:#fffaf3;color:var(--ink)} .dy.on b{color:var(--rose)} .dy.off{opacity:.55}"""
-    if not totals:
-        words = "Can&rsquo;t read this week&rsquo;s sales right now" if data is None else "No sales in yet this week"
-        body, note = f'<div class="msg">{words}</div>', f"checked {clock_text(now)}"
-    else:
-        by_day = {d.weekday(): sum(got.values()) for d, got in data["days"]}
-        today = dt.date.fromtimestamp(now).weekday()
-        days = "".join(
-            f'<div class="dy{" on" if k == today else "" if k in by_day else " off"}">{"Today" if k == today else name}'
-            f'<b>{by_day.get(k, "&ndash;")}</b></div>'
-            for k, name in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")))
-        body = (f'<div class="tot"><b>{sum(totals.values()):,}</b>sales across the org</div>'
-                f'<div class="sbs">{_bars(totals, 6)}</div><div class="dys">{days}</div>')
-        note = f"Monday through today &middot; as of {clock_text(data['at'])}"
-        if now - data["at"] > SALES_LATE:
-            note += " &middot; can&rsquo;t read newer numbers right now"
-    return shell("Sales This Week", f'<h1>{hny(now)}Sales This Week</h1>{body}<div class="note">{note}{stopped(now)}</div>',
-                 css, behind=greenery(now=now), now=now)
 
 
 # --- Lucy 2: coming up next, and who has an ECO problem -------------------------------------------------
