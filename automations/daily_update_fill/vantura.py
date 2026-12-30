@@ -220,7 +220,11 @@ CAL_JS = r"""() => {
 
 
 def note_verizon(c: Dict) -> bool:
-    return bool(VZ_NOTE.search("%s %s" % (c.get("text", ""), c.get("tips", ""))))
+    """Only the note itself and the row's tooltips, never the whole row: the
+    row carries emails (nico.r@...) and whoever booked or updated it, and on
+    the 12/30 plan run three rows matched on those alone. Emails come out too."""
+    blob = re.sub(r"\S+@\S+", " ", "%s %s" % (c.get("note", ""), c.get("tips", "")))
+    return bool(VZ_NOTE.search(blob))
 
 
 def read_calendar(app, day: dt.date) -> List[Dict]:
@@ -282,8 +286,9 @@ def harvest(days: List[dt.date], office: str = OFFICE) -> Tuple[Dict[dt.date, Di
     # Row labels differ by office and by year; the first one the page carries wins.
     wanted = {"roster": [L_2ND_ROSTER], "showed": [L_2ND_SHOWED], "offered": [L_OFFERED],
               "bob": [L_BOB, "Brought on Board"],
-              "train": [L_TRAINING, "Total New Starts Scheduled"],
-              "tshow": [L_TRAINING_SHOWED, "New Starts Showed Up"]}
+              # 11580 keeps an empty 'Total Training' row; its starts are here (12/30)
+              "train": ["Total New Starts Scheduled", L_TRAINING],
+              "tshow": ["New Starts Showed Up", L_TRAINING_SHOWED]}
     keys = tuple(wanted)
     cols = {"roster": N_2R_COLS, "bob": 8}
     labels_js = ("() => [...document.querySelectorAll('tr')].map(tr => { const f = tr.querySelector('td,th');"
@@ -557,7 +562,7 @@ def _tab(book, title: str, header: List[str]):
         return book.worksheet(title)
     except Exception:  # noqa: BLE001
         ws = book.add_worksheet(title=title, rows=200, cols=len(header))
-        ws.update("A1", [header], value_input_option="RAW")
+        ws.update(values=[header], range_name="A1", value_input_option="RAW")
         return ws
 
 
@@ -576,7 +581,7 @@ def write_logs(new: List[Dict], changes: List[Dict], cal_rows: List[List[str]], 
     _retry(lambda: ws.append_rows(lines, value_input_option="RAW"))
     ws2 = _tab(book, CAL_TAB, CAL_HEADER)
     _retry(lambda: ws2.clear())
-    _retry(lambda: ws2.update("A1", [CAL_HEADER] + cal_rows, value_input_option="RAW"))
+    _retry(lambda: ws2.update(values=[CAL_HEADER] + cal_rows, range_name="A1", value_input_option="RAW"))
 
 
 def cal_dump(data: Dict[dt.date, Dict]) -> List[List[str]]:

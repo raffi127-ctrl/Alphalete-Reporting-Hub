@@ -23,7 +23,7 @@ def day(roster=(), showed=(), offered=(), bob=(), train=(), tshow=(), cal=()):
 
 def cal(r, outcome="", follow="", text="", offer=""):
     c = {"first": r[0], "last": r[1], "phone": r[3], "follow": follow, "offer": offer, "outcome": outcome,
-         "text": text, "tips": ""}
+         "text": "", "note": text, "tips": ""}
     c.update(V.person(r[0], r[1], "", r[3]))
     c["vz"] = V.note_verizon(c)
     return c
@@ -44,9 +44,11 @@ class CalendarWords(unittest.TestCase):
         self.assertEqual(V.cal_result({"outcome": "Reschedule 2nd | Pause"}, TUE)["outcome"], "noshow")
 
     def test_note_reads_text_not_dropdown(self):
-        self.assertTrue(V.note_verizon({"text": "going to Nico", "tips": ""}))
+        self.assertTrue(V.note_verizon({"note": "going to Nico", "tips": ""}))
+        self.assertFalse(V.note_verizon({"text": "updated by Nico Murrugarra", "tips": ""}))
         self.assertTrue(V.note_verizon({"text": "", "tips": "for verizon"}))
         self.assertFalse(V.note_verizon({"text": "V. Rodea Tue,29 01:23 PM", "tips": ""}))
+        self.assertFalse(V.note_verizon({"text": "1:00 PM Ann One nico.one@example.com Indeed", "tips": ""}))
 
     def test_year_rolls_over(self):
         self.assertEqual(V.parse_day("Jan 04", dt.date(2026, 12, 29)), dt.date(2027, 1, 4))
