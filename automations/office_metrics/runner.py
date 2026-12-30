@@ -1492,6 +1492,8 @@ def main(argv=None, *, office_key: str | None = None) -> int:
     if not args.fresh:
         base_env["METRICS_XTAB_CACHE"] = str(
             REPO_ROOT / "output" / "metrics_xtab_cache")
+    else:                               # the NDS order log keeps its own cache
+        base_env["METRICS_NDS_ORDERLOG_FRESH"] = "1"
     if args.cold_test:
         import tempfile
         _cold = Path(tempfile.mkdtemp(prefix="metrics-cold-"))

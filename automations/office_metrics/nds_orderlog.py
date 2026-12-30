@@ -19,6 +19,7 @@ import os
 import datetime as dt
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import csv as _csv
@@ -39,6 +40,12 @@ from automations.total_knocks.render import _draw
 # Without this every order-log board (log/cancels/disconnects) reads an old week.
 ORDERLOG_CSV_BASE = ("https://us-east-1.online.tableau.com/t/sci/views/"
                      "NDS-SNRES-ATT-OOFWorkbook/ORDERLOG.csv")
+
+
+# Set by office_metrics.runner --fresh (2026-12-30: Tableau refreshed after the
+# morning run, and a re-run would have re-posted the same export).
+FRESH_ENV = "METRICS_NDS_ORDERLOG_FRESH"
+FRESH_MAX_AGE_S = 45 * 60
 
 
 def _orderlog_url(start: dt.date, end: dt.date) -> str:
@@ -106,6 +113,13 @@ def pull(out_path: Path | None = None, verbose: bool = False,
     today = dt.date.today().isoformat()
     tag = f"_{days}d" if days else ""
     cache = Path(tempfile.gettempdir()) / f"nds_orderlog{tag}_{today}.csv"
+    # The runner's --fresh: this morning's file is out, but one downloaded
+    # minutes ago is shared, so re-running every NDS office pulls once.
+    if (os.environ.get(FRESH_ENV) == "1" and cache.exists()
+            and time.time() - cache.stat().st_mtime > FRESH_MAX_AGE_S):
+        print("[nds_orderlog] --fresh: ignoring the export cached earlier today",
+              flush=True)
+        fresh = True
     if not fresh and cache.exists() and cache.stat().st_size > 500:
         with open(cache, "rb") as fh:
             ok = _looks_like_export(fh.read(8192))
