@@ -1266,6 +1266,29 @@ def _opened_today_elsewhere(key: str, *, channel: str, client, day: dt.date,
     return other
 
 
+# ALERTS PAUSED FOR AN OFFICE: report id -> (last quiet day, why). The report
+# still RUNS and still posts to the office; only its alerts in this channel are
+# held. Ends by itself the day after, so nobody has to remember to undo it.
+ALERTS_PAUSED = {
+    "nii_metrics": (dt.date(2027, 1, 10),
+                    "Megan 2026-12-30: Nii's office is paused Dec 22 - Jan 10, "
+                    "back Jan 11"),
+}
+
+
+def alerts_paused(key: str, day: Optional[dt.date] = None) -> str:
+    """Why this alert is held on `day`, or '' when it should post."""
+    rid = str(key or "")
+    for p in _KEY_PREFIXES:
+        if rid.startswith(p):
+            rid = rid[len(p):]
+            break
+    for paused, (last, why) in ALERTS_PAUSED.items():
+        if _canon(rid) == _canon(paused) and (day or dt.date.today()) <= last:
+            return why
+    return ""
+
+
 def open_or_followup(*, key: str, title: str, body: Sequence[str],
                      channel_line: Optional[str] = None,
                      reaction: Optional[str] = None,
@@ -1316,6 +1339,13 @@ def open_or_followup(*, key: str, title: str, body: Sequence[str],
     if not _valid(key):
         return None
     day = day or dt.date.today()
+    why = alerts_paused(key, day)
+    if why:
+        # Truthy, not None: None tells the caller to post it the old way. The
+        # empty ts means there is no message to thread under or edit later.
+        print(f"[incident] {key}: alerts paused, not posted ({why})", flush=True)
+        return {"ts": "", "new": False, "key": key, "text": "", "count": 0,
+                "paused": True}
     body = list(body or [])
     details = list(details or [])
 
