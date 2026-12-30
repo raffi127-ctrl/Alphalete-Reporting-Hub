@@ -148,5 +148,84 @@ class TheAgentTickSurvivesIt(unittest.TestCase):
                       "tick down and the box would stop answering the relay")
 
 
+class FiveAtATime(unittest.TestCase):
+    """One run of forty people answers once, at the end. In batches a fault
+    costs one batch and progress is visible while it goes."""
+
+    def _many(self, n):
+        return ["Person%02d" % i for i in range(n)]
+
+    def test_it_hands_over_five_at_a_time(self):
+        with TemporaryDirectory() as d:
+            p = Path(d) / "s.json"
+            SDL.remember({"pay_state": "Texas"}, path=p)
+            sizes = []
+
+            def runner(*a, **k):
+                only = list(k["only"])
+                sizes.append(len(only))
+                return {"added": [{"name": n} for n in only], "needs_hand": []}
+
+            names = self._many(12)
+            res = SDL.tick(log=lambda *a: None,
+                           now=dt.datetime(2026, 12, 30, 10, 0),
+                           today=dt.date(2026, 12, 30), path=p, office='raf',
+                           board_rows=lambda *a, **k: _rows(*names),
+                           showed_up=_showed(*names), run_week=runner)
+            self.assertEqual(sizes, [5, 5, 2], "did not go five at a time")
+            self.assertEqual(len(res["added"]), 12)
+
+    def test_one_bad_batch_does_not_strand_the_rest(self):
+        """A fault in the first five is not a reason to leave the others
+        unpaid."""
+        with TemporaryDirectory() as d:
+            p = Path(d) / "s.json"
+            SDL.remember({"pay_state": "Texas"}, path=p)
+
+            calls = []
+
+            def runner(*a, **k):
+                only = list(k["only"])
+                calls.append(only)
+                if len(calls) == 1:
+                    raise RuntimeError("apex refused the tax page")
+                return {"added": [{"name": n} for n in only], "needs_hand": []}
+
+            names = self._many(10)
+            res = SDL.tick(log=lambda *a: None,
+                           now=dt.datetime(2026, 12, 30, 10, 0),
+                           today=dt.date(2026, 12, 30), path=p, office='raf',
+                           board_rows=lambda *a, **k: _rows(*names),
+                           showed_up=_showed(*names), run_week=runner)
+            self.assertEqual(len(calls), 2, "it stopped after the bad batch")
+            self.assertEqual(len(res["added"]), 5, "the good batch went in")
+            self.assertEqual(len(res["held"]), 5, "the bad batch is held")
+
+    def test_each_batch_is_written_down_as_it_goes(self):
+        """If the box is shut mid-way, what went in is not handed over twice."""
+        with TemporaryDirectory() as d:
+            p = Path(d) / "s.json"
+            SDL.remember({"pay_state": "Texas"}, path=p)
+            seen = []
+
+            def runner(*a, **k):
+                only = list(k["only"])
+                # what the state file holds BEFORE this batch is recorded
+                seen.append(len((SDL._load(p).get("added") or {}
+                                 ).get("raf/2026-12-30") or []))
+                return {"added": [{"name": n} for n in only],
+                        "needs_hand": []}
+
+            names = self._many(10)
+            SDL.tick(log=lambda *a: None,
+                     now=dt.datetime(2026, 12, 30, 10, 0),
+                     today=dt.date(2026, 12, 30), path=p, office='raf',
+                     board_rows=lambda *a, **k: _rows(*names),
+                     showed_up=_showed(*names), run_week=runner)
+            self.assertEqual(seen, [0, 5],
+                             "the first batch was not recorded before the "
+                             "second ran")
+
+
 if __name__ == "__main__":
     unittest.main()

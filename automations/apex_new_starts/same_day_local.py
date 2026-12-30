@@ -43,6 +43,9 @@ WINDOW = (9, 19)
 #: One pass an hour. The board is ticked through the day, so a pass that
 #: finds nobody new is the normal case and must stay cheap.
 EVERY_MINUTES = 60
+# How many people one call to run_week handles. Small enough that a failure
+# costs minutes rather than the whole 110-minute window.
+BATCH = 5
 
 #: A pass that claims to be running for longer than this is treated as gone
 #: (the machine slept, the agent was replaced) so one crash cannot wedge the
@@ -230,15 +233,47 @@ def tick(log=print, now: Optional[dt.datetime] = None,
             appstream = OJ._appstream_id(office) or ""
         except Exception:      # noqa: BLE001 -- not read by run_week anyway
             appstream = ""
-        res = runner(monday, office_appstream=appstream, office_key=office,
-                     live=True, only=fresh, showed_up_on=today,
-                     office_settings=settings, log=log)
-        added = [str(a.get("name") or a) for a in (res or {}).get("added") or []]
-        # ONLY WHO ACTUALLY WENT IN IS RECORDED. Somebody held for a bad
-        # packet must be tried again on the next pass, not written off.
+        # FIVE AT A TIME, RECORDED AFTER EACH. Megan, 2026-12-30: "I don't
+        # want to wait 110 min to see it fail for the 100th time -- why can't
+        # we just do a batch of 5 at a time?" One run of forty-odd people
+        # answers once, at the end, so a fault in the first person costs the
+        # whole window and nobody learns anything until it is over. In batches
+        # the board and this file move after every five, a failure costs one
+        # batch, and whoever is watching Apex sees names appear as they go in.
+        added = []
+        held = []
+        for i in range(0, len(fresh), BATCH):
+            batch = fresh[i:i + BATCH]
+            log("  apex same-day: batch %d of %d -- %s"
+                % (i // BATCH + 1, (len(fresh) + BATCH - 1) // BATCH,
+                   ", ".join(batch)))
+            try:
+                res = runner(monday, office_appstream=appstream,
+                             office_key=office, live=True, only=batch,
+                             showed_up_on=today, office_settings=settings,
+                             log=log)
+            except Exception as e:      # noqa: BLE001
+                # THE REST OF THE DAY STILL GOES IN. One bad batch is not a
+                # reason to leave the other thirty-five people unpaid.
+                log("  apex same-day: batch %d raised (%s: %s) -- carrying on"
+                    % (i // BATCH + 1, type(e).__name__, str(e)[:120]))
+                held.extend({"name": n, "why": "batch raised: %s"
+                             % type(e).__name__} for n in batch)
+                continue
+            got = [str(a.get("name") or a)
+                   for a in (res or {}).get("added") or []]
+            added.extend(got)
+            held.extend((res or {}).get("needs_hand") or [])
+            # WRITTEN DOWN NOW, not at the end: if the box is shut or the
+            # window closes mid-way, what already went in is not handed over
+            # a second time.
+            st = _load(path)
+            st.setdefault("added", {}).setdefault(day_key, [])
+            st["added"][day_key] = sorted(set(st["added"][day_key]) | set(got))
+            _save(st, path)
+        res = {"added": [{"name": n} for n in added], "needs_hand": held}
         st = _load(path)
         st.setdefault("added", {}).setdefault(day_key, [])
-        st["added"][day_key] = sorted(set(st["added"][day_key]) | set(added))
         keep = {"%s/%s" % (office, (today - dt.timedelta(days=d)).isoformat())
                 for d in (0, 1)}
         st["added"] = {k: v for k, v in st["added"].items() if k in keep}
