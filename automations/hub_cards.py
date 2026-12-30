@@ -3151,6 +3151,53 @@ AUTOMATED_REPORTS = [
         ],
     },
     {
+        "id": "lobby-tv-promotions",
+        "name": "Lobby TV Promotions",
+        "creator": "Megan & Claude",
+        "emoji": "📺",
+        "color": "#C8A24A",
+        "category": "📲 Ops",
+        "assignees": ["Lucy 6"],
+        "run_machine": "Lucy 6",
+        "run_rerun_id": "lobby_tv_promotions",
+        "self_scheduled": True,
+        "schedule": {
+            "frequency": "weekly",
+            "weekdays": [1],   # Tuesday
+            "time": "6:45 AM",
+            "estimated_minutes": 3,
+        },
+        "description": "Every Tuesday morning, puts the week's new promotions on the "
+                       "lobby TV.",
+        "breakdown": (
+            "WHAT IT DOES\n"
+            "Reads the promotions owners entered on the **Alphalete Recognition** "
+            "sheet on Monday and makes the \"This week's promotions\" video for the "
+            "lobby TV.\n\n"
+            "WHEN IT RUNS\n"
+            "**Tuesday 6:45 AM** on Lucy 6, before the TV's videos start at 8:00.\n\n"
+            "GOOD TO KNOW\n"
+            "• Nobody entered a promotion? The screen comes off the TV until next week.\n"
+            "• Promotions entered late: press **Update the TV now**."
+        ),
+        "checklist": [],
+        "post_run": {
+            "message_success": "✅ This week's promotions are on the lobby TV.",
+            "message_failed": "❌ The promotions video wasn't made. Last week's was "
+                              "taken off the TV.",
+        },
+        "actions": [
+            {
+                "label": "Update the TV now",
+                "icon": "▶",
+                "primary": True,
+                "help": "Makes the video again from the sheet and puts it on the lobby TV.",
+                "module": "automations.lobby_tv.promotions",
+                "args_fn": lambda: [],
+            },
+        ],
+    },
+    {
         "id": "promo-reminder-email",
         "name": "Promo Reminder Email",
         "creator": "Maud & Claude",

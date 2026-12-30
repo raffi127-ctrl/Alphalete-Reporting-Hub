@@ -6162,6 +6162,46 @@
    "depends_on": [],
    "verify": null
   },
+  "lobby_tv_promotions": {
+   "on_scheduler": true,
+   "machine": "Lucy 6",
+   "_note": "`lucy rerun lobby_tv_promotions` makes this week's promotions screen again and puts it on the lobby TV (for promotions entered late). Its real schedule is its own Tuesday 6:45am timer on Lucy 6, com.alphalete.lobby-tv-promotions (automations/lobby_tv/promotions.py).",
+   "display_name": "Lobby TV Promotions",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.lobby_tv.promotions"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
+  "install_lobby_tv_promotions_lucy6": {
+   "on_scheduler": true,
+   "machine": "Lucy 6",
+   "_note": "MANUAL: `lucy rerun install_lobby_tv_promotions_lucy6` installs com.alphalete.lobby-tv-promotions: Tuesday 6:45am, with 7:15 and 7:45 as backups, new promotions on the lobby TV.",
+   "display_name": "Install lobby TV promotions (Lucy 6)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "lobby-tv-promotions"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
   "install_lucy_screens_lucy1": {
    "on_scheduler": true,
    "machine": "Lucy 1",

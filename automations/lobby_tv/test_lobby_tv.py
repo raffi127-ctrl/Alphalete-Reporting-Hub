@@ -395,10 +395,12 @@ class LobbyTV(unittest.TestCase):
         self.assertTrue((REPO / "deploy" / "lobby_tv.sh").exists())
         jobs = json.loads((REPO / "automations/day_orchestrator/schedule_config.json").read_text(encoding="utf-8"))
         mine = {k: v for k, v in jobs["reports"].items() if "lobby_tv" in k}
-        self.assertEqual(set(mine), {"install_lobby_tv_lucy6", "lobby_tv_on", "lobby_tv_off", "lobby_tv_auto", "lobby_tv_status"})
+        self.assertEqual(set(mine), {"install_lobby_tv_lucy6", "lobby_tv_on", "lobby_tv_off", "lobby_tv_auto", "lobby_tv_status",
+                                     "lobby_tv_promotions", "install_lobby_tv_promotions_lucy6"})
         for job in mine.values():
             self.assertEqual((job["machine"], job["cadence"]), ("Lucy 6", {"weekdays": []}))
         self.assertEqual(mine["install_lobby_tv_lucy6"]["base_args"], ["lobby-tv"])
+        self.assertEqual(mine["install_lobby_tv_promotions_lucy6"]["base_args"], ["lobby-tv-promotions"])
 
     def test_found_at_its_saved_address_when_the_search_misses(self):
         run._write("tv.json", dict(run._read("tv.json"), url=self.lobby_tv.page))
