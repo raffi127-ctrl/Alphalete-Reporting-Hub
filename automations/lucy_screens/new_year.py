@@ -21,6 +21,7 @@ import math
 import plistlib
 import random
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -777,11 +778,10 @@ def _last_seen(stamp: str, now: float) -> str:
     return f"last sales reading {t.strftime('%b')} {t.day}"
 
 
-def next_page(jobs: List[dict], eco: Optional[dict], now: float) -> str:
-    """Lucy 2: a clock, what runs next, and along the bottom the ICDs with an ECO
+def next_page(jobs: List[dict], eco: Optional[dict], now: float, count: Optional[dict] = None) -> str:
+    """Lucy 2: how many offices are on Lucy ECO ("where the clock currently is", Megan
+    2026-12-30; Lucy 6 is the clock), what runs next, and along the bottom the ICDs with an ECO
     problem (Megan 2026-12-29). eco=None = could not be read: says so."""
-    marks = "".join(f'<rect x="-5" y="-222" width="10" height="{40 if k % 3 == 0 else 22}" rx="5" '
-                    f'fill="#b9a294" transform="rotate({k * 30})"/>' for k in range(12))
     rows = "".join(
         f'<div class="nx{" hot" if k == 0 else ""}"><b>{clock_text(j["at"])}</b>'
         f'<span>{html.escape(j["name"])}</span><small>{html.escape(j["who"])}</small></div>'
@@ -801,17 +801,14 @@ def next_page(jobs: List[dict], eco: Optional[dict], now: float) -> str:
         head += f' <small>checked {clock_text(eco["at"])}</small>'
         if now - eco["at"] > ECO_LATE:
             head += "<small>, can&rsquo;t read newer right now</small>"
-    body = f"""<svg class="clk" viewBox="-260 -260 520 520"><circle r="246" fill="#fffdfa" stroke="#f0cd87" stroke-width="14"/>{marks}
-<g id="hh"><rect x="-9" y="-130" width="18" height="150" rx="9" fill="#4a372d"/></g>
-<g id="mh"><rect x="-6" y="-196" width="12" height="216" rx="6" fill="#bf7f84"/></g><circle r="16" fill="#4a372d"/></svg>
-<div class="now foil" id="now"></div><h1>{hny(now)}Coming Up Next</h1><div class="next">{rows}</div>
-<div class="btm"><h2>{head}</h2>{cards}</div><div class="note">{stopped(now)}</div>
-<script>function tick(){{var d=new Date(),m=d.getMinutes(),h=d.getHours();
-document.getElementById("now").innerHTML=(h%12||12)+":"+String(m).padStart(2,"0")+"<small>"+(h<12?" AM":" PM")+"</small>";
-document.getElementById("hh").setAttribute("transform","rotate("+(d.getHours()%12*30+m/2)+")");
-document.getElementById("mh").setAttribute("transform","rotate("+m*6+")")}}tick();setInterval(tick,1000)</script>"""
-    css = """.now{position:absolute;left:150px;top:62px;width:430px;text-align:center;white-space:nowrap;font:400 116px/1.1 Didot,"Bodoni 72",Georgia,serif} .now small{font-size:48px}
-.clk{position:absolute;left:150px;top:206px;width:430px} .next{position:absolute;left:700px;top:206px;width:1160px}
+    number = (f'<b>{count["got"]}</b><p>offices on<br>Lucy ECO</p>' if count
+              else "<p>Can&rsquo;t read the<br>office count right now</p>")
+    body = f"""<div class="cnt">{number}</div><h1>{hny(now)}Coming Up Next</h1><div class="next">{rows}</div>
+<div class="btm"><h2>{head}</h2>{cards}</div><div class="note">{stopped(now)}</div>"""
+    css = """.cnt{position:absolute;left:60px;top:60px;width:580px;height:574px;box-sizing:border-box;background:var(--card);border-radius:22px;display:flex;flex-direction:column;justify-content:center;text-align:center}
+#stage>h1{left:700px;right:60px}
+.cnt b{font:400 330px/.95 Didot,"Bodoni 72",Georgia,serif;font-variant-numeric:lining-nums;color:#a9566a} .cnt p{margin:14px 0 0;font-size:50px;line-height:1.15;font-weight:600}
+.next{position:absolute;left:700px;top:206px;width:1160px}
 .nx{display:flex;align-items:center;gap:26px;height:78px;padding:0 30px;border-radius:16px;margin-bottom:10px;background:var(--card);font-size:36px}
 .nx b{width:130px;color:var(--sage)} .nx span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .nx small{font-size:27px;color:var(--soft)}
 .nx.hot{background:linear-gradient(90deg,#f0cd87,#fff0cc)} .nx.hot b,.nx.hot small{color:var(--ink)}
@@ -820,33 +817,64 @@ document.getElementById("mh").setAttribute("transform","rotate("+m*6+")")}}tick(
 .ecos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px} .eco{background:#f8e8e3;border-radius:14px;padding:10px 20px;height:118px;overflow:hidden}
 .eco b,.eco i,.eco small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .eco b{font-size:32px} .eco i{font-style:normal;font-size:21px;line-height:1.5;color:#b3122e} .eco small{font-size:21px;color:var(--soft);font-weight:normal}
 .eco.more{display:grid;place-items:center;font-size:32px} .fine{font-size:44px;color:var(--sage);text-align:center;padding-top:60px} .note{bottom:4px}"""
-    return shell("Coming Up Next", body, css, behind=greenery(left=False, now=now), now=now)   # her clock sits in that corner
+    return shell("Coming Up Next", body, css, behind=greenery(left=False, now=now), now=now)   # the count sits in that corner
 
 
-# --- Lucy 3: her usual page, New Year's colors ------------------------------
+# --- Lucy 3: every Lucy's reports today ------------------------------------
 
-# Megan 2026-12-29: "I really like the current layout of lucy 3 so don't change
-# the content just the branding". Colors only: nothing here moves or hides a thing.
-RUNS_CSS = """body{background:%BG% fixed;color:#4a372d;font-family:"Avenir Next",Avenir,Helvetica,sans-serif}
-h1{font:400 40px/1 Didot,"Bodoni 72",Georgia,serif;color:#fff0dc} h2{color:#4a372d} .sub{color:#fff0dc} .idle{color:#8a6f60} .stale{background:#fff} .cap{color:#8a5a45} .list{color:#7d6a5e}
-.col{border:0;background:#fffdfa;box-shadow:none} .bar{background:#ece4da} .bar i{background:#8ea384} .live{background:#f8e8e3} .list{border-top-color:#e6d3c8}
-.move{background-image:repeating-linear-gradient(90deg,#e2b35c 0 18px,#f8e6c0 18px 36px)}""".replace("%BG%", BG)
+# Six columns, every line in the color of what it is (Megan 2026-12-30, after trying
+# panels: "I still like the 6 columns better. I just need to be able to see it or
+# color code the lines better"). Blue = running, gold = left to run, green = done.
+RUNS_CSS = """#stage>h1{left:40px;top:16px;text-align:left;font-size:58px;display:flex;align-items:baseline;gap:28px;flex-direction:row-reverse;justify-content:flex-end} .hny{font-size:22px}
+.six{position:absolute;left:24px;right:24px;top:104px;bottom:42px;display:grid;gap:12px} .col{background:#fffdfa;border-radius:18px;color:#4a372d;padding:12px 12px 10px;overflow:hidden;min-width:0}
+.col h2{margin:0 4px;font-size:32px;line-height:1.1} .cap{margin:9px 4px 4px;font-size:19px;font-weight:700;line-height:1.1;color:#6d5a4e}
+.k{break-inside:avoid;border-radius:8px;padding:.2em .5em;margin-bottom:3px;line-height:1.16;overflow:hidden} .k b{font-weight:800} .one .k{white-space:nowrap;text-overflow:ellipsis}
+.run .k{background:#2468ab;color:#fff;font-size:22px;border-radius:10px;padding:.35em .5em;display:flex;gap:8px;align-items:center} .run span{flex:1;min-width:0;overflow-wrap:anywhere} .run small{font-size:.8em;white-space:nowrap}
+.run .k:before{content:"";flex:none;width:12px;height:12px;border-radius:50%;background:#fff;animation:pulse 1.2s ease-in-out infinite alternate} @keyframes pulse{to{opacity:.25}}
+.left .k{background:#ffd978;color:#40290a;font-weight:700} .done .k{background:#d8eed8;color:#28553a;font-weight:600} .tight .k{padding:.06em .5em;margin-bottom:2px} .wide .left,.wide .done{column-count:2;column-gap:8px}
+.quiet{margin:4px;font-size:19px;color:#8a6f60} .off{margin:14px 4px;font-size:24px;font-weight:700;color:#c4122f} .note{bottom:8px;font-size:20px}"""
+
+# Left to run takes the largest text that still leaves every finished report showing.
+_FIT_RUNS = """<script>document.querySelectorAll(".col").forEach(function(c){var l=c.querySelector(".left"),d=c.querySelector(".done"),L,D;
+for(L=23;L>=12;L--)for(D=16;D>=12;D--){if(l){l.style.fontSize=L+"px";l.className=L<17?"left one":"left"}if(d){d.style.fontSize=D+"px";d.className=D<14?"done one tight":"done one"}
+if(c.scrollHeight<=c.clientHeight)return}})</script>"""
 
 
-def runs_css(now: float) -> str:
-    if is_patrick(dt.date.fromtimestamp(now)):
-        return RUNS_CSS.replace(BG, PAT_BG) + """
-h1,.sub{color:#f8efcd} .bar i{background:linear-gradient(90deg,#7fce98,#2b7d52)} .bar,.live{background:#edf5ea}
-.move{background-image:repeating-linear-gradient(90deg,#d9a648 0 18px,#f8e6c0 18px 36px)}"""
-    if is_spring(dt.date.fromtimestamp(now)):
-        return RUNS_CSS.replace(BG, SPR_BG) + """
-h1,.sub{color:#fff3e2} .bar i{background:linear-gradient(90deg,#f7a9bb,#2f7f8d)} .bar,.live{background:#eaf5f5}
-.move{background-image:repeating-linear-gradient(90deg,#ef7f9a 0 18px,#ffd9e0 18px 36px)}"""
-    if not is_valentine(dt.date.fromtimestamp(now)):
-        return RUNS_CSS
-    return RUNS_CSS.replace(BG, VAL_BG) + """
-h1,.sub{color:#ffe9ec} .bar i{background:linear-gradient(90deg,#ff8ba0,#d62b4b)} .bar,.live{background:#fdebee}
-.move{background-image:repeating-linear-gradient(90deg,#d62b4b 0 18px,#ffc9d1 18px 36px)}"""
+def _tidy(name: str) -> str:
+    """No long bracket at the end; the column is too narrow for it."""
+    return re.sub(r"\s*\((?=[^)]{9,}\))[^)]*\)", "", name)
+
+
+def _colored(names: List[str]) -> str:
+    """The same name many times is one line with its count."""
+    return "".join(f'<div class="k">{f"<b>{k}&times;</b> " if k > 1 else ""}{html.escape(_tidy(n))}</div>'
+                   for n, k in Counter(names).items())
+
+
+def runs_board(lucys: List[tuple], now: float) -> str:
+    """Lucy 3: every Lucy's reports today. lucys = [(name, None or {running, left,
+    done})]; None = no word from that Lucy, never "all done". No failed reports
+    here: "I don't need the problems part as that's on lucy 4" (12/30)."""
+    cols, widths = "", []
+    for m, d in lucys:
+        # Lucy 1 has twice the reports of anyone else: twice the width, so none are cut.
+        wide = d is not None and len(set(d["left"])) + len(set(d["done"])) > 45
+        widths.append("1.75fr" if wide else "1fr")
+        cols += f'<div class="col{" wide" if wide else ""}"><h2>{html.escape(m)}</h2>'
+        if d is None:
+            cols += '<div class="off">No update from this Lucy</div></div>'
+            continue
+        cols += ('<div class="cap">Running now</div><div class="run">' + "".join(
+            f'<div class="k"><span>{html.escape(_tidy(x["name"]))}</span><small>{x["time"]}</small></div>' for x in d["running"]) + "</div>"
+            if d["running"] else '<div class="quiet">Nothing running</div>')
+        for kind, title in (("left", "Left to run"), ("done", "Done")):
+            if d[kind]:
+                cols += (f'<div class="cap">{title} &middot; {len(d[kind])}</div>'
+                         f'<div class="{kind}{" one" if kind == "done" else ""}">{_colored(d[kind])}</div>')
+        cols += "</div>"
+    body = (f'<h1>{hny(now)}Reports Today</h1><div class="six" style="grid-template-columns:{" ".join(f"minmax(0,{w})" for w in widths)}">{cols}</div>'
+            f'<div class="note">updated {clock_text(now)}{stopped(now)}</div>' + _FIT_RUNS)
+    return shell("Reports Today", body, RUNS_CSS, behind=greenery(left=False, now=now), now=now)
 
 
 # --- Lucy 4: the alerts, as cards in columns --------------------------------

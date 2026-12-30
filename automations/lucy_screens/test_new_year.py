@@ -42,7 +42,7 @@ class Seasons(unittest.TestCase):
         self.assertEqual(run.lights(late), "")
         self.assertNotIn("Resolutions", run.page([], late))
         self.assertIn("All green", run.page([], late))
-        self.assertIn("grid-template-columns", run.runs_page({}, late))
+        self.assertIn("No update from this Lucy", run.runs_page({}, late))
 
     def test_lucy_5_through_the_season(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "SALES_PAGE", pathlib.Path(d) / "s.html"), \
@@ -231,6 +231,22 @@ class EcoProblems(unittest.TestCase):
         for words in ("A Person", "Sara login needed", "last sales reading Jan 2", "problems (1)"):
             self.assertIn(words, got)
 
+    def test_the_count_sits_where_the_clock_was(self):
+        page = ny.next_page([], None, NOON, {"at": NOON, "got": 45})
+        self.assertIn("<b>45</b>", page)
+        self.assertNotIn('class="clk"', page)
+        self.assertIn("office count right now", ny.next_page([], None, NOON))
+
+    def test_an_icd_with_two_campaigns_counts_once_and_an_empty_tab_is_not_zero(self):
+        from types import SimpleNamespace as N
+        from automations.icd_alerts import offices as O
+        got = {"a": N(owner="A Person", active=True), "a2": N(owner="A Person", active=True),
+               "b": N(owner="B Person", active=True), "c": N(owner="C Person", active=False)}
+        with mock.patch.object(O, "all_offices", return_value=got), mock.patch.object(O, "sheet_offices", return_value=got):
+            self.assertEqual(feeds.read_eco_count(dt.date(2027, 1, 5)), 2)
+        with mock.patch.object(O, "sheet_offices", return_value={}), self.assertRaises(RuntimeError):
+            feeds.read_eco_count(dt.date(2027, 1, 5))
+
     def test_a_long_list_keeps_the_real_count(self):
         got = self._page({"at": NOON, "got": [{"icd": f"P{k}", "issue": "x", "last": ""} for k in range(12)]})
         self.assertIn("problems (12)", got)
@@ -289,30 +305,32 @@ class Alerts(unittest.TestCase):
         self.assertIn("&lt;b&gt;x", run.page([self._a(1, title="<b>x")], NOON))
 
 
-class Runs(unittest.TestCase):
-    def test_new_year_changes_the_colors_and_not_one_word_of_content(self):
-        snap = {"at": NOON, "running": [{"name": "Live One", "secs": 90}], "reports": [
-            {"name": "Good One", "status": "DONE"}, {"name": "Broken One", "status": "FAILED"}]}
-        late = NOON + 90 * 86400
-        party = run.runs_page({"Lucy 1": snap}, NOON)
-        plain = run.runs_page({"Lucy 1": dict(snap, at=late)}, late)
-        cols = lambda s: s[s.index('<div class="cols">'):s.index("<script>if(")]
-        self.assertEqual(cols(party), cols(plain))
-        self.assertIn(ny.RUNS_CSS, party)
-        self.assertNotIn(ny.RUNS_CSS, plain)
+class RunsBoard(unittest.TestCase):
+    def board(self, **kinds):
+        rows = [{"name": n, "status": s} for s, names in kinds.items() for n in names]
+        return run.runs_page({"Lucy 1": {"at": NOON, "running": [{"name": "Live One", "secs": 90}], "reports": rows}}, NOON)
 
+    def test_running_left_and_every_finished_report(self):
+        page = self.board(DONE=["Good One", "Good Two"], FAILED=["Broken One"], PENDING=["Same"] * 3, STILL_TRYING=["Later"])
+        for words in ("Live One", "<small>1m</small>", "Left to run &middot; 4", "<b>3&times;</b> Same", "Later",
+                      "Done &middot; 2", "Good One", "Good Two"):
+            self.assertIn(words, page)
+        self.assertNotIn("Broken One", page)        # Lucy 4 has those
 
-class RunsText(unittest.TestCase):
-    def test_what_is_left_is_big_and_nothing_is_dropped(self):
-        snap = {"at": NOON, "running": [{"name": "Live One", "secs": 90}], "reports": [
-            {"name": "Good One", "status": "DONE"}, {"name": "Broken One", "status": "FAILED"}]
-            + [{"name": "Same Name", "status": "PENDING"}] * 3 + [{"name": "Later One", "status": "STILL_TRYING"}]}
-        page = run.runs_page({"Lucy 1": snap}, NOON)
-        big = page[page.index('<div class="big">'):page.index('<div class="list">')]
-        for words in ("Live One", "Broken One", "Left to run (4)", "<b>3&times;</b> Same Name", "Later One"):
-            self.assertIn(words, big)
-        self.assertNotIn("Good One", big)
-        self.assertIn("Done (1)", page)
+    def test_a_full_morning_names_every_report(self):
+        names = [f"Report {k:03d}" for k in range(200)]
+        page = self.board(PENDING=names)
+        for n in names:
+            self.assertIn(n, page)
+        self.assertNotIn("Done &middot;", page)
+
+    def test_a_silent_lucy_says_so_and_never_all_done(self):
+        page = run.runs_page({}, NOON)
+        self.assertIn("No update from this Lucy", page)
+        self.assertNotIn("Nothing running", page)
+
+    def test_the_lobby_tv_is_not_a_report(self):
+        self.assertEqual(run.running_now("10:00 python -u -m automations.lobby_tv.run\n", {}), [])
 
 
 class Sales(unittest.TestCase):

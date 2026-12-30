@@ -13,6 +13,7 @@ SALES_CACHE = REPO / "output" / "lucy_screens" / "sales.json"
 SALES_EVERY = 300        # seconds between reads: the Lucys share one Sheets login
 LAST_WEEK_CACHE = REPO / "output" / "lucy_screens" / "last_week.json"
 ECO_CACHE = REPO / "output" / "lucy_screens" / "eco_problems.json"
+COUNT_CACHE = REPO / "output" / "lucy_screens" / "eco_count.json"
 ECO_EVERY = 900          # about 28 sheet reads each time
 
 
@@ -93,3 +94,16 @@ def read_eco_problems(day: dt.date) -> List[dict]:
 
 def eco_problems(now: float, read=read_eco_problems) -> Optional[dict]:
     return _cached(ECO_CACHE, ECO_EVERY, now, read)
+
+
+def read_eco_count(day: dt.date) -> int:
+    """How many ICDs are switched on for Lucy ECO: 'Lucy Access App' sign-ups plus
+    the code table. An ICD signed up for several campaigns counts once."""
+    from automations.icd_alerts import offices as O
+    if not O.sheet_offices():
+        raise RuntimeError("the sign-up tab came back empty")
+    return len({o.owner.strip().lower() for o in O.all_offices().values() if o.active})
+
+
+def eco_count(now: float, read=read_eco_count) -> Optional[dict]:
+    return _cached(COUNT_CACHE, ECO_EVERY, now, read)
