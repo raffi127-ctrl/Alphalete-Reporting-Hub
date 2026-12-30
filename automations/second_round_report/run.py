@@ -924,6 +924,9 @@ def main(argv=None) -> int:
                     help="--view leaders: text the page right now to this ONE chat, outside the morning PDF "
                          "(once a day per chat; --force sends again)")
     ap.add_argument("--force", action="store_true", help="--text / --text-now: send again")
+    ap.add_argument("--raf-leaders", action="store_true",
+                    help="Raf's office (11280) by-leader page off his Daily Update sheet (raf_leaders.py); "
+                         "--text-now aplayers sends it to NEW A Players")
     ap.add_argument("--only-on", help="YYYY-MM-DD: do nothing unless today is that day (one-shot timers)")
     ap.add_argument("--appstream-pull", action="store_true",
                     help="read AppStream's per-person lists into the '2R AppStream Pull' tab, then stop")
@@ -964,6 +967,9 @@ def main(argv=None) -> int:
     ap.add_argument("--nightly-live", action="store_true",
                     help="--verizon-nightly: also ENTER the planned people in office 23536 (calendar_add)")
     a = ap.parse_args(argv)
+    if a.raf_leaders:                 # Carlos 12/30: "Make me one of these for RAFs office"
+        from automations.second_round_report import raf_leaders as RL
+        return RL.main(text_now=a.text_now, force=a.force, out=a.out, weeks=a.weeks)
     if a.only_on and dt.date.today().isoformat() != a.only_on:
         _log("--only-on %s: today is %s -- nothing to do" % (a.only_on, dt.date.today()))
         return 0
