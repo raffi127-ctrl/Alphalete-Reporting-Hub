@@ -283,6 +283,9 @@ class Lobby:
             self._moved_on(n)
         if busy and n == self.n:
             if at["state"] == "PLAYING":
+                # Noted here too: the TV can answer "error" to a Play that worked.
+                if _read("black.json").get("stretch") != now:
+                    _write("black.json", {"stretch": now})
                 self._on_screen()
             return self.say("black until the next start time")
         if n is None:                                      # not one of ours: a person, or just turned on

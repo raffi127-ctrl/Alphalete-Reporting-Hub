@@ -24,7 +24,7 @@ class PretendTV:
     """Answers like the real one and really fetches the video it's told to play."""
 
     def __init__(self, uid, name, lines_up=True):
-        self.uid, self.lines_up, self.asking = uid, lines_up, False
+        self.uid, self.lines_up, self.asking, self.grumbles = uid, lines_up, False, False
         self.state, self.url, self.next = "NO_MEDIA_PRESENT", "", ""
         self.asked, self.played, self.pieces = [], [], []
         me = self
@@ -63,6 +63,8 @@ class PretendTV:
                     me.next = arg("NextURI")
                 elif act == "Play":
                     me.start()
+                    if me.grumbles:             # the real one does this mid-video
+                        return self._out("no", 500)
                 elif act == "Stop":
                     me.state = "STOPPED"
                 elif act == "GetTransportInfo":
@@ -261,6 +263,18 @@ class LobbyTV(unittest.TestCase):
         self.lobby_tv.state = "NO_MEDIA_PRESENT"
         self.at(2026, 12, 31, 3, 0)                          # still the same night
         self.assertEqual(len(self.lobby_tv.played), 2)
+
+    def test_remote_wins_even_if_the_tv_grumbled_at_the_change(self):
+        self.black()
+        self.job.keep_playing()
+        self.lobby_tv.grumbles = True
+        with self.assertRaises(OSError):
+            self.at(2026, 12, 30, 16, 0)
+        self.at(2026, 12, 30, 16, 1)
+        self.assertEqual((self.lobby_tv.state, self.names()[-1]), ("PLAYING", "black.mp4"))
+        self.lobby_tv.state, before = "NO_MEDIA_PRESENT", len(self.lobby_tv.played)
+        self.at(2026, 12, 30, 18, 0)
+        self.assertEqual(len(self.lobby_tv.played), before)
 
     def test_someone_casting_at_four_is_left_alone(self):
         self.black()
