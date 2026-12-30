@@ -771,6 +771,13 @@ def hype(name: str, metrics: Dict[str, int], day: dt.date,
         pool, who = sh.large_lines or HYPE_LARGE, first
     else:
         pool, who = sh.regular_lines or HYPE_REGULAR, first
+        # New Year's Eve through January 7: every other regular sale says it, once a
+        # post. Only where the ordinary pool is the house one -- Box words its
+        # sales differently and keeps its own.
+        festive = new_year_lines("sale", day)
+        if (festive and pool is HYPE_REGULAR and NEW_YEAR_TAG not in set(avoid or ())
+                and _every_other("%s|%s|%d" % (name, day.isoformat(), sh.total(metrics)))):
+            pool = festive
     # THE SAME SALE ALWAYS GETS THE SAME WORDS. Hashed on (rep, day, count),
     # never random -- a sweep that has to be re-run then repeats itself
     # instead of announcing one sale twice in two different voices.
@@ -990,6 +997,179 @@ def record_lines(day: dt.date, room: str, used) -> None:
         pass
 
 
+# NEW YEAR'S (Megan 2026-12-30: "we should add in some new years verbiage for
+# lucy", then "add in some more funny ones too" and "the new year ones we
+# should run for the first week of jan"). By the day the caller already has:
+#
+#   eve   December 31                 last-day-of-the-year talk
+#   day   January 1 ONLY              "day one", "Happy New Year", "first of {year}"
+#   week  January 1 through 7         new-year talk that is still true on the 6th
+#
+# January 1 hears day + week. Off again on its own on January 8th -- nothing
+# to remember to remove. {year} is the year of that day, so "one more for
+# {year}" on the 31st and "{year} is open" on the 1st are both true.
+#
+# {goal} in a call-out is the knock goal, doors an hour -- gap_callouts fills
+# it from PACE_KNOCKS_PER_HOUR, so the sentence follows the goal if it moves
+# (Megan 2026-12-30: "this should have our knock goal").
+#
+# A LINE GOES IN "week" ONLY IF IT IS TRUE ALL WEEK. "Day one" on January 5th
+# is the kind of thing a rep screenshots.
+#
+# IN THIS FILE ON PURPOSE. sale_hype.py ships to the office computers; a new
+# module they do not have would stop them at the next release. Everything the
+# season needs is here, and gap_callouts / knocks_post read it from here.
+#
+# House rules hold: English with a Spanish phrase at most, mild enough for any
+# room, Lucy talks ABOUT the reps, no drinks. Sale and first-sale lines never
+# say "doors": business offices hear them too. Megan cut "New Year's Eve looks
+# good on them" and the "Auld Lang Syne" call-out (2026-12-30) -- do not bring
+# them back.
+NEW_YEAR = {
+    "eve": {
+        "sale": (
+            "{first} is on the board :tada: Closing out {year} the right way",
+            "{first} found the money :dollar: One more for {year}",
+            "{first} isn't waiting for midnight :fireworks: On the board now",
+            "{first} closed it :sparkles: {year} isn't over till the board says so",
+            "{first} is on the board :tada: Dropping sales before the ball drops",
+            "{first} got the confetti early :confetti_ball: On the board",
+            "{first} found the money :dollar: Midnight can wait",
+        ),
+        "first_sale": (
+            "{first} is OTB 💰 First one up on the last day of {year} — who's next? 🎆",
+            "{first} opens New Year's Eve 🎉💰 Last day of the year, first on the board. Who's next? 👀",
+            "{first} is OTB 💰 Finishing {year} strong starts now. ¡Vamos! Who's next? 🔥",
+            "{first} is OTB 💰 The party started early at the office 🥳 Who's next?",
+        ),
+        "callout": (
+            "{names} — {m}+ min off the doors. The ball doesn't drop till midnight 🎆 The doors are open now 🚪",
+            "{names}: {m}+ min without a dispo. Still time to put one more on the board in {year} 📋🎉",
+            "Countdown check ⏱️ {names} — {m}+ min since a door. 10, 9, 8… knock something 🚪",
+            "{names} — {m}+ min quiet. Don't leave it for next year 😅 ¡Ándale! 🚪",
+            "{names} — {m}+ min, no dispo. Finger poppin' into the new year? 🤌🎆",
+            "{names} — {m}+ min. The only thing dropping today is the ball, not the knocks 🎆🚪",
+            "{names} — {m}+ min off the doors. Saving it all for the countdown? Wrong countdown ⏱️🚪",
+            "{names} — {m}+ min quiet. Finger poppers don't get confetti 🤌🎊",
+            "{names}: {m}+ min without a dispo. Party hat's on a little early 🥳 Doors first 🚪",
+        ),
+        "last_call": (
+            "Last call of {year} 🔔 {names} still off the doors — finish the year strong, ¡dale! 🚪🎆",
+            "Last call of the year 🔔 {names} — one more door before the ball drops 🚪🎉",
+            "Last call of {year} 🔔 {names} — you've got all next year to rest. It starts at midnight 😅🚪",
+        ),
+        "last_call_all": (
+            "Last call of {year} 🔔 Everybody's still knocking — that's how you close out a year 🎆💪",
+            "Last call of the year 🔔 One more door before the ball drops, ¡dale! 🚪🎉",
+            "Last call of {year} 🔔 Everybody's still knocking. The ball can wait 🎆🚪",
+        ),
+    },
+    "day": {
+        "sale": (
+            "{first} is on the board :tada: {year} is open",
+            "Happy New Year :fireworks: {first} is on the board",
+            "{first} is on the board. Undefeated in {year} :trophy:",
+        ),
+        "first_sale": (
+            "{first} is OTB 💰 First sale of {year} for the office 🎆 Who's next?",
+            "Happy New Year 🎉 {first} puts the office on the board for the first time in {year}. Who's next? 👀",
+            "{first} is OTB 💰 Undefeated in {year} so far 🏆 Who's next?",
+        ),
+        "callout": (
+            "Happy New Year 🎉 {names} — {m}+ min since a door. {year} goals don't knock themselves 🚪",
+            "{names} — {m}+ min quiet. Day one sets the tone 💪 ¡Ándale! 🚪",
+            "{names} — {m}+ min, no dispo. Day one and already on a break? Bold strategy 😅🚪",
+            "{names} — {m}+ min off the doors. 'New year, new me' was supposed to start today 👀🚪",
+        ),
+        "last_call": (
+            "Last call 🔔 {names} still off the doors — finish day one of {year} strong, ¡dale! 🚪💰",
+        ),
+        "last_call_all": (
+            "Last call 🔔 Everybody's still knocking on day one of {year} 🎆 Finish strong, ¡dale! 💪",
+            "Last call 🔔 One more door on day one. That's how {year} starts 🚪💪",
+        ),
+    },
+    "week": {
+        "sale": (
+            "{first} found the money :dollar: New year, same closer",
+            "{first} didn't need a resolution :sparkles: On the board",
+            "{first} closed it :dollar: {year} is off to a tremendous start",
+            "{first} closed it :dollar: New year, who dis? Still {first}",
+            "{first} is on the board :tada: That's one resolution handled",
+            "{first} found the money :dollar: {year} looks good already",
+        ),
+        "first_sale": (
+            "{first} is OTB 💰 New year, first one up. ¡Vamos! Who's next? 🔥",
+            "{first} is OTB 💰 Resolution: get on the board. Done ✅ Who's next?",
+            "{first} opens the day 💰 {year} keeps starting right. Who's next? 🔥",
+        ),
+        "callout": (
+            "{names} — {m}+ min off the doors. New year, same doors 🚪 Go knock one 🎆",
+            "{names}: {m}+ min without a dispo. That resolution lasted how long? 👀🚪",
+            "{names}: {m}+ min without a dispo. Still writing the resolutions list? ✍️ Put '{goal} doors an hour' at the top 🚪",
+            "{names} — {m}+ min quiet. Most resolutions last till February. This one's struggling already 😅🚪",
+            "{names} — {m}+ min. Last year called 📞 It wants its finger poppin' back 🤌",
+            "{names} — {m}+ min off the doors. New year, new you? Looking a lot like the old one 👀🚪",
+            "{names} — {m}+ min, no dispo. Finger poppin' wasn't on the {year} goals list 🤌📋",
+        ),
+        "last_call": (
+            "Last call 🔔 {names} — start the year the way you want to finish it 💪🚪",
+            "Last call 🔔 {names} — the resolution said 'finish strong'. I read it 👀🚪",
+        ),
+        "last_call_all": (
+            "Last call 🔔 Everybody's still knocking. Resolutions: 1, excuses: 0 💪🎆",
+            "Last call 🔔 One more door. {year} is paying attention 🚪👀",
+        ),
+    },
+}
+NEW_YEAR_LAST_DAY = 7        # January 1 through this day of the month
+# Put in `avoid` once a post has had its festive sale line: one a post, so
+# five reps landing together do not all say the same holiday thing.
+NEW_YEAR_TAG = "new-year"
+
+
+def _new_year_parts(day) -> tuple:
+    try:
+        md = (day.month, day.day)
+    except AttributeError:
+        return ()
+    if md == (12, 31):
+        return ("eve",)
+    if md == (1, 1):
+        return ("day", "week")
+    if md[0] == 1 and 2 <= md[1] <= NEW_YEAR_LAST_DAY:
+        return ("week",)
+    return ()
+
+
+def new_year_lines(kind: str, day) -> tuple:
+    """Lucy's New Year's sentences of one `kind` for `day`, with the year
+    already written in -- or () on every other day of the year, which is how
+    callers know to say what they always say."""
+    out = []
+    for part in _new_year_parts(day):
+        out.extend(NEW_YEAR[part].get(kind, ()))
+    return tuple(t.replace("{year}", str(day.year)) for t in out)
+
+
+def _every_other(seed: str) -> bool:
+    """Half of the seeds, always the same half: the season is a flavour on
+    those days, not the only thing she says."""
+    return zlib.crc32(("ny|" + seed).encode("utf-8")) % 2 == 0
+
+
+def new_year_once_a_day(kind: str, day, seed: str) -> tuple:
+    """For what an office hears ONCE a day (first sale, last call): always
+    festive on New Year's Eve and New Year's Day, every other day for the rest
+    of the week -- six days of the same two sentences is a rerun."""
+    lines = new_year_lines(kind, day)
+    if not lines:
+        return ()
+    if _new_year_parts(day) != ("week",) or _every_other(seed):
+        return lines
+    return ()
+
+
 # FIRST SALE OF THE DAY FOR THE OFFICE (Megan 2026-10-07: "I like 1st sale
 # call out and back to back sale call out"). Reps say it themselves -- "I'm
 # tryna get otb" -- so the first one on the board gets told so, once a day,
@@ -1069,7 +1249,7 @@ def record_sale_times(day: dt.date, room: str, reps, now: dt.datetime) -> None:
 
 def first_sale_line(name: str, day: dt.date, room: str = "") -> str:
     seed = "first|%s|%s" % (room or "-", day.isoformat())
-    pool = FIRST_SALE_LINES
+    pool = new_year_once_a_day("first_sale", day, seed) or FIRST_SALE_LINES
     return pool[zlib.crc32(seed.encode("utf-8")) % len(pool)].format(first=_first(name))
 
 
@@ -1125,6 +1305,9 @@ def hype_batch(reps, sales, day, campaign=None, show=None,
                  "large": sh.large_lines or HYPE_LARGE}.get(
                      t, sh.regular_lines or HYPE_REGULAR))
         first = _first(name)
+        if any(line.split("\n")[0] == tpl.format(first=first)
+               for tpl in new_year_lines("sale", day)):
+            used.add(NEW_YEAR_TAG)       # this post has had its festive line
         for tpl in pool:
             filled = tpl.format(first=first.upper() if t == "super" else first)
             if line.split("\n")[0] == filled:

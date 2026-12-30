@@ -343,17 +343,24 @@ def line(office_key: str, callouts: List[Dict], now: dt.datetime, campaign=None,
     m = min(c["mins"] for c in callouts)
     m = (m // 5) * 5                       # "40+", not "43+"
     pool = lines_for(campaign)
+    # New Year's Eve through January 7: every other half hour, a door room hears the
+    # season instead (shared.sale_hype.NEW_YEAR). Business rooms keep their own.
+    if not is_b2b(campaign):
+        from automations.shared import sale_hype as _H
+        festive = _H.new_year_lines("callout", now.date())
+        if festive and _H._every_other("%s|%s" % (office_key, _slot(now))):
+            pool = festive
     template = pool[template_index("callout", office_key, now, pool, last)]
     spanish = _is_spanish(template)
     if len(firsts) <= INLINE_NAMES:
         joiner = " y " if spanish else " and "
         names = firsts[0] if len(firsts) == 1 else ", ".join(firsts[:-1]) + joiner + firsts[-1]
-        return template.format(names=names, m=m)
+        return template.format(names=names, m=m, goal=PACE_KNOCKS_PER_HOUR)
     # A CROWD IS A LIST, NOT A COUNT (Megan 2026-09-26: "it shouldn't say
     # '6 more' it should name them"). The sentence addresses the group; every
     # name sits on its own bullet with its own minutes, longest gap first.
     crowd = ("%d de ustedes" if spanish else "%d of y'all") % len(firsts)
-    head = template.format(names=crowd, m=m)
+    head = template.format(names=crowd, m=m, goal=PACE_KNOCKS_PER_HOUR)
     bullets = ["• %s — %d min" % (shown.get(_first(c["name"]), _first(c["name"])), c["mins"])
                for c in callouts]
     return head + "\n" + "\n".join(bullets)
