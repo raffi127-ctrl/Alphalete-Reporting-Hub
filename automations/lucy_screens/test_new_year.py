@@ -36,22 +36,13 @@ class Seasons(unittest.TestCase):
         self.assertIn("All green", run.page([], late))
         self.assertIn("No update from this Lucy", run.runs_page({}, late))
 
-    def test_lucy_5_through_the_season(self):
+    def test_lucy_5_is_the_replies_every_month(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "SALES_PAGE", pathlib.Path(d) / "s.html"), \
-                mock.patch.object(feeds, "sales", return_value=None), \
-                mock.patch.object(run.replies, "collect", return_value={}), \
-                mock.patch.object(feeds, "last_week", return_value=None):
-            for day, words in ((dt.datetime(2026, 12, 30, 13), "What They Tell Lucy"),
-                               (dt.datetime(2027, 1, 15, 23, 59), "What They Tell Lucy"),
-                               (dt.datetime(2027, 1, 16, 9), "Love Notes from Lucy"),
-                               (dt.datetime(2027, 2, 14, 9), "Love Notes from Lucy"),
-                               (dt.datetime(2027, 2, 15, 0, 1), "Pot of Gold"),
-                               (dt.datetime(2027, 3, 17, 9), "Pot of Gold"),
-                               (dt.datetime(2027, 3, 18, 0, 1), "Sales Garden"),
-                               (dt.datetime(2027, 4, 30, 9), "Sales Garden"),
-                               (dt.datetime(2027, 5, 1, 9), "What They Tell Lucy")):
+                mock.patch.object(run.replies, "collect", return_value={}):
+            for day in (dt.datetime(2026, 12, 30, 13), dt.datetime(2027, 1, 16, 9), dt.datetime(2027, 2, 15, 9),
+                        dt.datetime(2027, 3, 18, 9), dt.datetime(2027, 5, 1, 9)):
                 run.write_sales(day.timestamp())
-                self.assertIn(words, run.SALES_PAGE.read_text(encoding="utf-8"), day)
+                self.assertIn("What They Tell Lucy", run.SALES_PAGE.read_text(encoding="utf-8"), day)
 
     def test_lucy_6_is_the_clock_every_month(self):
         self.assertEqual(run.SCREENS["Lucy 6"], run.CLOCK)

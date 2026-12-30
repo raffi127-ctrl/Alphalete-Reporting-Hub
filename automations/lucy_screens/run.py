@@ -614,16 +614,10 @@ def _write(path: Path, text: str) -> None:
 
 
 def write_sales(now: Optional[float] = None) -> None:
+    """Lucy 5: the replies, all year, in whatever theme the day has (Megan
+    2026-12-30, asked about Love Notes taking over on January 16: "Keep the replies")."""
     now = now or time.time()
-    today = dt.date.fromtimestamp(now)
-    if new_year.is_valentine(today):
-        _write(SALES_PAGE, new_year.love_note_page(now))
-    elif new_year.is_patrick(today):
-        _write(SALES_PAGE, new_year.pot_page(feeds.sales(now), feeds.last_week(now), now))
-    elif new_year.is_spring(today):
-        _write(SALES_PAGE, new_year.garden_page(feeds.sales(now), now))
-    else:   # Megan 2026-12-30: "I want the convos on lucy 5 now"
-        _write(SALES_PAGE, replies.page(replies.collect(now), now))
+    _write(SALES_PAGE, replies.page(replies.collect(now), now))
 
 
 def write_next(now: Optional[float] = None) -> None:
