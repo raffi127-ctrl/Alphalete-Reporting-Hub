@@ -65,7 +65,8 @@ PAUSED_OFFICES = {
 }
 # Announced breaks with a return date, {office key: (first day, last day)}:
 # quiet inside the dates, judged as usual by itself after. A 1st-rounds thread
-# during the break still goes RED.
+# during the break still goes RED. The Focus Report audit reads this list too
+# (recruiting_report/recheck.py): no "0 booked" alert inside the dates.
 BREAKS = {
     "nii": ("2026-12-22", "2027-01-10"),   # room, 12/21: "paused from Dec 22 through Jan 10"
 }

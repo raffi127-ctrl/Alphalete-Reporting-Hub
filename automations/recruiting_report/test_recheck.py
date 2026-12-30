@@ -111,6 +111,43 @@ class Daily(unittest.TestCase):
             self.assertEqual([g["zero"] for g in got], [want, False], day)
 
 
+class Pause(unittest.TestCase):
+    """Nii Tagoe (23275): paused 12/22 - 1/10, back Monday 1/11."""
+
+    def daily(self, today, booked=0, before=0, office="23275"):
+        wk = today - dt.timedelta(days=today.weekday() + 1)
+        data = {wk: per_day(booked, 0), wk - dt.timedelta(days=7): per_day(before, 0)}
+        rows = [{"icd": "Nii Tagoe", "tab": "A", "office_id": office, "week": w, "raw": raw}
+                for w, raw in data.items()]
+        got = R.check_daily(rows, lambda o, i, w: data[w], None, wk, today, LOG)
+        self.assertFalse(got[1]["zero"])            # last week is never judged
+        return got[0]
+
+    def test_quiet_during_the_pause_only_for_that_office(self):
+        self.assertFalse(self.daily(dt.date(2026, 12, 30), before=88)["zero"])
+        self.assertTrue(self.daily(dt.date(2026, 12, 30), before=88, office="1")["zero"])
+
+    def test_back_on_january_11(self):
+        wed = dt.date(2027, 1, 13)
+        self.assertFalse(self.daily(dt.date(2027, 1, 11))["zero"])   # a Monday 0 is normal
+        got = self.daily(wed)
+        self.assertTrue(got["zero"])
+        self.assertIn("back since 1/11", R.message("", WEEK, [got]))
+        self.assertFalse(self.daily(wed, booked=20)["zero"])
+        self.assertTrue(self.daily(dt.date(2027, 1, 27), before=50)["zero"])
+
+    def test_weekly(self):
+        zero = {"first_booked": 0}
+
+        def run(today, before):
+            return R.check_all([{"label": "Nii", "id": "23275", "metrics": zero,
+                                 "booked_before": before}],
+                               lambda r: zero, None, LOG, today)[0]["zero"]
+        self.assertFalse(run(dt.date(2027, 1, 4), "88"))
+        self.assertFalse(run(dt.date(2027, 1, 11), "0"))   # the last paused week
+        self.assertTrue(run(dt.date(2027, 1, 18), "0"))    # the return week
+
+
 class Message(unittest.TestCase):
     def test_all_clear(self):
         t = R.message("ATT Program", WEEK, [{"label": "A", "status": R.SAME, "diff": [], "zero": False}])

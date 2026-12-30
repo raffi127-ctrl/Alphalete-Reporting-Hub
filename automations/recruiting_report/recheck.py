@@ -81,10 +81,40 @@ def went_to_zero(now: dict, booked_before) -> bool:
     return not now.get("first_booked") and before >= ZERO_AFTER
 
 
+def announced_break(office_id) -> Optional[tuple]:
+    """(first day, last day) of the office's announced pause, else None. Same
+    list as the Indeed photos audit (channel_audit.BREAKS): add it only there."""
+    from automations.ad_photo_threads import channel_audit, config
+    for o in config.OFFICES:
+        if o["key"] in channel_audit.BREAKS and str(office_id) in {
+                str(s.get("office_id")) for s in o.get("sources") or []}:
+            first, last = channel_audit.BREAKS[o["key"]]
+            return dt.date.fromisoformat(first), dt.date.fromisoformat(last)
+    return None
+
+
+def zero_check(now: dict, booked_before, pause: Optional[tuple],
+               today: dt.date) -> tuple:
+    """(worth a look, back-from-pause date or None). Nii 12/30: 0 booked was an
+    announced pause. Quiet until its last day, then judged again. The week
+    before the return is 0 too, so in the return week any 0 counts, from the
+    third day (Wednesday, for a Monday return) to the weekly run after it."""
+    if pause:
+        first, last = pause
+        if first <= today <= last:
+            return False, None
+        if (3 <= (today - last).days <= 8 and booked_before is not None
+                and not now.get("first_booked")):
+            return True, last + dt.timedelta(days=1)
+    return went_to_zero(now, booked_before), None
+
+
 def check_all(reads: List[dict], fetch: Callable[[dict], dict],
-              write: Callable[[dict, dict], None], log) -> List[dict]:
+              write: Callable[[dict, dict], None], log,
+              today: Optional[dt.date] = None) -> List[dict]:
     """One result per section in `reads` ({"label", "metrics", "booked_before",
     ...}). One office failing never stops the others."""
+    today = today or dt.date.today()
     out = []
     for r in reads:
         try:
@@ -95,7 +125,13 @@ def check_all(reads: List[dict], fetch: Callable[[dict], dict],
             log.warning("  [second read] %s: %s: %s", r["label"], type(e).__name__, e)
             got = {"status": UNREAD, "use": None, "diff": []}
         final = got["use"] or r["metrics"]
-        got.update(label=r["label"], zero=went_to_zero(final, r.get("booked_before")),
+        try:
+            pause = announced_break(r.get("office") or r.get("id"))
+        except Exception as e:  # noqa: BLE001 — without the list, judge as usual
+            log.warning("  [second read] pauses not read: %s: %s", type(e).__name__, e)
+            pause = None
+        zero, back = zero_check(final, r.get("booked_before"), pause, today)
+        got.update(label=r["label"], zero=zero, back=back,
                    booked_before=r.get("booked_before"))
         if got["status"] != SAME or got["zero"]:
             log.info("  [second read] %s: %s%s %s", r["label"], got["status"],
@@ -140,7 +176,7 @@ def check_daily(entries: List[dict], fetch: Callable[[str, str, dt.date], dict],
     def _write(r: dict, metrics: dict) -> None:
         for e in r["group"]:
             write(e, metrics["_raw"])
-    out = check_all(reads, _again, _write, log)
+    out = check_all(reads, _again, _write, log, today)
     # 12/22 1 PM test: three offices "read wrong" that were only booking more
     # people while we read. In the week in progress a count going UP is work,
     # not an error: the sheet keeps the newer number and Eve hears nothing.
@@ -161,8 +197,10 @@ def message(book: str, week: dt.date, results: List[dict],
     by = {s: [r for r in results if r["status"] == s] for s in (FIXED, UNSURE, UNREAD)}
     red = [f"*{r['label']}* – AppStream gave different numbers each time, check by hand "
            f"({_moves(r['diff'])})" for r in by[UNSURE]]
-    red += [f"*{r['label']}* – 0 booked, last week {r['booked_before']}. "
-            "Did they move to another AppStream account?" for r in results if r["zero"]]
+    red += [f"*{r['label']}* – 0 booked, " + (
+                f"and their pause ended: back since {r['back'].month}/{r['back'].day}. "
+                if r.get("back") else f"last week {r['booked_before']}. ")
+            + "Did they move to another AppStream account?" for r in results if r["zero"]]
     if not results:
         red.append("AppStream closed before the second read: nothing was checked")
     yellow = [f"*{r['label']}* – could not be read a second time" for r in by[UNREAD]]
