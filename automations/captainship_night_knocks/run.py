@@ -291,7 +291,10 @@ def stranded_offices(data: dict, night: dt.date,
     """Offices whose board failed a try that night and were never retried to
     the end nor mailed — the 12/08 Eastern hole. Never recorded as a failure,
     so failed_offices() cannot see them; the roster gives their spelling."""
-    pend = _retry_pending(data)
+    # One already recorded as a failure is listed there, not twice.
+    pend = _retry_pending(data) - {
+        ST.office_marker((f.get("reason") or "").split(" — ", 1)[0], night)
+        for f in ST.office_failures(data)}
     out: List[str] = []
     for icds in rosters.values():
         for icd in icds:
@@ -708,6 +711,17 @@ def _board_attempt(data: dict, office: str, night: dt.date) -> int:
     return tries[key]
 
 
+def _mail_attempt(data: dict, office: str, night: dt.date) -> int:
+    """Bump and return this office's failed-SMTP count for the night. Apart
+    from board_tries, so a mail outage never uses up the board's own tries;
+    the setdefault marks the office as owed a retry past the wave's grace."""
+    key = ST.office_marker(office, night)
+    data.setdefault("board_tries", {}).setdefault(key, 1)
+    tries = data.setdefault("mail_tries", {})
+    tries[key] = int(tries.get(key) or 0) + 1
+    return tries[key]
+
+
 def _send_wave(d: "S.Due", todo: Sequence[str], data: dict, *, send: bool,
                sample: bool, logfn=print, retry_boards: bool = True,
                lead: Optional[str] = None) -> int:
@@ -791,13 +805,24 @@ def _send_wave(d: "S.Due", todo: Sequence[str], data: dict, *, send: bool,
             reason = "%s — email not sent (%s: %s)" % (
                 display, type(exc).__name__, str(exc)[:300])
             logfn("[night-knocks] ✗ " + reason)
+            if retry_boards:
+                # The next tick tries this one again. 12/29: Ozzy Centeno's
+                # send timed out, the retry mailed him 5 minutes later, and Eve
+                # had already been told he got nothing. Only the BOARD_TRIES-th
+                # failure is recorded and alerted; later ones just keep trying.
+                retry = True
+                n_try = _mail_attempt(data, display, d.local_date)
+                ST.save(d.local_date, data)
+                if n_try != BOARD_TRIES:
+                    logfn("[night-knocks]   ↻ %s — send failed %d time(s), "
+                          "again next tick" % (display, n_try))
+                    continue
             n_fail += ST.is_new_failure(data, captain_key=d.captain_key,
                                         label=d.label, reason=reason,
                                         kind="office")
             data = ST.record_failure(data, captain_key=d.captain_key,
                                      label=d.label, reason=reason,
                                      kind="office")
-            retry = True       # SMTP hiccup: the next tick tries this one again
             continue
         data = ST.record_office_sent(data, display, d.local_date, mid,
                                      d.captain_key, to_addrs)
@@ -813,11 +838,12 @@ def _send_wave(d: "S.Due", todo: Sequence[str], data: dict, *, send: bool,
 
 
 def failed_offices(data: dict, night: dt.date) -> List[str]:
-    """Offices whose board failed on `night` and that never got their mail."""
+    """Offices whose board or send failed on `night`, still without mail."""
     out: List[str] = []
     for f in ST.office_failures(data):
         reason = f.get("reason") or ""
-        if "board unavailable" not in reason:
+        if ("board unavailable" not in reason
+                and "email not sent" not in reason):
             continue
         name = reason.split(" — ", 1)[0].strip()
         if name and name not in out and not ST.office_sent(data, name, night):

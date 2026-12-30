@@ -456,7 +456,7 @@ class OneMailPerOffice(unittest.TestCase):
 
     NOW = dt.datetime(2026, 9, 15, 21, 2, tzinfo=CT).astimezone(dt.timezone.utc)
 
-    def _run(self, d, capture, sent, alerts):
+    def _run(self, d, capture, sent, alerts, smtp_fails=None):
         from automations.captainship_night_knocks import run as R
         saved = (ST.DIR, R.rosters_for, R.capture, R._busy, mail.send,
                  mail.send_plain)
@@ -465,8 +465,14 @@ class OneMailPerOffice(unittest.TestCase):
             "rafael": ["Kash Rai", "Cyrus Wade", "Nobody On File"]}
         R.capture = capture
         R._busy = lambda: None
-        mail.send = lambda msg, to, logfn=None: (
-            sent.append((msg["Subject"], list(to), msg)) or "<%d@x>" % len(sent))
+
+        def fake_send(msg, to, logfn=None):
+            if smtp_fails and "Kash" in msg["Subject"]:
+                raise smtp_fails.pop()
+            sent.append((msg["Subject"], list(to), msg))
+            return "<%d@x>" % len(sent)
+
+        mail.send = fake_send
         mail.send_plain = lambda s, h, to, logfn=None: (
             alerts.append((s, h, list(to))) or "<alert@x>")
         real_zone = Z.zone_for
@@ -599,6 +605,40 @@ class OneMailPerOffice(unittest.TestCase):
         self.assertEqual(sorted(s for s, _, _ in sent),
                          ["Tue 9/15 - Daily Knocks - Cyrus Wade",
                           "Tue 9/15 - Daily Knocks - Kash Rai"])
+
+    def _smtp_ticks(self, fails, minutes):
+        """One tick per entry in `minutes`; Kash's send fails `fails` times."""
+        def capture(due, logfn=None):
+            return [(i, i, None, None) for i in due.icds
+                    if i != "Nobody On File"]
+
+        sent, alerts, first = [], [], self.NOW
+        smtp = [TimeoutError(60, "Operation timed out") for _ in range(fails)]
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                for m in minutes:
+                    self.NOW = first + dt.timedelta(minutes=m)
+                    self._run(d, capture, sent, alerts, smtp)
+        finally:
+            self.NOW = first
+        kash = [s for s, _, _ in sent if "Kash" in s]
+        return kash, alerts
+
+    def test_a_send_that_works_on_retry_alerts_nobody(self):
+        """12/29: Ozzy Centeno's first send timed out, the retry went out."""
+        kash, alerts = self._smtp_ticks(1, [0, 5, 10])
+        self.assertEqual((len(kash), alerts), (1, []))
+
+    def test_a_send_that_keeps_failing_alerts_once_and_keeps_trying(self):
+        kash, alerts = self._smtp_ticks(5, [0, 5, 10, 15, 20])
+        self.assertEqual((kash, len(alerts)), ([], 1))
+        self.assertIn("email not sent", alerts[0][1])
+        kash, alerts = self._smtp_ticks(5, [0, 5, 10, 15, 20, 25, 30])
+        self.assertEqual((len(kash), len(alerts)), (1, 1))
+
+    def test_a_failed_send_is_retried_after_the_grace(self):
+        kash, alerts = self._smtp_ticks(1, [0, 75])
+        self.assertEqual((len(kash), alerts), (1, []))
 
     def _other_run_mails_kash_meanwhile(self, result):
         """Run one tick whose capture waits while another run mails Kash."""
