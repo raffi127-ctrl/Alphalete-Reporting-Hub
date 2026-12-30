@@ -1,4 +1,4 @@
-"""The New Year's and Valentine's looks, plus Lucy 2's and Lucy 5's everyday screens.
+"""The New Year's, Valentine's and St. Patrick's looks, plus Lucy 2's and Lucy 5's everyday screens.
 
 Megan 2026-12-29: "redesign the screens of the lucy's to be new years themed and
 we need a screen set for lucy 5 & 6". She picked: Lucy 1 = the countdown; Lucy 5
@@ -6,7 +6,8 @@ we need a screen set for lucy 5 & 6". She picked: Lucy 1 = the countdown; Lucy 5
 Lucy 6 = a large clock, always ("I want to keep the clock on 6 each month"), dressed
 for whatever holiday it is.
 Jan 16 to Feb 14 is Valentine's ("we should go to valentines day next on jan
-16th"): the same pages in red and pink, see VALENTINE below.
+16th"): the same pages in red and pink, see VALENTINE below. Feb 15 to Mar 17 is
+St. Patrick's ("Feb15 it should change to another theme"), see ST. PATRICK'S.
 
 Every page here is drawn on a 1920x1080 stage and scaled to the monitor (Lucy 2
 is a MacBook, the rest are 1080p), so nothing falls off the edge of any of them.
@@ -44,11 +45,17 @@ def is_valentine(today: dt.date) -> bool:
     return (1, 16) <= (today.month, today.day) <= (2, 14)
 
 
+def is_patrick(today: dt.date) -> bool:
+    """Feb 15 through Mar 17 (Megan 2026-12-30: "Feb15 it should change")."""
+    return (2, 15) <= (today.month, today.day) <= (3, 17)
+
+
 def holiday(now: float) -> str:
     """The holiday every screen is dressed for right now; "" = everyday look."""
     today = dt.date.fromtimestamp(now)
     return ("Happy New Year" if is_new_year(today)
-            else "Happy Valentine&rsquo;s Day" if is_valentine(today) else "")
+            else "Happy Valentine&rsquo;s Day" if is_valentine(today)
+            else "Happy St. Patrick&rsquo;s Day" if is_patrick(today) else "")
 
 
 def coming_year(today: dt.date) -> int:
@@ -106,22 +113,26 @@ HEART = "M0 50C-22 28-50 8-50-16-50-32-38-42-25-42-13-42-4-35 0-25 4-35 13-42 25
 
 
 def background(now: float) -> str:
-    return VAL_BG if is_valentine(dt.date.fromtimestamp(now)) else BG
+    today = dt.date.fromtimestamp(now)
+    return VAL_BG if is_valentine(today) else PAT_BG if is_patrick(today) else BG
 
 
-def hearts() -> str:
-    """Soft hearts drifting behind everything, with a few sparkles."""
+def _drift(shape: str, colors: tuple, star: str) -> str:
+    """Soft shapes drifting behind everything, with a few sparkles."""
     r = random.Random(14)
-    colors = ("#ffb3c1", "#ffe0e4", "#ff7d95", "#a3142f")
     soft = "".join(
         f'<svg class="ht" style="left:{r.uniform(-3, 97):.1f}%;top:{r.uniform(0, 93):.1f}%;width:{r.randint(34, 150)}px;'
         f'opacity:{r.uniform(.16, .42):.2f};animation-delay:-{r.uniform(0, 7):.1f}s" viewBox="-52 -44 104 98">'
-        f'<path fill="{r.choice(colors)}" transform="rotate({r.randint(-22, 22)})" d="{HEART}"/></svg>' for _ in range(40))
+        f'<g fill="{r.choice(colors)}" transform="rotate({r.randint(-22, 22)})">{shape}</g></svg>' for _ in range(40))
     stars = "".join(
         f'<svg class="sp" style="left:{r.uniform(1, 97):.1f}%;top:{r.uniform(1, 96):.1f}%;width:{r.randint(12, 28)}px;'
-        f'animation-delay:-{r.uniform(0, 3):.1f}s" viewBox="-10 -10 20 20"><path fill="#fff" '
+        f'animation-delay:-{r.uniform(0, 3):.1f}s" viewBox="-10 -10 20 20"><path fill="{star}" '
         'd="M0-10Q1-1 10 0 1 1 0 10-1 1-10 0-1-1 0-10Z"/></svg>' for _ in range(22))
     return soft + stars
+
+
+def hearts() -> str:
+    return _drift(f'<path d="{HEART}"/>', ("#ffb3c1", "#ffe0e4", "#ff7d95", "#a3142f"), "#fff")
 
 
 def _rose(x: int, y: int, size: float, petals: tuple) -> str:
@@ -137,6 +148,24 @@ def _rose(x: int, y: int, size: float, petals: tuple) -> str:
 _RED = ("#d11f3f", "#e23c58", "#b81635", "#c92a48")
 _BLUSH = ("#ffc4cc", "#ffd9dd", "#f7a9b6", "#ffced5")
 ROSES = (_rose(172, 34, .62, _BLUSH) + _rose(40, 128, .7, _BLUSH) + _rose(104, 62, .95, _RED) + _rose(34, 34, 1.15, _RED))
+
+
+# --- ST. PATRICK'S: the same pages in emerald and gold ----------------------
+
+PAT_BG = "radial-gradient(ellipse at 50% 32%,#5fae80,#2b7d52 54%,#0f4a2c)"
+PAT_CSS = """body{background:%BG%;--pale:#f6efd2;--rose:#2b7d52;--sage:#2b7d52}
+h1,.foil{filter:drop-shadow(0 3px 4px #06311bb0)} .eco{background:#edf5ea}
+.tot b,.big,#r b{text-shadow:0 4px 14px #06311b99!important} .col{background:#f6faf0e0}""".replace("%BG%", PAT_BG)
+# Three hearts by their points and a stem; same reach as HEART.
+SHAMROCK = ("".join(f'<path transform="rotate({a}) translate(0 -25) scale(.48)" d="{HEART}"/>' for a in (0, -108, 108))
+            + '<path d="M-3 0C-2 18-8 32-16 44L-8 49C2 34 5 18 3 0Z"/>')
+_SHAM_CORNER = "".join(f'<g fill="{c}" transform="translate({x} {y}) rotate({a}) scale({k})">{SHAMROCK}</g>'
+                       for x, y, a, k, c in ((226, 58, 28, .5, "#d9f2d2"), (84, 176, -20, .52, "#d9f2d2"),
+                                             (112, 82, 34, .95, "#46a56c")))
+
+
+def shamrocks() -> str:
+    return _drift(SHAMROCK, ("#a9e0b8", "#dff3d9", "#7fce98", "#0d4a2a", "#f0d48a"), "#fff3d6")
 
 
 _HAT = """<g transform="rotate(-10 236 90)"><path d="M150 100 L246 -128 L330 100 Z" fill="url(#hat)"/>
@@ -159,30 +188,70 @@ def lucy(css: str, hat: str = _HAT, trim: str = "#f0cd87") -> str:
             '20 0 0ZM0 0C34-46 92-30 80 4 70 32 26 20 0 0Z"/><circle r="16" fill="#b9525f"/></g></svg>')
 
 
-def _sprig(side: str, flowers: str = "") -> str:
-    """One eucalyptus branch reaching in from a top corner."""
-    greens, out = ("#a9ba9f", "#8ea384", "#dfc07d"), []
+# Each theme has its own flowers AND leaves (Megan 2026-12-30: "we should do
+# different florals each theme"): (leaf colors, stem, leaf shape, how many).
+EUCALYPTUS = (("#a9ba9f", "#8ea384", "#dfc07d"), "#e9cc90", "round", 1)
+ROSE_LEAF = (("#5d8a5a", "#7da574", "#3f6b45"), "#48703f", "pointed", .8)
+FERN = (("#8fd19c", "#5fb279", "#b9e3b4"), "#a5d6a0", "fern", 1.9)
+
+
+def _leaf(shape: str, size: float) -> str:
+    if shape == "round":
+        return f'<ellipse cx="{size * 1.05:.1f}" rx="{size:.1f}" ry="{size * .68:.1f}"'
+    long, wide = (size * 2.3, size * .95) if shape == "pointed" else (size * 2.5, size * .42)
+    return f'<path d="M0 0Q{long * .45:.1f} {-wide:.1f} {long:.1f} 0Q{long * .45:.1f} {wide:.1f} 0 0Z"'
+
+
+def _sprig(side: str, flowers: str = "", leaves: tuple = EUCALYPTUS) -> str:
+    """Two branches reaching in from a top corner, flowers where they meet."""
+    (greens, stem, shape, many), out = leaves, []
     for (x0, y0), (x1, y1), (x2, y2), n in (((-10, 10), (190, 20), (400, 96), 12), ((-10, -10), (60, 130), (150, 250), 8)):
-        out.append(f'<path d="M{x0} {y0}Q{x1} {y1} {x2} {y2}" fill="none" stroke="#e9cc90" stroke-width="3"/>')
+        n = round(n * many)
+        out.append(f'<path d="M{x0} {y0}Q{x1} {y1} {x2} {y2}" fill="none" stroke="{stem}" stroke-width="3"/>')
         for k in range(1, n + 1):
             u = k / n
             x = (1 - u) ** 2 * x0 + 2 * u * (1 - u) * x1 + u * u * x2
             y = (1 - u) ** 2 * y0 + 2 * u * (1 - u) * y1 + u * u * y2
             a = math.degrees(math.atan2((1 - u) * (y1 - y0) + u * (y2 - y1), (1 - u) * (x1 - x0) + u * (x2 - x1)))
-            size = 25 - 12 * u
             for s in (-1, 1):
-                out.append(f'<ellipse cx="{size * 1.05:.1f}" rx="{size:.1f}" ry="{size * .68:.1f}" '
-                           f'fill="{greens[(k + s) % 3]}" fill-opacity=".9" '
+                out.append(f'{_leaf(shape, 25 - 12 * u)} fill="{greens[(k + s) % 3]}" fill-opacity=".92" '
                            f'transform="translate({x:.1f} {y:.1f}) rotate({a + 58 * s:.1f})"/>')
     flip = "left:0" if side == "left" else "right:0;transform:scaleX(-1)"
     return f'<svg class="gar" style="{flip}" viewBox="0 0 440 280">{"".join(out)}{flowers}</svg>'
 
 
+def _bloom(x: int, y: int, size: float, petals: int, long: float, wide: float, colors: tuple, middle: str) -> str:
+    """A flat open flower: petals round a middle."""
+    ring = "".join(f'<ellipse cx="{long * .62:.1f}" rx="{long * .5:.1f}" ry="{wide}" fill="{colors[k % len(colors)]}" stroke="#7a5a3a" '
+                   f'stroke-opacity=".18" transform="rotate({360 / petals * k:.0f})"/>' for k in range(petals))
+    return f'<g transform="translate({x} {y}) scale({size})">{ring}{middle}</g>'
+
+
+# New Year's: white anemones with dark eyes, and sprays of gold berries.
+_EYE = ('<circle r="11" fill="#3d2b2b"/>' + "".join(
+    f'<circle cx="{17 * math.cos(k * math.pi / 6):.1f}" cy="{17 * math.sin(k * math.pi / 6):.1f}" r="2.6" fill="#3d2b2b"/>' for k in range(12)))
+ANEMONES = "".join(f'<g stroke="#d9a648" stroke-width="2.5" fill="#f0c766"><path d="M{x} {y}l{dx} {dy}"/><circle cx="{x + dx}" cy="{y + dy}" r="8" stroke="none"/></g>'
+                   for x, y, dx, dy in ((190, 40, 40, 34), (190, 40, 58, 14), (200, 30, 66, -10), (60, 150, 42, 26), (60, 150, 30, 48), (60, 150, 6, 58))
+                   ) + "".join(_bloom(x, y, k, 8, 46, 19, ("#fffdf8", "#fbeee2"), _EYE)
+                               for x, y, k in ((176, 38, .62), (42, 136, .7), (108, 68, .92), (36, 34, 1.1)))
+# St. Patrick's: white daisies tucked in with the shamrocks, over fern.
+DAISIES = "".join(_bloom(x, y, k, 15, 46, 7.5, ("#ffffff", "#f4f7ea"), '<circle r="14" fill="#f0c44c"/><circle r="8" fill="#dda52f"/>')
+                  for x, y, k in ((178, 40, .7), (44, 142, .76), (40, 38, 1.15)))
+
+
+def _corners(flowers: str, leaves: tuple, left: bool) -> str:
+    return (_sprig("left", flowers, leaves) if left else "") + _sprig("right", flowers, leaves)
+
+
 def greenery(left: bool = True, now: Optional[float] = None) -> str:
-    """The same greenery on every screen, like the plants in their office."""
+    """The same flowers on every screen, theirs for the season; every day it is
+    the plain eucalyptus, like the plants in their office."""
     if now is not None and is_valentine(dt.date.fromtimestamp(now)):
-        return hearts() + (_sprig("left", ROSES) if left else "") + _sprig("right", ROSES)
-    return sparkle() + (_sprig("left") if left else "") + _sprig("right")
+        return hearts() + _corners(ROSES, ROSE_LEAF, left)
+    if now is not None and is_patrick(dt.date.fromtimestamp(now)):
+        return shamrocks() + _corners(_SHAM_CORNER + DAISIES, FERN, left)
+    new = now is None or is_new_year(dt.date.fromtimestamp(now))
+    return sparkle() + _corners(ANEMONES if new else "", EUCALYPTUS, left)
 
 
 def sparkle() -> str:
@@ -224,6 +293,8 @@ def shell(title: str, body: str, css: str = "", refresh: int = 60, behind: str =
     # long after the new page was written (Megan 2026-12-30: "just 20 and not 2027").
     if now is not None and is_valentine(dt.date.fromtimestamp(now)):
         css += VAL_CSS
+    if now is not None and is_patrick(dt.date.fromtimestamp(now)):
+        css += PAT_CSS
     return (f'<!doctype html><html><head><meta charset="utf-8">'
             f'<meta http-equiv="refresh" content="{refresh}"><title>{title}</title>'
             f'<style>{CSS}{css}</style></head><body>{behind}'
@@ -281,15 +352,41 @@ def falling_hearts(n: int) -> str:
         f'viewBox="-52 -44 104 98"><path fill="{r.choice(colors)}" d="{HEART}"/></svg>' for _ in range(n))
 
 
+DAYS_CSS = """#r{position:absolute;left:840px;top:200px;width:1000px;text-align:center} .pre{font-size:104px;white-space:nowrap} .day{font-size:190px;line-height:1.08;margin-top:-10px}
+#r b{display:block;font:400 420px/1.05 Didot,Georgia,serif;color:#fff;text-shadow:0 6px 18px #4d071899} #r p{margin:0;font-size:52px;color:var(--pale)}"""
+
+_TOP_HAT = """<g transform="rotate(-9 236 60)"><path d="M118 62L104-128Q232-160 360-128L346 62Z" fill="#2f8f5b"/><path d="M104-128Q232-160 360-128Q232-100 104-128Z" fill="#237347"/>
+<path d="M114 8Q232 34 350 8L346 62Q232 88 118 62Z" fill="#17402b"/><rect x="192" y="8" width="80" height="70" rx="10" fill="none" stroke="#f0cd87" stroke-width="13"/>
+<path d="M30 62Q232 128 434 62Q420 112 232 122Q44 112 30 62Z" fill="#2f8f5b"/></g>"""
+_COIN = ('<circle r="42" fill="#e2b35c"/><circle r="32" fill="#f6d88f"/>'
+         f'<g fill="#c98f35" transform="scale(.5)">{SHAMROCK}</g>')
+
+
+def falling_luck(n: int) -> str:
+    """Gold coins and shamrocks."""
+    r = random.Random(317)      # same scatter every rewrite, so no jump
+    return "".join(
+        f'<svg class="cf" style="left:{r.random() * 100:.1f}%;width:{r.randint(22, 46)}px;'
+        f'animation-duration:{r.uniform(10, 19):.1f}s;animation-delay:-{r.uniform(0, 19):.1f}s" viewBox="-52 -52 104 104">'
+        + (_COIN if k % 2 else f'<g fill="{r.choice(("#a9e0b8", "#dff3d9"))}">{SHAMROCK}</g>') + "</svg>" for k in range(n))
+
+
+def patrick_page(today: dt.date) -> str:
+    left = (dt.date(today.year, 3, 17) - today).days
+    words = (f'<h1 class="pre">St. Patrick&rsquo;s Day in</h1><b>{left}</b><p>{"day" if left == 1 else "days"}</p>' if left
+             else '<h1 class="day">Happy<br>St. Patrick&rsquo;s<br>Day</h1>')
+    now = dt.datetime.combine(today, dt.time(12)).timestamp()
+    return shell("Happy St. Patrick's Day", lucy("left:150px;top:90px;height:900px", _TOP_HAT).replace('r="16" fill="#b9525f"', 'r="16" fill="#2b7d52"') + f'<div id="r">{words}</div>',
+                 DAYS_CSS, behind=greenery(now=now) + falling_luck(26), now=now)
+
+
 def valentine_page(today: dt.date) -> str:
     left = (dt.date(today.year, 2, 14) - today).days
     words = (f'<h1 class="pre">Valentine&rsquo;s Day in</h1><b>{left}</b><p>{"day" if left == 1 else "days"}</p>' if left
              else '<h1 class="day">Happy<br>Valentine&rsquo;s<br>Day</h1>')
     body = lucy("left:150px;top:90px;height:900px", _BOPPERS, "#ffc4cc") + f'<div id="r">{words}</div>'
-    css = """#r{position:absolute;left:840px;top:200px;width:1000px;text-align:center} .pre{font-size:104px;white-space:nowrap} .day{font-size:190px;line-height:1.08;margin-top:-10px}
-#r b{display:block;font:400 420px/1.05 Didot,Georgia,serif;color:#fff;text-shadow:0 6px 18px #4d071899} #r p{margin:0;font-size:52px;color:var(--pale)}"""
     now = dt.datetime.combine(today, dt.time(12)).timestamp()
-    return shell("Happy Valentine's Day", body, css, behind=greenery(now=now) + falling_hearts(26), now=now)
+    return shell("Happy Valentine's Day", body, DAYS_CSS, behind=greenery(now=now) + falling_hearts(26), now=now)
 
 
 # --- Lucy 5, Jan 16 to Feb 14 (Megan picked it, 2026-12-29) -----------------
@@ -329,6 +426,44 @@ def love_note_page(now: float) -> str:
     return shell("Love Notes", body, css, behind=greenery(now=now), now=now)
 
 
+# --- Lucy 5, Feb 15 to Mar 17: the pot of gold ------------------------------
+
+def pot_page(data: Optional[dict], goal: Optional[int], now: float) -> str:
+    """Fills with today's org sales; full = the same weekday last week. No goal
+    read = a full pot that makes no claim about last week."""
+    head = f"<h1>{hny(now)}Pot of Gold</h1>"
+    if data is None:
+        return shell("Pot of Gold", f'{head}<div class="msg">Can&rsquo;t read sales right now</div>'
+                     f'<div class="note">checked {clock_text(now)}{stopped(now)}</div>',
+                     SALES_CSS, behind=greenery(now=now), now=now)
+    total, day = sum(data["got"].values()), dt.date.fromtimestamp(now).strftime("%A")
+    pct = min(1, total / goal) if goal else 1
+    if not goal:
+        words = "sales across the org today"
+    elif total >= goal:
+        words = f"sales today. We passed last {day}&rsquo;s {goal:,}!"
+    else:
+        words = f"sales today. The pot is full at {goal:,}, what we did last {day}"
+    late = " &middot; can&rsquo;t read newer numbers right now" if now - data["at"] > SALES_LATE else ""
+    y, r = 92 - pct * 124, random.Random(5)
+    gold = f'<rect x="-120" y="{y + 6:.1f}" width="240" height="200" fill="#e2b35c"/>' + "".join(
+        f'<g transform="translate({x + r.uniform(-4, 4):.1f} {y + 8 + row * 15 + r.uniform(-4, 4):.1f}) rotate({r.randint(-30, 30)}) scale(.3)">{_COIN}</g>'
+        for row in range(9) for x in range(-104 + row % 2 * 9, 112, 18)) if total else ""
+    pot = "M-88-40C-124 30-92 92 0 92C92 92 124 30 88-40Z"
+    bow = "".join(f'<path d="M-{a} 96A{a} {a} 0 0 1 {a} 96" stroke="{c}"/>' for a, c in
+                  ((228, "#ee9aa0"), (212, "#f3bf8e"), (196, "#f3dc96"), (180, "#a9d9ae"), (164, "#9cc7d8")))
+    body = f"""{head}<svg class="pot" viewBox="-240 -140 480 262"><defs><clipPath id="k"><path d="{pot}"/></clipPath></defs>
+<g fill="none" stroke-width="16.5" opacity=".8">{bow}</g><path d="M-62 84L-74 112H-52L-40 90ZM62 84L74 112H52L40 90Z" fill="#17302a"/>
+<path d="{pot}" fill="#17302a"/><g clip-path="url(#k)">{gold}</g><path d="{pot}" fill="none" stroke="#17302a" stroke-width="9"/>
+<rect x="-104" y="-56" width="208" height="24" rx="12" fill="#214139"/><text y="50" text-anchor="middle">{total:,}</text></svg>
+<div class="cap">{words}</div><div class="note">as of {clock_text(data["at"])}{late}{stopped(now)}</div>"""
+    css = """.pot{position:absolute;left:260px;top:185px;width:1400px;filter:drop-shadow(0 14px 20px #06311b88)}
+.pot text{font:400 74px Didot,"Bodoni 72",Georgia,serif;fill:#fff;paint-order:stroke;stroke:#17302a;stroke-width:7px;stroke-linejoin:round}
+.cap{position:absolute;left:0;right:0;top:958px;text-align:center;font-size:40px;color:#fff} .note{bottom:16px}"""
+    return shell("Pot of Gold", body, css, now=now,
+                 behind=greenery(now=now) + (falling_luck(44) if goal and total >= goal else ""))
+
+
 # --- Lucy 5 through Jan 1: the balloons -------------------------------------
 
 def balloons_page(digits: str) -> str:
@@ -352,10 +487,11 @@ def balloons_page(digits: str) -> str:
 def clock_page(now: float) -> str:
     """Lucy 6, all year: the time, big enough to read across the office. Only the
     colors and the line over it change with the holiday."""
-    val = is_valentine(dt.date.fromtimestamp(now))
-    light, deep, edge, sec = (("#fff", "#ff8fa3", "#ffe3e7", "#cf2849") if val
-                              else ("#fff1d0", "#d9a648", "#ffe9b0", "#cd6f79"))
-    mark = "#cf2849" if val else "#c98f35"
+    today = dt.date.fromtimestamp(now)
+    light, deep, edge, sec, mark = (
+        ("#fff", "#ff8fa3", "#ffe3e7", "#cf2849", "#cf2849") if is_valentine(today)
+        else ("#fff1d0", "#d9a648", "#ffe9b0", "#2b7d52", "#2b7d52") if is_patrick(today)
+        else ("#fff1d0", "#d9a648", "#ffe9b0", "#cd6f79", "#c98f35"))
     marks = "".join(f'<rect x="-{w / 2}" y="-226" width="{w}" height="{h}" rx="{w / 2}" fill="{c}" transform="rotate({k * 6})"/>'
                     for k in range(60) for w, h, c in [(7, 22, mark) if k % 5 == 0 else (2.4, 10, "#cdb7a6")])
     nums = "".join(f'<text x="{172 * math.sin(math.radians(30 * n)):.1f}" y="{-172 * math.cos(math.radians(30 * n)) + 18:.1f}">{n}</text>'
@@ -565,6 +701,10 @@ h1{font:400 40px/1 Didot,"Bodoni 72",Georgia,serif;color:#fff0dc} h2{color:#4a37
 
 
 def runs_css(now: float) -> str:
+    if is_patrick(dt.date.fromtimestamp(now)):
+        return RUNS_CSS.replace(BG, PAT_BG) + """
+h1,.sub{color:#f8efcd} .bar i{background:linear-gradient(90deg,#7fce98,#2b7d52)} .bar,.live{background:#edf5ea}
+.move{background-image:repeating-linear-gradient(90deg,#d9a648 0 18px,#f8e6c0 18px 36px)}"""
     if not is_valentine(dt.date.fromtimestamp(now)):
         return RUNS_CSS
     return RUNS_CSS.replace(BG, VAL_BG) + """
@@ -602,6 +742,18 @@ def day_heart(label: str, fixed: int, total: int) -> str:
             f'<div><b>{html.escape(label)}</b>{words}</div></div>')
 
 
+def day_shamrock(label: str, fixed: int, total: int) -> str:
+    """St. Patrick's twin of the champagne glass: a shamrock that fills with green."""
+    pct = fixed / total if total else 1
+    top, gid = -50 + (1 - pct) * 100, "c" + re.sub(r"\W", "", label)
+    words = "none" if not total else "all fixed" if fixed == total else f"{fixed} of {total} fixed"
+    return (f'<div class="dg"><svg viewBox="-54 -52 108 106" style="height:124px"><defs><clipPath id="{gid}">'
+            f'<rect x="-60" y="{top:.0f}" width="120" height="130"/></clipPath></defs>'
+            f'<g stroke="#f0cd87" stroke-width="7" stroke-linejoin="round">{SHAMROCK}</g><g fill="#1d5c3a">{SHAMROCK}</g>'
+            f'<g clip-path="url(#{gid})" fill="#9fe0b0">{SHAMROCK}</g></svg>'
+            f'<div><b>{html.escape(label)}</b>{words}</div></div>')
+
+
 def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
                 by_day: Optional[List[tuple]] = None) -> str:
     """run.page's alerts in a new layout (Megan 2026-12-29: "I still want this
@@ -612,8 +764,12 @@ def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
     total = None if groups is None else sum(len(g[2]) for g in groups)
     foot = (f'<div class="note">#claudecorrections-and-requests &middot; last {days} days '
             f'&middot; updated {clock_text(now)}{stopped(now)}</div>')
-    val = is_valentine(dt.date.fromtimestamp(now))
-    glasses = ('<div class="glasses">' + "".join((day_heart if val else day_glass)(*d) for d in by_day) + "</div>") if by_day else ""
+    today = dt.date.fromtimestamp(now)
+    day, name, reward, falling = (
+        (day_heart, "Alerts That Need Love", "rains hearts", falling_hearts(40)) if is_valentine(today)
+        else (day_shamrock, "Alerts That Need Luck", "rains gold", falling_luck(40)) if is_patrick(today)
+        else (day_glass, "New Year&rsquo;s Resolutions", "turns to fireworks", confetti(46)))
+    glasses = ('<div class="glasses">' + "".join(day(*d) for d in by_day) + "</div>") if by_day else ""
     css = """.sub{position:absolute;left:0;right:0;top:172px;text-align:center;font-size:30px;color:var(--pale)} .sub b{color:#fff}
 .glasses{position:absolute;left:60px;right:60px;bottom:116px;height:184px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr}
 .dg{display:flex;align-items:center;justify-content:center;gap:14px;font-size:22px;color:var(--pale)} .dg svg{height:184px} .dg div{width:118px} .dg b{display:block;font-size:30px;color:#fff}
@@ -630,14 +786,14 @@ def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
 .many .card{font-size:23px;padding:6px 16px;margin-bottom:7px} .many .t{-webkit-line-clamp:1} .many .who{font-size:18px} .many .age{font-size:21px}
 .none,.more{text-align:center;font-size:28px;color:var(--soft);padding:8px}
 .big{position:absolute;left:0;right:0;top:380px;text-align:center;font:400 170px/1.2 Didot,Georgia,serif} .note{bottom:36px} .big{color:#fff;text-shadow:0 4px 12px #6b1f2e88}"""
-    title = f"<h1>{hny(now)}{'Alerts That Need Love' if val else 'New Year&rsquo;s Resolutions'}</h1>"
+    title = f"<h1>{hny(now)}{name}</h1>"
     if groups is None:
         body = f'{title}<div class="big" style="font-size:96px">Can&rsquo;t read Slack right now</div>'
         return shell("Alerts", body + foot, css, behind=greenery(now=now), now=now)
     if not total:
-        body = (("" if val else burst(120, 330, 420, "#ffe0a0", 0) + burst(1360, 330, 420, "#fff3e0", .9))
+        body = ((burst(120, 330, 420, "#ffe0a0", 0) + burst(1360, 330, 420, "#fff3e0", .9) if is_new_year(today) else "")
                 + f'{title}<div class="big">All green</div>{glasses}')
-        return shell("Alerts", body + foot, css, behind=greenery(now=now) + (falling_hearts(40) if val else confetti(46)), now=now)
+        return shell("Alerts", body + foot, css, behind=greenery(now=now) + falling, now=now)
     colors = {"red": "#d3143c", "pink": "#cf989b", "purple": "#a08672", "green": "#8ea384"}
     cols = ""
     for label, color, items in groups:
@@ -655,6 +811,6 @@ def alerts_page(groups: Optional[List[tuple]], now: float, days: int,
             cards += f'<div class="more">+ {len(items) - len(shown)} more</div>'
         cols += (f'<div class="col{size}"><div class="hd"><b style="background:{colors[color]}">'
                  f'{len(items)}</b><span>{label}</span></div>{cards}</div>')
-    body = (title + f'<div class="sub"><b>{total} not green.</b> Fix every one and this screen {"rains hearts" if val else "turns to fireworks"}</div>'
+    body = (title + f'<div class="sub"><b>{total} not green.</b> Fix every one and this screen {reward}</div>'
             f'<div class="cols">{cols}</div>{glasses}')
     return shell("Alerts", body + foot, css, behind=greenery(now=now), now=now)

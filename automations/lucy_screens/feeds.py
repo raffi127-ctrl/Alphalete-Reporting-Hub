@@ -11,6 +11,7 @@ from typing import Dict, List, Optional
 REPO = Path(__file__).resolve().parents[2]
 SALES_CACHE = REPO / "output" / "lucy_screens" / "sales.json"
 SALES_EVERY = 300        # seconds between reads: the Lucys share one Sheets login
+LAST_WEEK_CACHE = REPO / "output" / "lucy_screens" / "last_week.json"
 ECO_CACHE = REPO / "output" / "lucy_screens" / "eco_problems.json"
 ECO_EVERY = 900          # about 28 sheet reads each time
 
@@ -59,6 +60,17 @@ def _cached(path: Path, every: int, now: float, read) -> Optional[dict]:
 
 def sales(now: float, read=read_sales) -> Optional[dict]:
     return _cached(SALES_CACHE, SALES_EVERY, now, read)
+
+
+def last_week(now: float, read=read_sales) -> Optional[int]:
+    """The org's total on this same weekday last week, read once a day."""
+    def total(day: dt.date) -> int:
+        n = sum(read(day - dt.timedelta(days=7)).values())
+        if not n:
+            raise RuntimeError("last week came back with no sales")
+        return n
+    got = _cached(LAST_WEEK_CACHE, 86400, now, total)
+    return got and got["got"]
 
 
 def read_eco_problems(day: dt.date) -> List[dict]:

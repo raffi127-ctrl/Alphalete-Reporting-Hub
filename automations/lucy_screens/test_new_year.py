@@ -38,7 +38,7 @@ class Seasons(unittest.TestCase):
             self.assertIn('Date.parse("2027-01-01T00:00:00-06:00")', ny.countdown_page(d))
 
     def test_everyday_look_comes_back(self):
-        late = dt.datetime(2027, 2, 15, 12).timestamp()
+        late = dt.datetime(2027, 3, 18, 12).timestamp()
         self.assertEqual(run.lights(late), "")
         self.assertNotIn("Resolutions", run.page([], late))
         self.assertIn("All green", run.page([], late))
@@ -46,11 +46,14 @@ class Seasons(unittest.TestCase):
 
     def test_lucy_5_through_the_season(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "SALES_PAGE", pathlib.Path(d) / "s.html"), \
-                mock.patch.object(feeds, "sales", return_value=None):
+                mock.patch.object(feeds, "sales", return_value=None), \
+                mock.patch.object(feeds, "last_week", return_value=None):
             for day, words in ((dt.datetime(2027, 1, 1, 23, 59), ">7</b>"), (dt.datetime(2027, 1, 2, 0, 1), "Sales Today"),
                                (dt.datetime(2027, 1, 16, 9), "Love Notes from Lucy"),
                                (dt.datetime(2027, 2, 14, 9), "Love Notes from Lucy"),
-                               (dt.datetime(2027, 2, 15, 9), "Sales Today")):
+                               (dt.datetime(2027, 2, 15, 0, 1), "Pot of Gold"),
+                               (dt.datetime(2027, 3, 17, 9), "Pot of Gold"),
+                               (dt.datetime(2027, 3, 18, 9), "Sales Today")):
                 run.write_sales(day.timestamp())
                 self.assertIn(words, run.SALES_PAGE.read_text(encoding="utf-8"), day)
 
@@ -61,7 +64,20 @@ class Seasons(unittest.TestCase):
                 run.write_clock(dt.datetime(2027, month, 5, 9).timestamp())
                 self.assertIn("<title>Clock</title>", run.CLOCK_PAGE.read_text(encoding="utf-8"))
             self.assertIn("Happy New Year", ny.clock_page(NOON))
-            self.assertNotIn("Happy ", ny.clock_page(dt.datetime(2027, 3, 5).timestamp()))
+            self.assertNotIn("Happy ", ny.clock_page(dt.datetime(2027, 5, 5).timestamp()))
+
+
+class Florals(unittest.TestCase):
+    def test_every_theme_has_its_own_flowers_and_leaves(self):
+        def corner(*day):
+            html = ny.greenery(now=dt.datetime(2027, *day, 12).timestamp())
+            return html[html.index('<svg class="gar"'):]
+        looks = [corner(1, 5), corner(2, 1), corner(3, 1), corner(5, 1)]
+        self.assertEqual(len(set(looks)), 4)
+        self.assertIn(ny.ANEMONES, looks[0])
+        self.assertIn(ny.ROSES, looks[1])
+        self.assertIn(ny.DAISIES, looks[2])
+        self.assertIn(ny.ANEMONES, ny.greenery())      # the countdown and the balloons
 
 
 class Reload(unittest.TestCase):
@@ -73,7 +89,7 @@ class Reload(unittest.TestCase):
 
 class AfterTheHoliday(unittest.TestCase):
     def test_happy_new_year_comes_off_the_year_round_pages(self):
-        for day, there in ((dt.date(2027, 1, 15), True), (dt.date(2027, 2, 14), True), (dt.date(2027, 2, 15), False)):
+        for day, there in ((dt.date(2027, 1, 15), True), (dt.date(2027, 3, 17), True), (dt.date(2027, 3, 18), False)):
             now = dt.datetime.combine(day, dt.time(12)).timestamp()
             for html in (ny.sales_page(None, now), ny.next_page([], None, now)):
                 self.assertEqual('class="hny"' in html, there, day)
@@ -111,6 +127,13 @@ class Valentine(unittest.TestCase):
         self.assertEqual(len({ny.note_for(self.DAY + h * 3600) for h in range(-5, 12)}), 17)
         self.assertEqual(ny.note_for(self.DAY), ny.note_for(self.DAY + 3540))
 
+    def test_last_week_is_the_same_weekday_and_nothing_is_not_a_goal(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(feeds, "LAST_WEEK_CACHE", pathlib.Path(d) / "l.json"):
+            self.assertIsNone(feeds.last_week(self.DAY, lambda day: {}))
+            read = mock.Mock(return_value={"A": 3, "B": 4})
+            self.assertEqual([feeds.last_week(self.DAY, read), feeds.last_week(self.DAY + 600, read)], [7, 7])
+            read.assert_called_once_with(dt.date(2027, 1, 25))
+
     def test_hearts_say_what_the_glasses_said(self):
         got = run.page([{"title": "A", "ts": self.DAY - 60, "working": False, "waiting": False, "who": ""}],
                        self.DAY, [("Mon", 0, 0), ("Today", 1, 2)])
@@ -118,6 +141,43 @@ class Valentine(unittest.TestCase):
             self.assertIn(words, got)
         self.assertNotIn("read Slack", got)
         self.assertNotIn("All green", run.page(None, self.DAY))
+
+
+class Patrick(unittest.TestCase):
+    DAY = dt.datetime(2027, 3, 1, 12).timestamp()       # a Monday
+    pages = Valentine.pages
+
+    def test_takes_over_from_valentines_on_feb_15_on_every_screen(self):
+        for day, words, bg in ((dt.date(2027, 2, 14), "Happy Valentine&rsquo;s Day", ny.VAL_BG),
+                               (dt.date(2027, 2, 15), "Happy St. Patrick&rsquo;s Day", ny.PAT_BG),
+                               (dt.date(2027, 3, 17), "Happy St. Patrick&rsquo;s Day", ny.PAT_BG)):
+            for html in self.pages(dt.datetime.combine(day, dt.time(0, 1)).timestamp()):
+                self.assertIn(words, html, day)
+                self.assertIn(bg, html, day)
+
+    def test_lucy_1_counts_down_only_in_season(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "PHOTO_PAGE", pathlib.Path(d) / "p.html"):
+            for day, words in ((dt.date(2027, 2, 15), "<b>30</b><p>days</p>"), (dt.date(2027, 3, 16), "<b>1</b><p>day</p>"),
+                               (dt.date(2027, 3, 17), 'class="day"')):
+                run.write_photo(day)
+                self.assertIn(words, run.PHOTO_PAGE.read_text(encoding="utf-8"), day)
+            run.write_photo(dt.date(2027, 3, 18))
+            self.assertNotIn("Patrick", run.PHOTO_PAGE.read_text(encoding="utf-8"))
+
+    def test_the_pot_is_full_at_last_weeks_same_day(self):
+        def page(n, goal):
+            return ny.pot_page({"at": self.DAY, "got": {"A": n}}, goal, self.DAY)
+        self.assertIn("full at 1,200, what we did last Monday", page(300, 1200))
+        self.assertIn("We passed last Monday&rsquo;s 1,200!", page(1200, 1200))
+        for words in ("last Monday", "full at"):
+            self.assertNotIn(words, page(300, None))
+        self.assertIn("read sales right now", ny.pot_page(None, 5, self.DAY))
+
+    def test_shamrocks_say_what_the_glasses_said(self):
+        got = run.page([{"title": "A", "ts": self.DAY - 60, "working": False, "waiting": False, "who": ""}],
+                       self.DAY, [("Mon", 0, 0), ("Today", 1, 2)])
+        for words in ("Alerts That Need Luck", "1 of 2 fixed", "<b>1 not green.</b>"):
+            self.assertIn(words, got)
 
 
 class EcoProblems(unittest.TestCase):
