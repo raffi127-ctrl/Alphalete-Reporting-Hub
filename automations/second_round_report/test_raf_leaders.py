@@ -1,38 +1,34 @@
-"""Raf's office by-leader page: reading his Daily Update tabs (made-up rows)."""
+"""Raf's office by-leader page, from ApplicantStream lists (made-up people)."""
 import datetime as dt
 import unittest
 
 from automations.second_round_report import raf_leaders as RL
 
-HDR = ["Date", "1st round Interviewer", "2nd Round Interviewer", "First Name", "Last Name", "Phone Number",
-       "Status", "BOB \nDate", "Time Slot", "Email", "SHOWED TO DAY 1", "Ad applied to"]
+TUE = dt.date(2026, 12, 29)
 
 
-class RafSheet(unittest.TestCase):
-    def test_tabs(self):
-        self.assertEqual(RL.tab_month("November -2026"), (2026, 11))
-        self.assertEqual(RL.tab_month("Febuary-2026"), (2026, 2))
-        self.assertIsNone(RL.tab_month("2nd Rds"))
+class RafFromApplicantStream(unittest.TestCase):
+    def test_weeks_ahead(self):
+        w = RL.weeks_ahead(TUE)
+        self.assertEqual([(x["lo"], x["hi"], x["this_week"]) for x in w][:2],
+                         [(dt.date(2026, 12, 30), dt.date(2027, 1, 3), True),
+                          (dt.date(2027, 1, 4), dt.date(2027, 1, 10), False)])
+        self.assertEqual(len(w), 4)
 
-    def test_statuses(self):
-        self.assertEqual([RL.kind(s) for s in ("NO SHOW ", "BOB 1:30", "Leader said no: bad fit",
-                                               "Declined - took a different offer", "LM2", "Letting me know", "")],
-                         ["noshow", "bob", "leader_no", "declined", "waiting", "waiting", ""])
-
-    def test_rows(self):
-        vals = [HDR,
-                ["12/29/26", "Admin", "Tiffani Brown", "A", "One", "2145550101", "BOB", "1/4", "1:00", "a@x.com", "", "ad"],
-                ["12/29/26", "Admin", "tiffani brown", "B", "Two", "2145550102", "Leader said no", "", "", "", "", "ad"],
-                ["12/29/26", "Admin", "", "C", "Three", "2145550103", "NO SHOW", "", "", "", "", "ad"],
-                ["12/7/26", "Admin", "Bill Hirwa", "D", "Four", "2145550104", "BOB", "12/14", "", "", "YES", "ad"]]
-        rows = RL.rows_from_tab(vals, (2026, 12))
-        RL.leader_names(rows)
-        a, b, c, d = rows
-        self.assertEqual((a["accepted"], a["offered"], a["orient"]), (True, True, dt.date(2027, 1, 4)))
-        self.assertEqual((b["showed"], b["offered"], b["not_offered"]), (True, False, True))
-        self.assertEqual((c["showed"], c["noshow"]), (False, True))
-        self.assertEqual((d["ns_showed"], d["ns_marked"]), (True, True))
-        self.assertEqual({a["shown"], b["shown"]}, {"Tiffani Brown"})
+    def test_summary(self):
+        P = lambda d, lbl, who: {"day": d, "label": lbl, "who": who}
+        first = dt.date(2026, 12, 7)
+        people = [P(TUE, RL.SHOWED, "Tiffani Brown"), P(TUE, RL.SHOWED, "TIFFANI BROWN"),
+                  P(TUE, RL.OFFERED, "Tiffani Brown"), P(TUE, RL.BOB_L, "Tiffani Brown"),
+                  P(dt.date(2026, 12, 28), RL.NS, "Bill Hirwa"), P(dt.date(2026, 12, 28), RL.NS_SHOWED, "Bill Hirwa"),
+                  P(dt.date(2027, 1, 4), RL.NS, "Tiffani Brown"),
+                  P(dt.date(2026, 12, 1), RL.SHOWED, "Old One")]          # before the window
+        L = RL.summarize(people, first, TUE, RL.weeks_ahead(TUE))
+        T = L["teams"][RL.TEAM]
+        got = {n: (b["conducted"], b["offered"], b["accepted"], ns["scheduled"], ns["showed"]) for n, b, ns, _ in T["leaders"]}
+        self.assertEqual(got, {"Tiffani Brown": (2, 1, 1, 0, 0), "Bill Hirwa": (0, 0, 0, 1, 1)})
+        self.assertEqual(T["ahead"]["Tiffani Brown"], [0, 1, 0, 0])
+        self.assertEqual(T["total"]["conducted"], 2)
 
 
 if __name__ == "__main__":

@@ -1,170 +1,107 @@
 """Raf's office (ApplicantStream 11280): the same "2nd rounds & new starts by
-leader and by month" page Carlos's office gets every morning, built off Raf's
-own Daily Update sheet (Carlos 2026-12-30: "Make me one of these for RAFs office
-and send to the aplayers").
+leader and by month" page Carlos's office gets every morning (Carlos 2026-12-30:
+"Make me one of these for RAFs office and send to the aplayers", then "Don't
+look for his daily update. Grab his info from applicant stream").
 
-Raf's sheet ("Daily Update & 2nd Round Retention 2026", one tab per month, one
-row per 2nd-round candidate -- see raf_daily_update/layout.py) has no Offered
-column, so:
-  conducted  = a row whose Status is anything but NO SHOW (blank = not counted)
-  offered    = BOB + Declined + still deciding (LM / LM2 / Letting me know)
-  accepted   = BOB;  "Leader said no" = showed, not offered
-  start day  = BOB Date;  showed = SHOWED TO DAY 1 = YES
-Leaders are the "2nd Round Interviewer" as typed (one line per name, any case).
-One table: every ad on the sheet is AT&T. The page stops at the last day the
-sheet agrees with ApplicantStream 11280 (the funnel board's Daily Log), like
-Carlos's page.
+All numbers come from ApplicantStream 11280:
+  BY LEADER   Retention Details' per-person lists (appstream_people.pull), the
+              leader = each person's Done By 2nd:
+                conducted  = Second Interviews Showed Up
+                offered    = Offered Job From Second Round
+                accepted   = Total Daily Bob (on the day it was booked)
+                new starts = Total New Starts Scheduled / New Starts Showed Up,
+                             start days that have come; the WE columns are the
+                             starts booked for the weeks ahead
+  BY MONTH    the funnel board's 'Daily Log' counts for 11280 (2nd Showed, Job
+              Offered, BOB, NS Scheduled, NS Showed), summed by month.
+One table: Raf's office is one team.
 
     lucy rerun second_round_report --raf-leaders                      # picture only
     lucy rerun second_round_report --raf-leaders --text-now aplayers  # NEW A Players
 
-Read-only on every sheet. Texts only with --text-now, and only the A Players
-chain (Carlos 12/30: "whenever you resend only resend on Aplayers").
+Reads only. Texts only with --text-now, and only the A Players chain (Carlos
+12/30: "whenever you resend only resend on Aplayers"). Needs the ApplicantStream
+session, so it runs on Lucy 2.
 """
 from __future__ import annotations
 
 import datetime as dt
 import html
-import re
-from collections import Counter
+from collections import Counter, OrderedDict
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
-RAF_SHEET = "1hMdhHAFjFX9QJnXkFzH216Ti6aPbrmiO8DjUU1gaTnw"
 RAF_OFFICE = "11280"
-TEAM = "AT&T"                       # the run.py summaries count one team; every ad here is AT&T
-MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august",
-          "september", "october", "november", "december"]
-TAB_RE = re.compile(r"^\s*([a-z]+)\s*-\s*(\d{4})\s*$", re.I)
+TEAM = "AT&T"
+WEEKS_AHEAD = 3
+SHOWED, OFFERED, BOB_L = "Second Interviews Showed Up", "Offered Job From Second Round", "Total Daily Bob"
+NS, NS_SHOWED = "Total New Starts Scheduled", "New Starts Showed Up"
+NO_LEADER = "(no Done By)"
 
 
 def _log(msg: str) -> None:
     print("[raf 2nd] " + msg, flush=True)
 
 
-def _norm(s) -> str:
-    return " ".join(str(s or "").split()).lower()
+def leader(name: str) -> str:
+    n = " ".join(str(name or "").split())
+    if not n:
+        return NO_LEADER
+    return n.title() if n == n.upper() or n == n.lower() else n
 
 
-def tab_month(title: str):
-    """'December-2026' / 'November -2026' / 'Febuary-2026' -> (2026, 12)."""
-    m = TAB_RE.match(title or "")
-    if not m:
-        return None
-    name = m.group(1).lower().replace("febuary", "february")
-    return (int(m.group(2)), MONTHS.index(name) + 1) if name in MONTHS else None
-
-
-def kind(status: str) -> str:
-    s = _norm(status)
-    if not s:
-        return ""
-    if s.startswith("no show"):
-        return "noshow"
-    if s.startswith("bob"):
-        return "bob"
-    if s.startswith("leader"):
-        return "leader_no"
-    if s.startswith("declin"):
-        return "declined"
-    if re.match(r"(lm\d*\b|letting)", s):
-        return "waiting"
-    return "other"
-
-
-def _date(s, year: int, near: Optional[dt.date] = None) -> Optional[dt.date]:
-    m = re.match(r"^\s*(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?", str(s or ""))
-    if not m:
-        return None
-    mo, da = int(m.group(1)), int(m.group(2))
-    if m.group(3):
-        y = int(m.group(3))
-        y = y + 2000 if y < 100 else y
-        try:
-            return dt.date(y, mo, da)
-        except ValueError:
-            return None
-    for y in ((near.year, near.year + 1) if near else (year,)):
-        try:
-            d = dt.date(y, mo, da)
-        except ValueError:
-            continue
-        if near is None or d >= near - dt.timedelta(days=30):
-            return d
-    return None
-
-
-def rows_from_tab(vals: List[List[str]], ym) -> List[Dict]:
-    """One tab's rows in run.py's Daily Update shape (read_du), so its
-    summaries and week logic work unchanged."""
-    if not vals:
-        return []
-    hdr = [_norm(h) for h in vals[0]]
-
-    def col(*starts):
-        for i, h in enumerate(hdr):
-            if any(h == s or h.startswith(s) for s in starts):
-                return i
-        return None
-    c = {"date": col("date"), "who": col("2nd round"), "first": col("first name"), "last": col("last name"),
-         "phone": col("phone"), "status": next((i for i, h in enumerate(hdr) if "status" in h), None),
-         "bob": col("bob"), "email": col("email"), "day1": col("showed to day")}
-    if c["date"] is None or c["status"] is None:
-        return []
+def weeks_ahead(through: dt.date, n: int = WEEKS_AHEAD) -> List[Dict]:
+    """The rest of through's own Mon-Sun week (only if any day is left), then
+    the next n weeks -- the same columns as Carlos's page."""
+    sun = through + dt.timedelta(days=6 - through.weekday())
     out = []
-    for i, r in enumerate(vals[1:], start=2):
-        r = list(r) + [""] * (len(hdr) + 2)
-        g = lambda k: str(r[c[k]] if c[k] is not None else "").strip()
-        d2 = _date(g("date"), ym[0])
-        k = kind(g("status"))
-        if not d2 or not k:
-            continue
-        orient = _date(g("bob"), ym[0], near=d2) if k == "bob" else None
-        day1 = _norm(g("day1"))
-        out.append({"row": i, "cand": ("%s %s" % (g("first"), g("last"))).strip(), "camp": "", "who": g("who"),
-                    "date2": d2, "orient": orient, "kind": k, "status": g("status"),
-                    "showed": k not in ("noshow", "other"), "noshow": k == "noshow",
-                    "offered": k in ("bob", "declined", "waiting"), "not_offered": k == "leader_no",
-                    "accepted": k == "bob", "declined": k == "declined", "waiting": k == "waiting",
-                    "ns_showed": day1.startswith("yes"), "ns_marked": day1.startswith(("yes", "no")),
-                    "email": g("email").lower(), "phone": re.sub(r"\D", "", g("phone"))[-10:],
-                    "team": TEAM, "how": "interviewer"})
+    if through < sun:
+        out.append({"lo": through + dt.timedelta(days=1), "hi": sun, "this_week": True})
+    for i in range(n):
+        lo = sun + dt.timedelta(days=1 + 7 * i)
+        out.append({"lo": lo, "hi": lo + dt.timedelta(days=6), "this_week": False})
     return out
 
 
-def leader_names(rows: List[Dict]) -> None:
-    """One line per leader however the name was typed ('zoria johnson' /
-    'Zoria Johnson'): the spelling used most, title-cased if typed all lower."""
-    seen: Dict[str, Counter] = {}
-    for r in rows:
-        if r["who"]:
-            seen.setdefault(_norm(r["who"]), Counter())[" ".join(r["who"].split())] += 1
-    best = {}
-    for k, c in seen.items():
-        name = c.most_common(1)[0][0]
-        best[k] = name.title() if name == name.lower() else name
-    for r in rows:
-        r["shown"] = best.get(_norm(r["who"]), "(no interviewer typed)")
-
-
-def read_raf() -> List[Dict]:
-    from automations.recruiting_report.fill import open_by_key, _retry
-    sh = _retry(lambda: open_by_key(RAF_SHEET))
-    rows, other = [], Counter()
-    for ws in sh.worksheets():
-        ym = tab_month(ws.title)
-        if not ym or ym < (2025, 12):
+def summarize(people: List[Dict], first: dt.date, through: dt.date, ahead: List[Dict]) -> Dict:
+    """people: dicts with day (date), label, who (Done By 2nd)."""
+    inside = lambda p: first <= p["day"] <= through
+    per: "OrderedDict[str, Counter]" = OrderedDict()
+    tot = Counter()
+    for p in people:
+        k = {SHOWED: "sec", OFFERED: "off", BOB_L: "acc", NS: "sch", NS_SHOWED: "sh"}.get(p["label"])
+        if not k or not inside(p):
             continue
-        tab = rows_from_tab(_retry(lambda: ws.get_values("A1:Z1500")), ym)
-        rows += tab
-        other.update(r["status"] for r in tab if r["kind"] == "other")
-    if other:
-        _log("statuses not counted as a 2nd round: %s" % dict(other.most_common(8)))
-    leader_names(rows)
-    return rows
+        per.setdefault(leader(p["who"]), Counter())[k] += 1
+        tot[k] += 1
+    coming: Dict[str, List[int]] = {}
+    coming_tot = [0] * len(ahead)
+    for p in people:
+        if p["label"] != NS or p["day"] <= through:
+            continue
+        for i, w in enumerate(ahead):
+            if w["lo"] <= p["day"] <= w["hi"]:
+                coming.setdefault(leader(p["who"]), [0] * len(ahead))[i] += 1
+                per.setdefault(leader(p["who"]), Counter())
+                coming_tot[i] += 1
+
+    def blocks(c):
+        b = {"conducted": c["sec"], "offered": c["off"], "accepted": c["acc"],
+             "close_pct": c["acc"] / c["sec"] if c["sec"] else 0.0}
+        n = {"scheduled": c["sch"], "showed": c["sh"], "show_pct": c["sh"] / c["sch"] if c["sch"] else 0.0}
+        return b, n
+    ls = []
+    for name, c in per.items():
+        b, n = blocks(c)
+        if b["conducted"] or b["offered"] or b["accepted"] or n["scheduled"] or any(coming.get(name, [])):
+            ls.append((name, b, n, {}))
+    ls.sort(key=lambda t: (-t[1]["conducted"], -t[1]["accepted"], t[0]))
+    b, n = blocks(tot)
+    return {"lo": first, "ahead": ahead,
+            "teams": {TEAM: {"leaders": ls, "total": b, "ns": n, "ahead": coming, "ahead_total": coming_tot}}}
 
 
-def appstream(lo: dt.date, hi: dt.date) -> Dict[dt.date, Dict[str, int]]:
+def daily_log(lo: dt.date, hi: dt.date) -> Dict[dt.date, Dict[str, int]]:
     from automations.second_round_report import run as R
     keep = R.OFFICE
     R.OFFICE = RAF_OFFICE
@@ -176,22 +113,19 @@ def appstream(lo: dt.date, hi: dt.date) -> Dict[dt.date, Dict[str, int]]:
 
 # ------------------------------------------------------------- render -----
 
-def months_html(rows: List[Dict], through: dt.date, goals: Dict[str, float]) -> str:
-    from automations.second_round_report import run as R
+def months_html(log: Dict[dt.date, Dict[str, int]], through: dt.date, goals: Dict[str, float]) -> str:
     from automations.second_round_report.months import band, BANDS
-    out = ""
-    tot = Counter()
+    out, tot = "", Counter()
     for m in range(1, through.month + 1):
-        lo = dt.date(through.year, m, 1)
-        hi = (dt.date(through.year + (m == 12), m % 12 + 1, 1) - dt.timedelta(days=1))
-        hi_c = min(hi, through)
-        sec = [r for r in rows if r["showed"] and lo <= r["date2"] <= hi_c]
-        st = R.had_their_day(rows, lo, hi_c)
-        b = {"off": sum(r["offered"] for r in sec), "acc": sum(r["accepted"] for r in sec),
-             "sch": len(st), "sh": sum(r["ns_showed"] for r in st)}
+        days = [d for d in log if d.year == through.year and d.month == m and d <= through]
+        b = Counter()
+        for d in days:
+            b.update({"off": log[d].get("off", 0), "acc": log[d].get("bob", 0),
+                      "sch": log[d].get("nss", 0), "sh": log[d].get("nsh", 0)})
         tot.update(b)
-        out += "<tr><td class='m'>%s%s</td>%s</tr>" % (lo.strftime("%b"), " so far" if hi > through else "",
-                                                       _mcells(b, goals, band))
+        last = (dt.date(through.year + (m == 12), m % 12 + 1, 1) - dt.timedelta(days=1))
+        out += "<tr><td class='m'>%s%s</td>%s</tr>" % (dt.date(through.year, m, 1).strftime("%b"),
+                                                       " so far" if last > through else "", _mcells(b, goals, band))
     out += "<tr class='tot'><td class='m'>%d so far</td>%s</tr>" % (through.year, _mcells(tot, goals, band))
     key = "".join("<i class='%s'>%s</i>" % (c, w) for c, _, w in BANDS)
     return ("<div class='sect'>%d BY MONTH <span>&nbsp;accept %% = accepted &divide; offered, show %% = showed "
@@ -246,9 +180,9 @@ def render(L: Dict, through: dt.date, weeks: int, months: str) -> str:
     body = ("<div class='band'><h1>RAF'S OFFICE <span>&middot; 2ND ROUNDS &amp; NEW STARTS BY LEADER</span></h1>"
             "<div class='wk'>Through %s</div></div>"
             "<div class='sect'>BY LEADER <span>&nbsp;%s</span></div>"
-            "<div class='sub1'>Last %d weeks through %s, by the 2nd-round interviewer on Raf's Daily Update (office 11280). "
-            "Offered = BOB + declined + still deciding (the sheet has no Offered column). Accepted = BOB. "
-            "New starts showed = Showed to Day 1.%s</div><div class='stack'>%s</div>%s"
+            "<div class='sub1'>Last %d weeks through %s, straight from ApplicantStream office 11280, by the leader in "
+            "Done By 2nd. Offered = offered job from the 2nd round. Accepted = BOB, counted on the day it was booked. "
+            "New starts = ApplicantStream's new starts scheduled / showed up.%s</div><div class='stack'>%s</div>%s"
             % (through.strftime("%a %b %-d, %Y"), span, weeks, R._md(through),
                "<br>New starts scheduled = start days that have already come. WE columns = everyone scheduled to "
                "start that week." if ahead else "", table, months))
@@ -260,13 +194,19 @@ def render(L: Dict, through: dt.date, weeks: int, months: str) -> str:
 def main(text_now: Optional[str] = None, force: bool = False, out: Optional[str] = None, weeks: int = 4) -> int:
     from automations.second_round_report import run as R
     from automations.second_round_report import months as MO
+    from automations.second_round_report import appstream_people as AP
     now = dt.datetime.now()
-    asked = now.date() - dt.timedelta(days=1)
-    rows = read_raf()
-    through = R.caught_up_through(rows, appstream(asked - dt.timedelta(days=10), asked), asked)
+    through = now.date() - dt.timedelta(days=1)
     monday, first = R.week_window(through, weeks)
-    _log("Raf's sheet: %d rows | %s .. %s (asked %s)" % (len(rows), first, through, asked))
-    L = R.leaders_summary(rows, first, through, [], {})
+    ahead = weeks_ahead(through)
+    end = ahead[-1]["hi"]
+    labels = lambda d: [SHOWED, OFFERED, BOB_L, NS, NS_SHOWED] if d <= through else [NS]
+    raw = AP.pull(first, end, RAF_OFFICE, log=_log, labels_for=labels)
+    people = [{"day": dt.date.fromisoformat(r[0]), "label": r[1], "who": r[7]} for r in raw]
+    got = Counter(p["label"] for p in people if p["day"] <= through)
+    _log("ApplicantStream 11280, %s .. %s: %s | starts ahead to %s: %d"
+         % (first, through, dict(got), end, sum(1 for p in people if p["label"] == NS and p["day"] > through)))
+    L = summarize(people, first, through, ahead)
     for name, b, n, _k in L["teams"][TEAM]["leaders"]:
         _log("  %-26s 2nd %3d off %3d acc %3d  NS %2d/%2d" % (name, b["conducted"], b["offered"], b["accepted"],
                                                             n["scheduled"], n["showed"]))
@@ -275,7 +215,8 @@ def main(text_now: Optional[str] = None, force: bool = False, out: Optional[str]
     except Exception as e:  # noqa: BLE001
         goals = dict(MO.GOALS)
         _log("goals not read (%s) -- using %s" % (type(e).__name__, goals))
-    page = render(L, through, weeks, months_html(rows, through, goals))
+    log = daily_log(dt.date(through.year, 1, 1), through)
+    page = render(L, through, weeks, months_html(log, through, goals))
     png = Path(out) if out else R.OUT_DIR / ("raf_second_rounds_leaders_%s.png" % through.isoformat())
     R.to_png(page, png)
     _log("picture: %s" % png)
