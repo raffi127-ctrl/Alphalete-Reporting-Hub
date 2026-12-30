@@ -84,9 +84,12 @@ CAMPAIGN_MAP = {
     #       Tiered/Rep Volume bonuses). Captain's bonus is EXCLUDED from gross.
 }
 
-# Carlos + Maud, for the "as Lucy" kickoff DM (Slack user ids from the
-# captainship modules: Carlos U046G04P5LG, Maud U045USN7NCD).
-DM_RECIPIENTS = ["U046G04P5LG"]
+# Who gets the "as Lucy" kickoff DM. EMPTY since 2026-12-30 — Carlos: "stop
+# sending me these payroll messages im not understanding what its suppose to
+# be". The run still loads, refreshes, ties out and logs the same summary; it
+# just DMs nobody. Put a Slack user id back here to turn it on again
+# (Carlos U046G04P5LG, Maud U045USN7NCD).
+DM_RECIPIENTS: list[str] = []
 
 
 def _log(msg: str) -> None:
@@ -1646,7 +1649,7 @@ def payroll_holes(summary: str, checks: str, raf_note: str,
 
 def _record_delivery(week: dt.date, summary, checks, raf_note, l2_err) -> None:
     """Today's run manifest — what lets a clean live run close its ticket.
-    Only after the kickoff DM went out. Never raises."""
+    Written after the kickoff step (the DM itself is off since 12/30). Never raises."""
     try:
         from automations.shared import run_manifest
         holes = payroll_holes(summary, checks, raf_note, l2_err)
@@ -1654,7 +1657,7 @@ def _record_delivery(week: dt.date, summary, checks, raf_note, l2_err) -> None:
         run_manifest.write_manifest(
             REPORT_ID, succeeded=[] if holes else [wk], failed=holes,
             note=(f"{wk}: " + ("; ".join(holes) if holes
-                               else "loaded, refreshed, tied out, Carlos DM'd")))
+                               else "loaded, refreshed, tied out")))
         _log(f"manifest: {'; '.join(holes) or 'clean'}")
     except Exception as e:  # noqa: BLE001
         _log(f"couldn't write the run manifest ({type(e).__name__}: {e}) — "
@@ -1681,6 +1684,9 @@ def _kickoff_dm(week: dt.date, raw_range, summary, checks, *, send: bool, log=_l
     msg = "\n".join(lines)
     if not send:
         log("DRY-RUN kickoff DM (not sent):\n" + msg)
+        return
+    if not DM_RECIPIENTS:
+        log("kickoff DM OFF (Carlos 2026-12-30) — summary only in this log:\n" + msg)
         return
     from automations.shared import slack_metrics_post as slack  # reuse "as Lucy"
     client = slack._bot_client()
