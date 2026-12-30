@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import re
 from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -47,9 +48,9 @@ def _log(msg: str) -> None:
 
 def leader(name: str) -> str:
     n = " ".join(str(name or "").split())
-    if not n:
+    if not n or re.match(r"^\d{1,2}/\d{1,2}", n):          # a date in the leader cell is no leader
         return NO_LEADER
-    return n.title() if n == n.upper() or n == n.lower() else n
+    return n.title() if n == n.upper() or any(w[:1].islower() for w in n.split()) else n
 
 
 def weeks_ahead(through: dt.date, n: int = WEEKS_AHEAD) -> List[Dict]:
@@ -231,8 +232,8 @@ def main(text_now: Optional[str] = None, force: bool = False, out: Optional[str]
     labels = lambda d: ([ROSTER] if d < first else [ROSTER, SHOWED, OFFERED, BOB_L, NS, NS_SHOWED] if d <= through
                         else [ROSTER, NS])
     raw = AP.pull(start, end, RAF_OFFICE, log=_log, labels_for=labels)
-    import re
-    people = [{"day": dt.date.fromisoformat(r[0]), "label": r[1], "who": (r[7] or "").strip(),
+    people = [{"day": dt.date.fromisoformat(r[0]), "label": r[1],
+               "who": "" if re.match(r"^\s*\d{1,2}/\d{1,2}", r[7] or "") else (r[7] or "").strip(),
                "name": " ".join(("%s %s" % (r[2], r[3])).lower().split()), "email": (r[4] or "").strip().lower(),
                "phone": re.sub(r"\D", "", r[5] or "")[-10:]} for r in raw]
     left = fill_leaders(people)

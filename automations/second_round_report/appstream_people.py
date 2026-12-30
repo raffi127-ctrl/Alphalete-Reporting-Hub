@@ -132,8 +132,13 @@ def pull(lo: dt.date, hi: dt.date, office: str = "11580", log=print, labels_for=
                 h_ = [" ".join((x or "").lower().split()) for x in t["header"]]
                 fi, li = _col(h_, "first name"), _col(h_, "last name")
                 ei, pi = _col(h_, "email"), _col(h_, "phone")
-                # 11580 heads them "Done By 1st / 2nd"; Raf's 11280 "1STR" / "2ND" (12/30)
-                b1, b2 = _col(h_, "done by 1st", "1str"), _col(h_, "done by 2nd", "2nd")
+                # 11580 heads them "Done By 1st / 2nd"; Raf's 11280 "1STR" / "2ND" (12/30).
+                # The short names count only as the WHOLE header: "2nd" inside
+                # "2nd interview date/time" is a date, not a leader.
+                b1 = _col(h_, "done by 1st")
+                b1 = b1 if b1 is not None else (h_.index("1str") if "1str" in h_ else None)
+                b2 = _col(h_, "done by 2nd")
+                b2 = b2 if b2 is not None else (h_.index("2nd") if "2nd" in h_ else None)
                 ti = _col(h_, "interview date/time", "date and time", "date/time")
                 got = 0
                 for r in t["rows"]:

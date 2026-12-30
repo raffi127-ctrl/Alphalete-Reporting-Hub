@@ -31,6 +31,12 @@ class RafFromApplicantStream(unittest.TestCase):
         self.assertEqual(T["total"]["conducted"], 2)
 
 
+    def test_leader_names(self):
+        self.assertEqual(RL.leader("ana Griffin"), "Ana Griffin")
+        self.assertEqual(RL.leader("TIFFANI BROWN"), "Tiffani Brown")
+        self.assertEqual(RL.leader("12/29/2026 9:00 Am"), RL.NO_LEADER)
+        self.assertEqual(RL.leader("Kareem Abdul-Sultan"), "Kareem Abdul-Sultan")
+
     def test_leader_from_the_2nd_round(self):
         P = lambda d, lbl, who, email: {"day": d, "label": lbl, "who": who, "email": email, "phone": "", "name": ""}
         people = [P(dt.date(2026, 12, 21), RL.ROSTER, "Tiffani Brown", "a@x.com"),
