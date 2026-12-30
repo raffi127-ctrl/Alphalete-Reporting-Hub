@@ -47,13 +47,26 @@ export NO_COLOR=1
 export PYTHONPATH="$(pwd)"
 
 # Never overlap with the hourly board run: both drive the same ApplicantStream
-# profile, and the second to arrive finds it held. Skipping is right -- the
-# next fire is tomorrow and nothing has been missed that a day will not catch.
-if pgrep -f "automations.icd_onboarding.run" > /dev/null 2>&1; then
-    echo "[$(date)] icd_onboarding already running — skipping the no-show walk" \
-        >> output/logs/icd-onboarding-no-shows.skip.log
-    exit 0
-fi
+# profile, and the second to arrive finds it held. So WAIT for it, do not skip.
+# This used to give up on the spot, reasoning that the next fire is tomorrow.
+# The 21:00 board pass grew past 15 minutes and the walk skipped 12/27, 12/28
+# and 12/29 (2026) in a row, so three evenings of no shows never reached the
+# board before the 7:30am Blue Ink send. The board pass is capped at 60 min.
+WAIT_MAX_S="${NO_SHOWS_WAIT_MAX_S:-5400}"
+WAIT_STEP_S="${NO_SHOWS_WAIT_STEP_S:-10}"
+_waited=0
+while pgrep -f "automations.icd_onboarding.run" > /dev/null 2>&1; do
+    if [ "$_waited" -ge "$WAIT_MAX_S" ]; then
+        # No heartbeat on purpose: the missed-run alert is what reports this.
+        echo "[$(date)] icd_onboarding still running after ${_waited}s — skipping the no-show walk" \
+            >> output/logs/icd-onboarding-no-shows.skip.log
+        exit 0
+    fi
+    sleep "$WAIT_STEP_S"
+    _waited=$((_waited + WAIT_STEP_S))
+done
+[ "$_waited" -gt 0 ] && echo "[$(date)] waited ${_waited}s for icd_onboarding, now walking" \
+    >> output/logs/icd-onboarding-no-shows.skip.log
 
 ARGS=(--only no_shows)
 [ "$MODE" = "write" ] && ARGS+=(--write)

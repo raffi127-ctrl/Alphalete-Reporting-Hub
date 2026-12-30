@@ -670,17 +670,52 @@ def overdue(now: Optional[dt.datetime] = None,
     return late
 
 
+def _last_due_day(spec: dict, now: dt.datetime) -> Optional[dt.date]:
+    """The latest day whose deadline has already passed for this job, or None
+    when none has since it was armed (`watch_from`)."""
+    try:
+        armed = dt.date.fromisoformat(spec["watch_from"])
+    except Exception:  # noqa: BLE001
+        armed = None
+    day = now.date()
+    if now.time() < _hm(spec["first_by"]):
+        day -= dt.timedelta(days=1)
+    wd = spec.get("weekdays")
+    for _ in range(7):
+        if armed and day < armed:
+            return None
+        if wd is None or day.weekday() in wd:
+            return day
+        day -= dt.timedelta(days=1)
+    return None
+
+
 def healthy(now: Optional[dt.datetime] = None,
             beats: Optional[Dict[str, dict]] = None,
             watcher: Optional[str] = None) -> List[str]:
     """Job ids that are currently checking in as they should — the set whose
-    incident threads should be closed."""
+    incident threads should be closed.
+
+    "Not overdue" is not enough. overdue() only asks about TODAY, so at
+    midnight a job that missed its 22:15 deadline stopped being late and its
+    ticket was closed as "checking in on schedule again" — the OBCL no-show
+    walk missed 12/27, 12/28 and 12/29 (2026) and was called RESOLVED each
+    morning. The beat has to be from the last day the job was due, or later."""
     now = now or dt.datetime.now()
     beats = read_beats() if beats is None else beats
     bad = {j["job_id"] for j in overdue(now, beats, watcher)}
-    return [j for j, spec in JOBS.items()
-            if spec.get("watched_by") == watcher and j not in bad
-            and (beats.get(j) or {}).get("last_seen")]
+    good: List[str] = []
+    for j, spec in JOBS.items():
+        if spec.get("watched_by") != watcher or j in bad:
+            continue
+        seen = (beats.get(j) or {}).get("last_seen")
+        if not seen:
+            continue
+        due = _last_due_day(spec, now)
+        if due is not None and seen.date() < due:
+            continue
+        good.append(j)
+    return good
 
 
 def watch_peers(me: str, *, now: Optional[dt.datetime] = None,

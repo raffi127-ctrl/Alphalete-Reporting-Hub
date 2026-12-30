@@ -153,6 +153,26 @@ class DeploymentAndRecovery(unittest.TestCase):
                  if dt.date.fromisoformat(spec["watch_from"]) <= now.date()}
         self.assertEqual(bad | good, armed)
 
+    def test_midnight_does_not_make_a_missed_night_healthy(self):
+        """The no-show walk last beat Sat 12/26 and missed 12/27-12/29; its
+        ticket was closed at 4am every morning (2026-12-30)."""
+        walk = "icd_onboarding_no_shows"
+        beats = _beats(**{walk: _at("2026-12-26", "21:18")})
+        for day in ("2026-12-28", "2026-12-29", "2026-12-30"):
+            self.assertNotIn(walk, sjw.healthy(_at(day, "04:00"), beats))
+        ran = _beats(**{walk: _at("2026-12-29", "21:25")})
+        self.assertIn(walk, sjw.healthy(_at("2026-12-30", "04:00"), ran))
+        # A run that lands late, after the alert, still closes it.
+        late = _beats(**{walk: _at("2026-12-29", "23:10")})
+        self.assertIn(walk, sjw.healthy(_at("2026-12-29", "23:20"), late))
+
+    def test_a_missed_weekly_job_is_not_healthy_the_next_day(self):
+        weekly = "icd_onboarding_not_completed"     # Mondays
+        missed = _beats(**{weekly: _at("2026-12-21", "07:40")})
+        self.assertNotIn(weekly, sjw.healthy(_at("2026-12-29", "09:00"), missed))
+        ran = _beats(**{weekly: _at("2026-12-28", "07:40")})
+        self.assertIn(weekly, sjw.healthy(_at("2026-12-30", "09:00"), ran))
+
     def test_a_job_that_never_beat_is_never_called_healthy(self):
         """healthy() closes incident threads — it must not close one for a job
         we have simply never heard from."""
