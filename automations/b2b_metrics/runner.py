@@ -45,7 +45,8 @@ from pathlib import Path
 
 from automations.b2b_metrics import offices as _off
 from automations.b2b_metrics.capture import (
-    BlankRender, OrderLogNotFresh, WeekFilterNotApplied)
+    BlankRender, OrderLogNotFresh, WEEK_SALES_SECTIONS, WeekFilterNotApplied,
+    week_proven_empty)
 from automations.b2b_metrics.offices import B2BOffice, THREAD_TITLE
 
 try:
@@ -1008,7 +1009,19 @@ def run(o: B2BOffice, *, post: bool, only: str = None, dm: str = None,
             # Two very different things render blank, and they need opposite
             # handling — see _EVER_POSTED above.
             captured[item["id"]] = None
-            if has_ever_posted(o.key, item["id"]):
+            week = None
+            if item["id"] in WEEK_SALES_SECTIONS:
+                week = week_proven_empty(o, out_dir, log=log, today=today)
+            if week:
+                # No sales yet this week, proven by the order log: one line in
+                # the thread, like a day with no knocks. Not a miss.
+                span = " \u2013 ".join("{} {}".format(d.strftime("%b"), d.day)
+                                    for d in sorted(set(week)))
+                log("  [{}] no sales {} (proven by the order log)".format(
+                    item["id"], span))
+                empty_day[item["id"]] = "{} *{}* \u2014 no sales yet this week " \
+                    "({})".format(item["emoji"], item["title"], span)
+            elif has_ever_posted(o.key, item["id"]):
                 # This section HAS produced data for this office and now doesn't:
                 # a real regression. Unchanged loud path — a reportable miss that
                 # lands in `missed` -> _write_manifest -> the 🚨 in

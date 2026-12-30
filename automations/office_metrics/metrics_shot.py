@@ -444,6 +444,12 @@ def main(argv=None) -> int:
                   f"no AT&T sales this week; nothing posted, comes back with "
                   f"the first sale")
             return 0
+        # Don't leave the blank in today's cache: every retry reused it and could
+        # never come out clean, even after Tableau filled in (nii, 2026-12-30).
+        bad = cached_shot(args.owner)
+        if bad and bad == Path(png):
+            bad.unlink()
+            print("  blank picture dropped; the next try takes a new one")
         print(f"✗ the Metrics board is EMPTY for {args.owner!r} — the owner "
               f"isn't in the view's ICD Owner Name (rep) list; NOT posting")
         return 1

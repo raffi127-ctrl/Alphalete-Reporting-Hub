@@ -362,6 +362,49 @@ def _order_lines(o: B2BOffice, out_dir: Path, log=print):
     return lines
 
 
+# Sections that draw only THIS Mon-Sun week's sales, so an office with none yet
+# renders blank. Everything else blank is still a fault.
+WEEK_SALES_SECTIONS = ("sales_metrics", "order_tiered_bonus")
+
+
+def week_proven_empty(o: B2BOffice, out_dir: Path, log=print,
+                      today: dt.date = None):
+    """(monday, yesterday) when the order log PROVES this office has sold nothing
+    this week, else None (Valeria 2026-12-30: 0 sales Mon + Tue, and both weekly
+    pictures paged as broken two days running).
+
+    Proof needs all three: the all-offices export reaches yesterday (so a late
+    Tableau is never read as a zero), this office has OLDER orders in it (so a
+    wrong owner spelling isn't either), and none dated this week. On a Monday
+    there is no finished day yet to prove. Any doubt -> None, and it pages."""
+    from automations.att_order_log import clean
+    from automations.att_order_log.sheet import _parse_date
+    today = today or dt.date.today()
+    monday = today - dt.timedelta(days=today.weekday())
+    upto = today - dt.timedelta(days=1)
+    if upto < monday:
+        return None
+    try:
+        mine = [d for d in (_parse_date(l.get(_ORDER_DATE_COL))
+                            for l in _order_lines(o, out_dir, log=log)) if d]
+        if not mine or max(mine) >= monday:
+            return None
+        grid = clean.load_grid(_CSV_ONCE[dt.date.today().isoformat()])
+        hdr = [clean._norm(h).lstrip("\ufeff") for h in grid[0]]
+        col = hdr.index(_ORDER_DATE_COL)
+        seen = {clean._norm(r[col]) for r in grid[1:] if len(r) > col}
+        days = [d for d in (_parse_date(v) for v in seen) if d]
+        if not days or max(days) < upto:
+            log("   [order-log] can't prove a zero week: the export stops at "
+                "{}".format(max(days) if days else None))
+            return None
+    except Exception as e:  # noqa: BLE001 -- no proof means it still pages
+        log("   [order-log] can't prove a zero week ({}: {})".format(
+            type(e).__name__, str(e)[:120]))
+        return None
+    return monday, upto
+
+
 # --- SaraPlus-first for Carlos's order-log + activation sections ------------
 # Carlos 2026-09-14: "have this replace the one that was being made through
 # Tableau." His two order-log-family sections (#8 Order Log, #9 Activation
