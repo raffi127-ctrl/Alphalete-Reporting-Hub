@@ -213,57 +213,113 @@ class LobbyTV(unittest.TestCase):
 
     def at(self, *a):
         self.job.press_at = 0.0
-        self.job.power(dt.datetime(2026, 12, *a, tzinfo=run.CENTRAL))
+        self.job.keep_on(dt.datetime(*a, tzinfo=run.CENTRAL))
 
-    def test_off_at_ten_once(self):
-        self.at(30, 21, 59)
-        self.assertEqual(self.keys, [])
-        self.at(30, 22, 0)
-        self.assertEqual(self.keys, ["KEY_POWER"])
-        self.job.press_at = time.time() + 60                 # still says "on" while shutting down
-        self.job.power(dt.datetime(2026, 12, 30, 22, 0, 20, tzinfo=run.CENTRAL))
-        self.assertEqual(self.keys, ["KEY_POWER"])
-        self.power["PowerState"] = "standby"
-        self.at(30, 22, 1)
-        self.power["PowerState"] = "on"                      # someone turned it back on
-        self.at(30, 22, 30)
-        self.assertEqual(self.keys, ["KEY_POWER"])
+    def black(self):
+        (self.home / "black.mp4").write_bytes(b"0000000000")
 
-    def test_off_at_ten_leaves_a_tv_thats_already_off(self):
-        self.power["PowerState"] = "standby"
-        self.at(30, 22, 0)
-        self.assertEqual((self.keys, self.woken), ([], []))
+    def test_black_when_the_videos_end_and_videos_again_in_the_morning(self):
+        self.black()
+        self.job.keep_playing()
+        self.job.keep_playing()                              # the next video is lined up
+        self.at(2026, 12, 30, 16, 0)
+        self.assertEqual(self.names()[-1], "black.mp4")
+        for h in (17, 22, 23):                               # and it stays black, on a loop
+            self.at(2026, 12, 30, h, 0)
+            self.lobby_tv.finish()
+            self.at(2026, 12, 30, h, 1)
+            self.assertEqual((self.lobby_tv.state, self.names()[-1]), ("PLAYING", "black.mp4"))
+        self.job.keep_playing()
+        self.assertEqual(self.names()[-1], "1 cancun.mp4")
+        self.job.keep_playing()
+        self.lobby_tv.finish()
+        self.job.keep_playing()
+        self.assertEqual(self.names()[-1][0], "2")
+        self.assertEqual((self.keys, self.woken, self.office.asked), ([], [], []))
 
-    def test_one_missed_answer_at_ten_is_not_off(self):
+    def test_changes_over_even_as_the_tv_moves_to_the_next_one(self):
+        self.black()
+        self.job.keep_playing()
+        self.job.keep_playing()
+        self.lobby_tv.finish()                               # moved on by itself, not noticed yet
+        self.at(2026, 12, 30, 16, 0)
+        self.assertEqual(self.names()[-1], "black.mp4")
+        self.at(2026, 12, 30, 16, 1)
+        self.lobby_tv.finish()
+        self.job.keep_playing()
+        self.assertEqual(self.names()[-1], "1 cancun.mp4")
+
+    def test_remote_wins_until_ten(self):
+        self.black()
+        self.at(2026, 12, 30, 16, 0)
+        self.lobby_tv.state = "NO_MEDIA_PRESENT"             # someone pressed Home
+        self.at(2026, 12, 30, 16, 5)
+        self.at(2026, 12, 30, 21, 59)
+        self.assertEqual(len(self.lobby_tv.played), 1)
+        self.at(2026, 12, 30, 22, 0)
+        self.assertEqual(len(self.lobby_tv.played), 2)
+        self.lobby_tv.state = "NO_MEDIA_PRESENT"
+        self.at(2026, 12, 31, 3, 0)                          # still the same night
+        self.assertEqual(len(self.lobby_tv.played), 2)
+
+    def test_someone_casting_at_four_is_left_alone(self):
+        self.black()
+        self.lobby_tv.url, self.lobby_tv.state = "http://phone/clip.mp4", "PLAYING"
+        self.at(2026, 12, 30, 16, 0)
+        self.assertEqual(self.lobby_tv.played, [])
+        self.at(2026, 12, 30, 22, 0)
+        self.assertEqual(self.names(), ["black.mp4"])
+
+    def test_turned_back_on_day_night_and_sunday_then_black(self):
+        self.black()
+        for day in ((2026, 12, 30, 18, 0), (2026, 12, 31, 2, 0), (2027, 1, 3, 12, 0)):
+            with self.subTest(day=day):
+                self.power["PowerState"] = "on"
+                self.at(*day)
+                self.woken.clear(), self.keys.clear()
+                self.power["PowerState"], self.lobby_tv.state = "standby", "NO_MEDIA_PRESENT"
+                self.at(*day)
+                self.assertEqual((len(self.woken), self.keys), (1, []))
+                self.at(*day)                                # the wake-up call didn't do it
+                self.assertEqual((len(self.woken), self.keys), (1, ["KEY_POWER"]))
+                self.power["PowerState"], before = "on", len(self.lobby_tv.played)
+                self.at(*day)
+                self.assertEqual((len(self.lobby_tv.played), self.names()[-1]), (before + 1, "black.mp4"))
+
+    def test_one_missed_answer_is_not_off(self):
         self.power.clear()
-        self.at(30, 22, 0)
-        self.power["PowerState"] = "on"
-        self.at(30, 22, 1)
-        self.assertEqual(self.keys, ["KEY_POWER"])
-
-    def test_on_at_seven_on_playing_days(self):
-        self.power["PowerState"] = "standby"
-        self.at(30, 6, 59)
+        self.at(2026, 12, 30, 23, 0)
+        self.at(2026, 12, 30, 23, 0)
         self.assertEqual(self.woken, [])
-        self.at(30, 7, 0)
-        self.assertEqual((len(self.woken), self.keys), (1, []))
-        self.at(30, 7, 1)                                    # the wake-up call didn't do it
-        self.assertEqual((len(self.woken), self.keys), (1, ["KEY_POWER"]))
-        self.power["PowerState"] = "on"
-        self.at(30, 7, 2)
-        self.power["PowerState"] = "standby"                 # someone turned it off again
-        self.at(30, 7, 30)
-        self.assertEqual((len(self.woken), self.keys), (1, ["KEY_POWER"]))
+        self.at(2026, 12, 30, 23, 1)
+        self.assertEqual((len(self.woken), self.keys), (1, []))   # never the button blind
 
-    def test_on_at_seven_on_saturday(self):
-        self.power["PowerState"] = "standby"
-        self.job.power(dt.datetime(2027, 1, 2, 7, 0, tzinfo=run.CENTRAL))
-        self.assertEqual(len(self.woken), 1)
+    def test_never_turned_off(self):
+        self.black()
+        for h in range(24):
+            self.at(2026, 12, 30, h, 30)
+        self.assertEqual(self.keys, [])
 
-    def test_sunday_stays_off(self):
-        self.power["PowerState"] = "standby"
-        self.job.power(dt.datetime(2027, 1, 3, 7, 0, tzinfo=run.CENTRAL))
-        self.assertEqual((self.keys, self.woken), ([], []))
+    def test_restart_at_night_puts_its_own_black_back(self):
+        self.black()
+        self.at(2026, 12, 30, 23, 0)
+        self.job.n, self.job.black = self.job.n + 100, False
+        self.job.files.clear()
+        self.at(2026, 12, 30, 23, 1)
+        self.assertEqual(len(self.lobby_tv.played), 2)
+
+    def test_without_a_black_picture_the_videos_still_stop(self):
+        self.job.keep_playing()
+        self.at(2026, 12, 30, 16, 0)
+        self.assertEqual((self.lobby_tv.state, self.keys), ("STOPPED", []))
+
+    def test_gives_up_on_black_the_tv_wont_show(self):
+        self.black()
+        self.lobby_tv.asking = True
+        for _ in range(12):
+            self.at(2026, 12, 30, 23, 0)
+            self.lobby_tv.state = "STOPPED"
+        self.assertEqual(len(self.lobby_tv.played), 6)
 
     def test_restart_midday_takes_over_its_own_video(self):
         self.job.keep_playing()
@@ -342,6 +398,27 @@ class LobbyTV(unittest.TestCase):
         self.assertEqual(self.office.asked, [])
         self.assertEqual(self.lobby_tv.state, "PLAYING")
         self.assertEqual(run._read("tv.json")["url"], self.lobby_tv.page)
+
+    def test_renamed_tv_is_still_the_same_tv(self):
+        """A rename changes the TV's id. Its Wi-Fi hardware address finds it, by search or
+        at the saved address, and the other TV is still never touched."""
+        facts = lambda ip: {"PowerState": "on", "wifiMac": "AA:BB:CC:DD:EE:FF"}
+        for url in (None, self.lobby_tv.page):
+            with self.subTest(url=url):
+                self.job.screen, self.lobby_tv.asked = None, []
+                run._write("tv.json", {"id": "uuid:old", "name": "Office 3", "mac": "aa:bb:cc:dd:ee:ff",
+                                       "token": "T", "url": url or "http://127.0.0.1:1/gone"})
+                with mock.patch.object(tv, "info", facts), \
+                        mock.patch.object(tv, "find_all", lambda: [tv.describe(self.lobby_tv.page)]):
+                    self.assertIsNotNone(self.job.find())
+                saved = run._read("tv.json")
+                self.assertEqual((saved["id"], saved["name"], saved["token"]), ("uuid:lobby", "Lobby", "T"))
+
+    def test_a_different_hardware_address_is_not_our_tv(self):
+        run._write("tv.json", {"id": "uuid:old", "mac": "aa:bb:cc:dd:ee:ff"})
+        with mock.patch.object(tv, "info", lambda ip: {"PowerState": "on", "wifiMac": "11:22:33:44:55:66"}):
+            self.assertIsNone(self.job.find())
+        self.assertEqual(run._read("tv.json")["id"], "uuid:old")
 
     def test_on_and_off_from_anywhere(self):
         with mock.patch("builtins.print"):
