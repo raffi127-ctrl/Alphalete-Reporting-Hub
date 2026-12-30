@@ -95,9 +95,52 @@ def _highlighted_copy(tracker_id: str, day: dt.date, out_dir: Path, *,
     return None
 
 
+def _picture_from_tab(tracker_id: str, out_dir: Path, tab: str) -> Path:
+    """The corrected board the laptop session left in THIS machine's own queue
+    workbook (shared.preview_tab's format, in `tab`), saved next to today's
+    captures. Raises when the tab holds no picture: a forced re-send must never
+    fall back to some other picture."""
+    from automations.day_orchestrator import mini_control
+    from automations.shared import preview_tab as PT
+    name, data = PT.read(tab=tab, machine=mini_control._machine_profile())
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        ext = ".png"
+    elif data[:3] == b"\xff\xd8\xff":
+        ext = ".jpg"
+    else:
+        raise ValueError("the %r tab does not hold a picture (%s)" % (tab, name))
+    dest = out_dir / ("%s_updated%s" % (tracker_id, ext))
+    dest.write_bytes(data)
+    print("  using %s (%s bytes) from this machine's %r tab"
+          % (name, "{:,}".format(len(data)), tab), flush=True)
+    return dest
+
+
+def _send(group: str, text: str, png: Path, day: dt.date, *,
+          dry_run: bool, force: bool) -> dict:
+    """One group's send. A FORCED re-send into a bundle that already went today
+    is texted by itself through the bundle's late path.
+
+    Why (Carlos 2026-12-30: "Tracker this morning sent out wasn't updated. Send
+    out the updated one"): the 6:30 file took the tracker from Slack
+    (text_bundles.fetch_tracker), and store.drop() then skips any later copy of
+    that page as "already in today's PDF". That is right for the morning
+    capture finally landing (the same picture), but it swallowed the corrected
+    board: the run would exit 0 and nobody got it."""
+    if force and not dry_run and str(group or "").startswith("BUNDLE:"):
+        from automations.text_bundles import store
+        bundle, part = store.parse_token(group)
+        if store.is_sent(bundle, day):
+            got = store.late_send(bundle, part, text, [Path(png)], day)
+            return {"group": group, "bundle": True, "text": text,
+                    "images": [str(png)], "dropped": got,
+                    "ok": bool(got.get("queued"))}
+    return tp.send_to_group(group, text, [png], dry_run=dry_run)
+
+
 def send_tracker(tracker_id: str, *, day: Optional[dt.date] = None,
                  dry_run: bool = True, headless: bool = False,
-                 force: bool = False) -> dict:
+                 force: bool = False, from_tab: Optional[str] = None) -> dict:
     """Capture one tracker board and text it to every group it's routed to.
 
     Returns a result dict; never raises for a routing/idempotency skip (those are
@@ -111,7 +154,12 @@ def send_tracker(tracker_id: str, *, day: Optional[dt.date] = None,
     Box's extract landed after the 08:00 fail-open floor, so the morning text
     carried the previous week). Without this flag a corrected re-send was
     impossible: the marker swallowed it and the run still exited 0, so the fix
-    looked like it had worked.
+    looked like it had worked. A forced text says "(updated)" after the date.
+
+    `from_tab` (a tab name) texts the picture the laptop session left in that
+    tab of this machine's own workbook instead of the Slack copy or a capture -- the
+    corrected, highlighted board (tableau_screenshots --probe-highlight on
+    Lucy 3 paints it without posting anything).
     """
     day = day or _today()
     spec = pages_mod.by_id(tracker_id)
@@ -137,9 +185,13 @@ def send_tracker(tracker_id: str, *, day: Optional[dt.date] = None,
 
     out_dir = cfg.OUTPUT_DIR / day.isoformat()
     out_dir.mkdir(parents=True, exist_ok=True)
-    png = _highlighted_copy(tracker_id, day, out_dir)
+    png = _picture_from_tab(tracker_id, out_dir, from_tab) if from_tab else None
     if png is not None:
-        result["source"] = "highlighted copy from the Country Trackers thread"
+        result["source"] = "picture from this machine's %r tab" % from_tab
+    else:
+        png = _highlighted_copy(tracker_id, day, out_dir)
+    if png is not None:
+        result.setdefault("source", "highlighted copy from the Country Trackers thread")
     else:
         result["source"] = "fresh capture (NOT highlighted)"
         # A stray human Chrome on Lucy 2 breaks the patchright capture, exactly as it
@@ -159,11 +211,11 @@ def send_tracker(tracker_id: str, *, day: Optional[dt.date] = None,
             png = cap.capture_page(page, spec, out_dir, verbose=True)
     result["image"] = str(png)
 
-    text = cfg.caption(spec, day)
+    text = cfg.caption(spec, day) + (" (updated)" if force else "")
     result["text"] = text
     for group in groups:
         try:
-            res = tp.send_to_group(group, text, [png], dry_run=dry_run)
+            res = _send(group, text, png, day, dry_run=dry_run, force=force)
             res["group"] = group
             result["sent"].append(res)
         except Exception as e:  # noqa: BLE001 — one group's failure never blocks the rest
@@ -188,6 +240,9 @@ def _describe(res: dict) -> str:
     if res.get("source"):
         lines.append("    source: %s" % res["source"])
     for s in res.get("sent", []):
+        if "dropped" in s:      # a BUNDLE route: what the bundle did with it
+            lines.append("    %s %s -> %s" % (verb, s.get("group"), s["dropped"]))
+            continue
         lines.append("    %s %s  (chat %s, %s participants, name=%r)" % (
             verb, s.get("group"), s.get("chat_id"), s.get("participants"),
             s.get("resolved_name")))
@@ -218,7 +273,15 @@ def main(argv=None) -> int:
                          "photographed off a stale Tableau extract and the "
                          "groups need the corrected one. Texts the group AGAIN "
                          "— only use it when the first text was WRONG.")
+    ap.add_argument("--from-tab", nargs="?", const="Claude Preview", default=None,
+                    metavar="TAB",
+                    help="with --force: text the picture the laptop session left in "
+                         "this tab of this machine's own workbook (shared.preview_tab "
+                         "format; default 'Claude Preview'), and post it in the NDS "
+                         "Metrics thread too")
     args = ap.parse_args(argv)
+    if args.from_tab and not args.force:
+        ap.error("--from-tab is for a corrected re-send: pair it with --force")
 
     day = dt.date.fromisoformat(args.day) if args.day else _today()
     dry = not args.send
@@ -228,17 +291,22 @@ def main(argv=None) -> int:
         flush=True)
     try:
         res = send_tracker(args.tracker, day=day, dry_run=dry,
-                           headless=args.headless, force=args.force)
+                           headless=args.headless, force=args.force,
+                           from_tab=args.from_tab)
     except Exception as e:  # noqa: BLE001
         print("  FAILED: %s: %s" % (type(e).__name__, str(e)[:240]), flush=True)
-        _nds_thread_copy(args.tracker, day, dry)
+        if not args.from_tab:
+            _nds_thread_copy(args.tracker, day, dry)
         return 1
     print(_describe(res), flush=True)
-    _nds_thread_copy(args.tracker, day, dry)
+    fixed = (Path(res["image"]) if args.from_tab and res.get("ok")
+             and res.get("image") else None)
+    _nds_thread_copy(args.tracker, day, dry, picture=fixed)
     return 0 if res.get("ok") else 1
 
 
-def _nds_thread_copy(tracker_id: str, day: dt.date, dry: bool) -> None:
+def _nds_thread_copy(tracker_id: str, day: dt.date, dry: bool,
+                     picture: Optional[Path] = None) -> None:
     """The NDS Tracker also goes in the NDS Metrics thread (Carlos 2026-11-27:
     "lets add in the NDS tracker to this post ... you can still post on the
     tracker thread as well"). This row is queued the moment the board posts in
@@ -246,7 +314,11 @@ def _nds_thread_copy(tracker_id: str, day: dt.date, dry: bool) -> None:
     the ~7am thread opened. The copy is the highlighted picture from that
     thread, not this run's capture, and it is skipped if already there
     (nds_metrics.tracker_copy). It runs whether the text went out or not,
-    and it never fails the text row."""
+    and it never fails the text row.
+
+    `picture` = a corrected board that was just texted (--force --from-tab):
+    it goes in the thread too, marked "(updated)", even though the morning's
+    copy is already there."""
     if tracker_id != "nds":
         return
     if dry:
@@ -254,6 +326,14 @@ def _nds_thread_copy(tracker_id: str, day: dt.date, dry: bool) -> None:
         return
     try:
         from automations.nds_metrics import tracker_copy
+        if picture is not None:
+            tracker_copy.USE_FILE = picture
+            try:
+                said = tracker_copy.copy_to_thread(day, force=True, note="(updated)")
+            finally:
+                tracker_copy.USE_FILE = None
+            print("  NDS Metrics thread (updated copy): %s" % said, flush=True)
+            return
         print("  NDS Metrics thread: %s" % tracker_copy.copy_to_thread(day),
               flush=True)
     except Exception as e:  # noqa: BLE001 -- the text is this row's job
