@@ -264,7 +264,11 @@ def parse_sara_crosstab_byday(path: Path, today: Optional[dt.date] = None
     """Parse the SARA by-day CROSSTAB → {normalized owner: {measure: {date: n}}}
     (same shape as parse_sara_byday_perday). Layout: 'ICD Owner Name' col, then a
     blank-header MEASURE col (Wireless Lines / Internet / …) right after it, then
-    weekday-date columns 'Mon (06-01)' …."""
+    weekday-date columns 'Mon (06-01)' ….
+
+    Since 2026-12-30 the view no longer shows 'ICD Owner Name'; then the owner is
+    'Owner & Office' ("AMJAD MALHAS[lmg consulting, inc.]", the bracket is
+    stripped) and the measure column follows that one."""
     from automations.org_sales_board.section_pull import _day_for_header
     from automations.org_sales_board import week as _wk
     today = today or dt.date.today()
@@ -272,12 +276,17 @@ def parse_sara_crosstab_byday(path: Path, today: Optional[dt.date] = None
     rows = _read_rows(path)
     if not rows:
         return {}
-    hdr_idx = next((i for i, r in enumerate(rows)
-                    if any("ICD Owner Name" in (c or "") for c in r)), None)
+    hdr_idx = label = None
+    for label in ("ICD Owner Name", "Owner & Office"):
+        hdr_idx = next((i for i, r in enumerate(rows)
+                        if any(label in (c or "") for c in r)), None)
+        if hdr_idx is not None:
+            break
     if hdr_idx is None:
+        print(f"  ⚠ Sara by day: no owner column. First rows: {rows[:3]}", flush=True)
         return {}
     header = rows[hdr_idx]
-    owner_i = next(i for i, c in enumerate(header) if "ICD Owner Name" in (c or ""))
+    owner_i = next(i for i, c in enumerate(header) if label in (c or ""))
     measure_i = owner_i + 1     # blank-header measure column sits right after
     day_cols = {i: d for i, c in enumerate(header)
                 if (d := _day_for_header(c, monday))}

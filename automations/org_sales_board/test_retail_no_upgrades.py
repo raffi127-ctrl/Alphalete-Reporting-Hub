@@ -36,5 +36,25 @@ class MergeTest(unittest.TestCase):
         self.assertNotEqual(seen[0][1], seen[1][1])
 
 
+class LayoutTest(unittest.TestCase):
+    """The crosstab with and without the 'ICD Owner Name' column reads the same."""
+    WITH = ('\t\t\tOrder Date\tOrder Date\n'
+            'Owner & Office \tICD Owner Name\t\tMon (12-28)\tTue (12-29)\n'
+            '"AMJAD MALHAS\n[lmg consulting, inc.]"\tAmjad Malhas\tWireless Lines\t40\t7\n')
+    WITHOUT = ('\t\tOrder Date\tOrder Date\n'
+               'Owner & Office \t\tMon (12-28)\tTue (12-29)\n'
+               '"AMJAD MALHAS\n[lmg consulting, inc.]"\tWireless Lines\t40\t7\n')
+
+    def test_both_layouts(self):
+        import tempfile
+        for text in (self.WITH, self.WITHOUT):
+            with tempfile.TemporaryDirectory() as d:
+                f = Path(d) / "x.csv"
+                f.write_text(text, encoding="utf-16")
+                self.assertEqual(
+                    sp.parse_sara_crosstab_byday(f, today=dt.date(2026, 12, 30)),
+                    {"amjad malhas": {"Wireless Lines": {M: 40, T: 7}}})
+
+
 if __name__ == "__main__":
     unittest.main()
