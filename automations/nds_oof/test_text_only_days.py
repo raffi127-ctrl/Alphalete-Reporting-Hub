@@ -34,7 +34,7 @@ def _tick(now, *, text_only_days):
     sent = {"slack": [], "texts": [], "other": []}
     tmp = Path(tempfile.mkdtemp())
 
-    def fake_render(rows, today, now_, out_dir, extra_columns=None):
+    def fake_render(rows, today, now_, out_dir, extra_columns=None, teams=None):
         out_dir.mkdir(parents=True, exist_ok=True)
         p = out_dir / ("total_knocks_%s.png" % today.isoformat())
         p.write_bytes(b"png")
@@ -62,6 +62,7 @@ def _tick(now, *, text_only_days):
                            lambda *a, **k: (sent["other"].append("no_dispo") or "")), \
          mock.patch.object(R, "gps_check", no("gps")), \
          mock.patch("automations.owner_knocks_hourly.share.share", lambda *a, **k: None), \
+         mock.patch("automations.nds_oof.by_team.crew", lambda *a, **k: None), \
          mock.patch.object(R, "_log"):
         rc = R.tick(send=True, force=False, board=False, now=now)
     return rc, sent

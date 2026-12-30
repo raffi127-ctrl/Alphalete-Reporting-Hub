@@ -807,7 +807,7 @@ def projected_column(rows: List[Dict], now: dt.datetime) -> Dict[str, Dict[str, 
 
 
 def render_board(rows: List[Dict], today: dt.date, now: dt.datetime, out_dir: Path,
-                 extra_columns: Optional[Dict] = None) -> List[Path]:
+                 extra_columns: Optional[Dict] = None, teams=None) -> List[Path]:
     from automations.total_knocks import render as knocks_render
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -820,7 +820,7 @@ def render_board(rows: List[Dict], today: dt.date, now: dt.datetime, out_dir: Pa
         title_suffix="%s — Carlos" % C.TEAM,
         date_text="%s — %s" % (today.strftime("%a %m/%d"), _clock(now)),
         rate_columns=True, sort_by="knocks", kpis=board_kpis(),
-        extra_columns=extra_columns, doors_columns=doors_columns)
+        extra_columns=extra_columns, doors_columns=doors_columns, teams=teams)
     _log("board: %s (%s)" % (", ".join(p.name for p in pngs), shape))
     return list(pngs)
 
@@ -1379,8 +1379,20 @@ def tick(*, send: bool, force: bool, board: bool, headless: bool = True,
             if (want_board and board_rows) else [])
     pngs30: List[Path] = []
     if want_board and board_rows and C.BOARD_30_TEST:
+        # A Players' board BY TEAM (Carlos 2026-12-30: "on the A players the
+        # knocks board you send can you send it by teams instead of the
+        # regular knocks board"). Same columns, reps under their team. If
+        # the teams can't be read, the regular board goes instead.
+        book = None
+        if getattr(C, "BOARD_30_BY_TEAM", False):
+            try:
+                from automations.nds_oof import by_team as BT
+                book = BT.crew(today, log=_log)
+            except Exception as e:  # noqa: BLE001
+                _log("board-30: teams not read (%s: %s) -- regular board"
+                     % (type(e).__name__, str(e)[:120]))
         pngs30 = render_board(shown_rows, today, now, out_dir / "last30",
-                              extra_columns=since_cols)
+                              extra_columns=since_cols, teams=book)
         # Its OWN file name: the plain board is total_knocks_<day>.png too,
         # and the text sender stages pictures by basename -- same name,
         # one picture wins, and the test board could go out as the plain one.

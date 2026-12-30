@@ -60,6 +60,79 @@ def _muted(name: str, resolved: str = "", sale_post: bool = False,
     return any(c in names for c in chats)
 
 
+# ONE MESSAGE, NOT TWO (Carlos 2026-12-30): "when you send texts with
+# screenshots it comes in as two texts messages. the title and the
+# screenshot. moving forward on aplayers and the b2b leaders can you have it
+# send as 1 message vs 2". Messages can't put a caption and a picture in one
+# bubble over AppleScript, so for these chats the words are drawn as a band
+# on top of the FIRST picture and the separate text is not sent. Nothing is
+# dropped: every line of the text is on the picture. Text-only sends and
+# every other chat are unchanged.
+ONE_MESSAGE_CHATS = ("new a players", "att b2b leaders")
+
+
+def _one_message_chat(name: str, resolved: str = "") -> bool:
+    names = {str(n or "").strip().lower() for n in (name, resolved)}
+    return any(c in names for c in ONE_MESSAGE_CHATS)
+
+
+_BAND_FONTS = ("/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+               "/Library/Fonts/Arial Bold.ttf",
+               "C:/Windows/Fonts/arialbd.ttf",
+               "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+
+
+def caption_on_image(text: str, image: Path, out: Path) -> Path:
+    """`image` with `text` drawn in a white band above it, saved to `out`.
+    Sized off the picture's width so it reads the same on a phone whether
+    the board is 1200 or 2500 px wide; long lines wrap, blank lines stay."""
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.open(image).convert("RGB")
+    w = img.width
+    size = max(28, int(w * 0.024))
+    font = None
+    for f in _BAND_FONTS:
+        try:
+            font = ImageFont.truetype(f, size)
+            break
+        except Exception:  # noqa: BLE001
+            continue
+    if font is None:
+        font = ImageFont.load_default()
+    pad = int(size * 0.8)
+    probe = ImageDraw.Draw(img)
+
+    def _wide(t: str) -> int:
+        b = probe.textbbox((0, 0), t, font=font)
+        return b[2] - b[0]
+
+    lines: List[str] = []
+    for raw in (text or "").replace("*", "").splitlines():
+        words, cur = raw.split(" "), ""
+        for wd in words:
+            nxt = (cur + " " + wd) if cur else wd
+            if cur and _wide(nxt) > w - 2 * pad:
+                lines.append(cur)
+                cur = wd
+            else:
+                cur = nxt
+        lines.append(cur)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    line_h = int(size * 1.3)
+    band = pad + line_h * max(len(lines), 1) + pad // 2
+    canvas = Image.new("RGB", (w, band + img.height), "white")
+    d = ImageDraw.Draw(canvas)
+    y = pad
+    for ln in lines:
+        d.text((pad, y), ln, fill=(20, 20, 20), font=font)
+        y += line_h
+    canvas.paste(img, (0, band))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out)
+    return out
+
+
 class GroupTextError(RuntimeError):
     """Raised when a group can't be resolved, or Messages refuses the send."""
 
@@ -527,6 +600,17 @@ def send_to_group(name: str, text: str, image_paths: Sequence,
     # One sender at a time per machine: the Mini Control text lane and a
     # report on the main lane can both text, and Messages drops images when
     # crowded. Held across the text AND its images so one post stays together.
+    # One message for Carlos's two chats: the words ride on the first picture.
+    if text and text.strip() and images and _one_message_chat(name, info.get("name", "")):
+        try:
+            first = images[0]
+            images[0] = caption_on_image(
+                text, first, STAGING_DIR / ("captioned_" + first.name))
+            result["captioned"] = True
+            text = ""
+        except Exception as e:  # noqa: BLE001 -- never lose the send over the band
+            print("text_post: caption band failed (%s) -- sending as 2" % type(e).__name__)
+
     with messages_lock.held("send_to_group %s" % name):
         if text:
             safe = text.replace("\\", "\\\\").replace('"', '\\"')
@@ -542,7 +626,7 @@ def send_to_group(name: str, text: str, image_paths: Sequence,
             result["sent_images"].append(str(img))
 
     result["ok"] = True
-    _record_delivery(name, text)
+    _record_delivery(name, result.get("text") or text)
     return result
 
 

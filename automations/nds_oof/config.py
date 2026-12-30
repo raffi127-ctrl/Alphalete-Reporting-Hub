@@ -101,6 +101,9 @@ KIND_WEEK = "nds_week"
 # b2b_dispositions TEXT_ROUTES. Off = one board everywhere, as before.
 KIND_BOARD_30 = "nds_board_30"
 BOARD_30_TEST = True
+# NEW A Players' board is drawn BY TEAM (Carlos 2026-12-30). False = the
+# regular board again; ATT B2B Leaders and Slack never change.
+BOARD_30_BY_TEAM = False   # ON after Carlos OKs the preview
 BOARD_30_COL = "Knocks Since Last Board"   # was "Knocks Last 30 Min" (Carlos 12/27: "knocks since last screenshot")
 # The Mon–Sat combined board (weekly_knock_dispositions, row key below) on
 # Saturday, right after the last board of the day (Carlos 2026-10-26).
