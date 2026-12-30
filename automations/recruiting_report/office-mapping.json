@@ -665,6 +665,12 @@
       "promote_when_visible": true
     },
     {
+      "sheet_tab": "Jaden Prevost",
+      "as_owner": "Jaden Prevost",
+      "reason": "tab added 2026-12-30 (Raf). New fiber owner, first sale 2026-11-24. AppStream access requested 2026-12-30, not visible yet, so recruiting rows cannot fill. Tableau spells him 'Jaden Prevost', so sales + OPT fill. OwnerVille office is 24313; AppStream number not confirmed.",
+      "promote_when_visible": true
+    },
+    {
       "sheet_tab": "Calvin Ribera (BOX)",
       "as_owner": "Calvin Ribera",
       "office_id_was": "22162",
@@ -672,5 +678,5 @@
       "opt_source": "b2b"
     }
   ],
-  "sales_only_count": 3
+  "sales_only_count": 4
 }
