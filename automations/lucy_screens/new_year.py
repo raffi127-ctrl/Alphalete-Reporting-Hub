@@ -220,6 +220,8 @@ def burst(x: int, y: int, size: int, color: str, delay: float) -> str:
 
 def shell(title: str, body: str, css: str = "", refresh: int = 60, behind: str = "",
           now: Optional[float] = None) -> str:
+    # Every page reloads each minute: at 10 a changed Lucy 5 kept its old balloons up
+    # long after the new page was written (Megan 2026-12-30: "just 20 and not 2027").
     if now is not None and is_valentine(dt.date.fromtimestamp(now)):
         css += VAL_CSS
     return (f'<!doctype html><html><head><meta charset="utf-8">'
@@ -261,7 +263,7 @@ tick();setInterval(tick,250)</script>""")
 .yr{font:400 230px/1.2 Didot,Georgia,serif;color:#fff;text-shadow:0 4px 12px #6b1f2e88} .count{display:flex;gap:34px;justify-content:center;margin-top:40px;font-size:34px;color:var(--pale)}
 .count b{display:block;min-width:250px;font-size:180px;line-height:1.25;color:#fff;text-shadow:0 4px 12px #6b1f2e88;font-family:Didot,Georgia,serif;font-weight:400;font-variant-numeric:lining-nums tabular-nums}
 .mid .post,.mid .yr{display:block} .mid .pre,.mid .count{display:none} #r.mid{top:170px}"""
-    return shell("Happy New Year", body, css, refresh=600, behind=greenery() + confetti(46))
+    return shell("Happy New Year", body, css, behind=greenery() + confetti(46))
 
 
 # --- Lucy 1, Jan 16 to Feb 14: days to Valentine's ---------------------------
@@ -342,7 +344,7 @@ def balloons_page(digits: str) -> str:
 .gold{background-image:linear-gradient(135deg,#fff6da 6%,#f3cf7f 30%,#c98f35 58%,#ffe9b0 78%,#dca94e 96%)}
 .pearl{background-image:linear-gradient(135deg,#ffffff 6%,#fde9dc 34%,#eeb9ae 60%,#fff8ee 80%,#f3cdbf 96%)}
 @keyframes bob{50%{transform:translateY(-36px) rotate(2deg)}}"""
-    return shell("Happy New Year", body, css, refresh=600, behind=greenery() + confetti(40))
+    return shell("Happy New Year", body, css, behind=greenery() + confetti(40))
 
 
 # --- Lucy 6: the clock ------------------------------------------------------

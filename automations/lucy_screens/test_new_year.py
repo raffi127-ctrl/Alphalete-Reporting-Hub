@@ -64,6 +64,13 @@ class Seasons(unittest.TestCase):
             self.assertNotIn("Happy ", ny.clock_page(dt.datetime(2027, 3, 5).timestamp()))
 
 
+class Reload(unittest.TestCase):
+    def test_a_new_page_reaches_the_monitor_within_a_minute(self):
+        for html in (ny.countdown_page(dt.date(2026, 12, 30)), ny.balloons_page("2027"), ny.clock_page(NOON),
+                     ny.valentine_page(dt.date(2027, 2, 1)), ny.love_note_page(NOON), ny.sales_page(None, NOON)):
+            self.assertIn('http-equiv="refresh" content="60"', html)
+
+
 class AfterTheHoliday(unittest.TestCase):
     def test_happy_new_year_comes_off_the_year_round_pages(self):
         for day, there in ((dt.date(2027, 1, 15), True), (dt.date(2027, 2, 14), True), (dt.date(2027, 2, 15), False)):
