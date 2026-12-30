@@ -62,7 +62,61 @@ from .classify import (Applicant, Action, Decision, classify,
 
 
 
-def _bring_front(pg) -> None:
+# ON AN OFFICE'S OWN COMPUTER: read each resume without Chrome ever coming
+# forward (Megan 2026-12-30: "Carlos' resumes are taking over the screen- we need
+# it fully in the background"). resume_push turns it on for its scheduled runs.
+# MEASURED on a Mac that day, Chrome hidden, who is in front every 10ms:
+#   Cmd-click on "View resume"        Chrome jumps in front, every time
+#   bring_to_front                    the same
+#   Target.createTarget background    never, and with focus emulation the tab
+#                                     is "visible", runs at full speed (121
+#                                     frames/s) and can be photographed
+# The focus guard only hides Chrome AFTER it jumped, so it blinked over
+# whatever the person was doing, twice per resume.
+QUIET_TABS = False
+# A resume opened quietly did not get past Indeed: click for the rest of the walk.
+_QUIET_REFUSED = False
+QUIET_CHECK_S = 12
+
+
+def _emulate_focus(pg) -> None:
+    """The page believes it is the tab in front; the window never moves."""
+    cdp = pg.context.new_cdp_session(pg)
+    cdp.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
+    cdp.send("Page.setWebLifecycleState", {"state": "active"})
+
+
+def _open_quiet(page, href: str):
+    """The resume in a tab that never takes the screen, or None."""
+    pg = None
+    try:
+        cdp = page.context.browser.new_browser_cdp_session()
+        try:
+            with page.context.expect_page(timeout=8000) as pi:
+                cdp.send("Target.createTarget",
+                         {"url": "about:blank", "background": True})
+            pg = pi.value
+        finally:
+            cdp.detach()
+        _emulate_focus(pg)
+    except Exception as e:  # noqa: BLE001
+        _log("    [resume] quiet tab not available (%s) -- clicking instead"
+             % type(e).__name__)
+        if pg:
+            try:
+                pg.close()
+            except Exception:  # noqa: BLE001
+                pass
+        return None
+    try:
+        pg.goto(href, referer=page.url, wait_until="domcontentloaded",
+                timeout=45000)
+    except Exception:  # noqa: BLE001 -- the reader below judges what loaded
+        pass
+    return pg
+
+
+def _bring_front(pg, for_person: bool = False) -> None:
     """bring_to_front, EXCEPT on a computer a person is using.
 
     APPLICANT_PUSH_BACKGROUND=1 (Megan's laptop, 2026-10-29: "it keeps taking
@@ -71,11 +125,10 @@ def _bring_front(pg) -> None:
     marked focused for the page itself instead (CDP focus emulation), and the
     window never moves; the launch flags already keep a hidden window running
     at full speed. Everywhere else: unchanged."""
-    if os.environ.get("APPLICANT_PUSH_BACKGROUND") == "1":
+    if os.environ.get("APPLICANT_PUSH_BACKGROUND") == "1" or (
+            QUIET_TABS and not _QUIET_REFUSED and not for_person):
         try:
-            cdp = pg.context.new_cdp_session(pg)
-            cdp.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
-            cdp.send("Page.setWebLifecycleState", {"state": "active"})
+            _emulate_focus(pg)
         except Exception:  # noqa: BLE001
             pass
         return
@@ -3339,7 +3392,7 @@ def show_wall_tab() -> bool:
     if not (_WALL_TAB_KEPT and _WALL_TAB_PAGE):
         return False
     try:
-        _bring_front(_WALL_TAB_PAGE)
+        _bring_front(_WALL_TAB_PAGE, for_person=True)
         return True
     except Exception:  # noqa: BLE001
         return False
@@ -3387,6 +3440,8 @@ def reset_cf_session() -> None:
     """Forget the session's Cloudflare verdict. Called when a fresh browser session
     opens, so one tick's wall never silences the next tick's read."""
     global _CF_CLEARED, _CF_WALLED, _WALL_TAB_KEPT, _WALL_TAB_PAGE
+    global _QUIET_REFUSED
+    _QUIET_REFUSED = False
     _CF_CLEARED, _CF_WALLED, _WALL_TAB_KEPT = False, False, False
     _WALL_TAB_PAGE = None
     CF_STATS.clear()
@@ -4182,7 +4237,7 @@ def lookup_resume_phone(page, attachment_tried: bool = False):
     CLICKING the 'View resume' link (real gesture + referer + in-session nav — the
     way Megan opens it), which gets past Cloudflare where a cold page.goto now hits
     the 'Just a moment…' block (2026-08-02). Falls back to loading the signed href."""
-    global _LAST_RESUME_EMAIL, _WALL_TAB_KEPT, _WALL_TAB_PAGE
+    global _LAST_RESUME_EMAIL, _WALL_TAB_KEPT, _WALL_TAB_PAGE, _QUIET_REFUSED
     _LAST_RESUME_EMAIL = ""
     # DOWNLOAD FIRST (Carlos, 2026-09-20/23: "what if you download the resume?
     # when you open it on the right there's a download option"). The AppStream
@@ -4241,8 +4296,11 @@ def lookup_resume_phone(page, attachment_tried: bool = False):
         # you right-click View Resume and open a new tab, it opens immediately,
         # no Cloudflare"). So: try a real click a few times; only cold-goto as a
         # LAST resort, and log it, because that's the path that stalls.
+        if QUIET_TABS and not _QUIET_REFUSED and href:
+            newpg = _open_quiet(page, href)
+        _quiet = newpg is not None
         for _attempt in range(3):
-            if loc is None:
+            if loc is None or newpg is not None:
                 break
             try:
                 with page.context.expect_page(timeout=15000) as pi:
@@ -4374,6 +4432,8 @@ def lookup_resume_phone(page, attachment_tried: bool = False):
             if challenged and not _met_check:
                 _met_check = True
                 CF_STATS["checks"] = CF_STATS.get("checks", 0) + 1
+            if challenged and _quiet and _i >= QUIET_CHECK_S:
+                break       # a real click gets past it; see below
             if not challenged and body and _first_of_session \
                     and "first" not in CF_STATS:
                 CF_STATS["first"] = "auto" if _met_check else "clean"
@@ -4420,6 +4480,19 @@ def lookup_resume_phone(page, attachment_tried: bool = False):
         # of a session it was taken for Indeed's check and the rest of the tick
         # went unread.
         _picture = _unread_not_walled(reason)
+        if _quiet and reason and not _picture:
+            # NEVER LOSE A NUMBER TO STAYING OUT OF THE WAY. Indeed did not let
+            # the quiet tab in, so open this one the old way, with the click,
+            # and keep clicking for the rest of the walk.
+            _QUIET_REFUSED = True
+            _log("    [resume] the quiet tab met Indeed's check (%s) -- "
+                 "clicking 'View resume' from here on" % reason)
+            try:
+                newpg.close()
+            except Exception:  # noqa: BLE001
+                pass
+            newpg = None
+            return lookup_resume_phone(page, attachment_tried=True)
         if _picture:
             _oph, _oem = _read_picture_resume(newpg)
             if _oph:

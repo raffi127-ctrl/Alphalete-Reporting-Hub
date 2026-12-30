@@ -2033,6 +2033,8 @@ def _file_stats(out: dict, live: bool, sent_today: int, result: str) -> None:
             "chrome": out.get("chrome") or "",
             "chrome_up_min": out.get("chrome_up_min"),
             "chrome_strays": out.get("chrome_strays") or 0,
+            # times Lucy's Chrome came forward and had to be hidden
+            "screen_taken": out.get("screen_taken"),
             "at": dt.datetime.now().strftime("%H:%M")}),
             log=_log, office_key=str(rec.get("office_key") or ""))
     except Exception:  # noqa: BLE001 -- the telling, never the work
@@ -2315,6 +2317,10 @@ def push(live: bool, scheduled: bool = False,
             # IN THE BACKGROUND FOR THE WHOLE WALK (Megan 2026-10-21: "we
             # want it running in the background"), not only the moments
             # after a new tab opens.
+            # The walk opens resumes in tabs that never come forward; the
+            # guard below is the backstop (oat_processing QUIET_TABS).
+            from automations.oat_processing import run as OAT
+            OAT.QUIET_TABS = bool(scheduled)
             undo = lambda: None   # noqa: E731
             if scheduled:
                 if guard:
@@ -2330,6 +2336,7 @@ def push(live: bool, scheduled: bool = False,
             except Exception:  # noqa: BLE001
                 pass
             out["chrome_up_min"] = _chrome_up_min()
+            out["screen_taken"] = int(getattr(guard, "hidden", 0) or 0)
             out["chrome_strays"] = _reap_stray_chrome()
             if out["chrome_strays"]:
                 _log("quit %d leftover process(es) of an old Lucy's Chrome"
