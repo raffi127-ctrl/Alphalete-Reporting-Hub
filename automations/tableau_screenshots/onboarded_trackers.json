@@ -821,5 +821,41 @@
       "vzftr"
     ],
     "notes": "wired by hand 2026-12-23 (Megan: add trackers for Darius); the same 8 boards as jamis; not on Lucy ECO. Posts nothing until channel_ids is filled."
+  },
+  {
+    "key": "algemar",
+    "label": "Algemar's Local Office",
+    "owner": "Algemar Kennel",
+    "channel_ids": [],
+    "trackers": [
+      "att_country",
+      "att_country_internet_only",
+      "nds",
+      "b2b_att_country",
+      "b2b_att_country_cru",
+      "b2b_d2d_consolidated",
+      "b2b_box",
+      "quantum_fiber",
+      "vzftr"
+    ],
+    "notes": "wired by hand 2026-12-30 (Lucy ECO enrollment); all 9 trackers like hasan; channel_ids filled once the ECO sign-up names the channel. Posts nothing until then."
+  },
+  {
+    "key": "jean",
+    "label": "Jean's Local Office",
+    "owner": "Jean Bueno",
+    "channel_ids": [],
+    "trackers": [
+      "att_country",
+      "att_country_internet_only",
+      "nds",
+      "b2b_att_country",
+      "b2b_att_country_cru",
+      "b2b_d2d_consolidated",
+      "b2b_box",
+      "quantum_fiber",
+      "vzftr"
+    ],
+    "notes": "wired by hand 2026-12-30 (Lucy ECO enrollment); all 9 trackers like hasan; channel_ids filled once the ECO sign-up names the channel. Posts nothing until then."
   }
 ]

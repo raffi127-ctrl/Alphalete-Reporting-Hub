@@ -24442,6 +24442,84 @@
    "_onboarded": true,
    "_note": "Office metrics for alex. wired by hand 2026-12-11 (Megan: 'Alex Haberlach is enrolling in ECO today - let's do his dry run'). NDS. Tableau NDS owner 'BETHANY/ALEX JUN/HABERLACH[ascend marketing group, inc.]' (Westminster, CA on the 11/29 pull); the office table says Alex Haberlach, so the spelling lives on the ICD Aliases sheet. NOT on Lucy's AppStream office list (173 offices) under his name on 12/11. Five NDS boards like george-delgado / dana. Pacific (Tableau Westminster CA + his Slack clock); weather not wired until OwnerVille confirms the city. Sheet 'Alex Haberlach - Lucy Metrics' 1aaYWLgN61dwjQTV3LmNm9DXvbyOSB57btQkpCsDZEco copied from the Master Metrics Templates (editor alphaletereporting@). Channel held on Megan's DM and scheduler OFF until his ECO sign-up names the channel."
   },
+  "algemar_metrics": {
+   "order": 36.9987,
+   "machine": "Lucy 5",
+   "on_scheduler": false,
+   "display_name": "Algemar's Daily Metrics (channel from ECO sign-up)",
+   "source_type": "tableau",
+   "data_sources": [
+    "tableau:order_log"
+   ],
+   "command": [
+    "automations.office_metrics.runner"
+   ],
+   "base_args": [
+    "--office",
+    "algemar",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "priority": "P1",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 60,
+   "verify": {
+    "type": "manifest",
+    "report_id": "algemar_metrics"
+   },
+   "_onboarded": true,
+   "_note": "Office metrics for algemar. wired by hand 2026-12-30 (Megan: 'Jean Bueno and Algemar Kennel are enrolling in ECO - let's do their dry runs'). Se7en Summit Acquisitions, Inc., AT&T Fiber, promoted out of Raf's office; own AppStream office 24362 since the week of 12/7 (was Raf's funnel 23965 'Algemar Kennel El Paso'). El Paso TX = MOUNTAIN time. ov_account 24362 is his AppStream number, not yet confirmed as his OwnerVille one. Eleven fiber boards like hasan. No Slack channel yet: held on Megan's DM until the ECO sign-up names it. Sheet 'Algemar Kennel - Lucy Metrics' 1SCsuX8Xe2JJHDkpw1exIbX_Q9OEYwBUyUMrxTHwOU9I (Master Metrics Templates copy, writer alphaletereporting@). Scheduler OFF until the dry run is read and the office signs up."
+  },
+  "jean_metrics": {
+   "order": 36.9988,
+   "machine": "Lucy 6",
+   "on_scheduler": false,
+   "display_name": "Jean's Daily Metrics (channel from ECO sign-up)",
+   "source_type": "tableau",
+   "data_sources": [
+    "tableau:order_log"
+   ],
+   "command": [
+    "automations.office_metrics.runner"
+   ],
+   "base_args": [
+    "--office",
+    "jean",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "priority": "P1",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 60,
+   "verify": {
+    "type": "manifest",
+    "report_id": "jean_metrics"
+   },
+   "_onboarded": true,
+   "_note": "Office metrics for jean. wired by hand 2026-12-30 (Megan: 'Jean Bueno and Algemar Kennel are enrolling in ECO - let's do their dry runs'). AT&T Fiber ASSUMED (he sells in Oren Shezaf's Omnia office, Tableau rep 'Jean Carlos Bueno'); business name, OwnerVille/AppStream office and city NOT known yet (not on Lucy's AppStream Offices list 12/30). Time zone Central is a PLACEHOLDER. Eleven fiber boards like hasan. No Slack channel yet: held on Megan's DM until the ECO sign-up names it. Sheet 'Jean Bueno - Lucy Metrics' 1xYABekv0Ydgda5tIObIWbqwPQwjnWQhn9Y8Zx69FDNw (Master Metrics Templates copy, writer alphaletereporting@). Scheduler OFF until the dry run is read and the office signs up."
+  },
   "vincent_metrics": {
    "order": 36.999,
    "machine": "Lucy 6",

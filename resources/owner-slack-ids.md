@@ -100,6 +100,8 @@ When you confirm a new ID, add it here in the same commit.
 | Dana Iverson | 1st Round office thread (Fathom tag) | U0C04K0KQ91 | owner of the office ZOOMS INFO calls "David Robinson". Confirmed by Eve 2026-12-02 |
 | Dana Iverson (Third Coast Events account) | Lucy ECO enrollment DM + alerts | U0B6LPRS5CZ | danaiverson@thirdcoastevents.com, display name "Danaiverson Third Coast Events", Central. THE ONE TO DM for Lucy ECO (Megan showed this profile 2026-12-09). U0C04K0KQ91 (danamiverson@gmail.com) is her other account |
 | Alex Haberlach | Lucy ECO enrollment DM + alerts | U0CRHER6NP3 | alexhaberlach98@gmail.com, Pacific. Megan showed this profile 2026-12-11. Tableau NDS office 'BETHANY/ALEX JUN/HABERLACH' (Ascend Marketing Group) |
+| Algemar Kennel | Lucy ECO enrollment DM + alerts | U09MXMU76MB | algemarkennel@gmail.com (profile read 2026-12-30). Se7en Summit Acquisitions, El Paso TX, AppStream 24362. Same account as the 2nd-round row above |
+| Jean Bueno | Lucy ECO enrollment DM + alerts | U0CGHBU2W4T | Slack handle jeangood003 (profile read 2026-12-30); the only Jean Bueno in the AO Slack (Dylan 2026-11-30). Was selling in Oren Shezaf's Omnia office |
 
 ## Recruiting audit channels — one per AppStream account number
 

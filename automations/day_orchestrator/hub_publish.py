@@ -329,6 +329,8 @@ _HUB_CARD = {
     "vincent_metrics": "office-metrics",   # 2026-12-10, Vincent Dodson, same card
     "dana_metrics": "office-metrics",      # 2026-12-09, Dana Iverson, same card
     "alex_metrics": "office-metrics",      # 2026-12-11, Alex Haberlach, same card
+    "algemar_metrics": "office-metrics", # 2026-12-30, Algemar Kennel, same card
+    "jean_metrics": "office-metrics",    # 2026-12-30, Jean Bueno, same card
     "zaid_metrics": "office-metrics",  # 2026-11-09, Zaid Arabiyat, same card
     "juan_metrics": "office-metrics",  # 2026-11-09, Juan Lucio, same card
     "starr_metrics": "office-metrics",     # 2026-11-04, Starr Rodenhurst, same card

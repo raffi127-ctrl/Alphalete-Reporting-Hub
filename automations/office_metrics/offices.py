@@ -471,6 +471,8 @@ OFFICE_TIMEZONES: dict = {
     "vincent": "America/Chicago",              # Vincent Dodson / Relevant Specialized Connections (ATT Fiber, 24332), Lubbock TX -- CENTRAL. Metrics only, not on Lucy ECO.
     "dana":    "America/Chicago",              # Third Coast Events (NDS), Houston TX (OwnerVille office address, harvested 2026-12-10) -- CENTRAL
     "alex":    "America/Los_Angeles",          # Ascend Marketing Group (NDS), Alex Haberlach: Westminster CA per Tableau (11/29 pull) + his Slack clock -- PACIFIC
+    "algemar": "America/Denver",       # Se7en Summit Acquisitions (ATT Fiber, AppStream 24362), Algemar Kennel: El Paso TX -- MOUNTAIN (his Slack profile says Central; the office is in El Paso)
+    "jean": "America/Chicago",          # Jean Bueno (ATT Fiber assumed) -- PLACEHOLDER Central: city not known yet (2026-12-30)
     "zaid":   "America/New_York",              # Zaid Arabiyat / Aces Acquisitions (NDS, Khalil's captainship): Boston MA + southern NH by order-log zips (02124, 03103, 03060, 01841) and his Slack clock -- EASTERN
     "juan":   "America/Chicago",               # Juan Lucio / Lucio Marketing (NDS), Corpus Christi TX (order-log zips 784xx; OV address McAllen) -- CENTRAL
     "sahil":   "America/New_York",             # M Coast, Raleigh NC -- Eastern
