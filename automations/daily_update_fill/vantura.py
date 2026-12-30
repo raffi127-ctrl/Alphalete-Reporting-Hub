@@ -594,6 +594,67 @@ def cal_dump(data: Dict[dt.date, Dict]) -> List[List[str]]:
             for d in sorted(data) for c in data[d]["cal"]]
 
 
+# ------------------------------------------------------------- notes peek ---
+# READ-ONLY look at how the calendar keeps its notes (12/30: the Lucy Reports
+# login's calendar has 'Show Notes Column' off, so no note text is on the
+# page). Finds the script code around the notes words and, for the rows a
+# leader did, every clickable element and its handler. Clicks nothing.
+PEEK_JS = r"""async (leader) => {
+  const words = ['showNotes', 'LeaderNotes', 'leaderNotes', 'Notes(', 'notes', 'Notes'];
+  const out = {checked: null, cb: '', snippets: [], rows: [], srcs: []};
+  const cb = document.getElementById('showNotes');
+  if (cb) { out.checked = cb.checked; out.cb = (cb.parentElement || cb).outerHTML.slice(0, 800); }
+  const grab = (where, t) => {
+    for (const w of words) {
+      let i = t.indexOf(w), k = 0;
+      while (i >= 0 && k < 6) { out.snippets.push([where, w, t.slice(Math.max(0, i - 250), i + 450)]); k++; i = t.indexOf(w, i + 1); }
+    }
+  };
+  const scripts = [...document.scripts];
+  scripts.forEach((s, n) => { if (!s.src) grab('inline#' + n, s.textContent || ''); });
+  for (const s of scripts) {
+    if (!s.src || !s.src.startsWith(location.origin)) continue;
+    out.srcs.push(s.src);
+    try { const r = await fetch(s.src); grab(s.src.replace(location.origin, ''), await r.text()); } catch (e) {}
+  }
+  document.querySelectorAll('select[id^="bobLeader_"]').forEach(sel => {
+    const o = sel.options[sel.selectedIndex];
+    if (!o || o.text.trim().toUpperCase() !== leader) return;
+    const tr = sel.closest('tr'); if (!tr) return;
+    const clicks = [...tr.querySelectorAll('[onclick],a[href^="javascript"]')].map(e =>
+      ((e.innerText || e.title || e.className || '').trim().slice(0, 60)) + ' => ' +
+      (e.getAttribute('onclick') || e.getAttribute('href') || '').slice(0, 300));
+    out.rows.push({id: sel.id, clicks: clicks.slice(0, 40), html: tr.outerHTML.length});
+  });
+  out.snippets = out.snippets.slice(0, 120);
+  return out;
+}"""
+
+
+def peek_notes(day: dt.date, leader: str = "CARLOS HIDALGO") -> None:
+    from automations.applicant_tracker.applicantstream import session
+    from automations.raf_daily_update.run import _goto_day, _settled
+    from automations.recruiting_report.fill import open_by_key, _retry
+    with session() as app:
+        log("office %s: %s" % (OFFICE, app.select_office(OFFICE)))
+        app.open_calendar()
+        if day != dt.datetime.now(CENTRAL).date() and not _goto_day(app, day):
+            log("!! calendar did not move to %s" % day)
+        _settled(app)
+        got = app.page.evaluate(PEEK_JS, leader) or {}
+    lines = [["checkbox", str(got.get("checked")), got.get("cb", "")[:1500]]]
+    lines += [["script src", s, ""] for s in got.get("srcs", [])]
+    lines += [["snippet " + a, b, c[:1500]] for a, b, c in got.get("snippets", [])]
+    for r in got.get("rows", []):
+        lines += [["row " + r["id"], str(r["html"]), c[:1500]] for c in r["clicks"]]
+    book = _retry(lambda: open_by_key(CONTROL))
+    ws = _tab(book, "DU Notes Peek", ["Kind", "A", "B"])
+    _retry(lambda: ws.clear())
+    _retry(lambda: ws.update(values=[["Kind", "A", "B"]] + lines, range_name="A1", value_input_option="RAW"))
+    log("notes peek %s: %d snippet(s), %d %s row(s) -> 'DU Notes Peek'"
+        % (day, len(got.get("snippets", [])), len(got.get("rows", [])), leader))
+
+
 def through_day(arg: Optional[str], today: dt.date) -> dt.date:
     if not arg or arg == "today":
         return today
@@ -607,7 +668,11 @@ def main(argv=None) -> int:
     ap.add_argument("--through", default="today", help="last day read: today (default), yesterday or YYYY-MM-DD")
     ap.add_argument("--lookback", type=int, default=LOOKBACK, help="days before --through to re-check (default 7)")
     ap.add_argument("--write", action="store_true", help="write the Daily Update (default: plan only)")
+    ap.add_argument("--peek-notes", metavar="YYYY-MM-DD", help="read-only: how that day's calendar keeps its notes")
     a = ap.parse_args(argv)
+    if a.peek_notes:
+        peek_notes(dt.date.fromisoformat(a.peek_notes))
+        return 0
 
     now = dt.datetime.now(CENTRAL)
     through = through_day(a.through, now.date())
