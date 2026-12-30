@@ -139,6 +139,96 @@ class WeekBlock(unittest.TestCase):
         self.assertTrue(board.rstrip().endswith("Office total: 13"), board)
 
 
+def _verizon_grid():
+    """The Verizon Sales Board tab: same geometry, its own teams (the live
+    tab on 2026-12-30: Chacon's, Bautista's, Gary's, Jayden's, Jair's, Edgar's)."""
+    hdr = ["#", "REP", "Current Week", "Last Wk", "Monday", "Tuesday", "Wednesday",
+           "Thursday", "Friday", "Saturday", "Sunday", "Campaign", "Trainer",
+           "Field Status", "Team", "Leadership Status"]
+
+    def rep(i, name, team, days):
+        return [str(i), name, "0", "0"] + days + [""] * (7 - len(days)) + \
+            ["Verizon", "", "", team, "Level 1"]
+    return [["", "", "Verizon Sales Board"], ["WE", "1.3"], [""], hdr,
+            rep(1, "Will Bautista", "Bautista's", ["4", "6", "6"]),
+            rep(2, "Eric Dylan Reese", "Gary's", ["2", "1", "4"]),
+            rep(3, "Robert Lee Nichols", "Chacon's", ["4", "10", ""]),
+            rep(4, "Edgar Camunez", "Edgar's", ["", "X", "0"]),
+            rep(5, "Cesar Augusto Barco Montalvo", "", ["", "0", "1"]),
+            ["", "Verizon", "38", "0"] + [""] * 7 + ["Verizon"],
+            [""],
+            ["", "Teams \u2014 Current Week", "Apps", "Total Head Count"],
+            ["", "Verizon", "38", "5"],
+            ["", "Chacon's", "14", "1"],
+            ["", "Bautista's", "16", "1"],
+            ["", "Gary's", "7", "1"],
+            ["", "Edgar's", "0", "1"],
+            ["", "Unaccounted For", "1", "1"]]
+
+
+class VerizonText(unittest.TestCase):
+    """Carlos 2026-12-30: Nico's Verizon text gets the AT&T text's week-by-team
+    block, off the Verizon Sales Board tab, in place of the headcount block."""
+
+    def test_nicos_key_reads_the_verizon_tab_of_the_same_workbook(self):
+        self.assertEqual(VT.campaign_for("nicolas"), "Verizon")
+        self.assertEqual(VT.campaign_for("carlos-b2batt"), "NDS")
+        self.assertIn("nicolas", VT.WEEK_EVERY_POST)
+        office = mock.Mock(owner="Nicolas Murrugarra")
+        with mock.patch.object(VT, "for_day", return_value="BOOK") as fd:
+            self.assertEqual(P._text_teams("nicolas", office, dt.date(2026, 12, 30)), "BOOK")
+        self.assertEqual(fd.call_args.kwargs["campaign"], "Verizon")
+        self.assertEqual(fd.call_args.kwargs["office"], "nicolas")
+        # the live read opens the Verizon board, and each tab has its own cache
+        VT._CACHE.clear()
+        ws = mock.Mock(title="Verizon Sales Board")
+        ws.get.return_value = _verizon_grid()
+        with mock.patch("automations.recruiting_report.fill.open_by_key"), \
+             mock.patch("automations.vantura_boards.board_ws", return_value=ws) as bw:
+            book = VT.for_day(dt.date(2026, 12, 30), log=lambda m: None,
+                              campaign="Verizon", office="nicolas")
+        self.assertEqual(bw.call_args.args[1], "Verizon")
+        self.assertEqual(book.teams, ["Chacon's", "Bautista's", "Gary's", "Edgar's"])
+        self.assertNotIn("book:NDS", VT._CACHE)
+        VT._CACHE.clear()
+
+    def test_week_block_counts_lines_and_the_board_days_before_today(self):
+        wed = dt.date(2026, 12, 30)
+        book = VT.from_grid(_verizon_grid(), "Verizon Sales Board", wed, office="nicolas")
+        # Cesar's 1 is in today's cell, so it is not a board day before today
+        self.assertEqual(book.week_before, {"Bautista's": 10, "Gary's": 3, "Chacon's": 14})
+        office = mock.Mock(campaign="verizon")
+        # the relay's names, as the text shows them; Cesar has no team row
+        sales = {"WILLIAM BAUTISTA": {"Lines": 6, "Sales": 2},
+                 "ERIC REESE": {"Lines": 4, "Sales": 1},
+                 "CESAR": {"Lines": 1, "Sales": 1}}
+        with mock.patch.object(VT, "week_due", return_value=False):
+            block = P._week_team_block("nicolas", wed, office, sales, None, book)
+        self.assertEqual(block.strip().splitlines(), [
+            "Week (Mon-Wed):", "Bautista's: 16 \U0001F947", "Chacon's: 14", "Gary's: 7",
+            "Edgar's: 0", "Unassigned: 1", "Office total: 38"])
+
+    def test_nicos_text_ends_with_the_week_block_and_has_no_headcount(self):
+        wed = dt.date(2026, 12, 30)
+        book = VT.from_grid(_verizon_grid(), "Verizon Sales Board", wed, office="nicolas")
+        office = mock.Mock(campaign="verizon")
+        sales = {"WILLIAM BAUTISTA": {"Lines": 6, "Sales": 2},
+                 "ERIC REESE": {"Lines": 4, "Sales": 1}}
+        with mock.patch.object(P, "_text_teams", return_value=book), \
+             mock.patch.object(P, "_text_money", return_value=None), \
+             mock.patch.object(P, "_knocks_today") as kt:
+            board, _ = P._standings_board("nicolas", wed, office, sales,
+                                          ["WILLIAM BAUTISTA"], None, mock.Mock(), None)
+        kt.assert_not_called()
+        for gone in ("Total Reps in the Field", "Reps that got on the Board",
+                     "Reps that rolled a Zero", "% of Reps on the Board", "App per Rep AVG"):
+            self.assertNotIn(gone, board)
+        head, week = board.split("Week (Mon-Wed):")
+        self.assertIn("Apps: 10", head)
+        self.assertIn("TOTALS: 10", head)
+        self.assertTrue(board.rstrip().endswith("Office total: 37"), board)
+
+
 class SoldUnderWeek(unittest.TestCase):
     @mock.patch.dict("automations.icd_alerts.rep_names.SOLD_UNDER_FROM", {}, clear=True)
     def test_a_login_carrying_someone_elses_week_counts_for_the_real_seller(self):

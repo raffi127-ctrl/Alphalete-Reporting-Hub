@@ -916,7 +916,8 @@ def _text_teams(key, office, day, log=print):
         vantura = False
     if vantura:
         try:
-            return VT.for_day(day, log=lambda m: log("%-10s %s" % (key, m)))
+            return VT.for_day(day, log=lambda m: log("%-10s %s" % (key, m)),
+                              campaign=VT.campaign_for(key), office=key)
         except Exception:  # noqa: BLE001 -- a team split never costs the text
             return None
     from automations.icd_alerts import knocks_post as _KP
@@ -943,13 +944,15 @@ def _week_team_block(key, day, office, sales, show, teams, log=print) -> str:
         if key not in VT.OFFICE_KEYS or teams is None or not (
                 key in VT.WEEK_EVERY_POST or VT.week_due()):
             return ""
-        from automations.alphalete_sales_board import notify as N
+        from automations.shared import sale_hype as _SH
         nds = str(office.campaign or "").strip().lower() == "nds"
         today = []
         for rep, m in (sales or {}).items():
             m = m or {}
+            # NDS: apps only (no upgrades). Any other campaign: its own
+            # shape's total -- Verizon counts LINES, the text's TOTALS.
             n = (int(m.get("Air", 0) or 0) + int(m.get("NL", 0) or 0)) if nds \
-                else N.rep_total(m)
+                else _SH.rep_total(m, office.campaign)
             today.append(((show(rep) if show else rep), n))
         return "\n" + "\n".join(VT.week_lines(teams, today, day))
     except Exception as e:  # noqa: BLE001 -- the block, never the text

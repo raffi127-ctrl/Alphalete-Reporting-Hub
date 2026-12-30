@@ -32,8 +32,22 @@ SHEET_ID = "1Hltk25zTudsaoYJFKvKqWlpT_4MF5_ZZq734XKVCJKY"   # Vantura Master
 CAMPAIGN = "NDS"
 CACHE_MIN = 10
 
+# Office key -> which board tab of the Vantura Master holds its teams
+# (vantura_boards.BOARD_TABS). Carlos's AT&T text reads the NDS Sales Board;
+# Nico's Verizon text reads the Verizon Sales Board (Carlos 2026-12-30: "for
+# the verizon sales text can you have it be like the ATT text message where
+# it shows the team sales ... verizon teams should come from the verizon
+# sales board tab in the vantura master sales board sheet"). Same workbook,
+# same geometry (Team column, Mon..Sun day cells, the Teams box).
+OFFICE_CAMPAIGN = {"carlos-b2batt": "NDS", "nicolas": "Verizon"}
+
 # Office keys whose standings text carries THIS book (post._text_teams).
-OFFICE_KEYS = frozenset({"carlos-b2batt"})
+OFFICE_KEYS = frozenset(OFFICE_CAMPAIGN)
+
+
+def campaign_for(key: str) -> str:
+    """The Vantura board tab (by campaign) behind an office's text."""
+    return OFFICE_CAMPAIGN.get(key, CAMPAIGN)
 
 
 # THE WEEK BLOCK (Carlos 2026-11-19: "starting at 8:30 p.m. and after, do a
@@ -50,7 +64,10 @@ TZ = "America/Chicago"
 # lines under TOTALS and the headcount block (Total Reps in the Field ...
 # App per Rep AVG) are DROPPED from these offices' texts. WEEK_FROM above is
 # kept only for an office not listed here.
-WEEK_EVERY_POST = frozenset({"carlos-b2batt"})
+# Nico's Verizon text joined 2026-12-30 (Carlos: team sales "instead of reps
+# in the field, reps that got on the board, that rolled a zero and everything
+# below that").
+WEEK_EVERY_POST = frozenset({"carlos-b2batt", "nicolas"})
 
 
 class Book:
@@ -165,20 +182,25 @@ def week_lines(book: Book, today_units, day: dt.date) -> List[str]:
 _CACHE: Dict[str, tuple] = {}
 
 
-def for_day(day: dt.date, log=print, now: Optional[dt.datetime] = None) -> Optional[Book]:
-    """The live team book, or None (never raises)."""
+def for_day(day: dt.date, log=print, now: Optional[dt.datetime] = None,
+            campaign: str = CAMPAIGN, office: str = "carlos-b2batt") -> Optional[Book]:
+    """The live team book off one board tab, or None (never raises).
+    `campaign` picks the tab (NDS / Verizon); `office` is the key whose
+    sold-under swaps apply. One cache slot per tab."""
     now = now or dt.datetime.now()
-    hit = _CACHE.get("book")
+    slot = "book:%s" % campaign
+    hit = _CACHE.get(slot)
     if hit and hit[2] == day and (now - hit[0]).total_seconds() < CACHE_MIN * 60:
         return hit[1]
     try:
         from automations import vantura_boards as VB
         from automations.recruiting_report.fill import open_by_key
-        ws = VB.board_ws(open_by_key(SHEET_ID), CAMPAIGN)
-        book = from_grid(VB._retry_or_call(ws.get, VB.READ_RANGE), ws.title, day)
+        ws = VB.board_ws(open_by_key(SHEET_ID), campaign)
+        book = from_grid(VB._retry_or_call(ws.get, VB.READ_RANGE), ws.title, day,
+                         office=office)
         log("vantura teams: %s" % book.source)
     except Exception as e:  # noqa: BLE001 -- the block, never the text
         log("vantura teams skipped: %s: %s" % (type(e).__name__, str(e)[:160]))
         book = None
-    _CACHE["book"] = (now, book, day)
+    _CACHE[slot] = (now, book, day)
     return book
