@@ -276,6 +276,10 @@ TEXT_ROUTES = {
     ("TEXT BUNDLES", "bundle_late_morning_att"): [TEXT_GROUP_ATT],
     ("TEXT BUNDLES", "bundle_weeks"): [TEXT_GROUP_ALL],
     ("TEXT BUNDLES", "bundle_late_weeks"): [TEXT_GROUP_ALL],
+    # The morning file again at 1pm off Tableau's later refresh, A Players only
+    # (Carlos 2026-12-30: "redo the morning file everyday at 1pm and resend it on
+    # the a players text chain"). No late kind: its late pages are not texted.
+    ("TEXT BUNDLES", "bundle_redo"): [TEXT_GROUP_ALL],
 }
 
 # Seconds to wait after handing Messages an image. TdB proved a group image send

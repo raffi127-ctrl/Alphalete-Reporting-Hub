@@ -1,7 +1,8 @@
 #!/bin/bash
 # The morning + week-table texts as ONE PDF each (Carlos 2026-11-27).
 # Fired by launchd on LUCY 2: com.alphalete.text-bundles at each bundle tick
-# (morning 6:30/6:45/7:00/7:15/7:30 daily since 11/29; weeks 11:35/11:45/12:00 Mon-Fri).
+# (morning 6:30/6:45/7:00/7:15/7:30 daily since 11/29; weeks 11:35/11:45/12:00 Mon-Fri;
+# the morning file's 1pm redo 13:30/13:45/14:00 daily since 12/30, A Players only).
 # Each tick sends a bundle only once all its parts are in, or at its last
 # tick with whatever is there. See automations/text_bundles/config.py.
 #

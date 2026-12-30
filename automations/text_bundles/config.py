@@ -148,6 +148,35 @@ BUNDLES = {
 }
 
 
+# THE 1PM REDO (Carlos 2026-12-30: "by 1pm tableau should always have updated
+# again. can you redo the morning file everyday at 1pm and resend it on the a
+# players text chain"). That morning's file went at 6:30 with Tuesday only part
+# loaded in Tableau (the NDS Tracker had 44 of Tuesday's 1,157 lines). Every page
+# that comes off Tableau is rebuilt from 13:00 -- Lucy 2: nds_churn_redo, then
+# nds_metrics_redo (`--redo redo`, which also shoots the NDS Tracker); Lucy 1:
+# the owners' pages with `--bundle redo` -- and the file goes to A Players only,
+# "(1pm update)" after the date. `base`: a page this bundle did not get (not
+# rebuilt -- the schedule, 2nd rounds, the ads -- or its rebuild failed) is taken
+# from that morning's file, so the file is always whole; only the rebuilt pages
+# are waited for. `boards`: the NDS Sales Board pages as in the morning. `late`
+# False: a page that lands after it went is NOT texted by itself.
+REDO_REBUILT = ("tracker", "team_leaderboard", "owner_leaders", "customer_churn",
+                "owner_churn", "owner_weeks", "revenue_board", "team_activation_week",
+                "activation_by_team", "team_rep_activation", "activation_by_we")
+BUNDLES["redo"] = {
+    "label": BUNDLES["morning"]["label"],
+    "note": "1pm update",
+    "groups": [TEXT_GROUP_ALL],
+    "weekdays": ALL_DAYS,
+    "ticks": [(13, 30), (13, 45), (14, 0)],     # last = final
+    "base": "morning",
+    "boards": True,
+    "late": False,
+    "parts": [(pid, label, ALL_DAYS if pid in REDO_REBUILT else [])
+              for pid, label, _days in BUNDLES["morning"]["parts"]],
+}
+
+
 # THE TRACKER CAN BE FETCHED WHEN ITS TEXT NEVER CAME (Carlos 2026-11-28:
 # "This morning report is missing the tracker"). Its 7:00 capture lost Lucy
 # 2's Tableau browser profile to the Box per-office run, gave up after 6
@@ -167,7 +196,8 @@ FETCHABLE = {("morning", "tracker")}
 # A part whose pictures each get their own page (the heading of each = the
 # part's text, one line per picture, in order); every other part's pictures
 # share one page.
-PAGE_PER_IMAGE = {("morning", "owner_leaders"), ("morning", "team_rep_activation")}
+PAGE_PER_IMAGE = {(b, p) for b in ("morning", "redo")
+                  for p in ("owner_leaders", "team_rep_activation")}
 
 
 # A page only some of the bundle's chats get. When one is in today's bundle the

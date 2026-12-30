@@ -52,7 +52,11 @@ def due(now: dt.datetime, slack_min: int = 7) -> List[Tuple[str, bool]]:
 
 def missing(bundle: str, got: Dict, day: dt.date) -> List[str]:
     """Labels of today's expected parts that have not arrived. A part marked
-    none today (store.mark_none) is not waited for."""
+    none today (store.mark_none) is not waited for. A bundle with a `base` (the
+    1pm redo) waits for its OWN copy of each: the base's would make every early
+    tick look complete."""
+    if C.BUNDLES[bundle].get("base"):
+        got = ST.parts(bundle, day)
     return [label for pid, label, days in C.BUNDLES[bundle]["parts"]
             if day.weekday() in days and pid not in got
             and not ST.is_none(bundle, pid, day)]
@@ -162,8 +166,15 @@ def assemble(bundle: str, day: dt.date, extra: Optional[Dict[str, Path]] = None
 
 def _assemble(bundle: str, day: dt.date, extra: Optional[Dict[str, Path]] = None
               ) -> Tuple[List[Tuple[str, str, str, List[str]]], Dict]:
-    """assemble(), each page led by the part it came from."""
+    """assemble(), each page led by the part it came from. A bundle with a
+    `base` fills every page it has not got from the base's folder (the 1pm redo:
+    the morning's file), each marked "from_base"."""
     got = ST.parts(bundle, day)
+    base = C.BUNDLES[bundle].get("base")
+    if base:
+        for pid, rec in ST.parts(base, day).items():
+            if pid not in got:
+                got[pid] = dict(rec, from_base=base)
     for pid, png in (extra or {}).items():                 # board_pages, or --with (that preview only): nothing dropped
         title = ""
         if isinstance(png, tuple):                         # (picture, page title)
@@ -266,10 +277,13 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
     none_today = nothing_today(bundle, got, day)
     _log("%s: have %s; missing %s%s" % (bundle, sorted(got) or "nothing", gap or "nothing",
                                         "; nothing today: %s" % none_today if none_today else ""))
+    carried = sorted(pid for pid, rec in got.items() if rec.get("from_base"))
+    if carried:
+        _log("%s: from the %s file: %s" % (bundle, b.get("base"), ", ".join(carried)))
     if gap and not final and not force and not extra:
         _log("%s: waiting for the missing part(s) -- next tick" % bundle)
         return 0
-    if bundle == "morning":
+    if bundle == "morning" or b.get("boards"):
         try:
             boards = {pid: png for pid, png in board_pages(day, reshoot=reshoot_boards).items()
                       if pid not in (extra or {})}
@@ -287,7 +301,7 @@ def send_bundle(bundle: str, day: dt.date, *, final: bool, send: bool,
         if send:
             ST.mark_sent(bundle, day, "empty")
         return 0
-    note = " ".join(note.replace("_", " ").split())
+    note = " ".join((note or b.get("note") or "").replace("_", " ").split())   # config "note": the 1pm redo
     title = "%s — %s %d%s" % (b["label"], day.strftime("%B"), day.day, " (%s)" % note if note else "")
     out = ST.bundle_dir(bundle, day) / ("%s %s%s%s.pdf" % (b["label"], day.strftime("%-m-%-d"),
                                                             " " + note.split(",")[0] if note else "",

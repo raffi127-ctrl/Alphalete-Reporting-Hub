@@ -105,6 +105,11 @@ def drop(name: str, text: str, images: Sequence, now: Optional[dt.datetime] = No
     day = now.date()
     imgs = [Path(p) for p in (images or []) if Path(p).exists()]
     if is_sent(bundle, day):
+        if not C.BUNDLES[bundle].get("late", True):
+            # config "late" False (the 1pm redo): it went without this page,
+            # which is not worth a text by itself.
+            return {"bundle": bundle, "part": part, "late": True, "queued": False,
+                    "skipped": "%s already went today -- late pages are not texted" % bundle}
         if was_fetched(bundle, part, day):
             # The PDF already carried this part, taken from Slack because its
             # own report was late (run.fetch_tracker). This is that report

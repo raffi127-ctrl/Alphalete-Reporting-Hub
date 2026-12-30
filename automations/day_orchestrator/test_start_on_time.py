@@ -26,6 +26,9 @@ from automations.day_orchestrator import state
 
 MON = dt.date(2026, 11, 30)
 CHAIN = ("nds_churn", "nds_wireless_pull", "nds_metrics")
+# The morning file's 1pm redo (Carlos 2026-12-30: "redo the morning file everyday at 1pm"),
+# on the clock the same way: 13:00, not whenever an afternoon pass reaches it.
+REDO = ("nds_churn_redo", "nds_metrics_redo")
 
 
 def at(hh, mm):
@@ -111,7 +114,11 @@ class StartOnTimeTest(unittest.TestCase):
 
     def test_nothing_else_on_lucy_2_is_flagged(self):
         flagged = sorted(rid for rid, r in self.reports.items() if r.start_on_time)
-        self.assertEqual(flagged, sorted(CHAIN))
+        self.assertEqual(flagged, sorted(CHAIN + REDO))
+
+    def test_the_1pm_redo_waits_for_its_clock_and_its_churn_refresh(self):
+        self.assertEqual(self.reports["nds_metrics_redo"].not_before, "13:00")
+        self.assertEqual(set(self.reports["nds_metrics_redo"].after), {"nds_churn_redo"})
 
     # ---- behaviour ----
 

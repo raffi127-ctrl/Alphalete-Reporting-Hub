@@ -28,7 +28,9 @@
          automations/text_bundles/config.py. Later ticks are retries.
          Carlos 2026-11-29 ("get the morning reports earlier"): morning ticks
          6:30 / 6:45 / 7:00 / 7:15 / 7:30 (was 7:30 / 7:45 / 8:00 / 8:30). It
-         goes at the first tick with every page; 7:30 is the final one. -->
+         goes at the first tick with every page; 7:30 is the final one.
+         Carlos 2026-12-30 ("redo the morning file everyday at 1pm and resend it
+         on the a players text chain"): the 1pm redo, 13:30 / 13:45 / 14:00. -->
     <key>StartCalendarInterval</key>
     <array>
         <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>30</integer></dict>
@@ -39,6 +41,9 @@
         <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>35</integer></dict>
         <dict><key>Hour</key><integer>11</integer><key>Minute</key><integer>45</integer></dict>
         <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>0</integer></dict>
+        <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>45</integer></dict>
+        <dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>0</integer></dict>
     </array>
 
     <key>StandardOutPath</key>

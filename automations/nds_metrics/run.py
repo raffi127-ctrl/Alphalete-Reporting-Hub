@@ -2861,7 +2861,8 @@ def _open_thread(client, artifacts, today, sp: Path, state: dict, say: str, log=
 ACTIVATION_WEEK_PART = "activation_by_we"
 
 
-def activation_week_page(today: dt.date, log=print, now: Optional[dt.datetime] = None) -> str:
+def activation_week_page(today: dt.date, log=print, now: Optional[dt.datetime] = None,
+                         bundle: str = "morning") -> str:
     """Carlos 2026-12-22, a phone screenshot of the 'NDS Activation by WE' tab:
     "Let's add this screenshot to the morning file right under one of the
     activation reports".
@@ -2871,7 +2872,7 @@ def activation_week_page(today: dt.date, log=print, now: Optional[dt.datetime] =
     today's morning PDF -- only BEFORE that PDF goes: a part dropped after it
     is texted alone to both chats, and a later `rerun nds_metrics` must never
     do that. A failed shot marks the page 'nothing today', so the PDF does not
-    wait for it."""
+    wait for it. `bundle` = the file it goes in (the 1pm redo: "redo")."""
     from automations.nds_metrics import activation_week_tab as AW
     from automations.text_bundles import config as TC
     from automations.text_bundles import store as ST
@@ -2879,24 +2880,143 @@ def activation_week_page(today: dt.date, log=print, now: Optional[dt.datetime] =
     if today != now.date():
         log(f"[nds] activation by week page: {today} is not today -- not for the morning file")
         return "not today"
-    if ST.is_sent("morning", today):
-        log("[nds] activation by week page: today's morning file already went -- not added")
+    if ST.is_sent(bundle, today):
+        log(f"[nds] activation by week page: today's {bundle} file already went -- not added")
         return "already sent"
     try:
         png = AW.render_png(OUT_DIR / f"nds_activation_by_we_{today.isoformat()}.png", log=log)
     except Exception as e:  # noqa: BLE001 -- the file goes without it
-        ST.mark_none("morning", ACTIVATION_WEEK_PART, today, f"shot failed: {type(e).__name__}")
+        ST.mark_none(bundle, ACTIVATION_WEEK_PART, today, f"shot failed: {type(e).__name__}")
         log(f"[nds] activation by week page FAILED ({type(e).__name__}: {str(e)[:160]}) "
             f"-- the morning file goes without it")
         return "failed"
-    if ST.is_sent("morning", today):          # the PDF went while the picture was taken
-        log("[nds] activation by week page: the morning file went meanwhile -- not added")
+    if ST.is_sent(bundle, today):             # the PDF went while the picture was taken
+        log(f"[nds] activation by week page: the {bundle} file went meanwhile -- not added")
         return "already sent"
     title = "NDS Activation by Week Ending — %s %d" % (today.strftime("%B"), today.day)   # dated like the other pages
-    res = ST.drop(TC.token("morning", ACTIVATION_WEEK_PART), title, [png], now=now)
-    log(f"[nds] activation by week page -> morning file ({res})")
+    res = ST.drop(TC.token(bundle, ACTIVATION_WEEK_PART), title, [png], now=now)
+    log(f"[nds] activation by week page -> {bundle} file ({res})")
     return "dropped"
 
+
+
+# THE 1PM REDO (Carlos 2026-12-30: "by 1pm tableau should always have updated
+# again. can you redo the morning file everyday at 1pm and resend it on the a
+# players text chain"). nds_metrics_redo runs `--redo redo` from 13:00 on Lucy 2,
+# right after nds_churn_redo (`nds_churn --refresh`) put a fresh export of the
+# day in place: every page of the morning file this machine draws off Tableau is
+# built again and dropped into that bundle (text_bundles.config "redo"), and the
+# NDS Tracker is shot again and painted like Lucy 3's copy. NOTHING is posted in
+# Slack and nothing is texted from here: the bundle's own ticks send the file
+# (A Players, 13:30-14:00), the morning's page standing in for any that fails.
+REDO_EXPORT_FRESH_MIN = 45      # nds_churn_redo pulled it this recently: read it, no second pull
+REDO_TRACKER_ID = "nds"         # tableau_screenshots pages.py id
+REDO_TRACKER_CHANNEL = CHANNEL[1]   # its owners' copy: Carlos + Nico yellow, the org blue
+
+
+def morning_file_sections() -> Dict[str, str]:
+    """{section id: morning-file part}: the sections whose text route drops them
+    into the Morning Reports PDF (b2b_dispositions TEXT_ROUTES) -- the ones a
+    redo builds again. office_churn only stands in on a SaraPlus morning, and
+    teams_board's page is the sales board shot text_bundles takes."""
+    from automations.b2b_dispositions import config as BD
+    out = {}
+    for sid in sorted(TEXT_SECTIONS - TEXT_WHEN_NAMED - SARA_ONLY):
+        for route in BD.TEXT_ROUTES.get((TEXT_CAMPAIGN, "nds_" + sid)) or []:
+            if str(route).startswith("BUNDLE:morning:"):
+                out[sid] = str(route).split(":", 2)[2]
+    return out
+
+
+def _redo_export(today: dt.date, log=print) -> Path:
+    """Today's export as nds_churn_redo just pulled it, or pulled again here."""
+    day = OUT_DIR / f"nds_orderlog_{today.isoformat()}.csv"
+    if day.exists():
+        age = (time.time() - day.stat().st_mtime) / 60
+        if age < REDO_EXPORT_FRESH_MIN:
+            log(f"[nds] redo: today's export was pulled {age:.0f} min ago -- reading it")
+            return pull(today, log=log)
+    return refresh(today, log=log)
+
+
+def redo_tracker(today: dt.date, bundle: str, log=print) -> str:
+    """The NDS Tracker shot now on this machine and painted for its channel the
+    way Lucy 3 paints the Country Trackers copy (highlight.py), dropped into
+    `bundle`. A failed shot leaves the page to the bundle's base (the morning's)."""
+    from automations.shared.tableau_patchright import tableau_session
+    from automations.tableau_screenshots import capture as cap
+    from automations.tableau_screenshots import highlight as HL
+    from automations.tableau_screenshots import pages as P
+    from automations.text_bundles import config as TC
+    from automations.text_bundles import store as ST
+    from automations.tracker_texts import config as TT
+    spec = P.by_id(REDO_TRACKER_ID)
+    out = OUT_DIR / f"redo_tracker_{today.isoformat()}"
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        with tableau_session(allow_form_login=False, verbose=False) as page:
+            png = Path(cap.capture_page(page, spec, out, verbose=False))
+    except Exception as e:  # noqa: BLE001 -- the morning's tracker stands in
+        log(f"[nds] redo: NDS Tracker shot FAILED ({type(e).__name__}: {str(e)[:160]}) "
+            f"-- the morning's goes in the file")
+        return "failed"
+    painted = Path(HL.Highlighter().png_for(REDO_TRACKER_CHANNEL, png, spec))
+    log("[nds] redo: NDS Tracker shot%s" % (" and highlighted" if painted != png
+                                            else " (NOT highlighted)"))
+    res = ST.drop(TC.token(bundle, "tracker"), TT.caption(spec, today), [painted])
+    log(f"[nds] redo: tracker -> {bundle} file ({res})")
+    return "dropped"
+
+
+def redo_morning_file(today: dt.date, bundle: str, log=print) -> int:
+    """--redo BUNDLE: the morning file's pages again off a fresh export (see
+    REDO above). Exit 1 when a page could not be rebuilt (the file still goes,
+    with the morning's page in its place)."""
+    from automations.text_bundles import config as TC
+    from automations.text_bundles import store as ST
+    if not (TC.BUNDLES.get(bundle) or {}).get("base"):
+        log(f"[nds] --redo {bundle}: not a redo bundle in text_bundles.config")
+        return 2
+    if ST.is_sent(bundle, today):
+        log(f"[nds] redo: today's {bundle} file already went -- nothing to do")
+        return 0
+    cols, crew = load_crew(_redo_export(today, log=log))
+    titles = {sid: (title, fn) for sid, _e, title, fn in SECTIONS}
+    when = f"{today.strftime('%B')} {today.day}"
+    failed = []
+    for sid, part in morning_file_sections().items():
+        title, fn = titles[sid]
+        try:
+            art = fn(cols, crew, today)
+        except Exception as e:  # noqa: BLE001 -- one page never sinks the rest
+            log(f"[nds] redo: {sid} FAILED ({type(e).__name__}: {str(e)[:160]}) "
+                f"-- the morning's page goes in the file")
+            failed.append(sid)
+            continue
+        if not art:
+            log(f"[nds] redo: {sid} built nothing -- the morning's page goes in the file")
+            continue
+        heads = getattr(art, "headings", None)
+        paths = [str(x) for x in (list(art) if isinstance(art, (list, tuple)) else [art])]
+        text = ("\n".join(f"{h} — {when}" for h in heads) if heads else f"{title} — {when}")
+        log(f"[nds] redo: {sid} -> {bundle} file ({ST.drop(TC.token(bundle, part), text, paths)})")
+    try:
+        from automations.nds_metrics import order_log_tab
+        order_log_tab.refresh(today)          # the activation page reads the tab
+        if activation_week_page(today, log=log, bundle=bundle) != "dropped":
+            failed.append(ACTIVATION_WEEK_PART)
+    except Exception as e:  # noqa: BLE001
+        log(f"[nds] redo: order log tab / activation page FAILED ({type(e).__name__}: {str(e)[:160]})")
+        failed.append(ACTIVATION_WEEK_PART)
+    try:
+        if redo_tracker(today, bundle, log=log) != "dropped":
+            failed.append("tracker")
+    except Exception as e:  # noqa: BLE001
+        log(f"[nds] redo: tracker FAILED ({type(e).__name__}: {str(e)[:160]})")
+        failed.append("tracker")
+    log("[nds] redo: done" + (f" -- the morning's page stands in for: {', '.join(failed)}"
+                              if failed else ""))
+    return 1 if failed else 0
 
 def post_thread(artifacts, today, log=print, force: bool = False,
                 slot=(), named=(), say: str = "", texts: bool = True) -> List[str]:
@@ -3130,6 +3250,9 @@ def main(argv=None) -> int:
                     help="build only: cancels the --post `rerun nds_metrics` always carries, so a "
                          "new board can be looked at first (`rerun preview_tab "
                          "output/nds_metrics/<png>` brings it back to the laptop)")
+    ap.add_argument("--redo", default=None, metavar="BUNDLE",
+                    help="the 1pm redo: build the morning file's Tableau pages again off a fresh export and drop "
+                         "them into that text bundle (redo); posts and texts NOTHING itself")
     ap.add_argument("--from-sara", action="store_true",
                     help="Tableau is down: build every board the order log feeds off yesterday's export brought up "
                          "to this morning's SaraPlus (sara_orderlog). The boards only Tableau draws are left out; "
@@ -3231,6 +3354,12 @@ def main(argv=None) -> int:
             print(f"[nds] order log DMs: everything already sent today ({today}), nothing to do")
             print("=== done ===", flush=True)
             return 0
+
+    if a.redo:
+        # wins over --post: the 1pm file is built here and sent by its own bundle
+        rc = redo_morning_file(today, a.redo)
+        print("=== done ===", flush=True)
+        return rc
 
     if a.sara_check:
         from automations.nds_metrics import sara_orderlog
