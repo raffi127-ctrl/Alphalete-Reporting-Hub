@@ -131,6 +131,23 @@ class Slack(unittest.TestCase):
         self.assertEqual([(x["who"], x["where"], x["text"]) for x in rows], [("Kim", "#sales", "nope")])
 
 
+class Clearing(unittest.TestCase):
+    def test_clears_what_was_there_and_nothing_newer(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(R, "CACHE", pathlib.Path(d) / "c.json"), \
+                mock.patch.object(R, "CLEARED", pathlib.Path(d) / "x" / "done.json"):
+            old, love = row("Is Lucy down"), row("thank you Lucy", ts=NOW - 50)
+            R.CACHE.write_text(json.dumps(have(old, love)))
+            self.assertEqual(R.clear(NOW), 1)
+            self.assertEqual(R.clear(NOW), 0)
+            page = R.page(have(old, love), NOW)
+            self.assertNotIn("Is Lucy down", page)
+            self.assertIn("All clear", page)
+            self.assertIn("thank you Lucy", page)
+            # same minute, another office: never seen, so it shows
+            self.assertIn("Lucy so slow", R.page(have(old, row("Lucy so slow", where="B")), NOW))
+
+
 class Reader(unittest.TestCase):
     def test_only_group_lines_naming_lucy(self):
         import importlib.util

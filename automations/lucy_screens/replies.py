@@ -24,6 +24,7 @@ CACHE = REPO / "output" / "lucy_screens" / "replies.json"
 SENT = REPO / "output" / "lucy_screens" / "replies_sent.json"
 PEOPLE = REPO / "output" / "lucy_screens" / "replies_people.json"
 MENTIONS = Path.home() / ".config" / "recruiting-report" / "lucy_mentions.json"
+CLEARED = Path.home() / ".config" / "recruiting-report" / "lucy_replies_cleared.json"
 TAB = "Lucy Replies"
 DAYS = 7
 MAX_TEXT = 300      # longer is somebody's essay that mentions her, not a reply to her
@@ -334,6 +335,37 @@ def collect(now: float, sources=SOURCES) -> dict:
     return have
 
 
+# --- clearing what has been reviewed ---------------------------------------------
+def _id(r: dict) -> str:
+    return f"{r['ts']}|{r['where']}|{r['who']}"
+
+
+def _cleared() -> set:
+    try:
+        return set(json.loads(CLEARED.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
+def clear(now: float) -> int:
+    """Take everything now in Needs a Look off the page (Megan 2026-12-30:
+    "clear them all"). By name, not by time, so a complaint nobody has seen yet
+    is never cleared with them. Run it on the Lucy that shows the page:
+    python -m automations.lucy_screens.replies --clear"""
+    have = json.loads(CACHE.read_text(encoding="utf-8"))
+    rows = [r for s in have.values() for r in s["rows"] if r["ts"] >= now - DAYS * 86400]
+    done = _cleared()
+    new = {_id(r) for r in rows if _needs_look(r)} - done
+    CLEARED.parent.mkdir(parents=True, exist_ok=True)
+    _save(CLEARED, sorted((done & {_id(r) for r in rows}) | new))
+    return len(new)
+
+
+def _needs_look(r: dict) -> bool:
+    # Raf, Megan or Eve already wrote back: nothing left to look at.
+    return bool(r["text"]) and len(r["text"]) <= MAX_TEXT and group_of(r["text"]) == "fix" and not r.get("answered")
+
+
 # --- the page ------------------------------------------------------------------
 _CSS = """#stage>h1{font-size:58px;top:10px}#stage>h1 .hny{font-size:18px}
 .w{position:absolute;left:24px;right:24px;top:122px;bottom:40px;display:flex;gap:12px}
@@ -381,10 +413,12 @@ def page(have: Optional[dict], now: float) -> str:
             if r["ts"] >= now - DAYS * 86400 and r["text"] and len(r["text"]) <= MAX_TEXT]
     rows.sort(key=lambda r: -r["ts"])
     sorted_ = {"fix": [], "love": [], "talk": []}
+    done = _cleared()
     for r in rows:
+        if _needs_look(r) and _id(r) in done:
+            continue
         kind = group_of(r["text"])
-        # Raf, Megan or Eve already wrote back: nothing left to look at.
-        sorted_["talk" if kind == "fix" and r.get("answered") else kind].append(_card(r))
+        sorted_["talk" if kind == "fix" and not _needs_look(r) else kind].append(_card(r))
     read = any(s["at"] for s in have.values())
     none = "Nothing this week" if read else "Can\u2019t read the replies right now"
     body = f'<h1>{ny.hny(now)}What They Tell Lucy</h1><div class="w">'
@@ -392,9 +426,15 @@ def page(have: Optional[dict], now: float) -> str:
         cards = sorted_[key]
         count = f" &middot; {len(cards)}" if read else ""
         body += (f'<div class="p {key}"><h2>{title}{count}</h2><div class="l">'
-                 + ("".join(cards) or f'<p class="none">{none}</p>') + "</div></div>")
+                 + ("".join(cards) or f'<p class="none">{"All clear" if key == "fix" and read else none}</p>') + "</div></div>")
     late = [f"{n} not read since {ny.clock_text(s['at'])}" if s["at"] else f"{n} can\u2019t be read"
             for n, s in have.items() if now - s["at"] > 3600]
     note = " &middot; ".join([f"last {DAYS} days, newest first"] + late) + ny.stopped(now)
     return ny.shell("What They Tell Lucy", body + f'</div><div class="note">{note}</div>' + _FIT,
                     _CSS, behind=ny.greenery(now=now), now=now)
+
+
+if __name__ == "__main__":
+    import sys
+    if "--clear" in sys.argv:
+        print(f"cleared {clear(time.time())} from Needs a Look")
