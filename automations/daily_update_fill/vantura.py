@@ -87,9 +87,6 @@ ORIENT, CR_STATUS, NOT_ACTIVE = "Orientation Scheduled", "Showed to Classroom", 
 CR_SHOW, CR_NOSHOW = "Showed To CR", "CR No Show"
 SHOWED, NO_SHOW = "Showed", "No Show"
 VERIZON, NDS = "VERIZON", "NDS"
-# A calendar note sending the person to Verizon. Leader names in the row's
-# Done By dropdown are NOT note text (the reader drops every <select>).
-VZ_NOTE = re.compile(r"\b(verizon|vzw?|nico|nicolas|nicholas|murrugarra)\b", re.I)
 # Forward only: no offer -> waiting -> declined -> BOB.
 _RANK = {"": 0, "didn't offer them": 1, "lm": 2, "letting us know": 2, "declined": 3, "bob": 4}
 
@@ -249,14 +246,43 @@ CAL_JS = r"""async (leaders) => {
 }"""
 # Whose rows get their notes read (Carlos 12/30).
 NOTE_LEADERS = ["CARLOS HIDALGO"]
+ROSTERS_FOR_NOTES: Dict[str, List[str]] = {}     # set by main() before the harvest
 
 
-def note_verizon(c: Dict) -> bool:
-    """Only the note itself and the row's tooltips, never the whole row: the
-    row carries emails (nico.r@...) and whoever booked or updated it, and on
-    the 12/30 plan run three rows matched on those alone. Emails come out too."""
-    blob = re.sub(r"\S+@\S+", " ", "%s %s" % (c.get("note", ""), c.get("tips", "")))
-    return bool(VZ_NOTE.search(blob))
+GOING = re.compile(r"\bgoing\s+(?:to|2)\b([^|]*)", re.I)
+
+
+def _toks(s) -> List[str]:
+    return [t for t in re.split(r"[^a-z]+", str(s or "").lower()) if t]
+
+
+def note_team(note: str, rosters) -> Optional[str]:
+    """Where Carlos's note sends the hire: "going to VZ NICO" / "going to nico" /
+    "going to VZ WILL Bautista" -> Verizon; "going to NDS NICK SMEDRA" /
+    "going to sebastian NDS" / "going to diego borres" -> AT&T (read off his
+    notes 12/7-12/29). Only the "going to ..." part counts: the same note log
+    carries the ad the person applied from ("Verizon Sales Representative,
+    Fort Worth, TX"), which says nothing about where they go."""
+    nick = {"nicholas": "nico", "nicolas": "nico", "william": "will", "nick": "nick"}
+    for m in GOING.finditer(note or ""):
+        t = _toks(m.group(1))
+        if any(x in ("vz", "vzw", "verizon") for x in t):
+            return "Verizon"
+        if any(x in ("nds", "att", "b2b") for x in t):
+            return "AT&T"
+        by_last = {team for team, names in (rosters or {}).items() for n in names
+                   if len(_toks(n)) > 1 and _toks(n)[-1] in t}
+        if len(by_last) == 1:
+            return by_last.pop()
+        by_first = {team for team, names in (rosters or {}).items() for n in names
+                    if _toks(n) and nick.get(_toks(n)[0], _toks(n)[0]) in [nick.get(x, x) for x in t]}
+        if len(by_first) == 1:
+            return by_first.pop()
+    return None
+
+
+def note_verizon(c: Dict, rosters=None) -> bool:
+    return note_team(c.get("note", ""), rosters) == "Verizon"
 
 
 def read_calendar(app, day: dt.date) -> List[Dict]:
@@ -273,7 +299,7 @@ def read_calendar(app, day: dt.date) -> List[Dict]:
         return []
     for r in rows:
         r.update(person(r["first"], r["last"], "", r["phone"]))
-        r["vz"] = note_verizon(r)
+        r["vz"] = note_verizon(r, ROSTERS_FOR_NOTES)
     asked = [r for r in rows if r.get("aid") and _low(r.get("leader")) in [x.lower() for x in NOTE_LEADERS]]
     log("  calendar %s: %d row(s); notes read for %d (%d with a note, %d errors); %d with a Verizon note"
         % (day, len(rows), len(asked), sum(1 for r in asked if r.get("note") and not r["note"].startswith("!")),
@@ -455,7 +481,7 @@ def interviews(data: Dict[dt.date, Dict], now: dt.datetime, rosters) -> List[Dic
             # and the ad without Indeed's e-mail subject in front (12/30).
             ad = re.sub(r"^\[Action required\]\s*New application for\s*", "", _n(r[9]), flags=re.I)
             p.update(day=d, first_round=_n(r[5]), second_round=_n(r[6]) or (_n(r[5]) if not did_show else ""), ad=ad,
-                     vz=bool(cal and cal.get("vz")), start=res["start"],
+                     vz=bool(cal and note_verizon(cal, rosters)), start=res["start"],
                      raw_email=_n(r[2]), raw_phone=_n(r[3]))
             if not did_show and not booked:
                 p.update(show=NO_SHOW, offered="", bob="", campaign="")
@@ -723,16 +749,17 @@ def main(argv=None) -> int:
     run = "%s %s..%s%s" % (now.strftime("%H:%M"), days[0], through, "" if a.write else " (plan)")
     log("=== Daily Update (Vantura) | %s .. %s | %s ===" % (days[0], through, "WRITE" if a.write else "PLAN ONLY"))
 
+    from automations.recruiting_report.fill import open_by_key, _retry
+    from automations.second_round_report import run as R
+    sh = _retry(lambda: open_by_key(VANTURA))
+    rosters = R.read_rosters(sh)
+    ROSTERS_FOR_NOTES.update(rosters)
     data, missing = harvest(days)
     if missing:
         log("!! INCOMPLETE: %s would not open in Retention Details; nothing about those days changes this run"
             % ", ".join(str(d) for d in missing))
 
-    from automations.recruiting_report.fill import open_by_key, _retry
-    from automations.second_round_report import run as R
-    sh = _retry(lambda: open_by_key(VANTURA))
     ws = sh.worksheet(TAB)
-    rosters = R.read_rosters(sh)
     lay, rows, first_empty = read_tab(ws)
     new, changes = plan(data, rows, first_empty, now, rosters)
     by_field: Dict[str, int] = {}

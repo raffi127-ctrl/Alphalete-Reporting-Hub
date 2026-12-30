@@ -25,7 +25,6 @@ def cal(r, outcome="", follow="", text="", offer=""):
     c = {"first": r[0], "last": r[1], "phone": r[3], "follow": follow, "offer": offer, "outcome": outcome,
          "text": "", "note": text, "tips": ""}
     c.update(V.person(r[0], r[1], "", r[3]))
-    c["vz"] = V.note_verizon(c)
     return c
 
 
@@ -43,12 +42,19 @@ class CalendarWords(unittest.TestCase):
         self.assertEqual(V.cal_result({"follow": "Left Message"}, TUE)["outcome"], "")
         self.assertEqual(V.cal_result({"outcome": "Reschedule 2nd | Pause"}, TUE)["outcome"], "noshow")
 
-    def test_note_reads_text_not_dropdown(self):
-        self.assertTrue(V.note_verizon({"note": "going to Nico", "tips": ""}))
-        self.assertFalse(V.note_verizon({"text": "updated by Nico Murrugarra", "tips": ""}))
-        self.assertTrue(V.note_verizon({"text": "", "tips": "for verizon"}))
-        self.assertFalse(V.note_verizon({"text": "V. Rodea Tue,29 01:23 PM", "tips": ""}))
-        self.assertFalse(V.note_verizon({"text": "1:00 PM Ann One nico.one@example.com Indeed", "tips": ""}))
+    def test_note_reads_only_going_to(self):
+        R = {"AT&T": ["Carlos Hidalgo", "Sebastian Avellaneda", "Nick Smedra", "Diego Borres"],
+             "Verizon": ["Nico Murrugarra", "Will Bautista", "Diego Chacon"]}
+        vz = lambda n: V.note_verizon({"note": n}, R)
+        self.assertTrue(vz("going to VZ NICO || AT&T Wireless Associate (Spanish Required), Arlington, TX"))
+        self.assertTrue(vz("going to nico || Verizon Wireless Associate (Spanish Required), Irving, TX"))
+        self.assertTrue(vz("going to VZ WILL Bautista || E ntry Level Sales Representative ? Verizon, Mesquite, TX"))
+        self.assertFalse(vz("going to sebastian NDS || Verizon Wireless Associate (Spanish Required), Irving, TX"))
+        self.assertFalse(vz("going to NDS NICK SMEDRA || E ntry Level Sales Representative ? Verizon, Fort Worth, TX"))
+        self.assertFalse(vz("going to diego borres || AT&T Entry Level Customer Representative, DeSoto, TX"))
+        self.assertFalse(vz("Verizon Sales Representative, Fort Worth, TX"))
+        self.assertFalse(vz("will call back to let me know a time || Verizon Sales Representative, Fort Worth, TX"))
+        self.assertFalse(vz(""))
 
     def test_year_rolls_over(self):
         self.assertEqual(V.parse_day("Jan 04", dt.date(2026, 12, 29)), dt.date(2027, 1, 4))
@@ -160,7 +166,7 @@ class DaysBefore(unittest.TestCase):
         a = rr("Ann", "One", done2="CARLOS HIDALGO")
         tab = [self.tab_row(second="Nico Murrugarra", campaign="VERIZON")]
         _, changes = V.plan({TUE: day(roster=[a], showed=[a], offered=[a],
-                                      cal=[cal(a, text="sending to Nico")])}, tab, 100, NOW, ROSTERS)
+                                      cal=[cal(a, text="going to Nico")])}, tab, 100, NOW, ROSTERS)
         self.assertEqual([(c["field"], c["now"]) for c in changes], [("second", "CARLOS HIDALGO")])
 
     def test_late_show_takes_the_leader(self):
