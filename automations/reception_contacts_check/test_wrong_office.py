@@ -64,7 +64,7 @@ class ReadAppstream(unittest.TestCase):
             calls.append(office)
             if len(calls) == 1:
                 raise WrongOffice()
-            return [("x", None, a)]
+            return [("x", dt.date(2026, 12, 27), a)]
         with mock.patch("automations.applicant_tracker.applicantstream.session"), \
              mock.patch("automations.second_round_contacts.roster.read", return_value=tab), \
              mock.patch("automations.second_round_contacts.run.read_weeks", side_effect=weeks), \

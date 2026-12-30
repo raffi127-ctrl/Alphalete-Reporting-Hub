@@ -1,14 +1,21 @@
 """The auditor of the second-round contacts: does what was saved match ApplicantStream?
 
 Runs after EVERY second-round load, 6:00 / 11:30 / 7pm (Eve, 2026-12-26: "un
-auditor que coteje todos los dias en cada corrida"). It only looks and tells;
-it never corrects a contact.
+auditor que coteje todos los dias en cada corrida"). It looks and tells, and it
+corrects ONE thing: the email (Eve, 2026-12-30: "lucy updates the email to match
+appstream's"; the team can edit it there at any time, and a contact keeps the
+one it was saved with). Everything else is only told.
+
+When an email is corrected (email_fixes): the number and the name match, the
+card has at most one email, and that person's NEWEST ApplicantStream row has
+one clear email. Never one already told about: those were settled by hand, some
+because ApplicantStream was the one misspelled. Not on a run with a failed read.
 
 Raf, 2026-12-26: an applicant's number came up under another person's name.
 Two people's cards had been joined into one, and no job noticed: every writer
 stops at "that phone is already saved" and never looks at the name on it.
 
-READ-ONLY on contacts and ApplicantStream. It DMs Eve, once per problem:
+READ-ONLY on ApplicantStream. It DMs Eve, once per problem:
   * WRONG NAME: a phone from ApplicantStream (second rounds of the last
     WEEKS weeks, Raf's offices on the `2R Contacts` tab) or from this week's / next
     week's OBCL sits on a card whose first name is somebody else's. The first
@@ -58,6 +65,7 @@ from automations.applicant_contacts.extract import phone10, pretty_phone
 
 ACCOUNT = "alphaletereception@gmail.com"
 STATE = Path(__file__).resolve().parents[2] / "output" / "reception_contacts_check" / "told.json"
+SEEN = STATE.with_name("emails_seen.json")   # when each ApplicantStream email was first / last read
 MAX_LINES = 25
 PLACEHOLDERS = {"1111111111", "0000000000"}   # typed when there is no number
 WEEKS = 5        # a start on the OBCL often had the second round weeks ago
@@ -168,8 +176,78 @@ def wrong_emails(people: List[dict], cards: List[dict]) -> List[dict]:
             continue
         seen.add(key)
         out.append({"key": key, "kind": kind, "name": p["name"], "email": em,
-                    "where": p["where"], "card": card, "has": has})
+                    "phone": p["phone"], "where": p["where"], "card": card, "has": has})
     return out
+
+
+def newest_only(people: List[dict]) -> List[dict]:
+    """One person (phone + name) with several ApplicantStream rows: only the
+    rows of the latest day speak for the email. An older application with
+    another address is not a difference. Rows with no "day" stay as they are."""
+    last: Dict[str, List[dict]] = {}
+    for p in people:
+        if p.get("day") and p.get("email"):
+            last.setdefault(p["phone"], []).append(p)
+    return [p for p in people if not p.get("day") or not any(
+        q["day"] > p["day"] and same_person(q["name"], p["name"])
+        for q in last.get(p["phone"], []))]
+
+
+def email_fixes(mails: List[dict], people: List[dict], cards: List[dict],
+                told=frozenset()) -> List[dict]:
+    """The email differences that can be corrected: [{**mail, 'id'}]. `people`
+    is newest_only(). Anything unclear stays a notice."""
+    out = []
+    for m in mails:
+        if m["kind"] != "differs" or m["where"] != "ApplicantStream" or m["key"] in told:
+            continue
+        if not re.fullmatch(r"[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}", m["email"]):
+            continue
+        rows = {(p.get("email") or "").strip(" .,;").lower() for p in people
+                if p["phone"] == m["phone"] and p["where"] == "ApplicantStream"
+                and same_person(p["name"], m["name"])} - {""}
+        mine = [c for c in cards if m["phone"] in c["phones"]]
+        if rows == {m["email"]} and len(mine) == 1 and len(mine[0]["emails"]) <= 1:
+            out.append(dict(m, id=mine[0]["id"]))
+    return out
+
+
+def note_emails(seen: Dict[str, dict], people: List[dict], now: str) -> Dict[str, dict]:
+    """{phone|email: {"first", "last"}}: when this check first and last read that
+    email on ApplicantStream. The lists carry no edit date, so this is how a
+    change gets dated: between two runs."""
+    out = {k: dict(v) for k, v in seen.items()}
+    for p in people:
+        em = (p.get("email") or "").strip(" .,;").lower()
+        if p["where"] == "ApplicantStream" and p["phone"] and em:
+            out.setdefault("%s|%s" % (p["phone"], em), {"first": now})["last"] = now
+    return out
+
+
+def when_changed(m: dict, seen: Dict[str, dict], people: List[dict]) -> str:
+    """One line on where the two emails come from and since when. `seen` is
+    from BEFORE this run. Says it when it can't be known."""
+    def clock(iso):
+        d = dt.datetime.fromisoformat(iso)
+        return "%d/%d %d:%02d %s CT" % (d.month, d.day, d.hour % 12 or 12, d.minute,
+                                        "AM" if d.hour < 12 else "PM")
+
+    has = m["has"].split(", ") if m["has"] else []
+    older = [p for p in people if p["where"] == "ApplicantStream" and p["phone"] == m["phone"]
+             and (p.get("email") or "").strip(" .,;").lower() in has]
+    if older:
+        return "both are in ApplicantStream today, so probably applied more than once"
+    before = [seen["%s|%s" % (m["phone"], e)] for e in has if "%s|%s" % (m["phone"], e) in seen]
+    new = seen.get("%s|%s" % (m["phone"], m["email"]))
+    if before:
+        last = max(b["last"] for b in before)
+        if not new:
+            return "changed in ApplicantStream after %s" % clock(last)
+        if new["first"] > last:
+            return "changed in ApplicantStream between %s and %s" % (clock(last), clock(new["first"]))
+    if new:
+        return "in ApplicantStream since %s or before; change date unknown" % clock(new["first"])
+    return "change date unknown"
 
 
 def wrong_phones(people: List[dict], cards: List[dict]) -> List[dict]:
@@ -273,10 +351,25 @@ def no_phone_cards(cards: List[dict], people: List[dict] = ()) -> List[dict]:
     return out
 
 
+def two_emails(m: dict, card: str, note: str = "") -> List[str]:
+    """Which email is whose, each on its own line, so Eve can ask the team."""
+    source = "OBCL" if m["where"] == "the OBCL" else m["where"]
+    return ["• *%s*" % m["name"],
+            "    %s: %s%s" % (source, m["email"], note),
+            "    %s: %s" % (card, m["has"] or "no email")] + (
+            ["    When: %s" % m["changed"]] if m.get("changed") else [])
+
+
 def message(wrong: List[dict], empty: List[dict], mails: List[dict] = (),
             obcl: List[dict] = (), limit: int = MAX_LINES, phones: List[dict] = (),
-            missing: List[dict] = ()) -> str:
+            missing: List[dict] = (), fixed: List[dict] = ()) -> str:
     lines = ["*Reception contacts check* (alphaletereception)"]
+    if fixed:
+        lines.append("*Email updated to match ApplicantStream: %d*" % len(fixed))
+        for m in fixed[:limit]:
+            lines += two_emails(m, "Contact had", " (saved now)")
+        if len(fixed) > limit:
+            lines.append("• and %d more in the log" % (len(fixed) - limit))
     if wrong:
         lines.append("*Wrong name on the number: %d*" % len(wrong))
         for w in wrong[:limit]:
@@ -307,8 +400,7 @@ def message(wrong: List[dict], empty: List[dict], mails: List[dict] = (),
                 lines.append("• *%s*: %s in %s, but that email is on *%s*'s contact"
                              % (m["name"], m["email"], m["where"], m["card"]))
             else:
-                lines.append("• *%s*: %s in %s, the contact has %s"
-                             % (m["name"], m["email"], m["where"], m["has"] or "no email"))
+                lines += two_emails(m, "Contact has")
         if len(mails) > limit:
             lines.append("• and %d more in the log" % (len(mails) - limit))
     if obcl:
@@ -328,7 +420,11 @@ def message(wrong: List[dict], empty: List[dict], mails: List[dict] = (),
             lines.append("• %s: %s%s" % (label, ", ".join(names[:limit]),
                                           " and %d more" % (len(names) - limit)
                                           if len(names) > limit else ""))
-    lines.append("_Nothing was changed._")
+    if any(m.get("changed") for m in list(fixed) + list(mails)):
+        # The dialog's Action History logs edits as "Edit App | At | By".
+        lines.append("_Who edited it and when: ApplicantStream > Applicant History > "
+                     "Action History > \"Edit App\"._")
+    lines.append("_Nothing else was changed._" if fixed else "_Nothing was changed._")
     return "\n".join(lines)
 
 
@@ -348,6 +444,19 @@ def read_cards(svc, cw) -> List[dict]:
             return out
 
 
+def set_email(svc, cw, fix: dict) -> None:
+    """Replace the card's email, only if it still has the one we read."""
+    got = cw._retry(lambda: svc.people().get(
+        resourceName=fix["id"], personFields="emailAddresses,metadata").execute())
+    now = ", ".join(sorted((x.get("value") or "").strip(" .,;").lower()
+                           for x in got.get("emailAddresses") or []))
+    if now != fix["has"]:
+        raise RuntimeError("the card changed meanwhile")
+    cw._retry(lambda: svc.people().updateContact(
+        resourceName=fix["id"], updatePersonFields="emailAddresses",
+        body={"etag": got["etag"], "emailAddresses": [{"value": fix["email"]}]}).execute())
+
+
 def read_obcl(today: dt.date) -> List[dict]:
     from automations.reception_contacts_backfill import run as BF
     people, tabs = BF._obcl(today)
@@ -362,7 +471,7 @@ def read_coming(app, offices: List[str], first: dt.date, today: dt.date) -> List
     from automations.second_round_contacts.run import interview_week, read_lists
     days = [d for d in interview_week(today) if d >= first]
     return [{"name": "%s %s" % (a["first_name"], a["last_name"]), "phone": a["phone"],
-             "email": a["email"], "when": "%d/%d" % (d.month, d.day)}
+             "email": a["email"], "when": "%d/%d" % (d.month, d.day), "day": d.isoformat()}
             for office in offices
             for _lab, d, a in read_lists(app, office, (C.LABEL_HELD,), days)
             if a.get("phone") or a.get("email")]
@@ -446,8 +555,9 @@ def read_appstream(today: dt.date, evening: bool = False) -> Tuple[List[dict], L
 
     def held(app, office):
         out.extend({"name": "%s %s" % (a["first_name"], a["last_name"]),
-                    "phone": a["phone"], "email": a["email"], "where": "ApplicantStream"}
-                   for _lab, _day, a in read_weeks(app, office, C.ADD_LABELS, weeks, today)
+                    "phone": a["phone"], "email": a["email"], "where": "ApplicantStream",
+                    "day": day.isoformat()}
+                   for _lab, day, a in read_weeks(app, office, C.ADD_LABELS, weeks, today)
                    if a.get("phone") or a.get("email"))
 
     def ahead(app):
@@ -488,9 +598,12 @@ def main(argv=None) -> int:
         people = fill_in(people, obcl)
     except Exception as e:  # noqa: BLE001
         errors.append("OBCL: %s: %s" % (type(e).__name__, str(e)[:160]))
-    cards = read_cards(cw._service(ACCOUNT), cw)
+    svc = cw._service(ACCOUNT)
+    cards = read_cards(svc, cw)
     wrong, empty = wrong_names(people, cards), no_phone_cards(cards, people)
-    mails = wrong_emails(people, cards)
+    # The rows still ahead carry the interview's own day, so they are the newest.
+    latest = newest_only(people + [dict(p, where="ApplicantStream") for p in coming])
+    mails = wrong_emails(latest, cards)
     phones, missing = wrong_phones(people, cards), no_card(coming, cards)
     print("contacts: %d | wrong name: %d | wrong email: %d | no phone: %d "
           "| OBCL vs ApplicantStream: %d | wrong phone: %d | not saved: %d"
@@ -500,6 +613,36 @@ def main(argv=None) -> int:
         told = set(json.loads(STATE.read_text(encoding="utf-8")))
     except FileNotFoundError:
         told = set()
+    try:
+        seen = json.loads(SEEN.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        seen = {}
+    rows = people + [dict(p, where="ApplicantStream") for p in coming]
+    for m in mails:
+        if m["kind"] == "differs" and m["where"] == "ApplicantStream":
+            m["changed"] = when_changed(m, seen, rows)
+    if not args.dry_run:
+        SEEN.parent.mkdir(parents=True, exist_ok=True)
+        SEEN.write_text(json.dumps(note_emails(seen, rows, dt.datetime.now().isoformat(timespec="minutes"))),
+                        encoding="utf-8")
+    fixes = email_fixes(mails, latest, cards, told)
+    fixed: List[dict] = []
+    if errors and fixes:
+        # A newer row may be in the part that wasn't read: next run decides.
+        print("%d email(s) left for the next run: a read failed" % len(fixes))
+        mails = [m for m in mails if m["key"] not in {f["key"] for f in fixes}]
+    elif args.dry_run:
+        for f in fixes:
+            print("would update %s: %s -> %s" % (f["name"], f["has"] or "empty", f["email"]))
+    else:
+        for f in fixes:
+            try:
+                set_email(svc, cw, f)
+                fixed.append(f)
+                print("updated %s: %s -> %s" % (f["name"], f["has"] or "empty", f["email"]), flush=True)
+            except Exception as e:  # noqa: BLE001 -- stays in the DM as a difference
+                errors.append("email of %s: %s: %s" % (f["name"], type(e).__name__, str(e)[:120]))
+        mails = [m for m in mails if m["key"] not in {f["key"] for f in fixed}]
     if args.dry_run:
         told = set()                         # a preview lists everything
     new_w = [w for w in wrong if w["key"] not in told]
@@ -508,9 +651,9 @@ def main(argv=None) -> int:
     new_d = [d for d in diffs if d["key"] not in told]
     new_p = [p for p in phones if p["key"] not in told]
     new_c = [c for c in missing if c["key"] not in told]
-    if new_w or new_e or new_m or new_d or new_p or new_c:
-        text = message(new_w, new_e, new_m, new_d, phones=new_p, missing=new_c)
-        print(message(new_w, new_e, new_m, new_d, limit=100000, phones=new_p, missing=new_c))   # the log has them all
+    if fixed or new_w or new_e or new_m or new_d or new_p or new_c:
+        text = message(new_w, new_e, new_m, new_d, phones=new_p, missing=new_c, fixed=fixed)
+        print(message(new_w, new_e, new_m, new_d, limit=100000, phones=new_p, missing=new_c, fixed=fixed))   # the log has them all
         if not args.dry_run:
             from automations.reception_contacts_backfill.run import EVE
             from automations.shared import slack_metrics_post as sp
