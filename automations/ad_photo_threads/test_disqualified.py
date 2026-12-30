@@ -126,6 +126,20 @@ class DisqualifiedTest(unittest.TestCase):
         self.assertIn("People seen: *1*", self.cl.thread(self.cl.msgs[0]["ts"])[0])
         self.assertTrue(dq.done(CH, dq.DAILY, MON))
 
+    def test_stars_only_posts_nothing_until_someone_is_marked(self):
+        stars = cand("Bob")
+        stars.qualify, stars.unrated = "", True
+        for d in (MON, FRI):
+            self.days[d] = [stars]
+            self.assertEqual(self.due(d, 19), [])
+            self.assertFalse(dq.done(CH, dq.DAILY, d))
+        self.assertEqual(self.cl.msgs, [])
+        self.days[MON] = [stars, cand("Ann", ok=False)]
+        self.due(MON)
+        self.assertEqual(self.cl.headers(), ["*Disqualified · Monday 12/28*"])
+        self.due(FRI, 19)                       # Friday unmarked, the week isn't
+        self.assertEqual(self.cl.headers()[1:], ["*Weekly Disqualified · WE 1.3*"])
+
     def test_died_halfway_finishes_in_the_same_thread(self):
         self.days[MON] = [cand("Ann", ok=False), cand("Eli", ok=False, ad="plano")]
         real, calls = self.cl.files_upload_v2, []

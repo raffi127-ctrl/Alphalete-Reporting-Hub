@@ -16,7 +16,9 @@ Who: Qualify = "Disqualify" (we said no). "Disqualify - Declined" (they said
 no) and people with no verdict stay out, the same split the ad threads count
 as DQ vs Declined. A person whose ad isn't known is listed too, under
 "Ad not known". Interviews but nobody disqualified: the post still goes up,
-saying so (Eve 12/29). No interviews at all (a holiday): no post.
+saying so (Eve 12/29). No interviews at all (a holiday): no post. Nobody with
+a check or an X (an office that only gives stars): no post either, since "no
+disqualifieds" would be a guess (Eve 12/30).
 
 The sheet's Reasons column is left out on purpose. The interviewer's own note
 is shown, as it already is in the ad threads.
@@ -60,6 +62,11 @@ def is_dq(c: collect.Candidate) -> bool:
         return False
     off_slack = c.unlisted or c.slot_ts or config.ROWS_FROM_SLACK
     return not (off_slack and any(_THEY_LEFT.search(n) for n in c.notes))
+
+
+def has_verdicts(reports: List[collect.DayReport]) -> bool:
+    """Did the interviewers mark anyone, yes or no? Stars alone don't say."""
+    return any((c.qualify or "").strip() for r in reports for c in r.candidates)
 
 
 def by_ad(reports: List[collect.DayReport]) -> List[dict]:
@@ -242,7 +249,8 @@ def read(kind: str, day: dt.date, *, cl=None, cache: Optional[dict] = None,
 def if_due(o: dict, channel: str, day: dt.date, now: dt.datetime, *,
            cl=None, cache: Optional[dict] = None, build=None) -> List[str]:
     """The nightly's call, after the evening threads. Returns what it posted.
-    A day whose sheet is still empty is left for the next tick."""
+    A day whose sheet is still empty, or where nobody has a verdict yet, is left
+    for the next tick."""
     if not config.disqualified_on(o["key"]):
         return []
     friday = day.weekday() == 4
@@ -254,10 +262,11 @@ def if_due(o: dict, channel: str, day: dt.date, now: dt.datetime, *,
     cache = {} if cache is None else cache
     reports = read(WEEKLY if WEEKLY in want else DAILY, day, cl=cl, cache=cache, build=build)
     today = [r for r in reports if r.day == day]
-    empty = not any(r.candidates for r in today)
+    empty = not has_verdicts(today)
+    unmarked_week = any(r.candidates for r in reports) and not has_verdicts(reports)
     out = []
     for kind in want:
-        if empty and (kind == DAILY or now.hour < EMPTY_FRIDAY_HOUR):
+        if unmarked_week or (empty and (kind == DAILY or now.hour < EMPTY_FRIDAY_HOUR)):
             continue
         got = publish(kind, day, today if kind == DAILY else reports, channel, cl=cl)
         out.append(f"{kind}: {got['people']} people, {got['photos']} photo(s)")
