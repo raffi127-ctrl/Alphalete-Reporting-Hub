@@ -109,8 +109,65 @@ def dump_replies():
         print("text_replies: could not write dump: %s" % e)
 
 
+MENTIONS_OUT = os.path.expanduser("~/.config/recruiting-report/lucy_mentions.json")
+MENTIONS_DAYS = 7
+
+
+def _body(text, blob):
+    """A message's words. Newer ones leave `text` empty and keep them in the blob."""
+    if text or not blob:
+        return text or ""
+    i = blob.find(b"NSString")
+    j = blob.find(b"+", i) if i >= 0 else -1
+    if j < 0 or j + 1 >= len(blob):
+        return ""
+    a = blob[j + 1:]
+    n, s = a[0], 1
+    if n == 0x81:
+        n, s = int.from_bytes(a[1:3], "little"), 3
+    return a[s:s + n].decode("utf8", "ignore")
+
+
+def dump_mentions():
+    """Lines naming Lucy in GROUP texts, last 7 days, for Lucy 5's "What They
+    Tell Lucy" screen (Megan 2026-12-30). Never a one-to-one text, and never a
+    line that doesn't name her. The file stays on this machine, readable by this
+    user only; lucy_screens/replies.py drops the phone numbers before passing on."""
+    import time
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % DB, uri=True, timeout=10)
+        rows = con.execute(
+            """SELECT COALESCE(h.id, ''), c.guid, COALESCE(c.display_name, ''),
+                      m.date/1000000000 + 978307200, m.text, m.attributedBody
+                 FROM message m
+                 JOIN chat_message_join j ON j.message_id = m.ROWID
+                 JOIN chat c ON c.ROWID = j.chat_id
+                 LEFT JOIN handle h ON h.ROWID = m.handle_id
+                WHERE m.is_from_me = 0 AND c.style = 43 AND m.associated_message_type = 0
+                  AND m.date/1000000000 + 978307200 > ?""",
+            (int(time.time()) - MENTIONS_DAYS * 86400,)).fetchall()
+        out, groups = [], {}
+        for phone, guid, name, ts, text, blob in rows:
+            words = _body(text, blob)
+            if re.search(r"\blucy\b", words, re.I):
+                out.append({"phone": phone, "guid": guid, "ts": ts, "text": words})
+                groups[guid] = {"name": name}
+        for guid in groups:
+            groups[guid]["handles"] = [x[0] for x in con.execute(
+                """SELECT h.id FROM chat c JOIN chat_handle_join j ON j.chat_id = c.ROWID
+                     JOIN handle h ON h.ROWID = j.handle_id WHERE c.guid = ?""", (guid,))]
+        con.close()
+        tmp = MENTIONS_OUT + ".tmp"
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
+            json.dump({"at": time.time(), "messages": out, "groups": groups}, fh)
+        os.replace(tmp, MENTIONS_OUT)
+    except (sqlite3.Error, OSError) as e:
+        print("lucy mentions: %s" % e)
+
+
 def main(argv):
     dump_replies()
+    dump_mentions()
     needle = argv[1] if len(argv) > 1 else "Knocking Chat A-Players"
     out_path = argv[2] if len(argv) > 2 else OUT
     try:

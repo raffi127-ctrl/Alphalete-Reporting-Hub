@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from automations.lucy_screens import feeds, new_year
+from automations.lucy_screens import feeds, new_year, replies
 
 REPO = Path(__file__).resolve().parents[2]
 ALERTS_PAGE = REPO / "output" / "lucy_screens" / "alerts.html"
@@ -616,16 +616,14 @@ def _write(path: Path, text: str) -> None:
 def write_sales(now: Optional[float] = None) -> None:
     now = now or time.time()
     today = dt.date.fromtimestamp(now)
-    if new_year.is_balloons(today):
-        _write(SALES_PAGE, new_year.balloons_page(str(new_year.coming_year(today))))
-    elif new_year.is_valentine(today):
+    if new_year.is_valentine(today):
         _write(SALES_PAGE, new_year.love_note_page(now))
     elif new_year.is_patrick(today):
         _write(SALES_PAGE, new_year.pot_page(feeds.sales(now), feeds.last_week(now), now))
     elif new_year.is_spring(today):
         _write(SALES_PAGE, new_year.garden_page(feeds.sales(now), now))
-    else:
-        _write(SALES_PAGE, new_year.sales_page(feeds.sales(now), now))
+    else:   # Megan 2026-12-30: "I want the convos on lucy 5 now"
+        _write(SALES_PAGE, replies.page(replies.collect(now), now))
 
 
 def write_next(now: Optional[float] = None) -> None:
@@ -764,6 +762,11 @@ def main() -> int:
         write_next()
     keep_display_on()
     keep_open(target)
+    if machine == "Lucy 1":   # the one Lucy that may read texts; Lucy 5 shows them
+        try:
+            replies.send_texts()
+        except Exception as e:  # noqa: BLE001
+            print(f"texts for Lucy 5 failed: {type(e).__name__}: {str(e)[:120]}")
     if machine == "Lucy 3":   # last: a slow relay never holds up her own screen
         try:
             from automations.lucy_screens import raf_screen

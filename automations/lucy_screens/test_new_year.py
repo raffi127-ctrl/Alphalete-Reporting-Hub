@@ -25,14 +25,6 @@ class Seasons(unittest.TestCase):
         self.assertFalse(ny.is_balloons(dt.date(2027, 1, 2)))
         self.assertFalse(ny.is_balloons(dt.date(2027, 2, 1)))
 
-    def test_the_whole_year_is_on_lucy_5(self):
-        import re
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "SALES_PAGE", pathlib.Path(d) / "s.html"):
-            for day in (dt.datetime(2026, 12, 30, 9), dt.datetime(2027, 1, 1, 9)):
-                run.write_sales(day.timestamp())
-                got = re.findall(r"s\">(\d)</b>", run.SALES_PAGE.read_text(encoding="utf-8"))
-                self.assertEqual("".join(got), "2027")
-
     def test_the_year_is_right_on_both_sides_of_midnight(self):
         for d in (dt.date(2026, 12, 31), dt.date(2027, 1, 1), dt.date(2027, 1, 15)):
             self.assertIn('Date.parse("2027-01-01T00:00:00-06:00")', ny.countdown_page(d))
@@ -47,15 +39,17 @@ class Seasons(unittest.TestCase):
     def test_lucy_5_through_the_season(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "SALES_PAGE", pathlib.Path(d) / "s.html"), \
                 mock.patch.object(feeds, "sales", return_value=None), \
+                mock.patch.object(run.replies, "collect", return_value={}), \
                 mock.patch.object(feeds, "last_week", return_value=None):
-            for day, words in ((dt.datetime(2027, 1, 1, 23, 59), ">7</b>"), (dt.datetime(2027, 1, 2, 0, 1), "Sales Today"),
+            for day, words in ((dt.datetime(2026, 12, 30, 13), "What They Tell Lucy"),
+                               (dt.datetime(2027, 1, 15, 23, 59), "What They Tell Lucy"),
                                (dt.datetime(2027, 1, 16, 9), "Love Notes from Lucy"),
                                (dt.datetime(2027, 2, 14, 9), "Love Notes from Lucy"),
                                (dt.datetime(2027, 2, 15, 0, 1), "Pot of Gold"),
                                (dt.datetime(2027, 3, 17, 9), "Pot of Gold"),
                                (dt.datetime(2027, 3, 18, 0, 1), "Sales Garden"),
                                (dt.datetime(2027, 4, 30, 9), "Sales Garden"),
-                               (dt.datetime(2027, 5, 1, 9), "Sales Today")):
+                               (dt.datetime(2027, 5, 1, 9), "What They Tell Lucy")):
                 run.write_sales(day.timestamp())
                 self.assertIn(words, run.SALES_PAGE.read_text(encoding="utf-8"), day)
 
