@@ -621,6 +621,9 @@ def write_photo(today: Optional[dt.date] = None) -> None:
     if new_year.is_patrick(today):
         PHOTO_PAGE.write_text(new_year.patrick_page(today), encoding="utf-8")
         return
+    if new_year.is_spring(today):
+        PHOTO_PAGE.write_text(new_year.spring_page(today), encoding="utf-8")
+        return
     if is_christmas(today):
         raw = (REPO / "resources" / "lucy-photo-hires.png").read_bytes()
         img = "data:image/png;base64," + base64.b64encode(raw).decode()
@@ -656,6 +659,8 @@ def write_sales(now: Optional[float] = None) -> None:
         _write(SALES_PAGE, new_year.love_note_page(now))
     elif new_year.is_patrick(today):
         _write(SALES_PAGE, new_year.pot_page(feeds.sales(now), feeds.last_week(now), now))
+    elif new_year.is_spring(today):
+        _write(SALES_PAGE, new_year.garden_page(feeds.sales(now), now))
     else:
         _write(SALES_PAGE, new_year.sales_page(feeds.sales(now), now))
 

@@ -38,7 +38,7 @@ class Seasons(unittest.TestCase):
             self.assertIn('Date.parse("2027-01-01T00:00:00-06:00")', ny.countdown_page(d))
 
     def test_everyday_look_comes_back(self):
-        late = dt.datetime(2027, 3, 18, 12).timestamp()
+        late = dt.datetime(2027, 5, 1, 12).timestamp()
         self.assertEqual(run.lights(late), "")
         self.assertNotIn("Resolutions", run.page([], late))
         self.assertIn("All green", run.page([], late))
@@ -53,7 +53,9 @@ class Seasons(unittest.TestCase):
                                (dt.datetime(2027, 2, 14, 9), "Love Notes from Lucy"),
                                (dt.datetime(2027, 2, 15, 0, 1), "Pot of Gold"),
                                (dt.datetime(2027, 3, 17, 9), "Pot of Gold"),
-                               (dt.datetime(2027, 3, 18, 9), "Sales Today")):
+                               (dt.datetime(2027, 3, 18, 0, 1), "Sales Garden"),
+                               (dt.datetime(2027, 4, 30, 9), "Sales Garden"),
+                               (dt.datetime(2027, 5, 1, 9), "Sales Today")):
                 run.write_sales(day.timestamp())
                 self.assertIn(words, run.SALES_PAGE.read_text(encoding="utf-8"), day)
 
@@ -72,8 +74,8 @@ class Florals(unittest.TestCase):
         def corner(*day):
             html = ny.greenery(now=dt.datetime(2027, *day, 12).timestamp())
             return html[html.index('<svg class="gar"'):]
-        looks = [corner(1, 5), corner(2, 1), corner(3, 1), corner(5, 1)]
-        self.assertEqual(len(set(looks)), 4)
+        looks = [corner(1, 5), corner(2, 1), corner(3, 1), corner(5, 1), corner(4, 1)]
+        self.assertEqual(len(set(looks)), 5)
         self.assertIn(ny.ANEMONES, looks[0])
         self.assertIn(ny.ROSES, looks[1])
         self.assertIn(ny.DAISIES, looks[2])
@@ -89,7 +91,7 @@ class Reload(unittest.TestCase):
 
 class AfterTheHoliday(unittest.TestCase):
     def test_happy_new_year_comes_off_the_year_round_pages(self):
-        for day, there in ((dt.date(2027, 1, 15), True), (dt.date(2027, 3, 17), True), (dt.date(2027, 3, 18), False)):
+        for day, there in ((dt.date(2027, 1, 15), True), (dt.date(2027, 4, 30), True), (dt.date(2027, 5, 1), False)):
             now = dt.datetime.combine(day, dt.time(12)).timestamp()
             for html in (ny.sales_page(None, now), ny.next_page([], None, now)):
                 self.assertEqual('class="hny"' in html, there, day)
@@ -178,6 +180,40 @@ class Patrick(unittest.TestCase):
                        self.DAY, [("Mon", 0, 0), ("Today", 1, 2)])
         for words in ("Alerts That Need Luck", "1 of 2 fixed", "<b>1 not green.</b>"):
             self.assertIn(words, got)
+
+
+class Spring(unittest.TestCase):
+    pages = Valentine.pages
+    NOW = dt.datetime(2027, 4, 5, 12).timestamp()
+
+    def test_easter_is_the_right_sunday(self):
+        for day in ((2024, 3, 31), (2025, 4, 20), (2026, 4, 5), (2027, 3, 28), (2028, 4, 16), (2038, 4, 25)):
+            self.assertEqual(ny.easter(day[0]), dt.date(*day))
+
+    def test_easter_then_spring_on_every_screen_with_no_gap(self):
+        for day, words in ((dt.date(2027, 3, 18), "Happy Easter"), (dt.date(2027, 3, 28), "Happy Easter"),
+                           (dt.date(2027, 3, 29), "Happy Spring"), (dt.date(2027, 4, 30), "Happy Spring")):
+            for html in self.pages(dt.datetime.combine(day, dt.time(0, 1)).timestamp()):
+                self.assertIn(words, html, day)
+                self.assertIn(ny.SPR_BG, html, day)
+
+    def test_lucy_1_counts_to_easter_then_says_spring(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "PHOTO_PAGE", pathlib.Path(d) / "p.html"):
+            for day, words in ((dt.date(2027, 3, 18), "<b>10</b><p>days</p>"), (dt.date(2027, 3, 27), "<b>1</b><p>day</p>"),
+                               (dt.date(2027, 3, 28), "Happy<br>Easter"), (dt.date(2027, 3, 29), "Happy<br>Spring")):
+                run.write_photo(day)
+                self.assertIn(words, run.PHOTO_PAGE.read_text(encoding="utf-8"), day)
+            run.write_photo(dt.date(2027, 5, 1))
+            self.assertNotIn("Spring", run.PHOTO_PAGE.read_text(encoding="utf-8"))
+
+    def test_the_garden_shows_the_whole_total_and_never_a_made_up_one(self):
+        got = {f"Owner {k}": k for k in range(1, 11)}
+        page = ny.garden_page({"at": self.NOW, "got": got}, self.NOW)
+        self.assertIn("<b>55</b> sales", page)
+        self.assertEqual(page.count('class="sway"'), 8)
+        self.assertIn("read sales right now", ny.garden_page(None, self.NOW))
+        self.assertIn("No sales in yet today", ny.garden_page({"at": self.NOW, "got": {}}, self.NOW))
+        self.assertIn("read newer numbers", ny.garden_page({"at": self.NOW - 7200, "got": got}, self.NOW))
 
 
 class EcoProblems(unittest.TestCase):
