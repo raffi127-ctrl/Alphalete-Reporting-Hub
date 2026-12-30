@@ -837,7 +837,7 @@ def roster_statuses(page, surname: str) -> list:
                  const WORDS = ['terminated', 'inactive', 'pending', 'active'];
                  const w = String(want || '').toLowerCase();
                  const out = [];
-                 for (const tr of document.querySelectorAll('table tr')) {
+                 for (const tr of (document.querySelector('.tab-pane.active')||document).querySelectorAll('table tr')) {
                    const cells = [...tr.querySelectorAll('td')];
                    if (!cells.length) continue;
                    const text = cells.map(c => norm(c.innerText));
@@ -901,7 +901,7 @@ def roster_rows(page, surname: str) -> list:
                  const WORDS = ['terminated', 'inactive', 'pending', 'active'];
                  const w = String(want || '').toLowerCase();
                  const out = [];
-                 for (const tr of document.querySelectorAll('table tr')) {
+                 for (const tr of (document.querySelector('.tab-pane.active')||document).querySelectorAll('table tr')) {
                    const cells = [...tr.querySelectorAll('td')];
                    if (!cells.length) continue;
                    const text = cells.map(c => norm(c.innerText));
@@ -2123,8 +2123,22 @@ def open_from_roster(page, people=None, log=print) -> bool:
                               "surname": surname.lower()})
 
     def _find_here() -> str:
-        """Filter this tab to them, then look for their row."""
-        rows = search_roster(page, surname, given, log=log)
+        """Filter this tab to them, then look for their row.
+
+        SURNAME ONLY. This searched last AND first, and came back with no row
+        for somebody whose row a surname-only search finds at once, Edit link
+        and all (probe, 2026-12-29). Apex's First Name box does not filter the
+        name the roster prints -- so the second box turned a hit into a miss,
+        and 1 of 1 went to by_hand on 12/29 reading "in Apex but not on
+        Pending" with its own log printing the Pending row one line above.
+
+        NOTHING IS LOOSENED BY THIS. The row still has to carry BOTH names
+        before it is opened -- that is `_FIND_EDIT_ROW`, unchanged, and it is
+        what stops a first-name search for "Luis" opening a different Luis's
+        payroll record. The search box only decides which rows are on screen
+        to be matched; the match itself is as strict as it ever was.
+        """
+        rows = search_roster(page, surname, log=log)
         if rows is None:
             # No filter box on this page. Not a reason to give up: the rows
             # already on screen may be theirs.
@@ -2167,7 +2181,19 @@ _FIND_EDIT_ROW = r"""(p) => {
              document.querySelectorAll('[data-ans-edit]')
                .forEach(e => e.removeAttribute('data-ans-edit'));
              const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
-             for (const tr of document.querySelectorAll('table tr')) {
+             /* THE VISIBLE TAB ONLY. Apex keeps all four roster tabs
+                (Active, Pending, Terminated, All Employees) in the page at
+                once -- four tables, four filter rows, 24 filter boxes, only
+                one pane shown (measured on the live roster, 2026-12-30).
+                Searching `document` reaches rows in three panes nobody can
+                see, and marking an Edit button in a hidden one gives a
+                control that cannot be clicked: that is "no Edit button on a
+                row" followed by a navigation that raises. It is also why
+                one person came back as two "identical" rows -- the same row
+                from two panes, not a double-render. */
+             const pane = document.querySelector('.tab-pane.active') ||
+                          document;
+             for (const tr of pane.querySelectorAll('table tr')) {
                const t = norm(tr.innerText);
                if (!t) continue;
                if (t.indexOf(p.given) < 0 || t.indexOf(p.surname) < 0) continue;
@@ -3803,7 +3829,7 @@ ROSTER_TABS = ("Pending", "All Employees")
 def _roster_rows(page) -> int:
     try:
         return int(page.evaluate(
-            "() => document.querySelectorAll('table tr').length"))
+            "() => (document.querySelector('.tab-pane.active')||document).querySelectorAll('table tr').length"))
     except Exception:      # noqa: BLE001
         return 0
 
@@ -3885,7 +3911,7 @@ def _pending_in_view(page, surname: str, given: str = "", *, log=print) -> str:
             r"""(w) => {
                  const want = String(w || '').toLowerCase();
                  const out = [];
-                 for (const r of document.querySelectorAll('table tr')) {
+                 for (const r of (document.querySelector('.tab-pane.active')||document).querySelectorAll('table tr')) {
                    const cells = [...r.querySelectorAll('td')]
                      .map(c => (c.innerText || '').trim());
                    if (cells.length < 3) continue;
@@ -3950,7 +3976,7 @@ def _only_pending_row(page, surname: str, given: str = "", *, log=print) -> str:
             r"""(w) => {
                  const want = String(w || '').toLowerCase();
                  const out = [];
-                 for (const r of document.querySelectorAll('table tr')) {
+                 for (const r of (document.querySelector('.tab-pane.active')||document).querySelectorAll('table tr')) {
                    const t = (r.innerText || '').toLowerCase();
                    if (!want || !t.includes(want)) continue;
                    if (!/pending/.test(t)) continue;
@@ -4022,7 +4048,7 @@ def _page_rows(page) -> list:
         got = page.evaluate(
             r"""() => {
                  const out = [];
-                 for (const r of document.querySelectorAll('table tr')) {
+                 for (const r of (document.querySelector('.tab-pane.active')||document).querySelectorAll('table tr')) {
                    const c = [...r.querySelectorAll('td')]
                      .map(x => (x.innerText || '').trim());
                    if (c.length < 5) continue;
@@ -4155,7 +4181,15 @@ def _set_status_filter(page, value: str, log=print) -> bool:
         r"""() => {
              document.querySelectorAll('[data-ans-st],[data-ans-nm]')
                .forEach(e => e.removeAttribute('data-ans-st'));
-             const ins = [...document.querySelectorAll('input')]
+             /* THE VISIBLE PANE'S BOXES. There are four filter rows in
+                the page, one per roster tab, and this used to take whichever
+                came first in the document -- the Active tab's. So a search
+                run just after switching to Pending filtered the tab nobody
+                was looking at, the Pending table stayed as it was, and the
+                person's row was never on screen to be found (2026-12-30). */
+             const pane = document.querySelector('.tab-pane.active') ||
+                          document;
+             const ins = [...pane.querySelectorAll('input')]
                .filter(i => i.offsetParent && i.type !== 'hidden');
              if (ins.length < 6) return false;
              // The filter row sits under the headings in column order:
@@ -4222,7 +4256,7 @@ def roster_surnames(page) -> list:
     """
     try:
         got = page.evaluate(
-            r"""() => [...document.querySelectorAll('table tr')]
+            r"""() => [...(document.querySelector('.tab-pane.active')||document).querySelectorAll('table tr')]
                  .map(r => (r.innerText || '').replace(/\s+/g, ' ').trim())
                  .filter(t => t)""")
     except Exception:      # noqa: BLE001
@@ -4526,7 +4560,15 @@ def search_roster(page, surname: str, given: str = "", *, log=print):
         r"""() => {
              document.querySelectorAll('[data-ans-f]')
                .forEach(e => e.removeAttribute('data-ans-f'));
-             const ins = [...document.querySelectorAll('input')]
+             /* THE VISIBLE PANE'S BOXES. There are four filter rows in
+                the page, one per roster tab, and this used to take whichever
+                came first in the document -- the Active tab's. So a search
+                run just after switching to Pending filtered the tab nobody
+                was looking at, the Pending table stayed as it was, and the
+                person's row was never on screen to be found (2026-12-30). */
+             const pane = document.querySelector('.tab-pane.active') ||
+                          document;
+             const ins = [...pane.querySelectorAll('input')]
                .filter(i => i.offsetParent && i.type !== 'hidden');
              const by = w => ins.find(i => (
                (i.getAttribute('placeholder') || '') + ' ' +
@@ -4630,7 +4672,7 @@ def search_roster(page, surname: str, given: str = "", *, log=print):
         r"""(s) => {
              const want = String(s || '').toLowerCase();
              if (!want) return [];
-             return [...document.querySelectorAll('table tr')]
+             return [...(document.querySelector('.tab-pane.active')||document).querySelectorAll('table tr')]
                .filter(r => (r.innerText || '').toLowerCase().includes(want))
                .map(r => (r.innerText || '').replace(/\s+/g, ' ').trim()
                           .slice(0, 90)); }""", surname or given)

@@ -2841,3 +2841,61 @@ def test_the_tax_tab_does_not_hand_write_the_view_model():
         # The call, not the word -- the comment above it names the step.
         assert "_set_through_ng_model(" not in src, (
             "%s is hand-writing the view model again" % fn.__name__)
+
+
+def test_the_row_opener_searches_by_surname_alone():
+    """Both names in the boxes turned a hit into a miss.
+
+    A surname-only search finds the row with its Edit link; the same search
+    with the First Name box filled came back empty, and the person went to
+    by_hand reading "in Apex but not on Pending" while the log printed the
+    Pending row one line above (2026-12-29).
+    """
+    src = inspect.getsource(drive.open_from_roster)
+    assert "search_roster(page, surname, log=log)" in src, \
+        ("the opener must search by surname alone -- filling the First Name "
+         "box too is what made a row that exists come back as no row")
+    assert "search_roster(page, surname, given" not in src, \
+        "the first name is back in the search box; that is the 12/29 fault"
+
+
+def test_the_opener_still_needs_both_names_before_it_opens_a_record():
+    """Searching by surname alone must not loosen WHOSE record is opened."""
+    src = drive._FIND_EDIT_ROW
+    assert "p.given" in src and "p.surname" in src, \
+        ("the row match still has to carry both names -- it is what stops a "
+         "search matching a different person with the same surname")
+    assert src.index("p.given") < src.index("data-ans-edit', '1'"), \
+        "the name check must come before the row is marked for clicking"
+
+
+def test_every_roster_read_looks_only_at_the_visible_tab():
+    """Apex keeps all four roster tabs in the page at once.
+
+    Measured on the live roster 2026-12-30: 27 inputs in the page, 24 of them
+    filter boxes across four panes, only 6 visible. A reader that searches
+    `document` therefore sees rows in three panes nobody is looking at, and a
+    filter box taken from `document` can belong to a hidden pane -- which is
+    how a search ran against the Active tab while Pending was on screen, and
+    how one person came back as two "identical" rows.
+    """
+    src = inspect.getsource(drive)
+    stray = src.count("document.querySelectorAll('table tr')")
+    assert stray == 0, (
+        "%d roster row scan(s) still read the whole document instead of the "
+        "visible tab; they will pick up rows from the three hidden panes"
+        % stray)
+    assert "document.querySelector('.tab-pane.active')" in src, \
+        "nothing scopes the roster reads to the visible tab any more"
+
+
+def test_the_filter_boxes_come_from_the_visible_tab():
+    """Four filter rows exist; taking the first in the document took Active's."""
+    for fn in (drive.search_roster, drive._set_status_filter):
+        src = inspect.getsource(fn)
+        assert "document.querySelectorAll('input')" not in src, (
+            "%s takes its filter box from the whole document -- with four "
+            "filter rows in the page that can be a hidden tab's box, and the "
+            "search then filters a tab nobody is looking at" % fn.__name__)
+        assert ".tab-pane.active" in src, \
+            "%s must scope its boxes to the visible tab" % fn.__name__
