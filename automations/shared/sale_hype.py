@@ -771,12 +771,13 @@ def hype(name: str, metrics: Dict[str, int], day: dt.date,
         pool, who = sh.large_lines or HYPE_LARGE, first
     else:
         pool, who = sh.regular_lines or HYPE_REGULAR, first
-        # New Year's Eve through January 7: every other regular sale says it, once a
+        # In season (New Year's, January, Valentine's): a share of the regular
+        # sales say it, once a
         # post. Only where the ordinary pool is the house one -- Box words its
         # sales differently and keeps its own.
-        festive = new_year_lines("sale", day)
-        if (festive and pool is HYPE_REGULAR and NEW_YEAR_TAG not in set(avoid or ())
-                and _every_other("%s|%s|%d" % (name, day.isoformat(), sh.total(metrics)))):
+        festive = season_lines("sale", day)
+        if (festive and pool is HYPE_REGULAR and SEASON_TAG not in set(avoid or ())
+                and season_says_it(day, "%s|%s|%d" % (name, day.isoformat(), sh.total(metrics)))):
             pool = festive
     # THE SAME SALE ALWAYS GETS THE SAME WORDS. Hashed on (rep, day, count),
     # never random -- a sweep that has to be re-run then repeats itself
@@ -1123,51 +1124,171 @@ NEW_YEAR = {
     },
 }
 NEW_YEAR_LAST_DAY = 7        # January 1 through this day of the month
-# Put in `avoid` once a post has had its festive sale line: one a post, so
+
+# THE REST OF JANUARY, January 8 through 31 (Megan 2026-12-30: "what's the
+# next holiday or some Jan verbiage we can use?"). No holiday to hang it on --
+# Martin Luther King Jr. Day is not a joke day -- so it is the two things
+# January is: resolutions that are or are not still standing, and football
+# playoffs. No weather: the offices are in different cities and a cold-day
+# line on a warm day is just wrong.
+JANUARY = {
+    "sale": (
+        "{first} is on the board :fire: Still January, still closing",
+        "{first} found the money :dollar: Resolution's still standing",
+        "{first} closed it :football: Playoff mode",
+        "{first} is on the board :football: That's a touchdown",
+        "{first} found the money :dollar: {year} keeps getting better",
+    ),
+    "first_sale": (
+        "{first} is OTB 💰 Opening drive, touchdown 🏈 Who's next?",
+        "{first} is OTB 💰 January's not slowing them down. Who's next? 🔥",
+    ),
+    "callout": (
+        "{names} — {m}+ min off the doors. It's the playoffs 🏈 Nobody wins from the bench 🚪",
+        "{names}: {m}+ min without a dispo. Flag on the play 🚩 Delay of game. Go knock one 🚪",
+        "{names} — {m}+ min quiet. Most resolutions quit in January. Don't let the knocking be one of them 😅🚪",
+        "{names} — {m}+ min, no dispo. Timeout's over ⏱️ Back on the field 🚪",
+        "{names} — {m}+ min. Finger poppin' during the playoffs? 🤌🏈",
+        "{names} — {m}+ min off the doors. {goal} doors an hour was the resolution 👀 The year's still young 🚪",
+    ),
+    "last_call": (
+        "Last call 🔔 {names} — two-minute drill ⏱️🏈 Finish strong, ¡dale! 🚪",
+        "Last call 🔔 {names} — the resolution said every day. Today counts 💪🚪",
+    ),
+    "last_call_all": (
+        "Last call 🔔 Everybody's still knocking. Playoff effort 🏈💪",
+        "Last call 🔔 One more door. January's built on these 🚪💪",
+    ),
+}
+
+# VALENTINE'S, February 1 through 14 (Megan 2026-12-30: "Feb1st-14th we should
+# be doing valentines"). "day" is February 14 only. Kept workplace-mild: the
+# love is for the board, the customers and the doors -- never rep to rep, and
+# nothing about anybody's own love life. The one valentine anybody gets is
+# Lucy herself, and you earn it on the board (Megan: "what about something
+# about being Lucy's valentine").
+VALENTINES = {
+    "day": {
+        "sale": (
+            "Happy Valentine's Day :heart: {first} is on the board",
+        ),
+        "first_sale": (
+            "Happy Valentine's Day ❤️ {first} is OTB 💰 Who's next?",
+        ),
+    },
+    "season": {
+        "sale": (
+            "{first} is on the board :heart: The customers love them",
+            "{first} found the money :dollar: Love at first pitch",
+            "{first} closed it :cupid: Cupid's got nothing on that close",
+            "Roses are red, violets are blue, {first} is on the board :rose: Who's next? You?",
+            "{first} is on the board :love_letter: Sealed with a signature",
+            "{first} found the money :dollar::heart: It's a match",
+            "{first} is on the board :heart: Lucy's valentine today",
+            "{first} closed it :cupid: Lucy's got a new valentine",
+            "{first} found the money :dollar: Be my valentine? Lucy's asking :love_letter:",
+        ),
+        "first_sale": (
+            "{first} is OTB 💰 First one up — the office loves to see it ❤️ Who's next?",
+            "{first} is OTB 💘 Cupid hit the board early today. Who's next?",
+            "Roses are red 🌹 the board was bare, {first} just fixed that. Who's next? 👀",
+            "{first} is OTB 💰 Lucy's first valentine of the day 💘 Who's next?",
+        ),
+        "callout": (
+            "{names} — {m}+ min off the doors. The doors miss you 💔🚪",
+            "{names} — {m}+ min quiet. Playing hard to get with the neighborhood? 💘🚪",
+            "{names} — {m}+ min, no dispo. Don't ghost the doors 👻💔",
+            "{names} — {m}+ min. Finger poppin' isn't a love language 🤌💔",
+            "{names} — {m}+ min off the doors. Somebody on this street is waiting to say yes 💘🚪",
+            "{names}: {m}+ min without a dispo. Show the board some love ❤️📋 ¡Ándale!",
+            "{names} — {m}+ min quiet. Want to be Lucy's valentine? It starts with a door 💌🚪",
+            "{names}: {m}+ min without a dispo. Lucy's still looking for a valentine 👀💘 Go knock one 🚪",
+            "{names}: {m}+ min without a dispo. Roses are red, violets are blue, the doors are right there and they're waiting on you 🌹🚪",
+        ),
+        "last_call": (
+            "Last call 🔔 {names} — end the day on a love note. One more door 💌🚪",
+            "Last call 🔔 {names} still off the doors — the board's a little heartbroken 💔 Finish strong, ¡dale!",
+            "Last call 🔔 {names} — one more door and you're Lucy's valentine 💘🚪",
+        ),
+        "last_call_all": (
+            "Last call 🔔 Everybody's still knocking. Love to see it ❤️💪",
+            "Last call 🔔 One more door. Somebody's waiting to say yes 💘🚪",
+            "Last call 🔔 Everybody's still knocking. Lucy's got a whole office of valentines ❤️💪",
+        ),
+    },
+}
+# Put in `avoid` once a post has had its seasonal sale line: one a post, so
 # five reps landing together do not all say the same holiday thing.
-NEW_YEAR_TAG = "new-year"
+SEASON_TAG = "season"
+NEW_YEAR_TAG = SEASON_TAG
 
 
-def _new_year_parts(day) -> tuple:
+def _season(day) -> tuple:
+    """(pools, always, one_in) for `day`, or ((), False, 0) out of season.
+
+    pools    the dicts whose lines are true today
+    always   what an office hears once a day (first sale, last call) is
+             seasonal for certain: the holiday itself
+    one_in   how much of the rest is seasonal -- 2 is every other, 3 a third.
+             The short seasons run hotter; a month of every-other is a rerun.
+
+    ONE TABLE OF DATES. A new season is a dict above and a row here.
+    """
     try:
-        md = (day.month, day.day)
+        m, d = day.month, day.day
     except AttributeError:
-        return ()
-    if md == (12, 31):
-        return ("eve",)
-    if md == (1, 1):
-        return ("day", "week")
-    if md[0] == 1 and 2 <= md[1] <= NEW_YEAR_LAST_DAY:
-        return ("week",)
-    return ()
+        return (), False, 0
+    if (m, d) == (12, 31):
+        return (NEW_YEAR["eve"],), True, 2
+    if (m, d) == (1, 1):
+        return (NEW_YEAR["day"], NEW_YEAR["week"]), True, 2
+    if m == 1 and d <= NEW_YEAR_LAST_DAY:
+        return (NEW_YEAR["week"],), False, 2
+    if m == 1:
+        return (JANUARY,), False, 3
+    if (m, d) == (2, 14):
+        return (VALENTINES["day"], VALENTINES["season"]), True, 3
+    if m == 2 and d <= 13:
+        # The 13th too: in a year the 14th is a Sunday it is the last day out.
+        return (VALENTINES["season"],), d == 13, 3
+    return (), False, 0
 
 
-def new_year_lines(kind: str, day) -> tuple:
-    """Lucy's New Year's sentences of one `kind` for `day`, with the year
-    already written in -- or () on every other day of the year, which is how
-    callers know to say what they always say."""
+def season_lines(kind: str, day) -> tuple:
+    """Lucy's seasonal sentences of one `kind` for `day`, with the year
+    already written in -- or () out of season, which is how callers know to
+    say what they always say."""
+    pools, _, _ = _season(day)
     out = []
-    for part in _new_year_parts(day):
-        out.extend(NEW_YEAR[part].get(kind, ()))
+    for pool in pools:
+        out.extend(pool.get(kind, ()))
     return tuple(t.replace("{year}", str(day.year)) for t in out)
 
 
-def _every_other(seed: str) -> bool:
-    """Half of the seeds, always the same half: the season is a flavour on
-    those days, not the only thing she says."""
-    return zlib.crc32(("ny|" + seed).encode("utf-8")) % 2 == 0
+def season_says_it(day, seed: str) -> bool:
+    """Is THIS sale or call-out a seasonal one? A fixed share of the seeds,
+    always the same ones: the season is a flavour, not the only thing she
+    says, and a re-run says the same thing it said the first time."""
+    _, _, one_in = _season(day)
+    if not one_in:
+        return False
+    return zlib.crc32(("ny|" + seed).encode("utf-8")) % one_in == 0
 
 
-def new_year_once_a_day(kind: str, day, seed: str) -> tuple:
+def season_once_a_day(kind: str, day, seed: str) -> tuple:
     """For what an office hears ONCE a day (first sale, last call): always
-    festive on New Year's Eve and New Year's Day, every other day for the rest
-    of the week -- six days of the same two sentences is a rerun."""
-    lines = new_year_lines(kind, day)
+    seasonal on the holiday itself, a share of the days around it -- a week of
+    the same two sentences is a rerun."""
+    lines = season_lines(kind, day)
     if not lines:
         return ()
-    if _new_year_parts(day) != ("week",) or _every_other(seed):
-        return lines
-    return ()
+    _, always, _ = _season(day)
+    return lines if (always or season_says_it(day, seed)) else ()
+
+
+# The names the first version shipped with (2026-12-30).
+new_year_lines = season_lines
+new_year_once_a_day = season_once_a_day
 
 
 # FIRST SALE OF THE DAY FOR THE OFFICE (Megan 2026-10-07: "I like 1st sale
@@ -1249,7 +1370,7 @@ def record_sale_times(day: dt.date, room: str, reps, now: dt.datetime) -> None:
 
 def first_sale_line(name: str, day: dt.date, room: str = "") -> str:
     seed = "first|%s|%s" % (room or "-", day.isoformat())
-    pool = new_year_once_a_day("first_sale", day, seed) or FIRST_SALE_LINES
+    pool = season_once_a_day("first_sale", day, seed) or FIRST_SALE_LINES
     return pool[zlib.crc32(seed.encode("utf-8")) % len(pool)].format(first=_first(name))
 
 
@@ -1306,8 +1427,8 @@ def hype_batch(reps, sales, day, campaign=None, show=None,
                      t, sh.regular_lines or HYPE_REGULAR))
         first = _first(name)
         if any(line.split("\n")[0] == tpl.format(first=first)
-               for tpl in new_year_lines("sale", day)):
-            used.add(NEW_YEAR_TAG)       # this post has had its festive line
+               for tpl in season_lines("sale", day)):
+            used.add(SEASON_TAG)         # this post has had its seasonal line
         for tpl in pool:
             filled = tpl.format(first=first.upper() if t == "super" else first)
             if line.split("\n")[0] == filled:

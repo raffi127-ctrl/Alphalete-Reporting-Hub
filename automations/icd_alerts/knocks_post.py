@@ -1275,13 +1275,13 @@ def _last_call(office, rows: List[Dict], now: dt.datetime) -> str:
         b2b = False
     pool_all = LAST_CALL_B2B_ALL if b2b else LAST_CALL_ALL
     pool = LAST_CALL_B2B_LINES if b2b else LAST_CALL_LINES
-    # New Year's Eve and Day: the one last call of the day says so (door
-    # rooms); every other day through January 7.
+    # IN SEASON the last call says so (door rooms): always on the holiday
+    # itself, some days around it. Dates and lines: shared.sale_hype.
     if not b2b:
         try:
             from automations.shared import sale_hype as _H
-            pool_all = _H.new_year_once_a_day("last_call_all", now.date(), seed) or pool_all
-            pool = _H.new_year_once_a_day("last_call", now.date(), seed) or pool
+            pool_all = _H.season_once_a_day("last_call_all", now.date(), seed) or pool_all
+            pool = _H.season_once_a_day("last_call", now.date(), seed) or pool
         except Exception:  # noqa: BLE001 -- the season never costs a last call
             pass
     if not names:

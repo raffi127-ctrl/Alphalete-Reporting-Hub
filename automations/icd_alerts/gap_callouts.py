@@ -343,12 +343,13 @@ def line(office_key: str, callouts: List[Dict], now: dt.datetime, campaign=None,
     m = min(c["mins"] for c in callouts)
     m = (m // 5) * 5                       # "40+", not "43+"
     pool = lines_for(campaign)
-    # New Year's Eve through January 7: every other half hour, a door room hears the
-    # season instead (shared.sale_hype.NEW_YEAR). Business rooms keep their own.
+    # IN SEASON (New Year's, January, Valentine's -- the dates and the lines
+    # are in shared.sale_hype): some half hours a door room hears the season
+    # instead. Business rooms keep their own.
     if not is_b2b(campaign):
         from automations.shared import sale_hype as _H
-        festive = _H.new_year_lines("callout", now.date())
-        if festive and _H._every_other("%s|%s" % (office_key, _slot(now))):
+        festive = _H.season_lines("callout", now.date())
+        if festive and _H.season_says_it(now.date(), "%s|%s" % (office_key, _slot(now))):
             pool = festive
     template = pool[template_index("callout", office_key, now, pool, last)]
     spanish = _is_spanish(template)
