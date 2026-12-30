@@ -269,8 +269,8 @@ def lights(now: float, left: bool = True) -> str:
 def write_week(now: Optional[float] = None) -> None:
     now = now or time.time()
     today = dt.date.fromtimestamp(now)
-    if new_year.is_balloons(today):     # the "27" beside Lucy 5's "20"
-        _write(WEEK_PAGE, new_year.balloons_page(str(new_year.coming_year(today))[2:]))
+    if new_year.is_balloons(today):     # beside Lucy 5's 2027
+        _write(WEEK_PAGE, new_year.clock_page())
     elif new_year.is_valentine(today):
         _write(WEEK_PAGE, new_year.heart_page(feeds.sales(now), feeds.last_week(now), now))
     else:
@@ -655,7 +655,7 @@ def write_sales(now: Optional[float] = None) -> None:
     now = now or time.time()
     today = dt.date.fromtimestamp(now)
     if new_year.is_balloons(today):
-        _write(SALES_PAGE, new_year.balloons_page(str(new_year.coming_year(today))[:2]))
+        _write(SALES_PAGE, new_year.balloons_page(str(new_year.coming_year(today))))
     elif new_year.is_valentine(today):
         _write(SALES_PAGE, new_year.love_note_page(now))
     else:

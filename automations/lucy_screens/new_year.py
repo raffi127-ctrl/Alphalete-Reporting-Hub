@@ -2,7 +2,8 @@
 
 Megan 2026-12-29: "redesign the screens of the lucy's to be new years themed and
 we need a screen set for lucy 5 & 6". She picked: Lucy 1 = the countdown; Lucy 5
-and 6 = 2027 balloons through Jan 1. Then Lucy 5 = sales today and Lucy 6 =
+= 2027 balloons and Lucy 6 = a big clock through Jan 1 (12/30: the whole year on
+one screen, not half on each). Then Lucy 5 = sales today and Lucy 6 =
 sales this week (she did not want the LucyEco page there).
 Jan 16 to Feb 14 is Valentine's ("we should go to valentines day next on jan
 16th"): the same pages in red and pink, see VALENTINE below.
@@ -360,22 +361,46 @@ def heart_page(data: Optional[dict], goal: Optional[int], now: float) -> str:
                  behind=greenery(now=now) + (falling_hearts(40) if goal and total >= goal else ""))
 
 
-# --- Lucy 5 and 6: the balloons ---------------------------------------------
+# --- Lucy 5 and 6 through Jan 1: the balloons and the clock -----------------
 
 def balloons_page(digits: str) -> str:
-    """Gold foil then champagne on both screens, so the pair reads 2027 and matches."""
-    body = (burst(60, 400, 280, "#ffe0a0", .2) + burst(1580, 380, 280, "#fff3e0", 1.1)
-            + burst(1570, 710, 270, "#fff3e0", 2) + burst(70, 730, 260, "#ffe0a0", 2.7)
+    """The whole year in gold foil and champagne balloons, on Lucy 5."""
+    body = (burst(430, 10, 240, "#ffe0a0", .2) + burst(1250, 10, 240, "#fff3e0", 1.1)
+            + burst(1610, 800, 250, "#fff3e0", 2) + burst(60, 800, 250, "#ffe0a0", 2.7)
             + '<div class="bal">' + "".join(
                 f'<b class="{"pearl" if k % 2 else "gold"}" style="animation-delay:-{k * 1.3}s">{c}</b>' for k, c in enumerate(digits))
             + "</div>")
-    css = """.bal{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;gap:30px}
-.bal b{font:900 900px/1 "Arial Rounded MT Bold",Arial,sans-serif;
+    css = """.bal{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;gap:6px}
+.bal b{font:900 740px/1 "Arial Rounded MT Bold",Arial,sans-serif;
 -webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 18px 24px #6b1f2e88);animation:bob 5s ease-in-out infinite}
 .gold{background-image:linear-gradient(135deg,#fff6da 6%,#f3cf7f 30%,#c98f35 58%,#ffe9b0 78%,#dca94e 96%)}
 .pearl{background-image:linear-gradient(135deg,#ffffff 6%,#fde9dc 34%,#eeb9ae 60%,#fff8ee 80%,#f3cdbf 96%)}
 @keyframes bob{50%{transform:translateY(-36px) rotate(2deg)}}"""
     return shell("Happy New Year", body, css, refresh=600, behind=greenery() + confetti(40))
+
+
+def clock_page() -> str:
+    """Lucy 6 beside the balloons: the time, big enough to read across the office."""
+    marks = "".join(f'<rect x="-{w / 2}" y="-226" width="{w}" height="{h}" rx="{w / 2}" fill="{c}" transform="rotate({k * 6})"/>'
+                    for k in range(60) for w, h, c in [(7, 22, "#c98f35") if k % 5 == 0 else (2.4, 10, "#cdb7a6")])
+    nums = "".join(f'<text x="{172 * math.sin(math.radians(30 * n)):.1f}" y="{-172 * math.cos(math.radians(30 * n)) + 18:.1f}">{n}</text>'
+                   for n in range(1, 13))
+    body = f"""<svg class="clk" viewBox="-262 -262 524 524"><defs><linearGradient id="gd" x2="1" y2="1"><stop stop-color="#fff1d0"/><stop offset=".5" stop-color="#d9a648"/><stop offset="1" stop-color="#ffe9b0"/></linearGradient></defs>
+<circle r="248" fill="#fffdfa" stroke="url(#gd)" stroke-width="20"/>{marks}<g class="num">{nums}</g>
+<g id="hh"><rect x="-7" y="-118" width="14" height="140" rx="7" fill="#4a372d"/></g><g id="mh"><rect x="-4.5" y="-196" width="9" height="222" rx="4.5" fill="#4a372d"/></g>
+<g id="sh"><rect x="-1.5" y="-206" width="3" height="246" rx="1.5" fill="#cd6f79"/></g><circle r="13" fill="#d9a648"/></svg>
+<div class="dig"><span class="hny foil">Happy New Year</span><div class="t foil"><b id="t"></b><small id="ap"></small></div><p id="d"></p></div>
+<script>function tick(){{var d=new Date(),h=d.getHours(),m=d.getMinutes(),s=d.getSeconds();function g(i){{return document.getElementById(i)}}
+function rot(i,a){{g(i).setAttribute("transform","rotate("+a+")")}}
+g("t").textContent=(h%12||12)+":"+String(m).padStart(2,"0");g("ap").textContent=h<12?"AM":"PM";
+g("d").innerHTML=d.toLocaleDateString("en-US",{{weekday:"long"}})+"<br>"+d.toLocaleDateString("en-US",{{month:"long",day:"numeric"}});
+rot("hh",h%12*30+m/2);rot("mh",m*6+s/10);rot("sh",s*6)}}tick();setInterval(tick,250)</script>"""
+    css = """.clk{position:absolute;left:110px;top:90px;width:900px;filter:drop-shadow(0 18px 26px #6b1f2e88)}
+.num text{font:400 50px Didot,"Bodoni 72",Georgia,serif;fill:#4a372d;text-anchor:middle}
+.dig{position:absolute;left:1050px;top:285px;width:820px;text-align:center} .dig .hny{font-size:34px}
+.t{white-space:nowrap;font:400 270px/1.15 Didot,"Bodoni 72",Georgia,serif} .t b{font-weight:400} .t small{font-size:80px;margin-left:16px}
+.dig p{margin:10px 0 0;font-size:60px;line-height:1.3;color:#fff}"""
+    return shell("Clock", body, css, refresh=600, behind=greenery())
 
 
 # --- Lucy 5: sales today ----------------------------------------------------

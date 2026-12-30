@@ -25,6 +25,14 @@ class Seasons(unittest.TestCase):
         self.assertFalse(ny.is_balloons(dt.date(2027, 1, 2)))
         self.assertFalse(ny.is_balloons(dt.date(2027, 2, 1)))
 
+    def test_the_whole_year_is_on_lucy_5(self):
+        import re
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(run, "SALES_PAGE", pathlib.Path(d) / "s.html"):
+            for day in (dt.datetime(2026, 12, 30, 9), dt.datetime(2027, 1, 1, 9)):
+                run.write_sales(day.timestamp())
+                got = re.findall(r"s\">(\d)</b>", run.SALES_PAGE.read_text(encoding="utf-8"))
+                self.assertEqual("".join(got), "2027")
+
     def test_the_year_is_right_on_both_sides_of_midnight(self):
         for d in (dt.date(2026, 12, 31), dt.date(2027, 1, 1), dt.date(2027, 1, 15)):
             self.assertIn('Date.parse("2027-01-01T00:00:00-06:00")', ny.countdown_page(d))
@@ -42,7 +50,7 @@ class Seasons(unittest.TestCase):
             with mock.patch.object(run, "SALES_PAGE", s), mock.patch.object(run, "WEEK_PAGE", e), \
                     mock.patch.object(feeds, "sales", return_value=None):
                 for now, five, six in (
-                        (dt.datetime(2027, 1, 1, 23, 59), ">0</b>", ">7</b>"),
+                        (dt.datetime(2027, 1, 1, 23, 59), ">2</b>", "<title>Clock</title>"),
                         (dt.datetime(2027, 1, 2, 0, 1), "Sales Today", "Sales This Week")):
                     run.write_sales(now.timestamp()), run.write_week(now.timestamp())
                     self.assertIn(five, s.read_text(encoding="utf-8"))
