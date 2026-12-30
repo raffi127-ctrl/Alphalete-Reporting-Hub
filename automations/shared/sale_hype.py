@@ -771,7 +771,7 @@ def hype(name: str, metrics: Dict[str, int], day: dt.date,
         pool, who = sh.large_lines or HYPE_LARGE, first
     else:
         pool, who = sh.regular_lines or HYPE_REGULAR, first
-        # In season (New Year's, January, Valentine's): a share of the regular
+        # In season (see _season for the dates): a share of the regular
         # sales say it, once a
         # post. Only where the ordinary pool is the house one -- Box words its
         # sales differently and keeps its own.
@@ -1217,6 +1217,192 @@ VALENTINES = {
         ),
     },
 }
+# SPRING (Megan 2026-12-30, asked what comes after Valentine's: "we can do all
+# but president's day"). Same house rules. St. Patrick's has NO drinking
+# lines -- it is luck, gold and green. Easter is the egg hunt and nothing
+# else -- plus the white rabbit she asked for. Cinco de Mayo is a greeting,
+# "cinco more doors" and tacos WITH LUCY (her ask: "I like when it's like
+# lucy is talking to them"), no costume.
+#
+#   St. Patrick's     March 1-17 ("Happy St. Patrick's Day" on the 17th only)
+#   March Madness     March 18 through the first Monday of April
+#   Easter            the Thursday before through Easter Sunday, whenever it
+#                     falls that year ("Happy Easter" on the Sunday only)
+#   April Fools'      April 1
+#   Cinco de Mayo     May 5
+ST_PATRICKS = {
+    "day": {
+        "sale": (
+            "Happy St. Patrick's Day :shamrock: {first} is on the board",
+        ),
+        "first_sale": (
+            "Happy St. Patrick's Day ☘️ {first} is OTB 💰 Who's next?",
+        ),
+    },
+    "season": {
+        "sale": (
+            "{first} found the pot of gold :rainbow::moneybag:",
+            "{first} is on the board :four_leaf_clover: That's not luck, that's work",
+            "{first} closed it :shamrock: Lucky customer",
+            "{first} found the money :dollar: Somebody's wearing green",
+            "{first} is on the board :four_leaf_clover: Volume negates luck",
+        ),
+        "first_sale": (
+            "{first} is OTB 💰 First pot of gold of the day 🌈 Who's next?",
+            "{first} is OTB 🍀 Luck had nothing to do with it. Who's next?",
+        ),
+        "callout": (
+            "{names} — {m}+ min off the doors. The pot of gold is behind a door, not the rainbow 🌈🚪",
+            "{names}: {m}+ min without a dispo. Waiting on luck? 🍀 Luck's waiting on a knock 🚪",
+            "{names} — {m}+ min quiet. No green on the board, that's a pinch 🤏☘️",
+            "{names} — {m}+ min, no dispo. Leprechauns don't finger pop 🤌🍀",
+            "{names} — {m}+ min off the doors. Four-leaf clovers are rare. Doors aren't 🍀🚪",
+            "{names} — {m}+ min. {goal} doors an hour makes its own luck 🍀🚪",
+        ),
+        "last_call": (
+            "Last call 🔔 {names} — one more door. Could be the lucky one 🍀🚪",
+            "Last call 🔔 {names} still off the doors — the gold's at the end of the day, not the rainbow 🌈 Finish strong, ¡dale!",
+        ),
+        "last_call_all": (
+            "Last call 🔔 Everybody's still knocking. That's not luck 🍀💪",
+            "Last call 🔔 One more door. Make your own luck 🍀🚪",
+        ),
+    },
+}
+MARCH_MADNESS = {
+    "sale": (
+        "{first} is on the board :basketball: Nothing but net",
+        "{first} closed it :basketball: Buzzer-beater",
+        "{first} found the money :dollar: Bracket's still perfect",
+        "{first} is on the board :basketball: Survive and advance",
+        "{first} closed it :trophy: Slam dunk",
+    ),
+    "first_sale": (
+        "{first} is OTB 💰 Tip-off 🏀 First bucket of the day. Who's next?",
+    ),
+    "callout": (
+        "{names} — {m}+ min off the doors. Nobody wins March from the bench 🏀🚪",
+        "{names}: {m}+ min without a dispo. That's a timeout, not a halftime ⏱️ Back on the court 🚪",
+        "{names} — {m}+ min quiet. Bracket's busted? The doors aren't 🏀🚪",
+        "{names} — {m}+ min, no dispo. Full-court press, not full-court rest 😅🚪",
+        "{names} — {m}+ min. Finger poppin' is a technical foul 🤌🏀",
+        "{names} — {m}+ min off the doors. Survive and advance means the next door 🚪🏀",
+    ),
+    "last_call": (
+        "Last call 🔔 {names} — clock's running down ⏱️ Buzzer-beater time 🏀🚪",
+        "Last call 🔔 {names} — it's the final minutes. Leave it all on the court 🚪💪",
+    ),
+    "last_call_all": (
+        "Last call 🔔 Everybody's still knocking. Championship effort 🏆🏀",
+        "Last call 🔔 One more door. Survive and advance 🏀🚪",
+    ),
+}
+EASTER = {
+    "day": {
+        "sale": (
+            "Happy Easter :hatching_chick: {first} is on the board",
+        ),
+        "first_sale": (
+            "Happy Easter 🐣 {first} is OTB 💰 Who's next?",
+        ),
+    },
+    "season": {
+        "sale": (
+            "{first} found the golden egg :egg::dollar:",
+            "{first} is on the board :rabbit: Hopped right to it",
+            "{first} closed it :hatching_chick: Egg hunt's over, they found it",
+            "{first} found the white rabbit :rabbit2::dollar:",
+            "{first} followed the white rabbit straight to the money :rabbit2::dollar:",
+        ),
+        "first_sale": (
+            "{first} is OTB 💰 First egg in the basket 🧺 Who's next?",
+            "{first} is OTB 💰 Found the white rabbit first 🐇 Who's next?",
+        ),
+        "callout": (
+            "{names} — {m}+ min off the doors. The eggs are hidden behind doors, not in the car 🥚🚪",
+            "{names}: {m}+ min without a dispo. The egg hunt doesn't start itself 🐰🚪",
+            "{names} — {m}+ min quiet. Hop to it 🐇🚪",
+            "{names} — {m}+ min off the doors. Still looking for the white rabbit? 🐇 It's behind a door 🚪",
+        ),
+        "last_call": (
+            "Last call 🔔 {names} — one more door. There's still an egg out there 🥚🚪",
+            "Last call 🔔 {names} — one more door. The white rabbit's still out there 🐇🚪",
+        ),
+        "last_call_all": (
+            "Last call 🔔 Everybody's still knocking. Baskets are filling up 🧺💪",
+        ),
+    },
+}
+APRIL_FOOLS = {
+    "sale": (
+        "Not an April Fools joke: {first} is on the board :dollar:",
+        "{first} found the money :dollar: No joke",
+    ),
+    "first_sale": (
+        "{first} is OTB 💰 Not a prank. Who's next? 👀",
+    ),
+    "callout": (
+        "{names} have been knocking nonstop 🚪🔥 April Fools. {m}+ min without a door 👀",
+        "{names} — {m}+ min off the doors. Tell me that's the April Fools joke 😅🚪",
+        "{names}: {m}+ min without a dispo. The only prank today is that gap 👀🚪",
+    ),
+    "last_call": (
+        "Last call 🔔 {names} — no joke, one more door 🚪💪",
+    ),
+    "last_call_all": (
+        "Last call 🔔 Everybody's still knocking. No joke 💪🔥",
+    ),
+}
+CINCO_DE_MAYO = {
+    "sale": (
+        "¡Cinco de Mayo! {first} is on the board :tada:",
+        "{first} found the dinero :dollar: ¡Feliz Cinco de Mayo!",
+        "{first} closed it :confetti_ball: Now go for cinco",
+        "{first} is on the board :taco: Tacos with Lucy? You earned it",
+        "{first} closed it :taco: Lucy's saving you a taco",
+    ),
+    "first_sale": (
+        "{first} is OTB 💰 ¡Feliz Cinco de Mayo! Who's next? 🎉",
+    ),
+    "callout": (
+        "{names} — {m}+ min off the doors. It's Cinco de Mayo, not Cinco de Break 😅🚪",
+        "{names}: {m}+ min without a dispo. Cinco more doors, ¡ándale! 🚪🎉",
+        "{names} — {m}+ min quiet. The fiesta's on the board 🎉📋 ¡Vamos!",
+        "{names} — {m}+ min off the doors. Lucy says tacos are for closers 🌮🚪",
+        "{names} — {m}+ min quiet. No doors, no tacos with Lucy 🌮🚪",
+        "{names}: {m}+ min without a dispo. Lucy's holding your tacos till you knock 🌮🚪",
+    ),
+    "last_call": (
+        "Last call 🔔 {names} — cinco more doors, ¡dale! 🚪🎉",
+    ),
+    "last_call_all": (
+        "Last call 🔔 Everybody's still knocking. ¡Eso! Cinco more doors 🚪🎉",
+        "Last call 🔔 Everybody's still knocking. Tacos with Lucy after this one 🌮💪",
+    ),
+}
+
+
+def _easter(year: int) -> dt.date:
+    """Easter Sunday of `year` (the usual Gregorian reckoning). It moves by
+    more than a month from year to year, so it is worked out, never typed."""
+    a = year % 19
+    b, c = divmod(year, 100)
+    d, e = divmod(b, 4)
+    g = (b - (b + 8) // 25 + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month, day = divmod(h + l - 7 * m + 114, 31)
+    return dt.date(year, month, day + 1)
+
+
+def _first_monday_of_april(year: int) -> int:
+    """Day of the month: the college championship is that Monday, give or
+    take, and March Madness lines stop with it."""
+    return 1 + (7 - dt.date(year, 4, 1).weekday()) % 7
+
+
 # Put in `avoid` once a post has had its seasonal sale line: one a post, so
 # five reps landing together do not all say the same holiday thing.
 SEASON_TAG = "season"
@@ -1251,6 +1437,25 @@ def _season(day) -> tuple:
     if m == 2 and d <= 13:
         # The 13th too: in a year the 14th is a Sunday it is the last day out.
         return (VALENTINES["season"],), d == 13, 3
+    if (m, d) == (3, 17):
+        return (ST_PATRICKS["day"], ST_PATRICKS["season"]), True, 3
+    if m == 3 and d < 17:
+        return (ST_PATRICKS["season"],), False, 3
+    # A ONE-DAY HOLIDAY OWNS ITS DAY: on April 1 she is not also talking
+    # brackets. Easter goes first -- some years it IS April 1.
+    to_easter = (_easter(day.year) - dt.date(day.year, m, d)).days
+    if to_easter == 0:
+        return (EASTER["day"], EASTER["season"]), True, 2
+    if 1 <= to_easter <= 3:
+        # Thursday, Friday, Saturday. Saturday is the last day most offices
+        # are out before it, so that day is certain too.
+        return (EASTER["season"],), to_easter == 1, 2
+    if (m, d) == (4, 1):
+        return (APRIL_FOOLS,), True, 2
+    if (m, d) == (5, 5):
+        return (CINCO_DE_MAYO,), True, 2
+    if (m == 3 and d >= 18) or (m == 4 and d <= _first_monday_of_april(day.year)):
+        return (MARCH_MADNESS,), False, 3
     return (), False, 0
 
 

@@ -10,6 +10,13 @@ can use? Feb1st-14th we should be doing valentines".
     January 2-7            the new-year week
     January 8-31           January (resolutions, playoffs)
     February 1-14          Valentine's (the 14th adds "Happy Valentine's Day")
+    March 1-17             St. Patrick's (the 17th adds its greeting)
+    March 18 - 1st Mon Apr March Madness
+    Thu-Sun of Easter      Easter, whenever it falls (Sunday adds "Happy Easter")
+    April 1                April Fools'
+    May 5                  Cinco de Mayo
+
+Then: "what is after valentines day?" -> "we can do all but president's day".
 
 What this pins: which days each one is on, that a sentence true for one day
 stays on that day, that every sentence formats, the lines Megan cut stay cut,
@@ -27,9 +34,12 @@ JAN = [dt.date(2027, 1, d) for d in range(8, 32)]
 VAL = [dt.date(2027, 2, d) for d in range(1, 15)]
 VDAY = dt.date(2027, 2, 14)
 ON = [EVE, DAY] + WEEK + JAN + VAL
-OFF = [dt.date(2026, 12, 30), dt.date(2027, 2, 15), dt.date(2027, 7, 4)]
+OFF = [dt.date(2026, 12, 30), dt.date(2027, 2, 15), dt.date(2027, 2, 28),
+       dt.date(2027, 4, 6), dt.date(2027, 5, 4), dt.date(2027, 5, 6), dt.date(2027, 7, 4)]
 KINDS = ("sale", "first_sale", "callout", "last_call", "last_call_all")
-POOLS = (list(H.NEW_YEAR.values()) + [H.JANUARY] + list(H.VALENTINES.values()))
+POOLS = (list(H.NEW_YEAR.values()) + [H.JANUARY] + list(H.VALENTINES.values())
+         + list(H.ST_PATRICKS.values()) + [H.MARCH_MADNESS] + list(H.EASTER.values())
+         + [H.APRIL_FOOLS, H.CINCO_DE_MAYO])
 FMT = dict(first="Jordan", names="Jordan and Sam", m=40, year=2027, goal=25)
 
 
@@ -111,6 +121,55 @@ class WhichDays(unittest.TestCase):
                 self.assertNotIn(w, t.lower(), t)
 
 
+class Spring(unittest.TestCase):
+    """2027: St. Patrick's Wed 3/17, Easter Sun 3/28, April Fools' Thu 4/1,
+    first Monday of April 4/5, Cinco de Mayo Wed 5/5."""
+
+    def _raw(self, d):
+        return {t.replace(str(d.year), "{year}") for k in KINDS for t in H.season_lines(k, d)}
+
+    def test_easter_is_worked_out_for_the_year(self):
+        for y, (mo, da) in {2024: (3, 31), 2025: (4, 20), 2026: (4, 5), 2027: (3, 28),
+                            2028: (4, 16), 2029: (4, 1), 2030: (4, 21)}.items():
+            self.assertEqual(H._easter(y), dt.date(y, mo, da))
+
+    def test_each_spring_day_hears_its_own_season(self):
+        pat, pat_day = lines_of(H.ST_PATRICKS["season"]), lines_of(H.ST_PATRICKS["day"])
+        mm = lines_of(H.MARCH_MADNESS)
+        egg, egg_day = lines_of(H.EASTER["season"]), lines_of(H.EASTER["day"])
+        want = {dt.date(2027, 3, 1): pat, dt.date(2027, 3, 16): pat,
+                dt.date(2027, 3, 17): pat | pat_day,
+                dt.date(2027, 3, 18): mm, dt.date(2027, 3, 24): mm,
+                dt.date(2027, 3, 25): egg, dt.date(2027, 3, 27): egg,
+                dt.date(2027, 3, 28): egg | egg_day,
+                dt.date(2027, 3, 29): mm, dt.date(2027, 3, 31): mm,
+                dt.date(2027, 4, 1): lines_of(H.APRIL_FOOLS),
+                dt.date(2027, 4, 2): mm, dt.date(2027, 4, 5): mm,
+                dt.date(2027, 5, 5): lines_of(H.CINCO_DE_MAYO),
+                # Easter moves: in 2028 it is April 16, after the tournament.
+                dt.date(2028, 4, 13): egg, dt.date(2028, 4, 16): egg | egg_day,
+                # ...and in 2029 it IS April 1. Easter has the day.
+                dt.date(2029, 4, 1): egg | egg_day}
+        for d, pool in want.items():
+            self.assertEqual(self._raw(d), pool, d)
+
+    def test_the_holiday_itself_is_certain_once_a_day(self):
+        for d in (dt.date(2027, 3, 17), dt.date(2027, 3, 27), dt.date(2027, 3, 28),
+                  dt.date(2027, 4, 1), dt.date(2027, 5, 5)):
+            for room in "abcdef":
+                self.assertIn(H.first_sale_line("Jordan Lee", d, room),
+                              [t.format(first="Jordan") for t in H.season_lines("first_sale", d)], d)
+
+    def test_no_drinking_on_st_patricks_or_cinco_de_mayo(self):
+        for pool in list(H.ST_PATRICKS.values()) + [H.CINCO_DE_MAYO]:
+            for t in lines_of(pool):
+                for w in ("pub", "pint", "green beer", "margarita", "tequila", "bar ", "hangover"):
+                    self.assertNotIn(w, t.lower(), t)
+
+    def test_presidents_day_is_an_ordinary_day(self):
+        self.assertEqual(H.season_lines("sale", dt.date(2027, 2, 15)), ())
+
+
 class EverySentence(unittest.TestCase):
     def test_every_sentence_formats_with_what_its_caller_gives_it(self):
         gives = {"sale": ("first",), "first_sale": ("first",),
@@ -152,7 +211,9 @@ class EverySentence(unittest.TestCase):
         for _, t in every_line():
             for gone in ("looks good on them", "Auld Lang Syne",
                          "one whole day", "skipped the gym",
-                         "resolutions are gone by now", "Lucy's valentine knocks"):
+                         "resolutions are gone by now", "Lucy's valentine knocks",
+                         "One seed energy", "rabbit's not in the car",
+                         "First one to tacos", "then tacos with Lucy"):
                 self.assertNotIn(gone, t)
 
     def test_no_sentence_twice(self):
