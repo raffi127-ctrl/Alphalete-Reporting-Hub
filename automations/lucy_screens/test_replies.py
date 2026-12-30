@@ -82,6 +82,11 @@ class Page(unittest.TestCase):
         self.assertIn("Pat Doe\u2019s office", h)
         self.assertIn("Lucy &lt;b&gt;", h)
 
+    def test_an_answered_complaint_needs_no_look(self):
+        for answered, spot in ((True, "Just Talking"), (False, "Needs a Look")):
+            h = R.page(have(row("the name is wrong", kind="email", answered=answered)), NOW)
+            self.assertIn(spot + " &middot; 1", h)
+
     def test_essays_and_old_ones_stay_off(self):
         h = R.page(have(row("lucy " + "x" * 400), row("old lucy", ts=NOW - 8 * 86400)), NOW)
         self.assertNotIn("xxx", h)
@@ -90,6 +95,40 @@ class Page(unittest.TestCase):
     def test_says_so_when_it_cannot_read(self):
         self.assertIn("read the replies right now", R.page({}, NOW))
         self.assertIn("texts not read since", R.page(have(row("hi lucy"), at=NOW - 7200), NOW))
+
+
+class Slack(unittest.TestCase):
+    def test_only_threads_under_lucys_own_posts(self):
+        post = {"text": "x", "reply_count": 1, "latest_reply": str(NOW), "reply_users": ["U_REP"]}
+        opened = []
+
+        class C:
+            def auth_test(self):
+                return {"user_id": "U_LUCY"}
+
+            def conversations_history(self, **k):
+                return {"messages": [{**post, "ts": "1", "user": "U_LUCY"},
+                                     {**post, "ts": "2", "user": "U_OTHER", "bot_id": "B2"}]}
+
+            def conversations_replies(self, ts, **k):
+                opened.append(ts)
+                return {"messages": [{}, {"user": "U_REP", "ts": str(NOW), "text": "nope"}]}
+
+            def users_info(self, **k):
+                return {"user": {"real_name": "Kim"}}
+
+            def conversations_info(self, **k):
+                return {"channel": {"name": "sales"}}
+
+        from automations.icd_alerts import offices, post as P
+        from automations.shared import slack_metrics_post as smp
+        with mock.patch.object(smp, "_client", return_value=C()), mock.patch.object(R, "THREAD_GAP", 0), \
+                mock.patch.object(P, "approved_channels", return_value={"a": [mock.Mock(id="C1")]}), \
+                mock.patch.object(offices, "is_enrolled", return_value=True), \
+                mock.patch.object(offices, "get", return_value=mock.Mock(owner="Pat Doe")):
+            rows, _ = R.read_slack(NOW, NOW - 86400)
+        self.assertEqual(opened, ["1"])
+        self.assertEqual([(x["who"], x["where"], x["text"]) for x in rows], [("Kim", "#sales", "nope")])
 
 
 class Reader(unittest.TestCase):

@@ -37,6 +37,7 @@ MAIL_SUBJECTS = ("Daily Knocks", "Daily Metrics", "Org Bulletin", "Override Bull
 # A sales chat with no sign-up row of its own.
 GROUP_OFFICE = {"alphaleteateamchat": "Rafael Hidalgo"}
 
+_TEAM = re.compile(r"hidalgo|sobrino", re.I)     # Raf, Megan, Eve
 LUCY = re.compile(r"\blucy\b", re.I)
 _BULLETIN = re.compile(r"TEAM KNOCKS|\b(TRACKER|BONUS) (JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)")
 FIX = re.compile(
@@ -196,7 +197,7 @@ def read_slack(now: float, since: float) -> tuple:
         raise RuntimeError("no approved channels came back")
     oldest = min(since - 3600, now - THREAD_DAYS * 86400)
 
-    threads, ours, seen = [], {me}, []
+    threads, seen = [], []
 
     def room(item):
         ch, owner = item
@@ -211,8 +212,9 @@ def read_slack(now: float, since: float) -> tuple:
                         if m.get("user") and LUCY.search(m.get("text") or ""):
                             found.append((ch, owner, m))
                         continue
-                    ours.add(m.get("user"))
-                    if float(m.get("latest_reply") or 0) > since - 600:
+                    # Other bots post here too: "They STILL misspelled my last name"
+                    # was said to Everforward's own bot, not to Lucy (12/30).
+                    if m.get("user") == me and float(m.get("latest_reply") or 0) > since - 600:
                         threads.append((ch, owner, m))
                 cur = (r.get("response_metadata") or {}).get("next_cursor")
                 if not cur:
@@ -230,7 +232,7 @@ def read_slack(now: float, since: float) -> tuple:
         raise RuntimeError("every channel came back empty")
     lines = [x for found, _ in got for x in found]
     # Lucy fills most of her threads herself; only a person's reply is worth opening.
-    threads = [x for x in threads if set(x[2].get("reply_users") or []) - ours]
+    threads = [x for x in threads if set(x[2].get("reply_users") or []) - {me}]
     print(f"replies: {len(threads)} Slack threads to open")
     for ch, owner, m in sorted(threads, key=lambda x: x[2]["ts"], reverse=True)[:MAX_THREADS]:
         time.sleep(THREAD_GAP)
@@ -266,7 +268,7 @@ def read_mail(now: float, since: float) -> tuple:
     from email.utils import parseaddr, parsedate_to_datetime
 
     from automations.shared import email_ingest as EI
-    out = []
+    out, answered = [], {}
     box = imaplib.IMAP4_SSL(EI.IMAP_HOST, timeout=30)
     try:
         box.login(EI.ACCOUNT, EI._app_password())
@@ -275,23 +277,30 @@ def read_mail(now: float, since: float) -> tuple:
             _, d = box.search(None, "X-GM-RAW",
                               '"newer_than:%dd -from:me subject:re subject:\\"%s\\""' % (DAYS, subj))
             for i in d[0].split():
-                _, r = box.fetch(i, "(BODY.PEEK[]<0.40000>)")
+                _, r = box.fetch(i, "(X-GM-THRID BODY.PEEK[]<0.40000>)")
                 m = email.message_from_bytes(r[0][1])
+                thread = re.search(rb"X-GM-THRID (\d+)", r[0][0]).group(1).decode()
+                at = parsedate_to_datetime(m["Date"]).timestamp()
+                who = parseaddr(str(make_header(decode_header(m["From"]))))[0]
+                if _TEAM.search(who):
+                    answered[thread] = max(at, answered.get(thread, 0))
+                    continue
                 part = next((x for x in m.walk() if x.get_content_type() == "text/plain"), None)
                 if part is None:
                     continue
                 t = mail_words(part.get_payload(decode=True).decode(
                     part.get_content_charset() or "utf8", "ignore"))
-                who = parseaddr(str(make_header(decode_header(m["From"]))))[0]
-                if not t or "reacted via Gmail" in t or re.search(r"hidalgo|sobrino", who, re.I):
+                if not t or "reacted via Gmail" in t:
                     continue
                 out.append({"kind": "email", "where": subj, "icd": who, "who": who,
-                            "ts": parsedate_to_datetime(m["Date"]).timestamp(), "text": tidy(t)})
+                            "ts": at, "text": tidy(t), "thread": thread})
     finally:
         try:
             box.logout()
         except Exception:  # noqa: BLE001
             pass
+    for x in out:
+        x["answered"] = answered.get(x.pop("thread"), 0) > x["ts"]
     return out, now
 
 
@@ -373,7 +382,9 @@ def page(have: Optional[dict], now: float) -> str:
     rows.sort(key=lambda r: -r["ts"])
     sorted_ = {"fix": [], "love": [], "talk": []}
     for r in rows:
-        sorted_[group_of(r["text"])].append(_card(r))
+        kind = group_of(r["text"])
+        # Raf, Megan or Eve already wrote back: nothing left to look at.
+        sorted_["talk" if kind == "fix" and r.get("answered") else kind].append(_card(r))
     read = any(s["at"] for s in have.values())
     none = "Nothing this week" if read else "Can\u2019t read the replies right now"
     body = f'<h1>{ny.hny(now)}What They Tell Lucy</h1><div class="w">'
