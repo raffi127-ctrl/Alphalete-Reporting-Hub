@@ -180,6 +180,18 @@ class DaysBefore(unittest.TestCase):
         self.assertEqual(got["bob"], "LM")
         self.assertEqual(got["campaign"], "NDS")
 
+    def test_no_flip_without_a_leader(self):
+        a = rr("Ann", "One", done2="Admin One")
+        tab = [self.tab_row(show="No Show", second="Admin One", offered="", bob="", campaign="")]
+        _, changes = V.plan({TUE: day(roster=[a], showed=[a])}, tab, 100, NOW, ROSTERS)
+        self.assertEqual(changes, [])
+
+    def test_leader_set_later(self):
+        a = rr("Ann", "One", done2="Sebastian Avellaneda")
+        tab = [self.tab_row(second="Admin One")]
+        _, changes = V.plan({TUE: day(roster=[a], showed=[a], offered=[a])}, tab, 100, NOW, ROSTERS)
+        self.assertEqual([(c["field"], c["now"]) for c in changes], [("second", "Sebastian Avellaneda")])
+
     def test_training_marks(self):
         mon = dt.date(2026, 12, 28)
         a = rr("Ann", "One")

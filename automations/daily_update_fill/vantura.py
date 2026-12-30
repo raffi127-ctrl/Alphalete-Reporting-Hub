@@ -546,10 +546,21 @@ def plan(data: Dict[dt.date, Dict], rows: List[Dict], first_empty: int, now: dt.
             rows.append(rec)
             new.append(rec)
             continue
+        from automations.second_round_report import run as R
+        on_board = lambda who: bool(who) and R.team_of(who, rosters)[0] is not None
         if rec["show"] == NO_SHOW and p["show"] == SHOWED:
+            if not on_board(p["second_round"]):
+                # 12/30: a 12/9 no-show marked showed in ApplicantStream with only the
+                # admin as Done By -- the office's No Show stands until a leader is on it.
+                log("  note: %s (row %d) is a no-show on the tab; ApplicantStream says showed but Done By %r "
+                    "is not a leader -- left as No Show" % (rec["name"], rec["row"], p["second_round"]))
+                continue
             change(rec, "show", SHOWED, "ApplicantStream marks them showed")
             if _low(rec["second"]) in ("", _low(rec["first"])) and p["second_round"]:
                 change(rec, "second", p["second_round"], "showed: the 2nd round is the leader's now")
+        elif (rec["show"] == SHOWED and p["show"] == SHOWED and on_board(p["second_round"])
+              and not on_board(rec["second"])):
+            change(rec, "second", p["second_round"], "the leader was set in ApplicantStream after the row went in")
         if rec["show"] != SHOWED:
             continue
         if p["show"] == SHOWED:
