@@ -262,6 +262,11 @@ def _own_reps_only(cfg: Dict, gaps: List[Dict], rows: List[Dict]) -> List[Dict]:
     return keep
 
 
+# Where each host's sale times are kept (shared.gap_clock): the sales board
+# sweep's room, and Raf's ECO relay's.
+SALE_ROOMS = {"rafael": ("ao-board", "raf")}
+
+
 def gap_text(gaps: List[Dict], previous: set, first_of_day: bool = False,
              header: str = "", room: str = "", remember: bool = True):
     """The message Raf asked for, and the set of names on it.
@@ -2095,6 +2100,11 @@ def tick(day: dt.date, *, send: bool, only: str = "",
                 gaps = []
                 _log("  gap list SKIPPED (%s: %s)"
                      % (type(gap_err).__name__, str(gap_err)[:160]))
+            # A SALE RESTARTS THE CLOCK (Megan 2026-12-30), for the host's
+            # list, the guests' lists and both call-outs, all cut from this.
+            from automations.shared import gap_clock as _CLK
+            gaps = _CLK.restart_gaps(gaps, _CLK.sale_minutes(
+                SALE_ROOMS.get(cfg["key"], ())), C.GAP_THRESHOLD_MIN)
         # BEFORE the trim: _own_reps_only keeps only names on the HOST's
         # board, which is now exactly what the guests' names are not. Their
         # own list is cut from this copy below.

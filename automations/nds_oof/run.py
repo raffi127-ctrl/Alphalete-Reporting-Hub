@@ -949,6 +949,38 @@ def _queue_text(kind: str, title: str, today: dt.date, now: dt.datetime, *,
     _log("text: outbox %s" % mp.name)
 
 
+def _sale_clock(state: Dict, today: dt.date, now: dt.datetime, *, send: bool) -> Dict[str, int]:
+    """Minutes since each rep's last sale: a sale restarts the gap clock
+    (Megan 2026-12-30, shared.gap_clock). The sale times the poster keeps are
+    on Lucy 1, so this tick works out its own from the relay's running totals.
+    {} on any failure -- the gaps then count from the last knock, as before."""
+    try:
+        from automations.icd_alerts import gap_callouts as GC, offices as O
+        from automations.icd_alerts import post as P, rep_names as RN
+        from automations.shared import gap_clock
+        totals = None
+        for _rownum, row in P._rows_for(today, P._relay_tab()):
+            if (row[P.COL_OFFICE] or "").strip().lower() == C.RELAY_OFFICE_KEY:
+                sales = (P._loads(row[P.COL_SALES]) if len(row) > P.COL_SALES else None) or {}
+                office = O.get(C.RELAY_OFFICE_KEY)
+                totals = GC.activity({}, sales, getattr(office, "campaign", None))
+                totals = RN.as_real_sellers(totals, C.RELAY_OFFICE_KEY, today)
+        if totals is not None and send:
+            seen = state.get("sale_totals") or {}
+            before = seen.get("reps") if seen.get("day") == today.isoformat() else None
+            rose = gap_clock.note_totals("nds:carlos", totals, before, now)
+            # ONLY UP: a short read must not make the next good one look new.
+            best = {k: max(int(v or 0), int((before or {}).get(k, 0) or 0))
+                    for k, v in dict(before or {}, **totals).items()}
+            state["sale_totals"] = {"day": today.isoformat(), "reps": best}
+            if rose:
+                _log("gaps: clock restarted at a sale -> %s" % ", ".join(rose))
+        return gap_clock.sale_minutes(["nds:carlos"], now)
+    except Exception as e:  # noqa: BLE001
+        _log("gaps: sale times unavailable (%s) -- counting from the last knock" % type(e).__name__)
+        return {}
+
+
 def _callout(over: List[Dict], today: dt.date, now: dt.datetime, *, send: bool) -> str:
     """Once an hour: reps over the line with no new credit check. Credit
     checks = the relay's records for carlos-b2batt (his own SaraPlus)."""
@@ -1327,6 +1359,11 @@ def tick(*, send: bool, force: bool, board: bool, headless: bool = True,
             gap_rows += extra
         except Exception as e:  # noqa: BLE001 -- our own gaps still go out
             _log("gaps: Raf's side skipped (%s)" % type(e).__name__)
+    if want_gaps or not no_gaps:
+        sales = _sale_clock(state, today, now, send=send)
+        from automations.shared import gap_clock
+        gap_rows = gap_clock.restart_gaps(gap_rows, sales, C.GAP_THRESHOLD_MIN)
+        over = gap_clock.restart_gaps(over, sales, C.GAP_THRESHOLD_MIN)
     body = gaps_text(gap_rows, now) if want_gaps else ""
     # The picture's rows: the borrowed reps carry "(as of H:MM)".
     shown_rows, relabel = with_as_of(board_rows) if want_board else (board_rows, {})

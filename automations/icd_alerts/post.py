@@ -2411,6 +2411,12 @@ def _run(day: Optional[dt.date], *, send: bool, only: Optional[str], log,
                 % (key, STALE_MINUTES, len(sold), len(lines)))
             lines = []
         hype_lines, gifs_used = [], 0
+        if sold and send and not catching_up:
+            # A sale restarts the rep's gap clock (Megan 2026-12-30). Under
+            # both spellings: the gap lists know a rep by OwnerVille's. Not on
+            # a catch-up -- nobody knows when those were made.
+            from automations.shared import gap_clock
+            gap_clock.record(key, list(sold) + ([show(r) for r in sold] if show else []))
         if sold and catching_up:
             board = scoreboard_text(board_sales, sold, office.campaign, show)
             hype_lines = [

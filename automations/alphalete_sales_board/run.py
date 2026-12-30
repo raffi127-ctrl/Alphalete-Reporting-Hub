@@ -577,6 +577,13 @@ def sweep(day: dt.date, *, apply_writes: bool, send: bool,
         _log("board stats skipped: %s: %s" % (type(e).__name__, str(e)[:160]))
     _log("board stats: %s" % "; ".join("%s=%s" % kv for kv in stats))
 
+    if gained and not baseline and send:
+        # WHEN each rep sold, for the gap lists: a sale restarts their clock
+        # (Megan 2026-12-30, shared.gap_clock). Every tick, whoever speaks in
+        # Slack -- the cheers below usually belong to Raf's own computer.
+        from automations.shared import gap_clock
+        gap_clock.record("ao-board", sorted(gained))
+
     if gained or rec_gained or missing:
         wtd = week_to_date(grid, day) if apply_writes else None
         body = N.leaderboard(today, [] if baseline else list(gained), wtd, missing,

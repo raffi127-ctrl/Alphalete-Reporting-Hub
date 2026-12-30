@@ -1254,12 +1254,16 @@ def _last_call(office, rows: List[Dict], now: dt.datetime) -> str:
     except Exception:  # noqa: BLE001
         return ""
     names = []
+    from automations.shared import gap_clock
+    sales = gap_clock.sale_minutes([getattr(office, "key", "") or "?"])
     for r in rows or []:
         name = str(r.get("Rep") or "").strip()
         last = str(r.get("Last Knock") or "").strip()
         if not name or not last:
             continue
         mins = _minutes_since(last, now)
+        if mins is not None:
+            mins = gap_clock.restarted(name, mins, sales)
         if mins is not None and mins >= gc.GAP_THRESHOLD_MIN:
             names.append((mins, _first(name) or name))
     seed = "lastcall|%s|%s" % (getattr(office, "key", "") or "-", now.date().isoformat())
@@ -1314,12 +1318,16 @@ def _gaps_text(office, rows: List[Dict], now: dt.datetime, *,
 
     gaps = []
     key = getattr(office, "key", "") or "?"
+    from automations.shared import gap_clock
+    sales = gap_clock.sale_minutes([key])       # a sale restarts the clock
     for r in rows:
         name = str(r.get("Rep") or "").strip()
         last = str(r.get("Last Knock") or "").strip()
         if not name or not last:
             continue
         mins = _minutes_since(last, now)
+        if mins is not None:
+            mins = gap_clock.restarted(name, mins, sales)
         if mins is not None and mins >= gc.GAP_THRESHOLD_MIN:
             gaps.append({"name": name, "minutesSinceLastKnock": mins})
     if not gaps:

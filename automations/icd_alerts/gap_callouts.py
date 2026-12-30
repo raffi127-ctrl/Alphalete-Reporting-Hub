@@ -242,11 +242,13 @@ def activity(records: Dict, sales: Dict, campaign=None) -> Dict[str, int]:
 
 
 def pick(rows: List[Dict], records_now: Dict[str, int], records_prev: Dict[str, int],
-         now: dt.datetime) -> List[Dict]:
+         now: dt.datetime, sales: Optional[Dict[str, int]] = None) -> List[Dict]:
     """Reps to call out: 15+ min since their last knock AND their activity
     number has not moved since the previous call-out. Pure. `rows` are
     knocks_map.to_rows rows ('Rep', 'Last Knock' on the office's clock);
-    the two dicts are activity() now and at the last call-out."""
+    the two dicts are activity() now and at the last call-out. `sales` =
+    gap_clock.sale_minutes: a sale restarts the rep's clock like a knock."""
+    from automations.shared import gap_clock
     now_n = {_key(k): int(v or 0) for k, v in (records_now or {}).items()}
     prev_n = {_key(k): int(v or 0) for k, v in (records_prev or {}).items()}
     out = []
@@ -256,6 +258,8 @@ def pick(rows: List[Dict], records_now: Dict[str, int], records_prev: Dict[str, 
         if not name or not last:
             continue
         mins = K._minutes_since(last, now)
+        if mins is not None:
+            mins = gap_clock.restarted(name, mins, sales or {})
         if mins is None or mins < GAP_MIN or mins > GAP_MAX:
             continue
         if now_n.get(_key(name), 0) > prev_n.get(_key(name), 0):
@@ -936,6 +940,7 @@ def due(state_for_office: Optional[Dict], now: dt.datetime,
 def run(day: Optional[dt.date] = None, *, send: bool = False, book=None,
         log=print, only: Optional[str] = None) -> List[str]:
     from automations.recruiting_report.fill import open_by_key
+    from automations.shared import gap_clock
     day = day or dt.date.today()
     book = book or open_by_key(P.RELAY_SPREADSHEET_ID)
     knocks = {r[K.KN_OFFICE].strip().lower(): r for r in book.worksheet(K.KNOCKS_TAB).get_all_values()[1:]
@@ -1024,7 +1029,8 @@ def run(day: Optional[dt.date] = None, *, send: bool = False, book=None,
         # the read could be named in the channel as "30+ min" (the same fault
         # as the gap text; see knocks_post._read_moment, 2026-11-12).
         callouts = pick(rows, records, prev,
-                        K._read_moment(now, krow[K.KN_RECEIVED]))
+                        K._read_moment(now, krow[K.KN_RECEIVED]),
+                        gap_clock.sale_minutes([key]))
         text = line(key, callouts, now, campaign, last=st.get("line"))
         state[key] = {"day": now.date().isoformat(), "last_at": now.isoformat(timespec="seconds"),
                       "records": records, "sold": sold, "called": [c["name"] for c in callouts]}
