@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Optional
 
@@ -47,6 +48,7 @@ RAW = ("https://raw.githubusercontent.com/raffi127-ctrl/"
 LIST_PATH = "automations/icd_alerts/agent_files.txt"
 STAMP = C.APP_DIR / "last-selfupdate.txt"
 TIMEOUT = 30
+FETCH_WORKERS = 8
 
 # --- PUSHING A FIX, RATHER THAN WAITING A DAY FOR IT ------------------------
 #
@@ -246,13 +248,30 @@ def run(log=print, today: Optional[dt.date] = None) -> bool:
 
     staging = Path(tempfile.mkdtemp(prefix="lucy-update-"))
     try:
-        for rel in wanted:
+        # SEVERAL AT ONCE (Raf's Mac, 2026-12-30). One at a time, 202 files
+        # took about 17 minutes there; three releases in half an hour kept
+        # every run downloading until the 20-minute stop ended it, and the
+        # stop took the applicant push down with it.
+        def _get(rel):
             try:
-                data = _fetch(rel, bust)
+                return rel, _fetch(rel, bust), None
             except Exception as e:  # noqa: BLE001
-                log("self-update: could not fetch %s (%s) -- leaving this "
-                    "machine on the version it has" % (rel, type(e).__name__))
-                return False
+                return rel, b"", e
+
+        with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
+            futures = [pool.submit(_get, rel) for rel in wanted]
+            got = []
+            for f in futures:
+                rel, data, err = f.result()
+                if err is not None:
+                    for other in futures:
+                        other.cancel()
+                    log("self-update: could not fetch %s (%s) -- leaving this "
+                        "machine on the version it has"
+                        % (rel, type(err).__name__))
+                    return False
+                got.append((rel, data))
+        for rel, data in got:
             dest = staging / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
