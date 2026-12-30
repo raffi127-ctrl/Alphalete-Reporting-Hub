@@ -12508,6 +12508,42 @@
    "verify": null,
    "report_id": "new-owner-contacts"
   },
+  "new_owner_contacts_pm": {
+   "close_on": "exit_zero",
+   "order": 62.52,
+   "on_scheduler": true,
+   "_schedule_note": "15:00 CT, second pass of the day (Eve 2026-12-30: Brandon Trujillo's 12/28 NDS sale wasn't in the order log at 7:23 on 12/29, so Raf only heard on 12/30). Lucy 1 like the 7:15 pass: state.json lives there, so nobody is DM'd twice.",
+   "machine": "Lucy 1",
+   "display_name": "First-sale DM to Raf - afternoon pass",
+   "_note": "AVISO, NO ES UN REPORTE. Lo mismo que new_owner_contacts, con los dos order logs bajados de nuevo. Un dueno ya avisado a la manana no se repite.",
+   "command": [
+    "automations.new_owner_contacts.run"
+   ],
+   "base_args": [
+    "--apply"
+   ],
+   "cadence": {
+    "not_before": "15:00",
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "data_sources": [],
+   "depends_on": [],
+   "after": [],
+   "freshness_target": null,
+   "priority": "P3",
+   "source_type": "tableau",
+   "timeout_minutes": 20,
+   "verify": null,
+   "report_id": "new-owner-contacts-pm"
+  },
   "new_owner_contacts_watchdog": {
    "close_on": "exit_zero",
    "order": 62.55,

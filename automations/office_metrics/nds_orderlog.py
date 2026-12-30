@@ -91,12 +91,13 @@ def _norm_h(s: str) -> str:
 
 
 def pull(out_path: Path | None = None, verbose: bool = False,
-         days: int | None = None) -> Path:
+         days: int | None = None, fresh: bool = False) -> Path:
     """Download the NDS ORDER LOG .csv export — ONCE PER DAY, shared by all three
     boards (order_log/cancels/disconnects each run as a separate subprocess). The
     first to pull writes a dated cache; the others reuse it — so the export runs
     once, not three times (which was overloading the session and failing). Retries
-    the export a few times to ride out a transient non-200/empty response."""
+    the export a few times to ride out a transient non-200/empty response.
+    fresh: ignore today's cache and pull again (a second pass the same day)"""
     from automations.rep_activations.aggregate import week_bounds
     last_start, _last_end, _this_start, this_end = week_bounds(dt.date.today())
     if days:   # a longer look-back (activation_rate) — its OWN daily cache
@@ -105,7 +106,7 @@ def pull(out_path: Path | None = None, verbose: bool = False,
     today = dt.date.today().isoformat()
     tag = f"_{days}d" if days else ""
     cache = Path(tempfile.gettempdir()) / f"nds_orderlog{tag}_{today}.csv"
-    if cache.exists() and cache.stat().st_size > 500:
+    if not fresh and cache.exists() and cache.stat().st_size > 500:
         with open(cache, "rb") as fh:
             ok = _looks_like_export(fh.read(8192))
         if ok:

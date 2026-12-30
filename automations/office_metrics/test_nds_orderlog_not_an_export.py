@@ -48,5 +48,27 @@ class LoadRefusesZeroFromJunk(unittest.TestCase):
             N.load(p, "Jose Velasquez")
 
 
+class FreshSkipsTheDayCache(unittest.TestCase):
+    """The 15:00 first-sale pass must not re-read the 7:15 file (Eve 2026-12-30)."""
+
+    def test_fresh_pulls_again_and_default_reuses(self):
+        import datetime as dt
+        from unittest import mock
+        tmp = Path(tempfile.mkdtemp())
+        cache = tmp / f"nds_orderlog_14d_{dt.date.today().isoformat()}.csv"
+        cache.write_bytes(CSV * 10)
+        later = CSV * 10 + b"BRAND NEW [x],Ana,11/30/2026,Posted\n"
+        page = mock.MagicMock()
+        page.context.request.get.return_value.status = 200
+        page.context.request.get.return_value.body.return_value = later
+        session = mock.MagicMock()
+        session.return_value.__enter__.return_value = page
+        with mock.patch.object(N.tempfile, "gettempdir", return_value=str(tmp)), \
+                mock.patch.object(N, "tableau_session", session):
+            self.assertNotIn(b"BRAND NEW", N.pull(days=14).read_bytes())
+            session.assert_not_called()
+            self.assertIn(b"BRAND NEW", N.pull(days=14, fresh=True).read_bytes())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

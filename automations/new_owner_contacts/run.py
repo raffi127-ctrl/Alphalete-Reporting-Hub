@@ -458,7 +458,9 @@ def pull_first_orders(programs: set, days: int = SALES_WINDOW_DAYS) -> Dict[str,
         out["Fiber"] = first_orders(_decode(tmp.read_bytes()), ("Owner Name",))
     if "NDS" in programs:
         from automations.office_metrics import nds_orderlog
-        p = nds_orderlog.pull(days=days)
+        # fresh: the export is cached per DAY, so the 15:00 pass would re-read
+        # the 7:15 file and never see a sale loaded in between.
+        p = nds_orderlog.pull(days=days, fresh=True)
         out["NDS"] = first_orders(_decode(p.read_bytes()),
                                   ("Owner & Office", "Owner Name"), owner_prefix=True)
     for prog, m in out.items():
@@ -902,7 +904,7 @@ def run(*, apply: bool, skip_sales: bool = False) -> int:
                 rc = 1
                 alert_eve(f"Lucy could NOT send Raf the first-sale DM for "
                           f"*{w['name']}* ({prog}, first sale {day.month}/{day.day}). "
-                          f"She tries again on the next pass (daily 7:15 CT). "
+                          f"She tries again on the next pass (daily 7:15 and 15:00 CT). "
                           f"Lucy 1 log: new_owner_contacts.")
         for w in open_watch.values():         # judged once: from now on a sale is news
             if not w.get("first_sale"):
@@ -1038,7 +1040,7 @@ def main(argv=None) -> int:
             alert_eve(f"The first-sale check crashed on Lucy 1, so Raf's "
                       f"first-sale DMs did NOT go out this pass.\n"
                       f"`{type(e).__name__}: {str(e)[:200]}`\n"
-                      f"It tries again on the next pass (daily 7:15 CT).")
+                      f"It tries again on the next pass (daily 7:15 and 15:00 CT).")
         raise
 
 
