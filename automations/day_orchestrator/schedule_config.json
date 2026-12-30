@@ -4989,6 +4989,23 @@
     "type": "not_configured"
    }
   },
+  "new_year_midnight": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch and on no timer at all. Lucy's Happy New Year message (Megan 2026-12-30): one Slack SCHEDULED message per sales channel, set for 12:00 AM January 1 in that office's own time zone -- Slack delivers it, so nothing has to be awake at midnight. Present here so `lucy rerun new_year_midnight` works: bare = a dry run (lists rooms and times, sends nothing), `--preview` = the message to Megan's DM only, `--schedule` = hand them to Slack (safe to repeat; replaces older wording), `--cancel` = take them back. No machine on purpose: any Lucy can set them. The wording is MESSAGE in automations/new_year_post/run.py and Megan approves every word.",
+   "display_name": "Lucy's Happy New Year (midnight, every sales channel)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.new_year_post.run"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "logs_on_event_only": true,
+   "priority": "P3",
+   "timeout_minutes": 15
+  },
   "lucy_broadcast": {
    "on_scheduler": false,
    "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Lucy Broadcast runs ITSELF every 5 min, 24/7, via the STANDALONE com.alphalete.lucy-broadcast LaunchAgent (StartInterval 300) on Lucy 1 -- Lucy 1 because it re-sends each post to iMessage groups too, and Lucy 1 is the fleet's iMessage box. Present here so `lucy rerun lucy_broadcast` works and so a Hub 'play' routes to Lucy 1 (the per-destination dedupe state is PER-MACHINE; a laptop run could re-send). Reads the source channel in automations/lucy_broadcast/config.py and re-posts each new top-level post to SLACK_DESTINATIONS + IMESSAGE_GROUPS. Add --dry-run to preview with no send.",

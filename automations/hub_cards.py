@@ -1975,6 +1975,72 @@ AUTOMATED_REPORTS = [
         ],
     },
     {
+        "id": "lucy-new-year",
+        "name": "Lucy's Happy New Year (Midnight)",
+        "creator": "Megan & Claude",
+        "emoji": "🎆",
+        "color": "#F59E0B",
+        "category": "📲 Ops",
+        "assignees": ["Lucy"],
+        "description": "Lucy says Happy New Year in every office's sales channel at midnight — their midnight, not ours.",
+        "breakdown": (
+            "WHAT IT DOES\n"
+            "**•** One message from Lucy in **every enrolled office's sales "
+            "channel**, at **12:00 AM on January 1 in that office's own time "
+            "zone**.\n"
+            "**•** It is handed to Slack ahead of time. **Slack delivers it**, so "
+            "nothing has to be awake at midnight.\n"
+            "**•** An office that doesn't have a sales channel approved yet is "
+            "skipped.\n\n"
+            "THE WORDS\n"
+            "Megan approves every word. **Preview To My DM** shows the exact "
+            "message, from Lucy, to Megan only.\n\n"
+            "WHEN IT RUNS\n"
+            "**Once a year, set by hand.** Press **Set For Midnight** any time "
+            "before December 31, 11 PM Central. Pressing it twice never sends "
+            "it twice."
+        ),
+        "assignee_note": "Any Lucy can set it. Slack does the midnight part.",
+        "self_scheduled": True,
+        "hide_schedule": True,
+        "schedule": {
+            "frequency": "daily",
+            "time": "12:00 AM",
+            "time_label": "Jan 1, midnight",
+            "estimated_minutes": 1,
+        },
+        "run_rerun_id": "new_year_midnight",
+        "checklist": [],
+        "post_run": {
+            "message_success": "✅ Done. See the log above for each sales channel.",
+            "message_failed": "❌ At least one sales channel didn't take it. See the log above.",
+        },
+        "actions": [
+            {
+                "label": "Preview To My DM",
+                "icon": "👀",
+                "primary": True,
+                "help": "Sends the exact message to Megan's DM only. No sales channel gets anything.",
+                "module": "automations.new_year_post.run",
+                "args_fn": (lambda: ["--preview"]),
+            },
+            {
+                "label": "Set For Midnight",
+                "icon": "🎆",
+                "help": "Hands the message to Slack for every sales channel, each at its own midnight. Safe to press again.",
+                "module": "automations.new_year_post.run",
+                "args_fn": (lambda: ["--schedule"]),
+            },
+            {
+                "label": "Cancel It",
+                "icon": "✖",
+                "help": "Takes back every message that is set and hasn't gone out yet.",
+                "module": "automations.new_year_post.run",
+                "args_fn": (lambda: ["--cancel"]),
+            },
+        ],
+    },
+    {
         "id": "charter-uploads",
         "name": "Charter Uploads (IDs + BG reports)",
         "creator": "Megan & Claude",

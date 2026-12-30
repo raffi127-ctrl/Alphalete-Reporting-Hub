@@ -282,6 +282,9 @@ _HUB_CARD = {
     # Lucy Broadcast: same 5-min poller shape — publishes only when a post
     # actually goes out, so a quiet card = nothing new to send.
     "lucy_broadcast": "lucy-broadcast",
+    # Lucy's Happy New Year message (Megan 2026-12-30): set once, Slack delivers
+    # it at each office's midnight. Publishes only when run by hand.
+    "new_year_midnight": "lucy-new-year",
     # Lucy Translate: 1-min poller — publishes only when a translation is
     # posted/updated, so a quiet card = no new Spanish posts.
     "lucy_translate": "lucy-translate",
