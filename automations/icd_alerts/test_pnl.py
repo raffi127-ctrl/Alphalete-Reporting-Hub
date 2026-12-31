@@ -281,6 +281,36 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class NamesApexDoesNotKnow(unittest.TestCase):
+    def test_hints_without_money(self):
+        dd = {"Ana Choy Lozano": 1234.0, "Ahmed Shakh": 55.0, "Bret Yu": 0.0,
+              "Jane Doe": 10.0, P.NO_REP: 5.0}
+        apex = {"Sales Reps": {"Ana Choy": 987.0, "Ahmed Shaikh": 1.0,
+                               "Jane Doe": 2.0},
+                "Contractors": {}, "Office Admins": {"Ana Perez": 3.0},
+                "Owner": {}}
+        said, who = P.names_report(dd, apex)
+        self.assertEqual(said, "3 DD reps not in Apex by name")
+        self.assertIn("Ana Choy Lozano -> Ana Choy / Ana Perez [Office Admins]", who)
+        self.assertIn("Ahmed Shakh -> Ahmed Shaikh", who)
+        self.assertIn("Bret Yu (nothing in DD, not on the sheet) -> nobody similar", who)
+        self.assertNotIn("Jane", who)
+        for money in ("1234", "987", "55"):
+            self.assertNotIn(money, said + who)
+
+    def test_owed_once_and_only_where_asked(self):
+        from unittest import mock
+        with mock.patch.object(P.C, "active_enrollments",
+                               return_value=[{"office_key": "colten"}]):
+            noon = dt.datetime(2026, 12, 31, 12)
+            done = {"dd_ok_v4": "x", "apex_ok_v2": "y"}
+            self.assertTrue(P.apex_due(done, noon))
+            self.assertFalse(P.apex_due(dict(done, names_v1="z"), noon))
+        with mock.patch.object(P.C, "active_enrollments",
+                               return_value=[{"office_key": "jairo15"}]):
+            self.assertFalse(P.names_owed({}))
+
+
 class ChangePasswordPageIsNotASignIn(unittest.TestCase):
     """Colten 2026-12-31: signed in, on Apex's change-password page, read as
     'session expired' every hour."""
@@ -383,4 +413,4 @@ class PnlTest(unittest.TestCase):
             self.assertFalse(P.apex_due(dict(done, pnl_test_v1="z"), noon))
         with mock.patch.object(P.C, "active_enrollments",
                                return_value=[{"office_key": "colten"}]):
-            self.assertFalse(P.apex_due(dict(done), noon))
+            self.assertFalse(P.apex_due(dict(done, names_v1="z"), noon))

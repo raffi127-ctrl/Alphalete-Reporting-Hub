@@ -382,6 +382,65 @@ def match_reps(dd_reps, apex_names) -> Tuple[List[str], List[str], List[str]]:
     return hit, miss, sorted(set(apex_names) - used)
 
 
+# ONE look at the DD reps Apex does not know by that name (Colten 2026-12-31:
+# 13 of 38). On the sheet such a rep gets "Got Paid 0", so one who WAS paid
+# under another spelling makes the owner's profit look bigger than it is.
+# Names only, never money. Once per office (`names_v1`), before its sheet
+# goes on.
+NAMES_KEYS = frozenset({"colten"})
+NAMES_STAGE = "probe-pnl-names"
+
+
+def names_owed(state: Dict) -> bool:
+    if state.get("names_v1"):
+        return False
+    return any(str(r.get("office_key") or "").lower() in NAMES_KEYS
+               for r in C.active_enrollments())
+
+
+def similar_names(name: str, candidates, top: int = 3) -> List[str]:
+    """Up to `top` candidates that share a name part with `name` (or nearly:
+    Shakh / Shaikh). More shared parts first. A hint for a person, not a
+    match -- nothing is paired by this."""
+    import difflib
+    parts = [w for w in _norm(name).replace("-", " ").split() if len(w) > 2]
+    scored = []
+    for c in candidates:
+        theirs = [w for w in _norm(c).replace("-", " ").split() if len(w) > 2]
+        score = 0.0
+        for w in parts:
+            best = max([difflib.SequenceMatcher(None, w, t).ratio()
+                        for t in theirs] or [0.0])
+            if best >= 0.8:
+                score += best
+        if score:
+            scored.append((-score, c))
+    return [c for _, c in sorted(scored)[:top]]
+
+
+def names_report(dd: Dict[str, float], sections: Dict[str, Dict[str, float]]):
+    """(summary, detail): each DD rep Apex does not know, with the unmatched
+    Apex names that look like it. No amounts."""
+    where = {n: s for s, people in sections.items() for n in people}
+    reps = [n for n, s in where.items() if s in APEX_SECTIONS]
+    _, miss, _ = match_reps(dd, reps)
+    used = set()
+    for r in dd:                    # Apex names a DD rep already has
+        if r != NO_REP and r not in miss:
+            used.update(n for n in reps if _norm(n) == _norm(r)
+                        or _first_last(n) == _first_last(r))
+    free = [n for n in where if n not in used]
+    lines = []
+    for r in miss:
+        like = ["%s%s" % (n, "" if where[n] in APEX_SECTIONS
+                          else " [%s]" % where[n])
+                for n in similar_names(r, free)]
+        lines.append("%s%s -> %s" % (
+            r, "" if dd.get(r) else " (nothing in DD, not on the sheet)",
+            " / ".join(like) or "nobody similar"))
+    return "%d DD reps not in Apex by name" % len(miss), "\n".join(lines)
+
+
 def dd_week_for(per, weeks) -> Optional[dt.date]:
     """The DD week that goes with an Apex pay period, or None.
 
@@ -781,7 +840,8 @@ def apex_due(state: Dict, now: Optional[dt.datetime] = None) -> bool:
     # A new key = one more check on every PNL Mac.
     if not state.get("dd_ok_v4"):
         return False
-    if state.get("apex_ok_v2") and not backtest_owed(state):
+    if (state.get("apex_ok_v2") and not backtest_owed(state)
+            and not names_owed(state)):
         return False
     return (time.time() - float(state.get("apex_tried_v1") or 0)
             ) >= APEX_RETRY_MINUTES * 60
@@ -886,10 +946,18 @@ def run_apex_check(log=print) -> int:
         elif status != "ok":
             line = "Apex " + status
         else:
-            per, pay = apex_pay(path.read_text(encoding="utf-8-sig",
-                                               errors="replace"))
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+            per, pay = apex_pay(text)
             _, _, _, weeks = read_dd(rec, log=log)
             line = apex_line(per, pay, weeks)
+            we = dd_week_for(per, weeks)
+            if key in NAMES_KEYS and we and not state.get("names_v1"):
+                from automations.icd_alerts import pnl_week as W
+                said, who = names_report(weeks[we], W.apex_sections(text)[1])
+                if R.report_fault(NAMES_STAGE, "%s: WE %s: %s" % (
+                        _owner_name(rec), we.isoformat(), said),
+                        detail=who, office_key=key, log=log):
+                    state["names_v1"] = dt.date.today().isoformat()
             # Done only once the names were matched too: a DD read that lost
             # the browser to knocks tries again within the hour.
             if pay and weeks and not setup_still_wanted(key):
