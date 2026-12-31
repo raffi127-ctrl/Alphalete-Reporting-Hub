@@ -218,6 +218,11 @@ def post_results(cl, *, dry_run: bool = True, log=print, tags=None,
             continue
         line = result_line(r)
         needs_person = "by hand" in line.lower()
+        if needs_person:             # the thread stays short; the why is here
+            res = r.get("result") or {}
+            log("  %s not uploaded: %s %s" % (
+                r.get("name"), res.get("status"),
+                res.get("error") or res.get("ids") or res.get("tried") or ""))
         if tags:
             line += tags(r)          # submitter + admin when it needs a person
         if dry_run:

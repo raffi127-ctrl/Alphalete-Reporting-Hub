@@ -47,6 +47,18 @@ class ObclCampaign(unittest.TestCase):
         self.assertEqual(["RES-AT&T"], _with_tab(lambda: ou._obcl_campaign("Amar Ali")))
         self.assertEqual(["RES-AT&T"], _with_tab(lambda: ou._obcl_campaign("Bea Blank")))
 
+    def test_a_name_written_another_way(self):
+        tab = TAB + [_row("Myrathal", "Hernandez", "Spectrum"),
+                     _row("Alan", "Avila De La Cruz", "Spectrum"),
+                     _row("Kim", "Lee Park", "AT&T"), _row("Kim", "Lee Cho", "AT&T")]
+        ou._OBCL_CACHE.clear()
+        with mock.patch("automations.obcl_ov_sweep.run._open_tab_alphalete",
+                        return_value=(None, tab)):
+            for typed in ("Myrthala Hernandez", "Alan Avila"):
+                self.assertEqual([swc.CHARTER_CAMPAIGN], ou._obcl_campaign(typed))
+            self.assertIsNone(ou._obcl_campaign("Kim Lee"))
+        ou._OBCL_CACHE.clear()
+
     def test_unknown_or_disagreeing_rows_leave_the_old_way(self):
         self.assertIsNone(_with_tab(lambda: ou._obcl_campaign("Nobody Here")))
         self.assertIsNone(_with_tab(lambda: ou._obcl_campaign("Twin Name")))

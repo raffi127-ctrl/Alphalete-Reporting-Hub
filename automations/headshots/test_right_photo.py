@@ -58,6 +58,77 @@ class ApostropheNames(unittest.TestCase):
         self.assertIn("window reads 'Lu'", str(e.exception)[:120])
 
 
+class ShorterNameTyped(unittest.TestCase):
+    """12/28: "Alan Avila" found Alan Avila De La Cruz, then his own window
+    was refused, so the photo was left for somebody to upload by hand."""
+
+    def _who(self, typed, cell):
+        row = mock.MagicMock()
+        row.evaluate.return_value = [cell]
+        return U._full_name(row, typed)
+
+    def test_his_own_window_is_accepted(self):
+        for typed, ov in (("Alan Avila", "Alan Avila De La Cruz"),
+                          ("Jonathan Sandall", "Jonathan Sandall-Ramos")):
+            who = self._who(typed, ov + " (9615393) Edit Action")
+            self.assertEqual(who, ov)
+            U._require_own_window(_Modal(ov + " - Set Status"), who,
+                                  timeout_s=0.2)
+
+    def test_a_stranger_never_becomes_the_name(self):
+        for typed, ov in (("Ana Cruz", "Diana Cruz"), ("Ana Cruz", "Ana Cruzado"),
+                          ("Ana Cruz", "Maria Ana Cruz"), ("Cruz", "Ana Cruz")):
+            self.assertEqual(self._who(typed, ov), typed)
+        with self.assertRaises(U.OVUploadError):
+            U._require_own_window(_Modal("Ana Cruzado - Set Status"),
+                                  self._who("Ana Cruz", "Ana Cruzado"),
+                                  timeout_s=0.2)
+
+    def test_an_unreadable_row_changes_nothing(self):
+        row = mock.MagicMock()
+        row.evaluate.side_effect = RuntimeError("gone")
+        self.assertEqual(U._full_name(row, "Alan Avila"), "Alan Avila")
+
+    def test_the_upload_uses_it(self):
+        row = mock.MagicMock()
+        row.evaluate.return_value = ["Alan Avila De La Cruz"]
+        with mock.patch.object(U, "find_rep",
+                               return_value=(row, "RES-AT&T", "Alan Avila")), \
+                mock.patch.object(U, "_photo_pill", return_value="uploaded"):
+            res = U.upload_on_page(mock.MagicMock(), "Alan Avila", None,
+                                   dry_run=False)
+        self.assertEqual(res["matched_as"], "Alan Avila De La Cruz")
+
+
+class TypoWithTheMenuInTheCell(unittest.TestCase):
+    """12/28: "Myrthala" was not found though OwnerVille showed one row."""
+    MENU = (" (9627394) Edit Action Roadmap - Remove Sales Rep Roadmap - "
+            "Resend Welcome Email Ownerville Account - Retire Sales Rep")
+
+    def _find(self, typed, *cells):
+        page = mock.MagicMock()
+        page.evaluate.return_value = [c + self.MENU for c in cells]
+        return U._fuzzy_row(page, typed, verbose=False)[1]
+
+    def test_the_real_row_is_found(self):
+        self.assertEqual(self._find("Myrthala Hernandez", "Francisco Hernandez",
+                                    "Myrathal Hernandez"), "Myrathal Hernandez")
+
+    def test_earlier_typos_still_are(self):
+        for typed, ov in (("Creigton Johnson", "Creighton Johnson"),
+                          ("Thomas Crenshawe", "Thomas Crenshaw"),
+                          ("Raymond Carriere", "Raymond Joseph Carriere Jr"),
+                          ("Jesus Jay Ortiz", "Jesus Ortiz"),
+                          ("Crenshaw Thomas", "Thomas Crenshaw")):
+            self.assertEqual(self._find(typed, ov), ov)
+
+    def test_a_different_person_is_not(self):
+        for typed, ov in (("Ana Cruz", "Diana Cruz"), ("Maria Lopez", "Mario Lopez"),
+                          ("Ana Gonzalez", "Ana Griffin"),
+                          ("Myrthala Hernandez", "Francisco Hernandez")):
+            self.assertIsNone(self._find(typed, ov))
+
+
 class NameCellJunk(unittest.TestCase):
     """12/14, Creighton Johnson: the matched name carried his id and the
     action menu, and the window check refused his own window."""

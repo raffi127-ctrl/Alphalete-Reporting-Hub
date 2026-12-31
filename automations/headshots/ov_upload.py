@@ -410,6 +410,26 @@ def _name_score(want: str, got: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
+def _spelling_score(want: str, cell: str) -> float:
+    """_name_score on the PERSON'S NAME in a table cell, for forgiving a typo.
+
+    The RES-AT&T cell also holds the id and the row's action menu, and scoring
+    that whole string sank a real typo: "Myrthala Hernandez" was the only row
+    for "Hernandez" -- Myrathal Hernandez -- and still came back not found
+    (2026-12-28). With the menu gone short names score high on their shared
+    surname alone, so the first and the last name must EACH be a near spelling:
+    Ana Cruz is not Diana Cruz, Maria Lopez is not Mario Lopez."""
+    from difflib import SequenceMatcher
+    got = _bare_name(cell)
+    score = _name_score(want, got)
+    a, b = _name_key(want).split(), _name_key(got).split()
+    if not a or not b or any(
+            max(SequenceMatcher(None, x, y).ratio() for y in b) < 0.85
+            for x in (a[0], a[-1])):
+        return min(score, 0.80)
+    return score
+
+
 def _fuzzy_row(page, name: str, *, verbose: bool = True,
                min_score: float = _MIN_SCORE, why: dict | None = None):
     """Best typo-tolerant row match, or None. Returns (row, matched_name).
@@ -422,7 +442,7 @@ def _fuzzy_row(page, name: str, *, verbose: bool = True,
     except Exception:
         return None, None
     scored = sorted(
-        ((_name_score(name, n), i, n) for i, n in enumerate(names) if n),
+        ((_spelling_score(name, n), i, n) for i, n in enumerate(names) if n),
         reverse=True)
     if not scored:
         return None, None
@@ -455,6 +475,32 @@ def _bare_name(t: str) -> str:
     import re as _re
     cut = _re.split(r"\s*\(\d+\)|\s+(?:Edit|Action)\b", t or "", maxsplit=1)[0]
     return " ".join(cut.split()) or (t or "")
+
+
+def _row_name(row) -> str:
+    """The person's own name on ONE table row, or ""."""
+    try:
+        js = _ROW_NAMES_JS.replace("[...document.querySelectorAll('tbody tr')]",
+                                   "[row]").replace("() =>", "(row) =>", 1)
+        return _bare_name(row.evaluate(js)[0])
+    except Exception:                                       # noqa: BLE001
+        return ""
+
+
+def _full_name(row, typed: str) -> str:
+    """The name OwnerVille has when `typed` is a shorter way of writing it.
+
+    "Alan Avila" finds Alan Avila De La Cruz's row, and then his own Set Status
+    window was refused for not being titled "Alan Avila" (2026-12-28, and
+    Jonathan Sandall-Ramos the same afternoon). Only when every word typed is a
+    whole word of the row's name, in order, starting with the same first name;
+    anything else keeps the typed name, so the window check refuses it."""
+    got = _row_name(row)
+    want, have = _name_key(typed).split(), _name_key(got).split()
+    if len(want) < 2 or len(have) <= len(want) or want[0] != have[0]:
+        return typed
+    left = iter(have)
+    return got if all(w in left for w in want) else typed
 
 
 def _sample_rows(page, limit: int = 3) -> str:
@@ -742,8 +788,21 @@ def _obcl_campaign(name: str):
         from automations.obcl_ov_sweep import config as swc
         from automations.obcl_ov_sweep import sweep as swp
         want = namematch.norm(name)
-        kinds = {p.charter for p in _obcl_people()
-                 if namematch.norm(p.name) == want}
+        people = _obcl_people()
+        kinds = {p.charter for p in people if namematch.norm(p.name) == want}
+        if not kinds:
+            # Written another way in Slack than on the OBCL ("Alan Avila" for
+            # Alan Avila De La Cruz, 2026-12-28). Same bars as the OwnerVille
+            # table: a close name, and nobody else nearly as close.
+            best = {}
+            for p in people:
+                k = namematch.norm(p.name)
+                best[k] = max(best.get(k, 0.0), _spelling_score(name, p.name))
+            top = sorted(best.items(), key=lambda kv: -kv[1])[:2]
+            if top and top[0][1] >= _MIN_SCORE_OTHER and (
+                    len(top) < 2 or top[0][1] - top[1][1] >= _MIN_MARGIN):
+                kinds = {p.charter for p in people
+                         if namematch.norm(p.name) == top[0][0]}
     except Exception:                                       # noqa: BLE001
         return None
     if len(kinds) != 1:
@@ -1024,6 +1083,8 @@ def upload_on_page(page, name: str, photo: Path | None, *,
                 "campaign": why.get("campaign"), "ids": why["ambiguous"]}
     if row is None:
         return {"status": "not_found", "name": name, "tried": campaign}
+    if (matched or name) == name and not employee_id:
+        matched = _full_name(row, name)
     # What OV calls them, when a typo was forgiven — surfaced so the
     # Slack thread always shows WHO the photo actually went to.
     extra = {"matched_as": matched} if matched and matched != name else {}
