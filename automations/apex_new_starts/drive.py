@@ -1253,10 +1253,29 @@ def _set_through_widget(page, label, value, log=print) -> bool:
                        w.value(opt.value);
                        w.trigger('change');
                      } catch (e) { return 'set-threw:' + e.name; }
-                     let now0 = '';
-                     try { now0 = String(w.text ? w.text() : w.value()); }
-                     catch (e) { now0 = ''; }
-                     return 'ok:' + now0;
+                     /* THE DISPLAY IS NOT THE PROOF. filler.py gave up
+                        filling these very dropdowns because Apex's Beta
+                        rewrite ignores in-page clicks, and the failure it
+                        names is a widget showing the right words while the
+                        bound id was never filled -- "display was right, the
+                        save was wrong". So this reads the ID ANGULAR HOLDS,
+                        which is what the form submits.
+
+                        Not the hidden input's .value either: measured
+                        2026-12-31, PayFrequencyID_93 reads '' in the DOM
+                        while its $modelValue is 1. Only the ng-model
+                        controller tells the truth here. */
+                     let bound = '';
+                     try {
+                       const c = jq(el).data('$ngModelController');
+                       const mv = c ? c.$modelValue : undefined;
+                       bound = (mv === undefined || mv === null)
+                               ? '' : String(mv);
+                     } catch (e) { bound = ''; }
+                     if (bound.trim() === '') return 'id-never-took';
+                     if (bound.trim() !== String(opt.value).trim())
+                       return 'id-is:' + bound;
+                     return 'ok-id:' + bound;
                    }
                  }
                  let items = [];
@@ -1299,6 +1318,20 @@ def _set_through_widget(page, label, value, log=print) -> bool:
             {"label": label, "value": str(value)})
     except Exception as e:     # noqa: BLE001
         log("    %s: the widget route raised (%s)" % (label, type(e).__name__))
+        return False
+    if isinstance(got, str) and got.startswith("ok-id:"):
+        log("    %s: set through its widget, bound id %s"
+            % (label, got[6:][:12]))
+        return True
+    if got == "id-never-took":
+        # The widget may well be SHOWING the right words. That is the exact
+        # failure filler.py stopped trying to survive, so it is a miss.
+        log("    %s: the widget took the words but no id was bound -- "
+            "NOT counting that as set" % label)
+        return False
+    if isinstance(got, str) and got.startswith("id-is:"):
+        log("    %s: the widget bound a different id (%s) -- NOT set"
+            % (label, got[6:][:12]))
         return False
     if isinstance(got, str) and got.startswith("ok:"):
         shown = got[3:]
@@ -2507,7 +2540,13 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                             % (path, "landed" if opened else "bounced to %s"
                                % page.url))
                     except Exception as e:     # noqa: BLE001
-                        log("    direct navigation raised (%s)" % type(e).__name__)
+                        # SAY WHICH URL AND WHY. "raised (Error)" cost most of
+                        # 2026-12-31: the type alone cannot tell a bad id from
+                        # a bounced session from a malformed address, so every
+                        # guess needed another live run to test.
+                        log("    direct navigation to %r raised (%s: %s)"
+                            % (where, type(e).__name__,
+                               str(e).replace("\n", " ")[:200]))
                 if opened:
                     again = page.evaluate(
                         """(w) => { document.querySelectorAll('[data-ans-tab]')

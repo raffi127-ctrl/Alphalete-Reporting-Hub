@@ -3010,3 +3010,29 @@ def test_a_raised_roster_read_also_counts_as_blind():
     i = src.index("the roster read failed (%s)")
     assert "read_failed = True" in src[i:i + 400], (
         "a roster read that raised no longer blocks creating")
+
+def test_the_widget_route_proves_itself_by_the_bound_id():
+    """filler.py gave up filling these dropdowns because Apex's Beta rewrite
+    ignores in-page clicks, and the failure it names is a widget showing the
+    right words while the bound id was never filled -- "display was right,
+    the save was wrong". A display read is therefore not proof."""
+    src = inspect.getsource(drive._set_through_widget)
+    assert "$ngModelController" in src, (
+        "it no longer reads the id Angular actually holds")
+    assert "if (bound.trim() === '') return 'id-never-took';" in src, (
+        "a widget that shows the words with no id bound is not rejected")
+    assert "if (bound.trim() !== String(opt.value).trim())" in src, (
+        "a widget that bound the WRONG id is no longer caught")
+    assert "ok-id:" in src, "success is no longer keyed on the bound id"
+
+
+def test_words_without_an_id_is_not_a_set():
+    """The one outcome that must never happen is a wrong or empty value
+    landing on a payroll record while the run reports it as saved."""
+    src = inspect.getsource(drive._set_through_widget)
+    i = src.index("id-never-took")
+    assert "return False" in src[i:], (
+        "an unbound id no longer counts as a miss")
+    j = src.index("id-is:")
+    assert "return False" in src[j:], (
+        "a different bound id no longer counts as a miss")
