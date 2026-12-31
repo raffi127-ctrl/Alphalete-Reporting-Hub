@@ -278,6 +278,12 @@ NAME_ALIASES = {
     "gavin natividaf": "Gavin Dimitri Natividad",
     "jayden luna": "Jayden Willingham",     # his Slack name; the board row was
     # renamed Willingham 2026-09-03 (KNOWN_USERS already says so for his id)
+    # "Rob" (Wed 12/30: 5 lines) -- a bare token resolves only on a row's
+    # first/last word and his row says "Robert", so the text's week block
+    # read "Unassigned: 6" and the board fill left his Wednesday blank
+    # (Carlos 2026-12-30: "who are the other 5 unassigned sales from").
+    "rob": "Robert Lee Nichols",
+    "rob nichols": "Robert Lee Nichols",
 }
 
 # The office's own running tally, e.g. "A&T - 21/16", "Box - 6/8", "Base -12/20",
