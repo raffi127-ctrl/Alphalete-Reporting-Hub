@@ -78,7 +78,7 @@ METRICS: List[Tuple[str, str, str]] = [
     ("Total Funds Available", "MONEY SAVED (Total Funds Available)", "money"),
     ("Owners Payroll", "OWNERS PAY (Owners Payroll)", "money"),
     ("Owners Withdrawal", "OWNERS WITHDRAWAL / DIVIDEND", "money"),
-    ("Operating %", "OPERATING %", "pct"),
+    ("Operating %", "OPERATING % (weeks at 100% are shown, not averaged)", "pct"),
     # Rafael, reply to the Org Finances mail 2026-11-19: "can we add a huge box
     # thing for indeed spend please?" — the 'Indeed' row the Financial Report
     # already writes into each tab's financial section.
@@ -234,6 +234,19 @@ def read_org_tree() -> List[list]:
 def _avg(xs: List[Optional[float]]) -> Optional[float]:
     xs = [x for x in xs if x is not None]
     return sum(xs) / len(xs) if xs else None
+
+
+# A 100% Operating % is a week with no cost against the income, not how the
+# office runs, and a few of them lift a whole org's average (Eve 2026-12-31). The
+# week still shows; averages leave it out. 99.95 = what prints as 100.0%.
+_FULL_PCT = 99.95
+
+
+def _counted(label: str, x: Optional[float]) -> Optional[float]:
+    """`x` as the averages see it: None for a 100% Operating % week."""
+    if label == "Operating %" and x is not None and x >= _FULL_PCT:
+        return None
+    return x
 
 
 def read_owners() -> Tuple[Dict[str, Dict[str, Dict[dt.date, float]]], Dict[str, str]]:
@@ -395,7 +408,7 @@ def build_grid(owners, weeks: List[dt.date], groups: Optional[Dict[str, str]] = 
 
     def series_avg(o, label):
         s = owners[o].get(label, {})
-        return _avg([s.get(d) for d in weeks])
+        return _avg([_counted(label, s.get(d)) for d in weeks])
 
     def n_weeks(o):
         return sum(1 for d in weeks
@@ -457,16 +470,18 @@ def build_grid(owners, weeks: List[dt.date], groups: Optional[Dict[str, str]] = 
                 add([g.upper()] + [""] * (width - 1), "group", sec)
             for i, o in enumerate(who):
                 vals = [val(o, d) for d in weeks]
-                add([o] + vals + [_avg(vals)], "row_odd" if i % 2 else "row", sec)
+                add([o] + vals + [series_avg(o, label)], "row_odd" if i % 2 else "row", sec)
             if g:
-                add([f"{g} average"] + [_avg([val(o, d) for o in who]) for d in weeks]
+                add([f"{g} average"] + [_avg([_counted(label, val(o, d)) for o in who])
+                                           for d in weeks]
                     + [_avg([series_avg(o, label) for o in who])], "group_avg", sec)
         per_week = [[val(o, d) for o in names] for d in weeks]
         if kind == "money":
             add(["TOTAL"] + [sum(x for x in col if x is not None) if any(
                 x is not None for x in col) else None for col in per_week] + [""],
                 "total", sec)
-        add(["AVERAGE PER OWNER"] + [_avg(col) for col in per_week]
+        add(["AVERAGE PER OWNER"]
+            + [_avg([_counted(label, x) for x in col]) for col in per_week]
             + [_avg([series_avg(o, label) for o in names])], "total", sec)
         add([])
     rows = [[("" if v is None else v) for v in r] for r in rows]
