@@ -140,9 +140,13 @@ class Due(unittest.TestCase):
 
 
 class Send(_Tmp):
-    def _fill_morning(self, skip=(), with_ads=False):
+    def _fill_morning(self, skip=(), with_ads=False, extra=()):
+        # A Players-only pages (GROUP_ONLY) only when asked: ad_ranking by
+        # with_ads, the others (new_hires, 2026-12-31) by `extra`.
+        only = {pid for (bn, pid) in C.GROUP_ONLY if bn == "morning"}
         for pid, label, _d in C.BUNDLES["morning"]["parts"]:
-            if pid in skip or (pid == "ad_ranking" and not with_ads):
+            if pid in skip or (pid == "ad_ranking" and not with_ads) or \
+                    (pid in only and pid != "ad_ranking" and pid not in extra):
                 continue
             text = ("Good Morning Team\n1st rounds: 3" if pid == "schedule" else label)
             ST.drop("BUNDLE:morning:" + pid, text, [_png(self.tmp / (pid + ".png"))], now=self.now)
@@ -192,6 +196,20 @@ class Send(_Tmp):
         n = {k: len(re.findall(rb"/Type\s*/Page[^s]", Path(v).read_bytes())) for k, v in pdfs.items()}
         self.assertEqual(n["bundle_morning_ap"], n["bundle_morning_att"] + 1)
         self.assertTrue(ST.is_sent("morning", self.day))
+
+    def test_the_new_hires_page_goes_to_a_players_only(self):
+        # Carlos 2026-12-31: Val's Daily Update post "in the morning daily file"
+        self._fill_morning(extra=("new_hires",))
+        with mock.patch("automations.day_orchestrator.text_outbox.drop") as drop, \
+             mock.patch("automations.b2b_dispositions.run.OUTPUT_DIR", self.tmp / "out"), \
+             mock.patch.object(R, "board_pages", return_value={}):
+            R.send_bundle("morning", self.day, final=False, send=True)
+        mans = [json.loads(Path(c[0][0]).read_text()) for c in drop.call_args_list]
+        self.assertEqual(sorted(m["kind"] for m in mans), ["bundle_morning_ap", "bundle_morning_att"])
+        import re
+        pdfs = {m["kind"]: m["by_campaign"][C.TEXT_CAMPAIGN][0] for m in mans}
+        n = {k: len(re.findall(rb"/Type\s*/Page[^s]", Path(v).read_bytes())) for k, v in pdfs.items()}
+        self.assertEqual(n["bundle_morning_ap"], n["bundle_morning_att"] + 1)
 
     def test_without_the_ad_page_it_is_one_pdf_as_before(self):
         self._fill_morning()
@@ -318,7 +336,7 @@ class Send(_Tmp):
 
     def test_a_part_that_comes_anyway_is_still_a_page(self):
         ST.mark_none("morning", "schedule", self.day)
-        self._fill_morning(with_ads=True)
+        self._fill_morning(with_ads=True, extra=("new_hires",))
         pages, got = R.assemble("morning", self.day)
         self.assertIn("schedule", got)
         self.assertEqual(len(pages), len(C.BUNDLES["morning"]["parts"]))

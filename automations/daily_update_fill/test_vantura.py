@@ -77,7 +77,8 @@ class NewRows(unittest.TestCase):
         self.assertEqual(got["Ann One"], ("Showed", "Y", "BOB", "NDS", "1/4/2027", "Orientation Scheduled"))
         self.assertEqual(got["Bo Two"], ("Showed", "Y", "Letting us know", "NDS", "", "Not Active"))
         self.assertEqual(got["Cy Three"], ("Showed", "Y", "Declined", "NDS", "", "Not Active"))
-        self.assertEqual(got["Di Four"], ("Showed", "N", "Didn't offer them ", "NDS", "", "Not Active"))
+        # Carlos 12/31: not called yet (no hire-call follow-up) -> BOB Status blank
+        self.assertEqual(got["Di Four"], ("Showed", "", "", "NDS", "", "Not Active"))
         self.assertEqual(got["Ed Five"], ("No Show", "", "", "", "", "Not Active"))
         self.assertEqual([r["row"] for r in new], [100, 101, 102, 103, 104])
 
@@ -162,6 +163,45 @@ class DaysBefore(unittest.TestCase):
                                       cal=[cal(a, text="going to verizon w/ Nico")])}, tab, 100, NOW, ROSTERS)
         self.assertEqual([(c["field"], c["now"]) for c in changes], [("campaign", "VERIZON")])
 
+    def test_not_called_yet_is_blank_then_moves_up(self):
+        a, b = rr("Ann", "One"), rr("Bo", "Two")
+        data = {TUE: day(roster=[a, b], showed=[a, b], offered=[a],
+                         cal=[cal(a, follow="Confirmed"), cal(b, follow="Delay Disqualification")])}
+        new, _ = V.plan(data, [], 100, NOW, ROSTERS)
+        got = {r["name"]: (r["offered"], r["bob"]) for r in new}
+        self.assertEqual(got["Ann One"], ("Y", ""))                    # offered, not called yet
+        self.assertEqual(got["Bo Two"], ("N", "Didn't offer them "))   # the leader's "no"
+        tab = [self.tab_row(offered="Y", bob="")]
+        _, changes = V.plan({TUE: day(roster=[a], showed=[a], offered=[a],
+                                      cal=[cal(a, follow="BOB - Called | SMS Sent")])}, tab, 100, NOW, ROSTERS)
+        self.assertIn(("bob", "LM"), [(c["field"], c["now"]) for c in changes])
+
+    def test_nico_att_note(self):
+        """Carlos 12/31: "Yesterday Nico did some that are going to me / att"."""
+        a = rr("Ann", "One", done2="Nico Murrugarra")
+        b = rr("Bo", "Two", done2="Nico Murrugarra")
+        data = {TUE: day(roster=[a, b], showed=[a, b], offered=[a, b], bob=[a, b],
+                         cal=[cal(a, "Brought on Board (Jan 04)", text="going to carlos || Verizon Sales Rep, Irving, TX"),
+                              cal(b, "Brought on Board (Jan 04)")])}
+        new, _ = V.plan(data, [], 100, NOW, ROSTERS)
+        got = {r["name"]: (r["second"], r["campaign"]) for r in new}
+        self.assertEqual(got["Ann One"], ("Nico Murrugarra", "NDS"))
+        self.assertEqual(got["Bo Two"], ("Nico Murrugarra", "VERIZON"))
+        tab = [self.tab_row(second="Nico Murrugarra", campaign="VERIZON", bob="BOB", offered="Y")]
+        _, changes = V.plan({TUE: day(roster=[a], showed=[a], offered=[a], bob=[a],
+                                      cal=[cal(a, "Brought on Board (Jan 04)", text="going to AT&T")])},
+                            tab, 100, NOW, ROSTERS)
+        self.assertIn(("campaign", "NDS"), [(c["field"], c["now"]) for c in changes])
+
+    def test_note_team_att_words(self):
+        R = {"AT&T": ["Carlos Hidalgo", "Sebastian Avellaneda"], "Verizon": ["Nico Murrugarra"]}
+        for n in ("going to carlos", "going to AT&T", "going to att w/ carlos", "going to NDS", "going to sebastian"):
+            self.assertEqual(V.note_team(n, R), "AT&T", n)
+        self.assertEqual(V.note_team("going to VZ NICO", R), "Verizon")
+        self.assertIsNone(V.note_team("Verizon Sales Representative, Fort Worth, TX", R))
+        self.assertTrue(V._noted("Nico Murrugarra") and V._noted("CARLOS HIDALGO"))
+        self.assertFalse(V._noted("None") or V._noted("-Select-") or V._noted(""))
+
     def test_retyped_under_nico_goes_back_to_carlos_verizon(self):
         a = rr("Ann", "One", done2="CARLOS HIDALGO")
         tab = [self.tab_row(second="Nico Murrugarra", campaign="VERIZON")]
@@ -177,7 +217,7 @@ class DaysBefore(unittest.TestCase):
         self.assertEqual(got["show"], "Showed")
         self.assertEqual(got["second"], "Sebastian Avellaneda")
         self.assertEqual(got["offered"], "Y")
-        self.assertEqual(got["bob"], "LM")
+        self.assertNotIn("bob", got)           # offered, but no hire call on the calendar yet: blank
         self.assertEqual(got["campaign"], "NDS")
 
     def test_no_flip_without_a_leader(self):

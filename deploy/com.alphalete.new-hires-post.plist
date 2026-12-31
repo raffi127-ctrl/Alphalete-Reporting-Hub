@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.alphalete.new-hires-post</string>
+
+    <!-- Carlos 2026-12-31: Val's old Daily Update post ("Today Wednesday new
+         hires" + "Next week 1/4 new starts"), made by Lucy. 16:45: a quick
+         Daily Update pass for today, then the post in
+         #carlos-hidalgo-office-recruiting-11580 and on NEW A Players. 05:45: a
+         full pass (last night's calls), then the latest day's post into the
+         Morning Reports PDF, A Players only. Daily on LUCY 2 (ApplicantStream
+         and the text outbox live there); a day with no 2nd rounds sends nothing.
+         Install: install_new_hires_post_agent.
+         Log: output/logs/new-hires-post-<date>.log -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/new_hires_post.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/megan/1st Claude Folder</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/megan/1st Claude Folder</string>
+    </dict>
+
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>45</integer></dict>
+        <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>45</integer></dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/new-hires-post.launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/megan/1st Claude Folder/output/logs/new-hires-post.launchd.err.log</string>
+</dict>
+</plist>

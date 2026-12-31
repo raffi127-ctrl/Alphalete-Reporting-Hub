@@ -263,6 +263,11 @@ TEXT_ROUTES = {
     # have gone to both chats.
     ("2ND ROUNDS", "second_rounds_now_ap"): [TEXT_GROUP_ALL],
     ("2ND ROUNDS", "second_rounds_now_att"): [TEXT_GROUP_ATT],
+    # Val's Daily Update post (today's 2nd rounds + next week's starts), made by
+    # Lucy at 4:45 PM (automations.daily_update_fill.new_hires_post). Carlos
+    # 2026-12-31: "Send it in a slack message on the recruiting chat ... and on
+    # the aplayers text chain at 4:45pm".
+    ("NEW HIRES", "new_hires_ap"): [TEXT_GROUP_ALL],
     # The bundles themselves (automations.text_bundles, Carlos 2026-11-27):
     # one PDF per chain. A part that lands after its bundle went out is
     # texted alone to the same chains (bundle_late_*).

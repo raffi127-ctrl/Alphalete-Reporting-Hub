@@ -3622,6 +3622,48 @@
    "timeout_minutes": 45,
    "verify": null
   },
+  "new_hires_post": {
+   "on_scheduler": false,
+   "machine": "Lucy 2",
+   "_note": "Carlos 2026-12-31: Val's old Daily Update post, made by Lucy -- 'Today Wednesday new hires' (the day's 2nd rounds off his Vantura Daily Update, Val's columns and order) + 'Next week 1/4 new starts' (NDS / VZ counts and the Orientation Scheduled rows). --slack posts in #carlos-hidalgo-office-recruiting-11580 as Lucy, --text aplayers texts NEW A Players, --drop puts it in the Morning Reports PDF (A Players only); --fill-lookback N runs the Daily Update pass first. Once per day and place (--force). Real schedule: com.alphalete.new-hires-post (16:45 today's post to Slack + A Players; 05:45 the latest day's post into the morning file). By hand: `lucy rerun new_hires_post -- --day yesterday --out /tmp/nh` = pictures only.",
+   "display_name": "Carlos's Daily Update post (new hires + next week's starts)",
+   "source_type": "appstream",
+   "data_sources": [],
+   "command": [
+    "automations.daily_update_fill.new_hires_post"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "depends_on": [],
+   "freshness_target": null,
+   "priority": "P2",
+   "timeout_minutes": 45,
+   "verify": null
+  },
+  "install_new_hires_post_agent": {
+   "on_scheduler": false,
+   "_note": "Installer for com.alphalete.new-hires-post on Lucy 2: deploy/new_hires_post.sh -> automations.daily_update_fill.new_hires_post at 05:45 (fresh Daily Update pass, latest day's post into the Morning Reports PDF, A Players) and 16:45 (quick pass, today's post to the recruiting channel + NEW A Players). Carlos 2026-12-31. `lucy rerun install_new_hires_post_agent` after `lucy update`; `... --remove` to stop it.",
+   "display_name": "Install Carlos Daily Update post agent (5:45 AM / 4:45 PM)",
+   "source_type": "none",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.install_agent"
+   ],
+   "base_args": [
+    "new-hires-post"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 15,
+   "machine": "Lucy 2"
+  },
   "install_daily_update_vantura_agent": {
    "on_scheduler": false,
    "_note": "Installer for com.alphalete.daily-update-vantura on Lucy 2: deploy/daily_update_vantura.sh -> automations.daily_update_fill.vantura --write at 16:00, 17:00, 18:00, 19:00 every day (Carlos 2026-12-30). `lucy rerun install_daily_update_vantura_agent` after `lucy update`; `... --remove` to stop it.",

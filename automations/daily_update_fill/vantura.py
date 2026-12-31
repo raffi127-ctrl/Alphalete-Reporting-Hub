@@ -77,7 +77,7 @@ CONTROL = "1eJ3-BeOvbGaWV5XZ8BNgJT9QrgbaToAf9W2PdMABTAw"
 LOG_TAB = "DU Fill Log (Vantura)"
 LOG_HEADER = ["When", "Run", "Row", "Name", "2nd round day", "Field", "Was", "Now", "Why"]
 CAL_TAB = "DU Fill Calendar (Vantura)"
-CAL_HEADER = ["Day", "First", "Last", "Phone", "Follow-up", "Offer", "Outcome", "Note says Verizon",
+CAL_HEADER = ["Day", "First", "Last", "Phone", "Follow-up", "Offer", "Outcome", "Note sends to",
               "Selects", "Row text", "Tips", "Read at", "Done By", "App id", "Notes"]
 LOOKBACK = 7
 GRACE_MIN = 30                      # today's interviews count 30 minutes after their time
@@ -239,17 +239,32 @@ CAL_JS = r"""async (leaders) => {
               text: clean(tr).slice(0, 1500), tips: tips.join(' | ').slice(0, 1500)});
   });
   const want = (leaders || []).map(x => x.toLowerCase().replace(/[^a-z]/g, ''));
+  const anyone = want.includes('');      // '*': every row with a leader picked (Carlos 12/31)
+  const led = n => { const k = (n || '').toLowerCase().replace(/[^a-z]/g, '');
+    return k && k !== 'none' && !k.includes('select'); };
   for (const r of out) {
-    r.note = want.includes((r.leader || '').toLowerCase().replace(/[^a-z]/g, '')) ? await notesFor(r.aid) : '';
+    const k = (r.leader || '').toLowerCase().replace(/[^a-z]/g, '');
+    r.note = ((anyone && led(r.leader)) || (k && want.includes(k))) ? await notesFor(r.aid) : '';
   }
   return out;
 }"""
-# Whose rows get their notes read (Carlos 12/30).
-NOTE_LEADERS = ["CARLOS HIDALGO"]
+# Whose rows get their notes read. Carlos 12/30: his own ("going to VZ NICO").
+# Carlos 12/31: "Always check the note ... on the ones that are going to Nico /
+# Verizon. Yesterday Nico did some that are going to me / att" -- so every row
+# that has a leader picked ("*"), whoever did the second round.
+NOTE_LEADERS = ["*"]
 ROSTERS_FOR_NOTES: Dict[str, List[str]] = {}     # set by main() before the harvest
 
 
 GOING = re.compile(r"\bgoing\s+(?:to|2)\b([^|]*)", re.I)
+
+
+def _noted(leader) -> bool:
+    """Does this calendar row get its notes read (NOTE_LEADERS; "*" = any leader picked)?"""
+    k = re.sub(r"[^a-z]", "", str(leader or "").lower())
+    if not k or k == "none" or "select" in k:
+        return False
+    return "*" in NOTE_LEADERS or k in [re.sub(r"[^a-z]", "", x.lower()) for x in NOTE_LEADERS]
 
 
 def _toks(s) -> List[str]:
@@ -268,7 +283,9 @@ def note_team(note: str, rosters) -> Optional[str]:
         t = _toks(m.group(1))
         if any(x in ("vz", "vzw", "verizon") for x in t):
             return "Verizon"
-        if any(x in ("nds", "att", "b2b") for x in t):
+        # Carlos runs AT&T: Nico's "going to carlos" (12/31) is an AT&T hire
+        if (any(x in ("nds", "att", "b2b", "carlos", "hidalgo") for x in t)
+                or re.search(r"\bat\s*&\s*t\b", m.group(1), re.I)):
             return "AT&T"
         by_last = {team for team, names in (rosters or {}).items() for n in names
                    if len(_toks(n)) > 1 and _toks(n)[-1] in t}
@@ -285,6 +302,11 @@ def note_verizon(c: Dict, rosters=None) -> bool:
     return note_team(c.get("note", ""), rosters) == "Verizon"
 
 
+def cal_team(c: Optional[Dict], rosters=None) -> Optional[str]:
+    """Where a calendar row's note sends the hire: "Verizon", "AT&T" or None."""
+    return note_team((c or {}).get("note", ""), rosters) if c else None
+
+
 def read_calendar(app, day: dt.date) -> List[Dict]:
     from automations.raf_daily_update.run import _goto_day, _settled
     try:
@@ -299,11 +321,14 @@ def read_calendar(app, day: dt.date) -> List[Dict]:
         return []
     for r in rows:
         r.update(person(r["first"], r["last"], "", r["phone"]))
-        r["vz"] = note_verizon(r, ROSTERS_FOR_NOTES)
-    asked = [r for r in rows if r.get("aid") and _low(r.get("leader")) in [x.lower() for x in NOTE_LEADERS]]
-    log("  calendar %s: %d row(s); notes read for %d (%d with a note, %d errors); %d with a Verizon note"
+        r["team_note"] = note_team(r.get("note", ""), ROSTERS_FOR_NOTES)
+        r["vz"] = r["team_note"] == "Verizon"
+    asked = [r for r in rows if r.get("aid") and _noted(r.get("leader"))]
+    log("  calendar %s: %d row(s); notes read for %d (%d with a note, %d errors); %d with a Verizon note, "
+        "%d with an AT&T note"
         % (day, len(rows), len(asked), sum(1 for r in asked if r.get("note") and not r["note"].startswith("!")),
-           sum(1 for r in asked if str(r.get("note", "")).startswith("!")), sum(r["vz"] for r in rows)))
+           sum(1 for r in asked if str(r.get("note", "")).startswith("!")), sum(r["vz"] for r in rows),
+           sum(1 for r in rows if r.get("team_note") == "AT&T")))
     return rows
 
 
@@ -320,7 +345,8 @@ def cal_result(c: Optional[Dict], near: dt.date) -> Dict:
         return {"outcome": BOB, "start": None}
     if re.match(r"declined", out, re.I) or follow.startswith("declined"):
         return {"outcome": DECLINED, "start": None}
-    if re.match(r"disqualif", out, re.I) or offer == "no" or follow.startswith("rejected"):
+    if (re.match(r"disqualif", out, re.I) or offer == "no" or follow.startswith("rejected")
+            or follow.startswith("delay disqualif")):     # 12/30: the leader's "not offered" follow-up
         return {"outcome": "no", "start": None}
     if follow.startswith("bob - waiting"):
         return {"outcome": LETTING, "start": None}
@@ -435,9 +461,13 @@ def _is_carlos(who) -> bool:
     return "carloshidalgo" in re.sub(r"[^a-z]", "", str(who or "").lower())
 
 
-def campaign_for(second_round: str, vz_note: bool, rosters) -> str:
-    if vz_note:
+def campaign_for(second_round: str, note, rosters) -> str:
+    """`note`: where the calendar note sends them -- "Verizon" / "AT&T" / None
+    (True / False still mean Verizon / no note)."""
+    if note is True or note == "Verizon":
         return VERIZON
+    if note == "AT&T":
+        return NDS
     from automations.second_round_report import run as R
     team, _ = R.team_of(second_round, rosters) if second_round else (None, None)
     return VERIZON if team == "Verizon" else NDS
@@ -481,7 +511,7 @@ def interviews(data: Dict[dt.date, Dict], now: dt.datetime, rosters) -> List[Dic
             # and the ad without Indeed's e-mail subject in front (12/30).
             ad = re.sub(r"^\[Action required\]\s*New application for\s*", "", _n(r[9]), flags=re.I)
             p.update(day=d, first_round=_n(r[5]), second_round=_n(r[6]) or (_n(r[5]) if not did_show else ""), ad=ad,
-                     vz=bool(cal and note_verizon(cal, rosters)), start=res["start"],
+                     vz=cal_team(cal, rosters) == "Verizon", team_note=cal_team(cal, rosters), start=res["start"],
                      raw_email=_n(r[2]), raw_phone=_n(r[3]))
             if not did_show and not booked:
                 p.update(show=NO_SHOW, offered="", bob="", campaign="")
@@ -492,10 +522,17 @@ def interviews(data: Dict[dt.date, Dict], now: dt.datetime, rosters) -> List[Dic
                            or _low((cal or {}).get("offer")) == "yes")     # Carlos 12/30: "on the calendar"
             if outcome == "no":
                 was_offered = False
+            # Carlos 12/31: "Sometimes some applicants won't be called by 4:45 so
+            # the bob status just leave those blank." No hire call on the calendar
+            # yet (no BOB / Declined / Called / Waiting follow-up, no "no") ->
+            # BOB Status blank, and Offered blank unless ApplicantStream already
+            # lists the offer. A later pass fills them in (blank only moves up).
+            called = outcome in (BOB, DECLINED, LETTING, LM, "no")
             bob = (BOB if outcome == BOB else DECLINED if outcome == DECLINED else
-                   LETTING if outcome == LETTING else LM if was_offered else NO_OFFER)
-            p.update(show=SHOWED, offered="Y" if was_offered else "N", bob=bob,
-                     campaign=campaign_for(p["second_round"], p["vz"], rosters))
+                   LETTING if outcome == LETTING else LM if outcome == LM else
+                   NO_OFFER if outcome == "no" else "")
+            p.update(show=SHOWED, offered="Y" if was_offered else ("N" if called else ""), bob=bob,
+                     campaign=campaign_for(p["second_round"], p["team_note"], rosters))
             out.append(p)
     return out
 
@@ -574,8 +611,12 @@ def plan(data: Dict[dt.date, Dict], rows: List[Dict], first_empty: int, now: dt.
             elif rank(p["bob"]) < rank(rec["bob"]) and _low(rec["bob"]) == "bob":
                 log("  note: %s (row %d) is BOB on the tab, ApplicantStream now says %r -- left as BOB"
                     % (rec["name"], rec["row"], p["bob"]))
-            if not rec["campaign"] or (p["vz"] and rec["campaign"].upper() != VERIZON):
-                change(rec, "campaign", p["campaign"], "calendar note: Verizon" if p["vz"] else "blank before")
+            if not rec["campaign"]:
+                change(rec, "campaign", p["campaign"], "blank before")
+            elif p.get("team_note") and rec["campaign"].upper() != p["campaign"]:
+                # Carlos 12/30 (his own, to Verizon) and 12/31 (Nico's, to AT&T):
+                # the note's "going to ..." decides the campaign.
+                change(rec, "campaign", p["campaign"], "calendar note: going to %s" % p["team_note"])
             if p["vz"] and _is_carlos(p["second_round"]) and not _is_carlos(rec["second"]):
                 # The office used to retype these under the Verizon leader. Carlos
                 # 12/30: his Verizon 2nd rounds go on his own "(Verizon)" line.
@@ -670,7 +711,7 @@ def write_logs(new: List[Dict], changes: List[Dict], cal_rows: List[List[str]], 
 def cal_dump(data: Dict[dt.date, Dict]) -> List[List[str]]:
     stamp = dt.datetime.now(CENTRAL).strftime("%Y-%m-%d %H:%M")
     return [[d.isoformat(), c["first"], c["last"], c["phone"], c["follow"], c["offer"], c["outcome"],
-             "yes" if c.get("vz") else "", c.get("sels", ""), c.get("text", ""), c.get("tips", ""), stamp,
+             c.get("team_note") or "", c.get("sels", ""), c.get("text", ""), c.get("tips", ""), stamp,
              c.get("leader", ""), c.get("aid", ""), c.get("note", "")[:1500]]
             for d in sorted(data) for c in data[d]["cal"]]
 
@@ -784,6 +825,10 @@ def main(argv=None) -> int:
     vz = [r for r in new if r["campaign"] == VERIZON and R.is_carlos(r["second"])]
     if vz:
         log("Carlos's second rounds going to Verizon (calendar note): %d" % len(vz))
+    to_att = [c for c in changes if c["field"] == "campaign" and c["now"] == NDS and "note" in c["why"]]
+    if to_att:
+        log("rows moved to NDS by a calendar note (another leader's 2nd round going to AT&T): %s"
+            % ", ".join("row %d" % c["row"] for c in to_att))
     raw, ue = cell_updates(lay, new, changes)
     if a.write and (raw or ue):
         if raw:

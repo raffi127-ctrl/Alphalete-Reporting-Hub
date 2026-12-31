@@ -129,6 +129,13 @@ BUNDLES = {
             # at 5:00 by automations.ad_ranking; never waited for, and A Players
             # only (GROUP_ONLY): the leaders' chain gets the file without it.
             ("ad_ranking", "Indeed Ads — Carlos, ranked by cost per 2nd round", []),
+            # Carlos 2026-12-31, Val's old Daily Update post ("include it in the
+            # morning daily file ... Before you resend in the morning just make
+            # sure check because it's probably been updated by then"): the
+            # latest day's 2nd rounds + next week's starts, rebuilt at 5:45 after
+            # a fresh Daily Update pass (daily_update_fill.new_hires_post).
+            # Never waited for; A Players only (GROUP_ONLY), like his ads page.
+            ("new_hires", "New hires (Daily Update) + next week's starts", []),
         ],
     },
     "weeks": {
@@ -197,14 +204,15 @@ FETCHABLE = {("morning", "tracker")}
 # part's text, one line per picture, in order); every other part's pictures
 # share one page.
 PAGE_PER_IMAGE = {(b, p) for b in ("morning", "redo")
-                  for p in ("owner_leaders", "team_rep_activation")}
+                  for p in ("owner_leaders", "team_rep_activation", "new_hires")}
 
 
 # A page only some of the bundle's chats get. When one is in today's bundle the
 # PDF is built once per set of chats (the others get it without that page) and
 # each chat gets its own text kind (kind(bundle) + "_" + GROUP_KIND[chat]); a
 # late copy of the page goes only to its own chats too.
-GROUP_ONLY = {("morning", "ad_ranking"): [TEXT_GROUP_ALL]}
+GROUP_ONLY = {("morning", "ad_ranking"): [TEXT_GROUP_ALL],
+              ("morning", "new_hires"): [TEXT_GROUP_ALL]}      # Carlos 2026-12-31
 GROUP_KIND = {TEXT_GROUP_ALL: "ap", TEXT_GROUP_ATT: "att"}
 
 
