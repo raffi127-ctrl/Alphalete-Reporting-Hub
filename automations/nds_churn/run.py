@@ -116,6 +116,13 @@ def view_counts(today: dt.date, log=print, fresh: bool = False) -> Optional[dict
 # lines (2026-11-09: the view carried 126 port lines to our 127 -- one rep's
 # single line sat outside its owner slice -- with disconnects equal at 16).
 BASE_TOLERANCE = 2
+# TABLEAU CAN BE A DAY AHEAD (Megan 2026-12-31). By 1pm that day the view had
+# dropped the 12/1 activations while our 0-30 window still held them: 17/435 to
+# our 17/444, rep by rep the 12/1 lines, and the 1pm refresh wrote nothing. So
+# tomorrow's window is offered too, with one more line of slack (the view kept
+# 3 lines we do not have). Disconnects still have to match exactly, and the tab
+# is still written on TODAY's window -- this only decides whether to trust the pull.
+AHEAD_TOLERANCE = 3
 
 
 def _rep_diff(lines, today, view: dict) -> str:
@@ -132,7 +139,8 @@ def _rep_diff(lines, today, view: dict) -> str:
 
 def reconcile(lines, today: dt.date, summary: dict, log=print
               ) -> Tuple[Optional[bool], str]:
-    """True = matches (disconnects exact, base within BASE_TOLERANCE),
+    """True = matches (disconnects exact, base within BASE_TOLERANCE, or
+    AHEAD_TOLERANCE when the view is already on tomorrow's window),
     False = mismatch (do not write), None = unverifiable.
 
     A mismatch against the CACHED view re-pulls it once before failing
@@ -162,21 +170,24 @@ def _reconcile_once(lines, today: dt.date, summary: dict, log, fresh: bool
     cands = []
     for label, s in (("today", summary),
                      ("yesterday's window",
-                      C.churn_summary(lines, today - dt.timedelta(days=1)))):
+                      C.churn_summary(lines, today - dt.timedelta(days=1))),
+                     ("tomorrow's window",
+                      C.churn_summary(lines, today + dt.timedelta(days=1)))):
+        slack = AHEAD_TOLERANCE if label == "tomorrow's window" else BASE_TOLERANCE
         cands.append((f"{label}, wireless", s["base"]["Wireless"],
-                      s["disc"]["Wireless"]))
+                      s["disc"]["Wireless"], slack))
         cands.append((f"{label}, all products", s["base_total"],
-                      s["disc_total"]))
-    for label, base, disc in cands:
+                      s["disc_total"], slack))
+    for label, base, disc, _slack in cands:
         if base == v["base"] and disc == v["disc"]:
             return True, f"view {v['disc']}/{v['base']} = ours ({label})"
-    for label, base, disc in cands:
-        if disc == v["disc"] and abs(base - v["base"]) <= BASE_TOLERANCE:
+    for label, base, disc, slack in cands:
+        if disc == v["disc"] and abs(base - v["base"]) <= slack:
             return True, (f"view {v['disc']}/{v['base']} vs ours {disc}/{base} "
                           f"({label}) -- within tolerance; "
                           + _rep_diff(lines, today, v))
     return False, (f"view {v['disc']}/{v['base']} ({v['reps']} reps) vs ours "
-                   + "; ".join(f"{l} {d}/{b}" for l, b, d in cands)
+                   + "; ".join(f"{l} {d}/{b}" for l, b, d, _s in cands)
                    + " -- " + _rep_diff(lines, today, v))
 
 
