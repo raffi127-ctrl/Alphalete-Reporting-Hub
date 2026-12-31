@@ -167,6 +167,9 @@ def message(web_only: list, web: dict, start: dt.date, end: dt.date) -> str:
 # 12/8): quiet on the web on purpose, never alerted.
 NOT_COVERED = {"david-robinson", "mercy-ohiokhai", "jacob-dover", "justin-fermin",
                "andre-burton", "tre-mitchell"}
+# Recruiting paused on purpose: first day, last day. Never alerted during the
+# break; still empty QUIET_DAYS workdays after it -> alerted (did not resume).
+BREAKS = {"nii-teiko": ("2026-12-22", "2027-01-10")}   # Eve 12/31
 QUIET_DAYS = 3          # workdays (Mon-Fri) with no 1st round on the web
 BEFORE_DAYS = 14        # ...after logging >= MIN_WEB in the 14 days before
 
@@ -190,8 +193,22 @@ def quiet_offices(grid: list, end: dt.date, quiet: int = QUIET_DAYS,
     recent = count_recent(grid, "office", "Date 1st Rd", q0, end)
     prior = count_recent(grid, "office", "Date 1st Rd",
                          q0 - dt.timedelta(days=before), q0 - dt.timedelta(days=1))
-    return sorted(o for o, n in prior.items()
-                  if n >= min_web and not recent.get(o) and o not in NOT_COVERED)
+    out = {o for o, n in prior.items()
+           if n >= min_web and not recent.get(o) and o not in NOT_COVERED}
+    for o, (first, last) in BREAKS.items():
+        if end < dt.date.fromisoformat(first):
+            continue
+        out.discard(o)
+        if q0 > dt.date.fromisoformat(last) and not recent.get(o):
+            out.add(o)
+    return sorted(out)
+
+
+def came_back(grid: list, last_quiet: list, end: dt.date, quiet: int = QUIET_DAYS) -> list:
+    """Offices of the last alert that are really logging again. One can also
+    leave the list by being on a BREAK or by ageing out of BEFORE_DAYS."""
+    recent = count_recent(grid, "office", "Date 1st Rd", workdays_back(end, quiet), end)
+    return [o for o in last_quiet if recent.get(o)]
 
 
 def quiet_message(quiet: list, end: dt.date) -> str:
@@ -222,6 +239,11 @@ def main(argv=None) -> int:
         return 0
     if not quiet and "quiet" not in last:
         print("first run of the web check, nothing quiet -> no post")
+        if not a.dry_run:
+            _save(quiet)
+        return 0
+    if not quiet and not came_back(grid, last.get("quiet", []), end):
+        print("list is empty but nobody came back (paused / aged out) -> no post")
         if not a.dry_run:
             _save(quiet)
         return 0

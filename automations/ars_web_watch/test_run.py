@@ -57,6 +57,19 @@ class Quiet(unittest.TestCase):
         from automations.ars_web_watch import run as R
         self.assertEqual(R.workdays_back(dt.date(2026, 12, 7), 3), dt.date(2026, 12, 3))
 
+    def test_paused_office_quiet_in_break_alerted_if_it_does_not_resume(self):
+        g = [["office", "Date 1st Rd"]] + [["nii-teiko", "2026-12-21"]] * 5
+        self.assertEqual(run.quiet_offices(g, dt.date(2026, 12, 30)), [])
+        self.assertEqual(run.quiet_offices(g, dt.date(2027, 1, 12)), [])
+        self.assertEqual(run.quiet_offices(g, dt.date(2027, 1, 13)), ["nii-teiko"])
+        g.append(["nii-teiko", "2027-01-11"])
+        self.assertEqual(run.quiet_offices(g, dt.date(2027, 1, 13)), [])
+
+    def test_all_clear_needs_a_real_return(self):
+        g = [["office", "Date 1st Rd"], ["b", "2026-12-29"]]
+        self.assertEqual(run.came_back(g, ["nii-teiko"], dt.date(2026, 12, 30)), [])
+        self.assertEqual(run.came_back(g, ["b"], dt.date(2026, 12, 30)), ["b"])
+
 
 if __name__ == "__main__":
     unittest.main()
