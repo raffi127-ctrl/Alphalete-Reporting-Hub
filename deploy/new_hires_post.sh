@@ -5,7 +5,8 @@
 # Before you resend in the morning just make sure check because it's probably
 # been updated by then." launchd on LUCY 2, com.alphalete.new-hires-post:
 #   05:45  full Daily Update pass, then the latest day's post -> Morning Reports PDF (A Players)
-#   16:45  quick pass for today, then today's post -> recruiting channel + NEW A Players
+#   16:45  quick pass for today, then today's post -> recruiting channel + NEW A Players;
+#          Fridays (Thursday before a Friday holiday) also Monday's classroom confirmations
 set -u
 cd "$(dirname "$0")/.." || exit 1
 VENV_PY=".venv/bin/python"
@@ -20,7 +21,7 @@ export PYTHONPATH="$(pwd)"
 if [ "$(date +%H)" -lt 12 ]; then
   ARGS=(--fill-lookback 7 --day last --drop)
 else
-  ARGS=(--fill-lookback 0 --day today --slack --text aplayers)
+  ARGS=(--fill-lookback 0 --day today --slack --text aplayers --friday-confirmations)
 fi
 echo "[$(date)] new hires post tick: ${ARGS[*]} $*" >> "$LOG_FILE"
 "$VENV_PY" -m automations.daily_update_fill.new_hires_post "${ARGS[@]}" "$@" >> "$LOG_FILE" 2>&1

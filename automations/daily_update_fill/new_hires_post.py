@@ -29,6 +29,23 @@ WHEN (deploy/new_hires_post.sh, launchd com.alphalete.new-hires-post, Lucy 2):
          'new_hires', A Players only -- GROUP_ONLY).
   A day with no second rounds on the tab (Sunday, a holiday) sends nothing.
 
+FRIDAY: CLASSROOM CONFIRMATIONS (Carlos 2026-12-31: "look at her Friday
+confirmation of new start screenshot ... replicate that ... include it in the
+Slack recruiting channel ... and then you would send a screenshot of it on the
+A players text chain Friday evening"). Val's Friday post, 9/11-12/11:
+  "12/14 Classroom Confirmations @Carlos Hidalgo" / "NDS: 8 out of 10
+  confirmed" / "VZ: 8 out of 8 confirmed" + the Daily Update filtered to
+  Monday's Orientation Scheduled rows, with Secondary Status showing:
+  Confirmed Classroom / NA Classroom / Hired Today (a hire booked that Friday
+  counts as confirmed).
+  Lucy reads Monday's FIRST DAY OF TRAINING list in ApplicantStream 11580
+  (calendar_starts.read_first_day, read only): a follow-up with "confirm" in it
+  = Confirmed Classroom, anything else = NA Classroom; not on the list = "Not on
+  calendar". The Secondary Status cells are written on the Daily Update too
+  (blank or one of those words only; logged to 'DU Fill Log (Vantura)').
+  Runs in the 16:45 tick on Fridays -- on Thursday instead when Friday is on
+  the Vantura 'Holidays' tab.
+
     python -m automations.daily_update_fill.new_hires_post --day 2026-12-30 --out /tmp/x   # pictures only
     lucy rerun new_hires_post -- --day yesterday --slack --text aplayers                 # by hand
 Each send goes once per day and place (--force sends again).
@@ -83,7 +100,8 @@ def rows_from_values(vals: List[List[str]], lay: Dict[str, int]) -> List[Dict]:
         rec = {"row": i, "status": g("status"), "campaign": g("campaign"), "name": g("name"),
                "phone": re.sub(r"\D", "", g("phone")), "date2_s": g("date2"), "date2": d2,
                "second": g("second"), "show": g("show"), "offered": g("offered"), "bob": g("bob"),
-               "orient_s": g("orient")}
+               "orient_s": g("orient"), "secondary": g("secondary") if "secondary" in lay else "",
+               "email": g("email")}
         rec["orient"] = V.parse_day(rec["orient_s"], d2) if rec["orient_s"] else None
         out.append(rec)
     return out
@@ -338,6 +356,170 @@ def drop_morning(text: str, pngs: List[Path]) -> Dict:
     return ST.drop(C.token(BUNDLE, PART), text, pngs)
 
 
+# ---------------------------------------------------- Friday confirmations ---
+
+CONFIRMED, NA_CLASS, HIRED_TODAY, NOT_ON_CAL = "Confirmed Classroom", "NA Classroom", "Hired Today", "Not on calendar"
+SECONDARY_WORDS = (CONFIRMED, NA_CLASS, HIRED_TODAY)      # what this may write on the tab
+
+
+def holidays(sh=None) -> set:
+    from automations.recruiting_report.fill import open_by_key, _retry
+    sh = sh or _retry(lambda: open_by_key(V.VANTURA))
+    out = set()
+    for r in _retry(lambda: sh.worksheet("Holidays").get_values("A2:A200")):
+        d = V.parse_day(re.sub(r"^[A-Za-z]+\s+", "", (r[0] if r else "").strip()))
+        if d:
+            out.add(d)
+    return out
+
+
+def confirm_day_due(today: dt.date, hol: set) -> bool:
+    """Friday; Thursday when that Friday is an office holiday (1/1/2027)."""
+    if today in hol:
+        return False
+    return today.weekday() == 4 or (today.weekday() == 3 and today + dt.timedelta(days=1) in hol)
+
+
+def classroom_rows(rows: List[Dict], today: dt.date) -> Tuple[Optional[dt.date], List[Dict]]:
+    """(start day, its Orientation Scheduled rows): next Monday, else the first
+    start day of next week. NDS first, then by 2nd round day."""
+    mon, nxt = starts_next_week(rows, today)
+    days = sorted({r["orient"] for r in nxt})
+    day = mon if mon in days else (days[0] if days else None)
+    got = [r for r in nxt if r["orient"] == day]
+    got.sort(key=lambda r: (0 if r["campaign"] == V.NDS else 1, r["date2"] or dt.date.min, r["second"].lower()))
+    return day, got
+
+
+def follow_word(u: Dict) -> str:
+    """The follow-up picked on a first-day row (its select named / classed
+    follow-up; else any select that says confirm)."""
+    sels = [s.split("=", 1) for s in u.get("selects") or [] if "=" in s]
+    fol = [t.strip() for k, t in sels if "follow" in k.lower()]
+    if fol and fol[0] and not fol[0].lower().startswith("-select"):
+        return fol[0]
+    hit = [t.strip() for _k, t in sels if re.search(r"confirm", t, re.I)]
+    return hit[0] if hit else ""
+
+
+def confirm_status(r: Dict, unit: Optional[Dict], today: dt.date) -> Tuple[str, str]:
+    """(Secondary Status, what the calendar said)."""
+    if r["date2"] == today and r["bob"].strip().lower() == "bob":
+        return HIRED_TODAY, "booked today"
+    if unit is None:
+        return NOT_ON_CAL, ""
+    w = follow_word(unit)
+    return (CONFIRMED if re.search(r"confirm", w, re.I) else NA_CLASS), w
+
+
+def mark_confirmations(rows: List[Dict], units: List[Dict], today: dt.date) -> List[Dict]:
+    from automations.second_round_report import calendar_starts as CS
+    for r in rows:
+        parts = r["name"].split()
+        p = {"first": parts[0] if parts else "", "last": " ".join(parts[1:]), "phone": r["phone"], "email": r["email"]}
+        r["conf"], r["conf_word"] = confirm_status(r, CS.find(p, units), today)
+    return rows
+
+
+def confirm_counts(rows: List[Dict]) -> List[Tuple[str, int, int]]:
+    out = []
+    for camp, word in ((V.NDS, "NDS"), (V.VERIZON, "VZ")):
+        mine = [r for r in rows if r["campaign"].upper() == camp]
+        if mine:
+            out.append((word, sum(1 for r in mine if r["conf"] in (CONFIRMED, HIRED_TODAY)), len(mine)))
+    return out
+
+
+_SEC = {CONFIRMED: "sec-ok", NA_CLASS: "sec-na", HIRED_TODAY: "sec-ht", NOT_ON_CAL: "sec-nc"}
+CONF_CSS = """
+.sec-ok{background:#d9ead3;color:#38761d;min-width:200px}.sec-na{background:#fce8b2;color:#b45f06;min-width:200px}
+.sec-ht{background:#efefef;color:#666;min-width:200px}.sec-nc{background:#fff;color:#999;font-style:italic;min-width:200px}
+"""
+
+
+def table_confirmations(rows: List[Dict]) -> str:
+    h = ("<tr>" + _th("Status", on=True) + _th("Secondary Status") + _th("Campaign") + _th("Name")
+         + _th("Phone #", split=True) + _th("2nd round\nInterview Date") + _th("2nd round") + _th("Offered")
+         + _th("BOB Status") + _th("Orientation\nDate", on=True) + "</tr>")
+    b = "".join("<tr>" + _status(r["status"])
+                + '<td class="%s"><span class="tx">%s</span>%s</td>' % (_SEC.get(r["conf"], "sec-nc"), html.escape(r["conf"]),
+                                                                       _ARROW % "ag")
+                + _camp(r["campaign"]) + _td(r["name"], "nm") + _td(r["phone"], "ph split") + _td(r["date2_s"], "dt")
+                + _td(r["second"], "r2")
+                + '<td class="off"><span class="tx">%s</span>%s</td>' % (html.escape(r["offered"]), _ARROW % "ag")
+                + _chip(r["bob"]) + _td(r["orient_s"], "dt") + "</tr>" for r in rows)
+    return '<table class="sh">%s%s</table>' % (h, b)
+
+
+def write_secondary(rows: List[Dict], write: bool) -> int:
+    """Secondary Status on the Daily Update for these rows: only a blank cell or
+    one of SECONDARY_WORDS changes, and only to one of them."""
+    from automations.recruiting_report.du_layout import col_letter, resolve
+    from automations.recruiting_report.fill import open_by_key, _retry
+    todo = [r for r in rows if r["conf"] in SECONDARY_WORDS and r["secondary"] != r["conf"]
+            and (not r["secondary"] or r["secondary"] in SECONDARY_WORDS)]
+    if not todo or not write:
+        return len(todo)
+    sh = _retry(lambda: open_by_key(V.VANTURA))
+    ws = sh.worksheet(V.TAB)
+    lay = resolve(_retry(lambda: ws.row_values(1)))
+    if "secondary" not in lay:
+        log("!! the Daily Update has no Secondary Status column -- not written")
+        return 0
+    c = col_letter(lay["secondary"])
+    data = [{"range": "'%s'!%s%d" % (V.TAB, c, r["row"]), "values": [[r["conf"]]]} for r in todo]
+    _retry(lambda: sh.values_batch_update(body={"valueInputOption": "USER_ENTERED", "data": data}))
+    try:
+        book = _retry(lambda: open_by_key(V.CONTROL))
+        lw = V._tab(book, V.LOG_TAB, V.LOG_HEADER)
+        stamp = dt.datetime.now(V.CENTRAL).strftime("%Y-%m-%d %H:%M")
+        _retry(lambda: lw.append_rows([[stamp, "%s confirmations" % stamp[11:], r["row"], r["name"], r["date2_s"],
+                                         "secondary", r["secondary"], r["conf"],
+                                         "first day of training follow-up: %s" % (r["conf_word"] or "none")]
+                                        for r in todo], value_input_option="RAW"))
+    except Exception as e:  # noqa: BLE001 -- the tab is written; the log is for reading later
+        log("!! could not log the Secondary Status changes (%s: %s)" % (type(e).__name__, e))
+    return len(todo)
+
+
+def confirmations(a, today: dt.date, rows: List[Dict], out_dir: Path) -> int:
+    day, mine = classroom_rows(rows, today)
+    if not mine:
+        log("confirmations: nobody is Orientation Scheduled for next week -- nothing to post")
+        return 0
+    from automations.second_round_report import calendar_starts as CS
+    units = CS.read_first_day([day], office=V.OFFICE, log=log).get(day.isoformat()) or []
+    mark_confirmations(mine, units, today)
+    words = {}
+    for r in mine:
+        words[r["conf_word"] or "-"] = words.get(r["conf_word"] or "-", 0) + 1
+    cc = confirm_counts(mine)
+    log("confirmations %s: %d on the tab, %d on the first-day list | follow-ups %s | %s"
+        % (day, len(mine), len(units), words, ", ".join("%s %d/%d" % c for c in cc)))
+    n = write_secondary(mine, write=not a.no_write)
+    log("Secondary Status cells %s: %d" % ("to write (--no-write)" if a.no_write else "written", n))
+    png = to_png(doc(table_confirmations(mine)).replace("</style>", CONF_CSS + "</style>"),
+                 out_dir / ("classroom_confirmations_%s.png" % day.isoformat()))
+    log("picture: %s" % png)
+    head = "%s Classroom Confirmations" % md(day)
+    lines = ["%s: %d out of %d confirmed" % c for c in cc]
+    rc = 0
+    if a.slack and not _done("conf-slack|%s" % day, a.force):
+        try:
+            slack_post([("*%s* <@%s>\n%s" % (head, CARLOS_SLACK, "\n".join(lines)), png)])
+            _mark("conf-slack|%s" % day)
+            log("confirmations posted in the recruiting channel")
+        except Exception as e:  # noqa: BLE001
+            log("!! Slack post failed (%s: %s)" % (type(e).__name__, e))
+            rc = 1
+    if a.text and not _done("conf-text|%s|%s" % (a.text, day), a.force):
+        if text_aplayers("%s — %s" % (head, ", ".join(lines)), [png], today):
+            _mark("conf-text|%s|%s" % (a.text, day))
+        else:
+            rc = 1
+    return rc
+
+
 # ------------------------------------------------------------------ main ---
 
 def build(rows: List[Dict], day: dt.date, today: dt.date, out_dir: Path) -> Optional[Dict]:
@@ -369,6 +551,11 @@ def main(argv=None) -> int:
     ap.add_argument("--drop", action="store_true", help="put it in today's Morning Reports PDF (A Players)")
     ap.add_argument("--out", help="folder for the pictures")
     ap.add_argument("--force", action="store_true", help="send again")
+    ap.add_argument("--confirmations", action="store_true",
+                    help="Monday's classroom confirmations instead of the new-hires post")
+    ap.add_argument("--friday-confirmations", action="store_true",
+                    help="after the new-hires post: the confirmations too, on Fridays (Thursday before a Friday holiday)")
+    ap.add_argument("--no-write", action="store_true", help="confirmations: leave the Secondary Status cells alone")
     a = ap.parse_args(argv)
     today = dt.datetime.now(V.CENTRAL).date()
 
@@ -380,11 +567,28 @@ def main(argv=None) -> int:
             log("!! Daily Update pass failed (%s: %s) -- posting the tab as it stands" % (type(e).__name__, e))
 
     rows = read_rows()
+    out_dir = Path(a.out) if a.out else OUT_DIR / today.isoformat()
+    if a.confirmations:
+        return confirmations(a, today, rows, out_dir)
+    rc = new_hires(a, today, rows, out_dir)
+    if a.friday_confirmations:
+        try:
+            due = confirm_day_due(today, holidays())
+        except Exception as e:  # noqa: BLE001
+            log("!! could not read the Holidays tab (%s: %s) -- Friday rule only" % (type(e).__name__, e))
+            due = today.weekday() == 4
+        if due:
+            rc = max(rc, confirmations(a, today, read_rows(), out_dir))
+        else:
+            log("confirmations: not today (Fridays; Thursday before a Friday holiday)")
+    return rc
+
+
+def new_hires(a, today: dt.date, rows: List[Dict], out_dir: Path) -> int:
     day = pick_day(rows, a.day, today)
     if day is None:
         log("no second rounds in the last 4 days -- nothing to post")
         return 0
-    out_dir = Path(a.out) if a.out else OUT_DIR / today.isoformat()
     b = build(rows, day, today, out_dir)
     if b is None:
         log("no second rounds on the Daily Update for %s -- nothing to post" % day)
