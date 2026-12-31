@@ -115,5 +115,40 @@
     };
   }
 
-  window.ApexSetup = {parse: parse};
+  // The Monday this computer is in, as YYYY-MM-DD.
+  function thisMonday() {
+    const d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') +
+           '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  // Is this list from a week that is over? Told by the Monday it carries, or,
+  // when it carries none, by when it was built.
+  function isOver(week) {
+    if (!week) return false;
+    const mon = thisMonday();
+    if (week.start) return String(week.start) < mon;
+    return !!week.built_at && week.built_at < new Date(mon + 'T00:00:00').getTime();
+  }
+
+  // WHICH LIST TO RUN: the one saved in the extension, or the one the Hub just
+  // put on the clipboard. The saved one used to win without the clipboard ever
+  // being looked at, so the week after a run "Get this week's setup" built the
+  // right list and Fill Apex still opened last week's names (Alisson,
+  // 2026-12-31). A finished week is never picked; otherwise the later week
+  // wins, and within one week the newer build.
+  function pick(held, clip) {
+    const usable = w => !!(w && w.data && w.data.length && !isOver(w));
+    const c = usable(clip) ? clip : null;
+    const h = usable(held) ? held : null;
+    if (!c || !h) return c || h;
+    const cs = String(c.start || ''), hs = String(h.start || '');
+    if (cs !== hs) return cs > hs ? c : h;
+    if ((c.built_at || 0) <= (h.built_at || 0)) return h;
+    // Same week, fetched again: whoever was unticked here stays unticked.
+    return h.skip ? Object.assign({}, c, {skip: h.skip}) : c;
+  }
+
+  window.ApexSetup = {parse: parse, isOver: isOver, pick: pick};
 })();

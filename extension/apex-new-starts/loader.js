@@ -95,16 +95,26 @@
                + 'Apex and press Fill Apex again.');
       return;
     }
+    // The clipboard is looked at EVERY time, not only when nothing is saved:
+    // see ApexSetup.pick for the week that taught us.
     const held = (await chrome.storage.local.get(['week'])).week;
-    if (held && held.data && held.data.length) {
-      run(held);
-      return;
-    }
     say('wait', 'Looking for this week’s list on the clipboard…');
     const got = await fromClipboard();
-    if (!got.ok) { say('err', esc(got.error)); return; }
-    await chrome.storage.local.set({week: got, loadedAt: new Date().toISOString()});
-    run(got);
+    const clip = got.ok ? got : null;
+    const use = window.ApexSetup.pick(held, clip);
+    if (!use) {
+      const old = [clip, held].find(w => w && window.ApexSetup.isOver(w));
+      say('err', old
+        ? 'The list here is from <b>' + esc(old.week || old.start) + '</b>, and '
+          + 'that week is over. On the Hub press <b>Get this week’s setup</b>, '
+          + 'then <b>Copy this week’s setup</b>, then press Fill Apex again.'
+        : esc(got.error));
+      return;
+    }
+    if (use !== held) {
+      await chrome.storage.local.set({week: use, loadedAt: new Date().toISOString()});
+    }
+    run(use);
   }
 
   // The icon's "Load this week from the clipboard" and "Start the run".

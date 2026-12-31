@@ -37,7 +37,8 @@
   async function drawWeek() {
     const st = await chrome.storage.local.get(['week', 'loadedAt']);
     const w = st.week;
-    const has = !!(w && w.data && w.data.length);
+    // A week that is over is not shown as if it were this one.
+    const has = !!(w && w.data && w.data.length) && !window.ApexSetup.isOver(w);
     $('have').hidden = !has;
     $('none').hidden = has;
     $('forget').hidden = !has;
