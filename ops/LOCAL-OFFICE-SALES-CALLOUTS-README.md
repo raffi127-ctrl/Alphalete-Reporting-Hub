@@ -37,6 +37,7 @@ Rules Carlos set:
 | WK4 | Weeks 1–4 tables, AT&T + Verizon (2 pictures, full width) | NEW A Players | Once a day, Mon–Fri | 11:30am | 11:30am (11:40 retry) |
 | TRM | Terminated tables, last 4 weeks, AT&T + Verizon (2 pictures) | NEW A Players | On request only (`rerun week_one_text --shot terminated --send`) | — | — |
 | 2RL | 2nd rounds & new starts BY LEADER, last 4 weeks through yesterday (1 picture, AT&T + Verizon tables) | NEW A Players, ATT B2B Leaders | Once a day per chain, Mon–Sat | 9:00am | 9:00am (9:20 retry) |
+| MRF-1PM | Morning Reports PDF again, "(1pm update)": Tableau pages rebuilt at 1pm, the rest from the morning file | NEW A Players only | Once a day, 7 days | 1:30pm (first tick with every rebuilt page) | 2:00pm (final tick) |
 
 ### Slack: #alphalete-gp-sales
 
@@ -177,6 +178,17 @@ Lucy 2") → verify by `logtail`. See `~/alphalete-readmes/LUCY2-OPERATIONS-READ
 ---
 
 ## 7. Change log
+
+- 12-30 (2pm) **The morning file again at 1pm, A Players only** (Carlos: "by 1pm tableau should always have updated again. can you redo the morning file everyday at 1pm and resend it on the a players text chain"). That morning the 6:23 NDS Tracker had 44 of Tuesday's 1,157 lines and the 6:30 file carried it; the corrected tracker was texted alone at 10:45 (`text_tracker nds --force --from-tab`, main `d9fae407d`).
+  - **How (main `105744620`):** text bundle `redo` = the morning's pages in the same order, "Morning Reports — <date> (1pm update)", NEW A Players only, ticks 1:30 / 1:45 / 2:00 (plist reinstalled on Lucy 2). It waits only for the pages rebuilt at 1pm. Any other page comes from the morning's folder (`base`), including a rebuild that failed: schedule, 2nd rounds, ads and the sales board pages. A page that lands after it went is not texted.
+  - **Rebuilt from 1:00pm:**
+    - Lucy 2 `nds_churn_redo` (`nds_churn --refresh`) then `nds_metrics_redo` (`nds_metrics --redo redo`). This rebuilds Revenue Board, Team Leaderboard, Customer Churn and the three team activation boards. It also rewrites the NDS Order Log tab and its Activation by WE page, and shoots + highlights the NDS Tracker on Lucy 2. Nothing posts in Slack.
+    - Lucy 1 `owner_weeks_pdf_redo` / `owner_leaders_pdf_redo` / `owner_churn_pdf_redo` (`--bundle redo`, `--refresh` where they pull).
+  - **Check:**
+    - `logtail text-bundles-<date> redo` shows have / missing / "from the morning file".
+    - `logtail nds_metrics_redo "redo:"` shows what was rebuilt and what stood in.
+    - Preview without texting: `rerun text_bundles --bundle redo --preview-tab`.
+  - To stop it: set the five `*_redo` reports to `on_scheduler: false`, or empty route `bundle_redo`.
 - 12-11 (10:45am) **Morning Reports PDF: four NDS Sales Board pages, 12 pages from Sat 12/12** (Carlos, on the Teams board: "Add that to the morning file. Also add the NDS percentages on the board: the NDS sales board week-to-date and the NDS sales board yesterday"; main `88b2f0e97`). Order: Tracker, Schedule, **Yesterday, Week to Date, % On Board, Teams Board**, Customer Churn, Owners churn, Owners activation, Revenue Board, Activation + Revenue, 2nd rounds.
   - **How:** `text_bundles.run.board_pages` picks up the thread's own pictures (`output/nds_metrics/nds_<section>_<date>.png`) as the PDF goes. No route and no drop, so they are never waited for, never texted alone, and a re-post in the thread texts nobody. A picture the NDS run has not built yet is shot then (own temp tab `_nds_shots_tmp_pdf`): the board does not need Tableau.
   - **Mondays: none of the four.** The board rolls to the new week before the NDS run (11/30 and 12/7: "no numeric Sunday cells"), so they would be blank. Asked Carlos 12/11 whether he wants last week's finals there instead. Feasible: WeekData keeps every closed week as `Name|m.d`, and `render_last_week` already draws last week's teams.
