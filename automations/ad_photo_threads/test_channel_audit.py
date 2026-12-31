@@ -89,11 +89,20 @@ class Judge(unittest.TestCase):
     def test_silent_room_is_red(self):
         d = day()
         d["thread"]["room_msgs"] = 0          # Algemar 12/7: room moved
-        lvl, why = ca.judge(d, None, EVENING)
+        before = day(d=dt.date(2026, 12, 4))
+        before["thread"]["room_msgs"] = 0
+        lvl, why = ca.judge(d, before, EVENING)
         self.assertEqual(lvl, ca.RED)
         self.assertIn("new Slack channel", why)
+        self.assertIn("Fri 12/4 or Mon 12/7", why)
         d["thread"]["room_msgs"] = 6          # people talked, just no 1st rounds
         self.assertEqual(ca.judge(d, None, EVENING)[0], ca.QUIET)
+
+    def test_one_silent_day_is_not_red(self):
+        d = day()
+        d["thread"]["room_msgs"] = 0          # Jennifer 12/30: thread the day before
+        before = day(people=5, photos=5, found=True, replies=9, images=5, d=dt.date(2026, 12, 4))
+        self.assertEqual(ca.judge(d, before, EVENING)[0], ca.QUIET)
 
     def test_room_messages_skips_lucy_bots_joins(self):
         class Cl:

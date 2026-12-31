@@ -176,7 +176,8 @@ def room_messages(cl, day: dt.date) -> int:
     """Algemar 12/7: the office moved to a new recruiting room and the old one
     went silent -- Lucy read 0 people and the audit only said "no 1st rounds".
     How many messages PEOPLE posted that day in the office's room(s): not
-    Lucy, not bots, not joins/leaves. 0 on a posting day = the room moved."""
+    Lucy, not bots, not joins/leaves. 0 two posting days in a row = the room
+    moved."""
     lo, hi = collect._day_bounds(day)
     n = 0
     for ch in collect.source_channels():
@@ -232,9 +233,12 @@ def judge(today: Dict[str, object], before: Optional[Dict[str, object]],
     if not th["found"] and th.get("other"):
         return RED, (f"1st rounds thread has a new name Lucy doesn't recognise: "
                      f"\"{th['other']}\" -- add it to the office's pattern")
-    if n == 0 and not th["found"] and th.get("room_msgs") == 0:
-        return RED, ("nobody wrote in the recruiting room all day -- did the office "
-                     "move to a new Slack channel? Give Lucy the new one")
+    # One silent day is just a day off (Jennifer 12/30: thread the day before,
+    # same room). Two posting days in a row = the room moved (Eve 12/31).
+    if n == 0 and not th["found"] and th.get("room_msgs") == 0 \
+            and before is not None and before["thread"].get("room_msgs") == 0:
+        return RED, (f"nobody wrote in the recruiting room {_day(before['day'])} or {_day(day)} "
+                     f"-- did the office move to a new Slack channel? Give Lucy the new one")
     if n == 0 and th["found"] and th["replies"] >= MIN_THREAD_REPLIES:
         return RED, (f"1st rounds thread had {th['replies']} replies ({th['images']} photos) "
                      f"but Lucy read 0 candidates -- source changed?")
