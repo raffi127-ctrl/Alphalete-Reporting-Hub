@@ -1924,7 +1924,11 @@ def test_a_stuck_create_form_is_left_by_address():
     page = P()
     drive.go_tab(page, "77", "employment-record", people=[{"name": "A B"}],
              log=lambda *a: None)
-    assert went == ["/employees/77/edit/employment-record"], went
+    # ABSOLUTE, because page.goto refuses a bare path outright -- this
+    # assertion used to pin the bug: Chrome answered
+    # "Cannot navigate to invalid URL" and the record never opened (12/31).
+    assert went == [
+        "https://apex.herbjoyent.com/employees/77/edit/employment-record"], went
 
 
 def test_the_unsaved_guard_holds_a_tab_but_lets_a_meant_leave_through():
@@ -3036,3 +3040,17 @@ def test_words_without_an_id_is_not_a_set():
     j = src.index("id-is:")
     assert "return False" in src[j:], (
         "a different bound id no longer counts as a miss")
+
+def test_the_record_is_opened_by_an_absolute_url():
+    """The 12/31 week run spent 100 minutes failing to OPEN records:
+    page.goto was handed '/employees/<id>/edit/<tab>', a bare path, and
+    Chrome refuses it as an invalid URL. Everybody whose Edit button was not
+    on the roster page still showing -- most of them, since the paged roster
+    read leaves it on the last page -- came back as "did not save the pages"
+    without the record ever being opened."""
+    src = inspect.getsource(drive.go_tab)
+    assert 'full = "https://apex.herbjoyent.com" + where' in src, (
+        "the absolute url is gone")
+    assert "page.goto(full" in src, "goto is being handed the bare path again"
+    assert "page.goto(where" not in src, (
+        "a bare path is still passed to goto somewhere in go_tab")

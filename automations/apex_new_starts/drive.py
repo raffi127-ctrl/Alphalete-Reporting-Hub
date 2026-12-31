@@ -2474,7 +2474,21 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
     never accepted: accepting it throws away what was just typed. So a tab
     has to be saved before the next one can be opened -- see wait_for_save.
     """
+    # A BARE PATH IS NOT A URL page.goto WILL TAKE. The 12/31 week run spent
+    # its 100 minutes failing to open records, one per person:
+    #
+    #   direct navigation to '/employees/3479022/edit/employment-record'
+    #   raised (Error: Page.goto: Protocol error (Page.navigate): Cannot
+    #   navigate to invalid URL
+    #
+    # So the last-resort navigation could never work, and everybody whose
+    # Edit button was not on the roster page still showing -- which is most
+    # of them, because the paged roster read leaves it on the LAST page --
+    # was reported as "did not save the pages" without the record ever
+    # having been opened. `path` is kept relative for the `in page.url`
+    # check below, which is what that comparison wants.
     where = "/employees/%s/edit/%s" % (apex_id, path)
+    full = "https://apex.herbjoyent.com" + where
     if where in (page.url or ""):
         return keep_loaded(page, people, "", log=lambda *a: None)
     keep_loaded(page, people, "", log=lambda *a: None)
@@ -2533,7 +2547,7 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                     # that was from the change-password page itself, and by here
                     # the run has already loaded the roster and a record id.
                     try:
-                        page.goto(where, timeout=20000)
+                        page.goto(full, timeout=20000)
                         page.wait_for_timeout(1500)
                         opened = "/employees/" in (page.url or "")
                         log("    went straight to %s (%s)"
@@ -2545,7 +2559,7 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                         # a bounced session from a malformed address, so every
                         # guess needed another live run to test.
                         log("    direct navigation to %r raised (%s: %s)"
-                            % (where, type(e).__name__,
+                            % (full, type(e).__name__,
                                str(e).replace("\n", " ")[:200]))
                 if opened:
                     again = page.evaluate(
@@ -2606,7 +2620,7 @@ def go_tab(page, apex_id, path: str, *, people=None, log=print) -> bool:
                     # has to be told this leave is meant (2026-12-15).
                     _LEAVING_ON_PURPOSE.add(id(page))
                     try:
-                        page.goto(where, wait_until="commit", timeout=20000)
+                        page.goto(full, wait_until="commit", timeout=20000)
                         page.wait_for_timeout(1500)
                         log("    the create form would not let go -- went "
                             "straight to %s (%s)"
