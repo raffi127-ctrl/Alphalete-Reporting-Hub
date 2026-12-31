@@ -913,6 +913,9 @@ _INFRA_AGENTS = {
     "mini-control-read",
     # The text lane: third process of the same poller (iMessage sends only).
     "mini-control-text",
+    # The lobby TV's player: always on, plays videos, reports nothing. The weekly
+    # promotions video it shows is the report, and that has its own card.
+    "lobby-tv",
     "lucy2-digest", "bg-check-watchdog", "harvest-proof-1pm", "board-probe",
     "social-scanner",
     "appstream-morning", "weather-6am", "brand-audit-noon", "recruiting-report",

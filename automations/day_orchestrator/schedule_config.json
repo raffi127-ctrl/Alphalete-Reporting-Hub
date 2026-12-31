@@ -6221,6 +6221,25 @@
    "depends_on": [],
    "verify": null
   },
+  "lobby_tv_roll": {
+   "on_scheduler": true,
+   "machine": "Lucy 6",
+   "_note": "MANUAL: `lucy rerun lobby_tv_roll` copies the after-hours clips and their order down from Drive; the player changes over once the roll is off the screen (automations/lobby_tv/roll.py).",
+   "display_name": "Lobby TV: new after-hours roll (Lucy 6)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.lobby_tv.roll"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
   "lobby_tv_promotions": {
    "on_scheduler": true,
    "machine": "Lucy 6",

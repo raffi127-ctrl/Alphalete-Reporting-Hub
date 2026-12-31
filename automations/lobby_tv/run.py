@@ -17,6 +17,7 @@ play it shows output/lobby_tv/black.mp4, so it looks off.
 "the clips and map and promos and some photos all on a roll"). The map and promotions in
 there are links to the daytime ones, so a new week's promotions show up in both. Nothing in
 there = black. After 4:00pm someone who picks up the remote keeps the TV until 11:00pm.
+A new roll comes from roll.py and waits in evening_next until this one isn't on the screen.
 
     python -m automations.lobby_tv.run                 the job (always on)
     python -m automations.lobby_tv.run --find          list the TVs, plays nothing
@@ -31,6 +32,7 @@ import argparse
 import datetime as dt
 import json
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -362,9 +364,26 @@ class Lobby:
         _write("black.json", {"stretch": now})
         self.say(f"sent {self.files[self.n].stem} to the TV")
 
+    def change_roll(self) -> None:
+        """A new after-hours roll waits until the old one is off the screen: a file taken away
+        mid-play freezes the picture, and a new order could repeat what just played."""
+        new, roll, before = (HOME / n for n in ("evening_next", "evening", "evening_before"))
+        if self.reel == "evening" or not new.is_dir():
+            return
+        try:
+            shutil.rmtree(before, ignore_errors=True)
+            if roll.is_dir():
+                roll.rename(before)
+            new.rename(roll)
+            print(f"{dt.datetime.now(CENTRAL):%a %H:%M:%S} new after-hours roll: "
+                  f"{len(videos('evening'))} in it", flush=True)
+        except OSError as e:
+            self.say(f"couldn't change the after-hours roll: {e}")
+
     def loop(self) -> None:
         while True:
             when = dt.datetime.now(CENTRAL)
+            self.change_roll()
             choice = _read("choice.json")
             on = wanted(when, choice)
             off = choice.get("mode") == "off" and choice.get("day") == when.date().isoformat()

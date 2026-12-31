@@ -514,7 +514,7 @@ class LobbyTV(unittest.TestCase):
         jobs = json.loads((REPO / "automations/day_orchestrator/schedule_config.json").read_text(encoding="utf-8"))
         mine = {k: v for k, v in jobs["reports"].items() if "lobby_tv" in k}
         self.assertEqual(set(mine), {"install_lobby_tv_lucy6", "lobby_tv_on", "lobby_tv_off", "lobby_tv_auto", "lobby_tv_status",
-                                     "lobby_tv_promotions", "install_lobby_tv_promotions_lucy6"})
+                                     "lobby_tv_promotions", "lobby_tv_roll", "install_lobby_tv_promotions_lucy6"})
         for job in mine.values():
             self.assertEqual((job["machine"], job["cadence"]), ("Lucy 6", {"weekdays": []}))
         self.assertEqual(mine["install_lobby_tv_lucy6"]["base_args"], ["lobby-tv"])
@@ -553,6 +553,23 @@ class LobbyTV(unittest.TestCase):
         with mock.patch.object(tv, "info", lambda ip: {"PowerState": "on", "wifiMac": "11:22:33:44:55:66"}):
             self.assertIsNone(self.job.find())
         self.assertEqual(run._read("tv.json")["id"], "uuid:old")
+
+    def test_a_new_roll_waits_until_the_old_one_is_off_the_screen(self):
+        self.evening("a.mp4", "b.mp4")
+        self.at(2026, 12, 30, 16, 0)
+        self.at(2026, 12, 30, 16, 0)
+        new = self.home / "evening_next"
+        new.mkdir()
+        (new / "c.mp4").write_bytes(b"new")
+        with mock.patch("builtins.print"):
+            self.job.change_roll()
+            self.assertEqual([v.name for v in run.videos("evening")], ["a.mp4", "b.mp4"])
+            self.at(2026, 12, 30, 23, 0)
+            self.job.change_roll()
+        self.assertEqual([v.name for v in run.videos("evening")], ["c.mp4"])
+        self.assertFalse(new.exists())
+        self.at(2026, 12, 31, 16, 0)
+        self.assertEqual(self.names()[-1], "c.mp4")
 
     def test_on_and_off_from_anywhere(self):
         with mock.patch("builtins.print"):
