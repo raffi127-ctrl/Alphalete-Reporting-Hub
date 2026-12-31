@@ -635,6 +635,16 @@ def triage(page, people, log=print, create_new=()) -> Dict[str, dict]:
         log("  the roster read failed (%s) -- looking people up one at a "
             "time instead" % type(e).__name__)
         snap = {}
+        roster_snapshot.read_failed = True
+    # A ROSTER THAT READ BACK EMPTY CANNOT CLEAR ANYBODY TO BE CREATED.
+    # The per-person search below reads the same roster, so when the whole
+    # of it came back with nobody on it, that search is just as blind -- and
+    # "not found" from a blind search is what sends a person who is already
+    # on Pending to the create form.
+    blind = bool(getattr(roster_snapshot, "read_failed", False))
+    if blind:
+        log("  the roster read back empty, so NOBODY is created from this "
+            "pass -- anyone not matched is named for a person instead.")
 
     out: Dict[str, dict] = {}
     for p in people or []:
@@ -790,6 +800,15 @@ def triage(page, people, log=print, create_new=()) -> Dict[str, dict]:
             out[name] = {"need": BY_HAND,
                          "why": "the roster went away mid-check, so whether "
                                 "they are in Apex is UNKNOWN"}
+        elif blind:
+            # NOT FOUND BY A BLIND SEARCH IS NOT "NOT THERE". The whole
+            # roster read back empty, so this per-person search read the
+            # same empty roster. Creating from it is how somebody already on
+            # Pending gets a second payroll record.
+            out[name] = {"need": BY_HAND,
+                         "why": "the roster read back EMPTY, so whether they "
+                                "are already in Apex is UNKNOWN -- never "
+                                "create from this"}
         else:
             out[name] = {"need": ADD, "why": "not in Apex at all"}
     # ON PENDING IS NOT THE SAME AS STILL PENDING (2026-11-23). Alena
@@ -4326,6 +4345,8 @@ def roster_snapshot(page, log=print) -> dict:
     record is terminated must never look like a stranger -- that is how a
     second payroll record gets written.
     """
+    # Fresh every read: a previous run's failure is not this one's.
+    roster_snapshot.read_failed = False
     out = {}
     for want in ("Pending", "Active"):
         if not open_roster_tab(page, "All Employees", log=log):
@@ -4366,6 +4387,13 @@ def roster_snapshot(page, log=print) -> dict:
         # it was built to be, so a wrong-looking read costs time, never a
         # second payroll record.
         if got == 0:
+            # SAID OUT LOUD *AND* CARRIED OUT. Logging it was not enough:
+            # on 2026-12-31 both tabs read 0, this line printed, and triage
+            # still returned "1 to add" for somebody already on Pending --
+            # the run went to the create form and only Apex keeping Save
+            # disabled stopped a second payroll record for a real person.
+            # So the finding now travels with the answer.
+            roster_snapshot.read_failed = True
             log("  nobody at all read back on %s -- treating that as a read "
                 "that did not work, not as an empty tab. Each name is looked "
                 "up on its own instead." % want)

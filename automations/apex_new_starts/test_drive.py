@@ -2981,3 +2981,32 @@ def test_the_widget_route_never_writes_a_label_where_an_id_goes():
     src = inspect.getsource(drive._set_through_widget)
     assert "String(opt.value).trim() !== ''" in src, (
         "an option with no value could be written as the id")
+
+def test_an_empty_roster_read_can_never_create_anybody():
+    """2026-12-31: both roster tabs read 0, the code said out loud that it was
+    a read that did not work -- and triage still returned "1 to add" for
+    somebody already on Pending. The run went to the create form and only
+    Apex keeping Save disabled stopped a second payroll record."""
+    src = inspect.getsource(drive.triage)
+    assert "blind" in src, "the failed-read signal never reaches triage"
+    assert 'elif blind:' in src, (
+        "a blind read no longer stops the ADD branch")
+    i = src.index("elif blind:")
+    j = src.index('"need": ADD, "why": "not in Apex at all"')
+    assert i < j, "the blind check must come BEFORE the ADD branch"
+
+
+def test_the_failed_read_is_recorded_not_just_logged():
+    """Logging it was not enough -- the finding has to travel with the answer."""
+    src = inspect.getsource(drive.roster_snapshot)
+    assert "roster_snapshot.read_failed = True" in src, (
+        "an empty tab no longer records that the read failed")
+    assert "roster_snapshot.read_failed = False" in src, (
+        "the flag is never reset, so one bad read would poison later runs")
+
+
+def test_a_raised_roster_read_also_counts_as_blind():
+    src = inspect.getsource(drive.triage)
+    i = src.index("the roster read failed (%s)")
+    assert "read_failed = True" in src[i:i + 400], (
+        "a roster read that raised no longer blocks creating")
