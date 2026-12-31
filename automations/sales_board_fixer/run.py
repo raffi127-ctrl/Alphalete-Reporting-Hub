@@ -1202,6 +1202,14 @@ REPEAT_DAYS = 3                   # same fix N days in a row -> tell Eve
 EVE_USER_ID = "U088E2KJEV8"       # Evelyn Sobrino
 
 
+def repeat_key(tab: str, x) -> str:
+    """What counts as "the same fix" from one day to the next. A name list that
+    is stretched again only repeats when it goes back to the SAME range: a new
+    range means the board grew, nobody undid anything (Atef, 2026-12-31)."""
+    key = "%s | %s | %s" % (tab, x.where, x.kind)
+    return key + " | " + str(x.after) if x.kind == "lineup_short" else key
+
+
 def repeats(history: dict, written, today: dt.date) -> list:
     """Record today's fixes in `history` ({key: [iso dates]}) and return the
     keys fixed exactly REPEAT_DAYS days in a row ending today -- somebody keeps
@@ -1500,7 +1508,7 @@ def run_owners(only, do_apply: bool, stamp: str) -> dict:
             for tab, found in res.items():
                 for x in found:
                     if x.fixable:
-                        written["%s | %s | %s" % (tab, x.where, x.kind)] = (
+                        written[repeat_key(tab, x)] = (
                             "%s %s: %s" % (tab, x.where, K.KIND_LABEL.get(x.kind, x.kind)))
     if written:
         try:

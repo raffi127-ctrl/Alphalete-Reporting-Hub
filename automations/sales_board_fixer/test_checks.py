@@ -524,6 +524,23 @@ class OwnerRepeats(unittest.TestCase):
         repeats(h, k, d); repeats(h, k, d + dt.timedelta(2))
         self.assertEqual(repeats(h, k, d + dt.timedelta(3)), [])
 
+    def _lineup_days(self, ends):
+        import datetime as dt
+        from automations.sales_board_fixer.run import repeat_key, repeats
+        h, out = {}, []
+        for i, end in enumerate(ends):
+            x = K.Finding("lineup_short", "Line Up", "B38", "",
+                          after="={'WE 1.03'!$B4:$B%d}" % end)
+            out.append(len(repeats(h, [repeat_key("Atef", x)],
+                                   dt.date(2026, 12, 29) + dt.timedelta(i))))
+        return out
+
+    def test_a_board_that_grows_every_day_is_not_someone_undoing_it(self):
+        self.assertEqual(self._lineup_days([33, 38, 43]), [0, 0, 0])
+
+    def test_the_same_range_put_back_three_days_still_tells_eve(self):
+        self.assertEqual(self._lineup_days([43, 43, 43]), [0, 0, 1])
+
 
 if __name__ == "__main__":
     unittest.main()
