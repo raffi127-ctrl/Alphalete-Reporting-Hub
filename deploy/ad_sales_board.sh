@@ -21,13 +21,6 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-# Overlap guard: 28 offices x 2 weeks can run ~25 min; a manual rerun must not
-# fight the scheduled pass for the AppStream session.
-if pgrep -f "automations.ad_sales_board.run" > /dev/null 2>&1; then
-    echo "[$(date)] ad-sales-board SKIPPED — previous pass still running"
-    exit 0
-fi
-
 # ---- SELF-UPDATE FROM GITHUB ------------------------------------------------
 # Same rule as applicant_push.sh and day_orchestrator.sh: GitHub is the deploy
 # channel that always works. The Mini Control queue is a single-threaded poller
@@ -48,6 +41,30 @@ VENV_PY=".venv/bin/python3.14"
 LOG_DIR="output/logs"
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/ad_sales_board_$(date +%Y%m%d).log"
+
+# Overlap guard: 28 offices x 2 weeks can run ~25 min, and two passes at once
+# fight for the AppStream session and overwrite each other's sheet write.
+#
+# WAIT, DON'T SKIP (Megan 2026-12-31). This used to exit 0 the moment another
+# pass was running. Carlos's one-office lane starts at :05 and :35, the 1pm
+# chain reaches this step around 13:09, so the 1pm refresh was skipped on 12/30
+# and 12/31 and the chain still reported clean over a board nobody refreshed.
+# Giving up is now exit 75, never 0, so the chain names this step as failed.
+# 25 min + a normal ~31 min run stays inside the chain's 60 min step cap.
+# After the self-update on purpose: the start follows the last check at once,
+# so a :05 / :35 tick has no gap to slip into.
+WAIT_MAX_S=${AD_SALES_WAIT_MAX_S:-1500}
+WAIT_STEP_S=${AD_SALES_WAIT_STEP_S:-5}
+WAITED=0
+while pgrep -f "automations.ad_sales_board.run" > /dev/null 2>&1; do
+    if [ "$WAITED" -ge "$WAIT_MAX_S" ]; then
+        echo "[$(date)] ad-sales-board GAVE UP — another pass still running after ${WAITED}s" | tee -a "$LOG"
+        exit 75
+    fi
+    [ "$WAITED" -eq 0 ] && echo "[$(date)] ad-sales-board WAITING — another pass is running" | tee -a "$LOG"
+    sleep "$WAIT_STEP_S"
+    WAITED=$((WAITED + WAIT_STEP_S))
+done
 
 echo "[$(date)] ad-sales-board START $*" >> "$LOG"
 # --weeks 5: funnel stages lag applies — trainings book 1-2+ weeks after the
