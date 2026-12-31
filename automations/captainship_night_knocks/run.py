@@ -736,10 +736,6 @@ def _send_wave(d: "S.Due", todo: Sequence[str], data: dict, *, send: bool,
         logfn("[night-knocks] ✗ capture failed: " + reason)
         logfn(traceback.format_exc()[-1200:])
         data = ST.load(d.local_date)
-        fresh = ST.is_new_failure(data, captain_key=d.captain_key,
-                                  label=d.label, reason=reason)
-        data = ST.record_failure(data, captain_key=d.captain_key,
-                                 label=d.label, reason=reason)
         # 12/28: the login failed for Jairo's Eastern wave 18 minutes before
         # its grace closed, and nothing marked his offices as owed a retry --
         # so the next tick skipped them while single-board failures got theirs.
@@ -749,6 +745,23 @@ def _send_wave(d: "S.Due", todo: Sequence[str], data: dict, *, send: bool,
             tries = data.setdefault("board_tries", {})
             for office in todo:
                 tries.setdefault(ST.office_marker(office, d.local_date), 1)
+            # 12/30: Jess's and Khalil's Eastern waves failed one login, went
+            # out on the next tick, and Eve had already been told "NOT sent".
+            # Same rule as a failed send: only the BOARD_TRIES-th failure is
+            # recorded and alerted. If the retries run out of time before
+            # that, the 00:45 notice names the offices (stranded_offices).
+            waves = data.setdefault("wave_tries", {})
+            waves[d.marker] = n_try = int(waves.get(d.marker) or 0) + 1
+            if n_try != BOARD_TRIES:
+                logfn("[night-knocks]   ↻ %s / %s wave — capture failed %d "
+                      "time(s), again next tick"
+                      % (d.captain_key, d.label, n_try))
+                ST.save(d.local_date, data)
+                return 0
+        fresh = ST.is_new_failure(data, captain_key=d.captain_key,
+                                  label=d.label, reason=reason)
+        data = ST.record_failure(data, captain_key=d.captain_key,
+                                 label=d.label, reason=reason)
         ST.save(d.local_date, alert_now(d, data, 1 if fresh else 0,
                                         send=send, logfn=logfn))
         return 0

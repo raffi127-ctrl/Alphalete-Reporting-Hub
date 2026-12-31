@@ -606,6 +606,53 @@ class OneMailPerOffice(unittest.TestCase):
                          ["Tue 9/15 - Daily Knocks - Cyrus Wade",
                           "Tue 9/15 - Daily Knocks - Kash Rai"])
 
+    def _login_ticks(self, fails, minutes):
+        """One tick per entry in `minutes`; the first `fails` captures die.
+        Returns (mails sent, alerts, the night's state, stranded offices)."""
+        from automations.captainship_night_knocks import run as R
+        calls, sent, alerts, first = [], [], [], self.NOW
+        night = dt.date(2026, 9, 15)
+
+        def capture(due, logfn=None):
+            calls.append(1)
+            if len(calls) <= fails:
+                raise RuntimeError("ownerville session expired")
+            return [(i, i, None, None) for i in due.icds
+                    if i != "Nobody On File"]
+
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                for m in minutes:
+                    self.NOW = first + dt.timedelta(minutes=m)
+                    self._run(d, capture, sent, alerts)
+                saved, ST.DIR = ST.DIR, Path(d)
+                try:
+                    data = ST.load(night)
+                finally:
+                    ST.DIR = saved
+        finally:
+            self.NOW = first
+        stranded = R.stranded_offices(
+            data, night, {"rafael": ["Kash Rai", "Cyrus Wade"]})
+        return sent, alerts, data, stranded
+
+    def test_a_dead_login_that_recovers_alerts_nobody(self):
+        """12/30: Jess's and Khalil's Eastern waves went out on the retry."""
+        sent, alerts, data, _ = self._login_ticks(1, [0, 5])
+        self.assertEqual((len(sent), alerts), (2, []))
+        self.assertEqual(ST.wave_failures(data), [])
+
+    def test_a_dead_login_alerts_once_on_the_third_try(self):
+        sent, alerts, _, _ = self._login_ticks(9, [0, 5])
+        self.assertEqual((sent, alerts), ([], []))
+        sent, alerts, _, _ = self._login_ticks(9, [0, 5, 10, 15, 20])
+        self.assertEqual((sent, len(alerts)), ([], 1))
+        self.assertIn("NOT sent", alerts[0][0])
+
+    def test_a_dead_login_cut_short_still_reaches_the_notice(self):
+        _, alerts, _, stranded = self._login_ticks(9, [0])
+        self.assertEqual((alerts, stranded), ([], ["Kash Rai", "Cyrus Wade"]))
+
     def _smtp_ticks(self, fails, minutes):
         """One tick per entry in `minutes`; Kash's send fails `fails` times."""
         def capture(due, logfn=None):
