@@ -12,6 +12,7 @@ import re
 import socket
 import ssl
 import time
+import urllib.error
 import urllib.request
 from typing import Dict, List, Optional
 from urllib.parse import urljoin
@@ -94,8 +95,12 @@ def my_ip(tv_ip: str) -> str:
         return s.getsockname()[0]
 
 
+class Refused(OSError):
+    """The TV answered, and the answer was no."""
+
+
 def call(tv: Dict[str, str], action: str, **args: str) -> Dict[str, str]:
-    """One playback command. Raises OSError when the TV refuses or isn't there."""
+    """One playback command. Raises Refused when the TV says no, OSError when it isn't there."""
     body = "".join(f"<{k}>{escape(str(v))}</{k}>" for k, v in args.items())
     xml = ('<?xml version="1.0" encoding="utf-8"?>'
            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
@@ -104,8 +109,16 @@ def call(tv: Dict[str, str], action: str, **args: str) -> Dict[str, str]:
            '</s:Body></s:Envelope>')
     req = urllib.request.Request(tv["control"], xml.encode("utf-8"), {
         "Content-Type": 'text/xml; charset="utf-8"', "SOAPACTION": f'"{AVT}#{action}"'})
-    with urllib.request.urlopen(req, timeout=8) as r:
-        text = r.read().decode("utf-8", "ignore")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            text = r.read().decode("utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        try:
+            said = e.read().decode("utf-8", "ignore")
+        except OSError:
+            said = ""
+        why = re.findall(r"<error(?:Code|Description)>([^<]*)<", said)
+        raise Refused(f"{action}: {' '.join(why) or f'HTTP {e.code}'}") from None
     return {k: unescape(v) for k, v in re.findall(r"<(\w+)>([^<]*)</\1>", text)}
 
 
@@ -134,12 +147,13 @@ def line_up(tv, url: str, title: str, size: int) -> None:
 
 def now(tv) -> Dict[str, str]:
     state = call(tv, "GetTransportInfo").get("CurrentTransportState", "")
-    return {"state": state, "url": call(tv, "GetPositionInfo").get("TrackURI", "")}
+    where = call(tv, "GetPositionInfo")
+    return {"state": state, "url": where.get("TrackURI", ""), "at": where.get("RelTime", "")}
 
 
-def remote(ip: str, token: str = "", key: str = "", wait: float = 45) -> str:
-    """Connect as a remote and press `key` ('' = only connect). Returns the pass the TV
-    hands out. The first time, the TV asks someone to press Allow."""
+def remote(ip: str, token: str = "", key: str = "", wait: float = 45, hold: float = 0) -> str:
+    """Connect as a remote and press `key` ('' = only connect), held down for `hold` seconds.
+    Returns the pass the TV hands out. The first time, the TV asks someone to press Allow."""
     import asyncio
     from tornado.httpclient import HTTPRequest
     from tornado.websocket import websocket_connect
@@ -162,11 +176,11 @@ def remote(ip: str, token: str = "", key: str = "", wait: float = 45) -> str:
                     break
                 if msg.get("event") in ("ms.channel.unauthorized", "ms.channel.timeOut"):
                     raise OSError("nobody pressed Allow on the TV")
-            if key:
+            for cmd in (("Press", "Release") if hold else ("Click",)) if key else ():
                 await ws.write_message(json.dumps({"method": "ms.remote.control", "params": {
-                    "Cmd": "Click", "DataOfCmd": key, "Option": "false",
+                    "Cmd": cmd, "DataOfCmd": key, "Option": "false",
                     "TypeOfRemote": "SendRemoteKey"}}))
-                await asyncio.sleep(1)
+                await asyncio.sleep(hold if cmd == "Press" else 1)
             return str((msg.get("data") or {}).get("token") or token)
         finally:
             ws.close()

@@ -6142,7 +6142,7 @@
    "source_type": "local",
    "data_sources": [],
    "command": [
-    "automations.lobby_tv.run"
+    "automations.lobby_tv.switch"
    ],
    "base_args": [
     "--set",
@@ -6164,7 +6164,7 @@
    "source_type": "local",
    "data_sources": [],
    "command": [
-    "automations.lobby_tv.run"
+    "automations.lobby_tv.switch"
    ],
    "base_args": [
     "--set",
@@ -6186,7 +6186,7 @@
    "source_type": "local",
    "data_sources": [],
    "command": [
-    "automations.lobby_tv.run"
+    "automations.lobby_tv.switch"
    ],
    "base_args": [
     "--set",
@@ -6208,7 +6208,7 @@
    "source_type": "local",
    "data_sources": [],
    "command": [
-    "automations.lobby_tv.run"
+    "automations.lobby_tv.switch"
    ],
    "base_args": [
     "--status"

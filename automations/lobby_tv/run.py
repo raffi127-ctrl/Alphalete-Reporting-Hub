@@ -47,6 +47,9 @@ DAYS = (0, 1, 2, 3, 4, 5)
 TICK = 5            # seconds between looks at the TV
 HANDS_OFF = 60      # someone stopped it by hand: wait this long before starting again
 WAKE_EVERY = 60
+FROZEN = 60         # the same second of the same video for this long = the TV's player froze
+LEAVE_AFTER, RESTART_AFTER = 45, 120     # seconds of refusals before leaving the player / restarting
+RESTART_EVERY = 1800
 
 
 def _read(name: str) -> dict:
@@ -100,6 +103,9 @@ class Lobby:
         self.quiet_until = self.press_at = 0.0
         self.wakes = self.misses = 0
         self.playing = False
+        self.spot, self.spot_since = None, 0.0       # how far into the video it was, and since when
+        self.refused_since = self.restart_at = 0.0
+        self.left_player = False
         self.reel = "videos"                         # which of videos() is on the TV
         self.said = ""
         self.srv = server.start(self.files.get, lambda: (self.screen or {}).get("ip", ""), port)
@@ -169,7 +175,37 @@ class Lobby:
         self.files.pop(self.n, None)
         self.n, self.lined_up, self.tries = n, False, 0
 
+    def _frozen(self, at: dict) -> bool:
+        """12/30, 9:53pm: the TV said PLAYING for an hour with the picture stuck, then refused
+        every video until morning. A video that's really playing moves on."""
+        spot = (at["url"], at.get("at", ""))
+        if not re.match(r"\d+:\d\d:\d\d", spot[1]) or spot != self.spot:
+            self.spot, self.spot_since = spot, time.time()
+        return time.time() - self.spot_since >= FROZEN
+
+    def unstick(self) -> None:
+        """The TV answers but refuses everything. What a person would do, one step at a time:
+        stop, leave the player, then restart the TV by holding the power button."""
+        now, token = time.time(), _read("tv.json").get("token", "")
+        self.refused_since = self.refused_since or now
+        stuck = now - self.refused_since
+        try:
+            if stuck >= RESTART_AFTER and token and now >= self.restart_at and self._power() == "on":
+                self.restart_at = now + RESTART_EVERY
+                self.say("the TV's player is stuck; restarting the TV")
+                tv.remote(self.screen["ip"], token, "KEY_POWER", wait=10, hold=8)
+                self.refused_since, self.left_player = 0.0, False
+            elif stuck >= LEAVE_AFTER and token and not self.left_player:
+                self.left_player = True
+                self.say("the TV's player is stuck; leaving it")
+                tv.remote(self.screen["ip"], token, "KEY_EXIT", wait=10)
+            elif self.screen:
+                tv.call(self.screen, "Stop")
+        except OSError as e:
+            print(f"that didn't work: {str(e)[:120]}", flush=True)
+
     def _on_screen(self) -> None:
+        self.refused_since, self.left_player = 0.0, False
         if not self.started:
             self.started, self.tries = True, 0
         if not self.lined_up:
@@ -219,6 +255,10 @@ class Lobby:
             self.playing, self.quiet_until = True, 0.0
             if at["state"] == "TRANSITIONING":
                 return self.say("the TV is loading it; if it asks, press Allow with the remote")
+            if self._frozen(at):
+                self.say("the picture froze; sending the next video")
+                self.spot = None
+                return self.play_next()
             self._on_screen()
             return self.say(f"playing {self.files[self.n].stem}")
         if at["state"] == "PAUSED_PLAYBACK" and n == self.n:
@@ -293,6 +333,12 @@ class Lobby:
         if busy and n is not None and n == self.n + 1:
             self._moved_on(n)
         if busy and n == self.n:
+            if at["state"] == "PLAYING" and self._frozen(at):
+                self.say("the picture froze; sending the next video")
+                self.spot = None
+                self.play_next()
+                self.playing = False
+                return
             if at["state"] == "PLAYING":
                 # Noted here too: the TV can answer "error" to a Play that worked.
                 if _read("black.json").get("stretch") != now:
@@ -324,6 +370,9 @@ class Lobby:
             off = choice.get("mode") == "off" and choice.get("day") == when.date().isoformat()
             try:
                 self.keep_playing() if on else self.keep_on(when, clips=not off)
+            except tv.Refused as e:
+                self.say(f"the TV refused: {str(e)[:120]}")
+                self.unstick()
             except OSError as e:
                 self.say(f"the TV didn't answer: {str(e)[:120]}")
             time.sleep(TICK if self.reel != "black" or not self.started else 20)

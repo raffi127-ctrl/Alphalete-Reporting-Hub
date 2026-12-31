@@ -25,6 +25,7 @@ class PretendTV:
 
     def __init__(self, uid, name, lines_up=True):
         self.uid, self.lines_up, self.asking, self.grumbles = uid, lines_up, False, False
+        self.stuck, self.at = False, ""
         self.state, self.url, self.next = "NO_MEDIA_PRESENT", "", ""
         self.asked, self.played, self.pieces = [], [], []
         me = self
@@ -54,6 +55,9 @@ class PretendTV:
                 me.asked.append(act)
                 arg = lambda k: unescape(re.search(rf"<{k}>(.*?)</{k}>", body, re.S).group(1))
                 out = ""
+                if me.stuck and act in ("SetAVTransportURI", "Play", "Stop"):
+                    return self._out("<errorCode>716</errorCode><errorDescription>Resource not "
+                                     "found</errorDescription>", 500)
                 if act == "SetAVTransportURI":
                     me.url, me.state, me.next = arg("CurrentURI"), "STOPPED", ""
                     me.card = arg("CurrentURIMetaData")
@@ -70,7 +74,7 @@ class PretendTV:
                 elif act == "GetTransportInfo":
                     out = f"<CurrentTransportState>{me.state}</CurrentTransportState>"
                 elif act == "GetPositionInfo":
-                    out = f"<TrackURI>{escape(me.url)}</TrackURI>"
+                    out = f"<TrackURI>{escape(me.url)}</TrackURI><RelTime>{me.at}</RelTime>"
                 self._out(f"<s:Envelope><s:Body><u:{act}Response>{out}</u:{act}Response>"
                           "</s:Body></s:Envelope>")
 
@@ -107,12 +111,13 @@ class LobbyTV(unittest.TestCase):
         (self.home / "videos" / "2 other & more.mp4").write_bytes(b"abcdefghij")
         self.lobby_tv, self.office = PretendTV("uuid:lobby", "Lobby"), PretendTV("uuid:office", "Office 2")
         self.power = {"PowerState": "on"}
-        self.keys, self.woken = [], []
+        self.keys, self.woken, self.holds = [], [], []
         for p in (mock.patch.object(run, "HOME", self.home),
                   mock.patch.object(tv, "search", lambda *a: [self.office.page, self.lobby_tv.page]),
                   mock.patch.object(tv, "info", lambda ip: self.power),
                   mock.patch.object(tv, "wake", self.woken.append),
-                  mock.patch.object(tv, "remote", lambda ip, tok="", key="", wait=0: self.keys.append(key) or "T")):
+                  mock.patch.object(tv, "remote", lambda ip, tok="", key="", wait=0, hold=0:
+                                    (self.keys.append(key), self.holds.append(hold)) and "T")):
             p.start()
             self.addCleanup(p.stop)
         run._write("tv.json", {"id": "uuid:lobby", "name": "Lobby", "mac": "aa:bb:cc:dd:ee:ff", "token": "T"})
@@ -182,6 +187,51 @@ class LobbyTV(unittest.TestCase):
         self.job.keep_playing()
         self.job.finish()
         self.assertEqual(self.lobby_tv.asked + self.office.asked, [])
+
+    def looks(self, seconds, step=5):
+        """What the job does over `seconds`, as loop() does it, on a clock that runs ahead."""
+        with mock.patch.object(run.time, "time", side_effect=lambda: self.clock):
+            for _ in range(0, seconds, step):
+                try:
+                    self.job.keep_playing()
+                except tv.Refused as e:
+                    self.why = str(e)
+                    self.job.unstick()
+                self.clock += step
+
+    def test_a_stuck_tv_is_restarted_once_and_plays_again(self):
+        self.clock, self.lobby_tv.stuck = 1_000_000.0, True
+        self.looks(40)
+        self.assertEqual(self.why, "SetAVTransportURI: 716 Resource not found")
+        self.assertEqual(self.keys, [])                  # a short hiccup presses nothing
+        self.looks(30)
+        self.assertEqual(self.keys, ["KEY_EXIT"])
+        self.looks(1200)
+        self.assertEqual(self.keys.count("KEY_POWER"), 1)       # not over and over
+        self.assertGreaterEqual(self.holds[self.keys.index("KEY_POWER")], 5)
+        self.lobby_tv.stuck = False
+        self.looks(15)
+        self.assertEqual(self.lobby_tv.state, "PLAYING")
+        self.assertEqual(self.job.refused_since, 0)
+
+    def test_no_restart_while_its_power_is_unknown(self):
+        self.clock, self.lobby_tv.stuck, self.power = 1_000_000.0, True, {}
+        self.looks(600)
+        self.assertNotIn("KEY_POWER", self.keys)
+
+    def test_a_frozen_picture_gets_the_next_video(self):
+        self.clock, self.lobby_tv.at = 1_000_000.0, "0:00:07"
+        self.looks(50)
+        self.assertEqual(self.names(), ["1 cancun.mp4"])
+        self.looks(30)
+        self.assertEqual(self.names(), ["1 cancun.mp4", "2 other & more.mp4"])
+
+    def test_a_long_video_that_moves_is_not_frozen(self):
+        self.clock = 1_000_000.0
+        for i in range(30):
+            self.lobby_tv.at = f"0:{i:02d}:00"
+            self.looks(30)
+        self.assertEqual(self.names(), ["1 cancun.mp4"])
 
     def test_someone_elses_video_is_left_alone(self):
         self.lobby_tv.url, self.lobby_tv.state = "http://phone/clip.mp4", "PLAYING"
@@ -508,6 +558,13 @@ class LobbyTV(unittest.TestCase):
         with mock.patch("builtins.print"):
             self.assertEqual(run.main(["--set", "off"]), 0)
         self.assertFalse(run.wanted(dt.datetime.now(run.CENTRAL), run._read("choice.json")))
+
+    def test_the_switches_are_not_the_file_the_player_runs(self):
+        """A Lucy refuses a second copy of a running file: 12/31, all four were refused."""
+        jobs = json.loads((REPO / "automations/day_orchestrator/schedule_config.json").read_text(encoding="utf-8"))
+        jobs = jobs.get("reports", jobs)
+        for name in ("off", "on", "auto", "status"):
+            self.assertEqual(jobs[f"lobby_tv_{name}"]["command"], ["automations.lobby_tv.switch"])
 
 
 if __name__ == "__main__":
