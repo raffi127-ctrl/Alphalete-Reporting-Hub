@@ -387,6 +387,12 @@ STOP_BEFORE_LAST_MIN = 30
 # 30-min-before-last-slot stop, so a short day still stops early.
 STOP_AT_BY_OFFICE = {"11580": 14 * 60 + 55}
 
+# A STOP FOR ONE OFFICE ON ONE DATE (Carlos 2026-12-30: "tomorrow ... we're only
+# booking interviews until 10:45 so after 10:15 don't push resumes"). Same
+# minutes-after-midnight as above, office clock; applies even before the day's
+# schedule is saved, and never later than the usual stop.
+STOP_AT_BY_DATE = {"11580": {"2026-12-31": 10 * 60 + 15}}
+
 
 def stop_at_today(office_id: str, now=None):
     """Today's stop time for this office, or None (no schedule read yet
@@ -396,19 +402,26 @@ def stop_at_today(office_id: str, now=None):
     from automations.oat_processing.await_window import starts_from_spans
     now = now or dt.datetime.now()
     path = _sched_path(office_id)
-    if not os.path.exists(path):
-        return None
+    starts, shift = [], 0
     try:
-        d = json.load(open(path))
-        shift = int(d.get("shift_min") or 0)       # office clock - this clock
-        office = now + dt.timedelta(minutes=shift)
-        spans = [tuple(x) for x in d["slots"].get(DAYS[(office.weekday() + 1) % 7], [])]
-        starts = starts_from_spans(spans, int(d["step"]))
+        if os.path.exists(path):
+            d = json.load(open(path))
+            shift = int(d.get("shift_min") or 0)   # office clock - this clock
+            office = now + dt.timedelta(minutes=shift)
+            spans = [tuple(x) for x in d["slots"].get(DAYS[(office.weekday() + 1) % 7], [])]
+            starts = starts_from_spans(spans, int(d["step"]))
     except Exception:  # noqa: BLE001 -- unreadable = no stop, never a crash
-        return None
+        starts, shift = [], 0
+    office = now + dt.timedelta(minutes=shift)
+    dated = STOP_AT_BY_DATE.get(str(office_id), {}).get(office.date().isoformat())
     if not starts:
-        return None
+        if dated is None:
+            return None
+        return office.replace(hour=dated // 60, minute=dated % 60, second=0,
+                              microsecond=0) - dt.timedelta(minutes=shift)
     stop = max(starts) - STOP_BEFORE_LAST_MIN
+    if dated is not None:
+        stop = min(stop, dated)
     fixed = STOP_AT_BY_OFFICE.get(str(office_id))
     if fixed is not None:
         stop = min(stop, fixed)

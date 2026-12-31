@@ -51,3 +51,25 @@ class StallAlarm(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NewYears(unittest.TestCase):
+    """Carlos 2026-12-30: stop at 10:15 on Thu 12/31 (last interview 10:45);
+    nothing Fri 1/1 through his Sunday 3pm start."""
+
+    def test_friday_jan_1_sends_nobody(self):
+        for t in (dt.datetime(2027, 1, 1, 6, 0), dt.datetime(2027, 1, 1, 12, 30)):
+            self.assertEqual(P.weekend_mode(True, "11580", t)[:2], (False, True), t)
+
+    def test_thursday_stops_at_1015(self):
+        import os
+        import tempfile
+        from automations.oat_processing import await_template as AT
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(AT, "_sched_path", lambda o: os.path.join(d, "none.json")):
+            self.assertFalse(AT.past_stop("11580", dt.datetime(2026, 12, 31, 10, 10)))
+            self.assertTrue(AT.past_stop("11580", dt.datetime(2026, 12, 31, 10, 15)))
+            self.assertTrue(AT.past_stop("11580", dt.datetime(2026, 12, 31, 14, 0)))
+            # other offices and other days are untouched
+            self.assertFalse(AT.past_stop("23467", dt.datetime(2026, 12, 31, 14, 0)))
+            self.assertFalse(AT.past_stop("11580", dt.datetime(2027, 1, 4, 14, 0)))

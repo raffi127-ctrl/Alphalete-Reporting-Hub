@@ -261,7 +261,9 @@ SUNDAY_START_HOUR_BY_OFFICE = {"11580": 15}
 # Khalil (Megan 2026-12-24): nothing more pushed "until Sunday afternoon".
 # Today is his own day off; 12/25 is everyone's, then the weekend pause runs
 # to Sunday 12/27 1pm.
-HOLIDAYS_BY_OFFICE = {"11580": {"2026-12-24", "2026-12-25"},
+# Carlos 2026-12-30: "friday were not interviewing so don't push anything
+# until sunday" -- 1/1 off; the weekend pause + his 3pm Sunday start do the rest.
+HOLIDAYS_BY_OFFICE = {"11580": {"2026-12-24", "2026-12-25", "2027-01-01"},
                       "11901": {"2026-12-24", "2026-12-25"}}
 
 
