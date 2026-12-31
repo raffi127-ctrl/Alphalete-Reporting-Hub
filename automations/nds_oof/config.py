@@ -39,7 +39,8 @@ SATURDAY_START, SATURDAY_STOP = (11, 45), (18, 0)    # 11:45-6:00 since 2026-11-
 # the NDS 15-minute gaps start 30 minutes early today"). Only the START moves;
 # stop and slots are unchanged. Safe to leave old dates here.
 START_OVERRIDES = {"2026-10-30": (13, 30),
-                   "2026-12-24": (12, 0)}   # Carlos 12/24: "People started knocking early today ... Like now"
+                   "2026-12-24": (12, 0),   # Carlos 12/24: "People started knocking early today ... Like now"
+                   "2026-12-31": (11, 15)}  # Carlos 12/31 11:12: "Knocks board and gaps can start getting sent out now"
 # "Knocks by 8:30" column, right after Avg Doors / Rep (Carlos 2026-12-27):
 # each rep's knocks so far + their Avg Knocks / Hr x the time left until the
 # crew's end time. Weekdays 8:30, Saturday 6:00; a date here has its own end
