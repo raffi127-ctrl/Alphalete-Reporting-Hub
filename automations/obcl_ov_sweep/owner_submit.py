@@ -65,6 +65,9 @@ STATES = ("COMPLETED", "REQUIRED ACTION", "PENDING", "REVIEW IN PROGRESS",
 # show "Rejected"; the box below it reads "Resubmit". None of these is ever
 # pressed again by code -- a person fixes what the note asks, then resubmits.
 SENT_BACK_STATES = ("REJECTED", "DENIED", "CORRECTABLE")
+# In a refusal's detail: what follows is the campaign's own reason. It is how
+# sent_back_ask tells a rejection (recruiting's) from a breakdown (ours).
+SENT_BACK_MARK = "sent back, reason: "
 
 
 def _section(line: str):
@@ -364,6 +367,85 @@ def resubmit_note(text: str) -> str:
     return (m.group(1).strip() if m else "")[:300]
 
 
+def rejection_reason(modal):
+    """Why Owner Submit was sent back; "" when no reason is given; None when
+    the section offers no "Resubmit".
+
+    AT&T's wording (Myrathal Hernandez, 2026-12-31): the section reads "Action
+    Required" with a "Resubmit" box, "Reason: Other" and "Note: *Rep photo must
+    be ...". text_content, because the section may be shut by now. Only words
+    for a refusal come from here -- nothing is ever pressed on it."""
+    m = None
+    for read in ("text_content", "inner_text"):
+        try:
+            t = " ".join((getattr(modal, read)() or "").split())
+        except Exception:                                   # noqa: BLE001
+            continue
+        at = t.lower().rfind("owner submit")
+        m = re.search(r"Resubmit(.*?)(?:Badge|Notes|Save Changes|$)",
+                      t[at:] if at >= 0 else "")
+        if m:
+            break
+    if not m:
+        return None
+    said = m.group(1)
+    note = re.search(r"Note:\s*(.*)", said)
+    why = re.search(r"Reason:\s*(.*?)\s*(?:Note:|$)", said)
+    note = note.group(1).strip(" *") if note else ""
+    why = why.group(1).strip(" *") if why else ""
+    if why.lower() == "other":
+        why = ""
+    return " - ".join(x for x in (why, note) if x)[:400]
+
+
+# {name asked for: file} -- the photo OwnerVille holds for a rep whose rejection
+# is about the photo, for sent_back_ask to show (Megan 2026-12-31).
+SENT_BACK_PHOTOS: dict = {}
+PHOTO_WORDS = re.compile(r"photo|headshot|picture|headwear", re.I)
+_PHOTO_JS = """async (href) => {
+  const r = await fetch(href, {credentials: 'include'});
+  if (!r.ok) return '';
+  const b = new Uint8Array(await r.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < b.length; i += 32768)
+    s += String.fromCharCode(...b.subarray(i, i + 32768));
+  return btoa(s);
+}"""
+
+
+def _keep_photo(page, modal, name: str, why: str) -> None:
+    """Save the photo on this rep's own Set Status window, read-only. The one
+    OwnerVille HOLDS, never our archive: that is what was rejected. Never
+    raises -- the rejection goes out without a picture if this can't."""
+    SENT_BACK_PHOTOS.pop(name, None)
+    if not PHOTO_WORDS.search(why or ""):
+        return
+    try:
+        import base64
+        from pathlib import Path
+        row = modal.locator("tr").filter(
+            has_text=re.compile(r"\bPhoto\b", re.I)).first
+        href = row.evaluate(
+            "r => { const l = [...r.querySelectorAll('a[href]')].filter("
+            "a => /^https?:/.test(a.href) && !a.href.endsWith('#'));"
+            " return (l.find(a => /uploaded|view/i.test(a.textContent))"
+            " || l[0] || {}).href || ''; }")
+        data = base64.b64decode(page.evaluate(_PHOTO_JS, href)) if href else b""
+        ext = (".jpg" if data[:3] == b"\xff\xd8\xff" else
+               ".png" if data[:8] == b"\x89PNG\r\n\x1a\n" else "")
+        if not ext:                     # a login page, a PDF, nothing at all
+            print(f"  {name}: no submitted photo to show", flush=True)
+            return
+        out = Path(__file__).resolve().parents[2] / "output" / "sent_back_photos"
+        out.mkdir(parents=True, exist_ok=True)
+        f = out / (re.sub(r"[^A-Za-z0-9 '-]", "", name).strip() + ext)
+        f.write_bytes(data)
+        SENT_BACK_PHOTOS[name] = f
+    except Exception as e:                                  # noqa: BLE001
+        print(f"  {name}: submitted photo not read ({type(e).__name__}: "
+              f"{str(e)[:100]})", flush=True)
+
+
 def sent_back_note(page, name: str, *, campaign: str = "") -> str:
     """Open the rep's Set Status window READ-ONLY and return Charter's
     resubmit note ("" when there is none). Never saves; closes the window.
@@ -413,15 +495,12 @@ def submit_one(page, name: str, *, dry_run: bool = True,
     except Exception:                                       # noqa: BLE001
         _offers_resubmit = False
     if os_state in SENT_BACK_STATES or (not os_state and _offers_resubmit):
-        note = ""
-        try:
-            txt = " ".join((modal.inner_text() or "").split())
-            i = txt.lower().find("resubmit note")
-            note = (" — " + txt[i:i + 160]) if i >= 0 else ""
-        except Exception:                                   # noqa: BLE001
-            pass
-        return "refused", f"{matched}: Owner Submit was {os_state}{note} " \
-                          f"— a person has to fix it and resubmit"
+        why = rejection_reason(modal) or ""
+        if not dry_run:
+            _keep_photo(page, modal, name, why)
+        return "refused", f"{matched}: Owner Submit was " \
+                          f"{os_state or 'Action Required'} — " \
+                          f"{SENT_BACK_MARK}{why}"
     bad = blockers(st, required)
     service_caught_up = False
     # SERVICE IS OURS TO FINISH, and only SERVICE. If it is the one thing in
@@ -457,6 +536,12 @@ def submit_one(page, name: str, *, dry_run: bool = True,
     # sentence gone, `_expand`'s fallbacks clicked the form shut under us.
     lab, box, on_screen = _open_owner_submit(modal, page)
     if lab is None:
+        why = rejection_reason(modal)
+        if why is not None:
+            if not dry_run:
+                _keep_photo(page, modal, name, why)
+            return "refused", f"{matched}: Owner Submit was Action Required " \
+                              f"— {SENT_BACK_MARK}{why}"
         return "refused", f"{matched}: no confirm box in Owner Submit " \
                           f"(looked for {CONFIRM_TEXT[:28]!r} and an exact " \
                           f"{SUBMIT_LABEL!r}; the section reads " \

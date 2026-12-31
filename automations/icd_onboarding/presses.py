@@ -184,6 +184,17 @@ def _alert(office_key: str, what: str, failures: Sequence, log=print) -> None:
     """
     if not failures:
         return
+    # A REJECTION IS RECRUITING'S (Megan 2026-12-31): reason in their channel,
+    # tagging Alisson. What could not be posted there stays in this alert.
+    if "owner submit" in what:
+        try:
+            from automations.obcl_ov_sweep import sent_back_ask
+            failures = sent_back_ask.hand_over(failures, office_key, log=log)
+        except Exception as e:                              # noqa: BLE001
+            log("  rejections not handed to recruiting (%s: %s)"
+                % (type(e).__name__, str(e)[:120]))
+        if not failures:
+            return
     body = [" ".join(ALERT_TAGS) + " — %s needs doing by hand in OwnerVille "
             "for %s (then Lucy ticks the board on the next pass):"
             % (what, office_key)]

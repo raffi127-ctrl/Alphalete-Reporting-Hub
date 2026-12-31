@@ -929,17 +929,23 @@ def _alert_failures(live: bool) -> None:
     posting again. The technical reason lives HERE, not in the group text."""
     if not (live and SUBMIT_FAILURES):
         return
+    # A rejection is recruiting's (Megan 2026-12-31); only the rest is ours.
+    from automations.obcl_ov_sweep import sent_back_ask
+    failures = sent_back_ask.hand_over(
+        SUBMIT_FAILURES, log=lambda m: print(m, flush=True))
+    if not failures:
+        return
     body = [" ".join(ALERT_TAGS) + " — owner submit needs doing by hand in "
             "OwnerVille (then Lucy ticks the OBCL on the next pass):"]
-    body += [f"• {n} — {why}" for n, why in SUBMIT_FAILURES]
-    title = (f"OBCL: couldn't owner submit {len(SUBMIT_FAILURES)} "
-             f"new start{'s' if len(SUBMIT_FAILURES) != 1 else ''} in OwnerVille")
+    body += [f"• {n} — {why}" for n, why in failures]
+    title = (f"OBCL: couldn't owner submit {len(failures)} "
+             f"new start{'s' if len(failures) != 1 else ''} in OwnerVille")
     try:
         from automations.shared import incident_thread as inc
         res = inc.open_or_followup(key="failure-obcl_owner_submit",
                                    title=title, body=body,
                                    channel=ALERT_CHANNEL,
-                                   subjects=[n for n, _ in SUBMIT_FAILURES],
+                                   subjects=[n for n, _ in failures],
                                    label="OBCL owner submit")
         if res:
             ALERTED.append(True)
