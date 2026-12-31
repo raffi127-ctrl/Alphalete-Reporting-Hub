@@ -507,7 +507,10 @@ def read_apex(log=print, backtest: Optional[Dict] = None):
             if backtest is not None:
                 backtest.update(export_backtest(page, log=log))
             return "ok", path
-        except Exception as e:  # noqa: BLE001
+        # SystemExit too: goto_payroll_entry says "session expired" with one,
+        # and AFTER Lucy's own sign-in nothing caught it -- the check died
+        # every hour without a word (Colten 2026-12-31).
+        except (Exception, SystemExit) as e:  # noqa: BLE001
             # Say what screen it was on (Jairo's Mac 2026-11-24 12:13: signed
             # in alone, then "Payroll Entry did not load" with no clue why).
             from automations.icd_alerts import apex_login as L
@@ -856,6 +859,11 @@ def run_apex_check(log=print) -> int:
         status, path = read_apex(log=log, backtest=bt)
         if status.startswith("busy"):
             log("pnl: %s apex %s" % (rec["office_key"], status))
+            # Said out loud: a profile held for hours looked the same from
+            # here as a check that never ran (Colten 2026-12-31).
+            R.report_fault("probe-pnl-apex", "%s: Apex %s"
+                           % (_owner_name(rec), status),
+                           office_key=key, log=log)
             continue
         state["apex_tried_v1"] = time.time()
         if status.startswith("signed out"):
@@ -1106,6 +1114,14 @@ def run_apex_check_limited(log=print, max_s: float = APEX_MAX_S,
     t.start()
     try:
         return (job or run_apex_check)(log=log)
+    except (Exception, SystemExit) as e:  # noqa: BLE001 -- said, then raised
+        from automations.icd_alerts import relay as R
+        for rec in C.active_enrollments():
+            if wanted(rec):
+                R.report_fault("probe-pnl-apex", "%s: Apex check crashed: %s: %s"
+                               % (_owner_name(rec), type(e).__name__, str(e)[:160]),
+                               office_key=rec["office_key"], log=log)
+        raise
     finally:
         t.cancel()
 

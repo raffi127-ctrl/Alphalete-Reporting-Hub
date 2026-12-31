@@ -239,6 +239,32 @@ class ApexCheckNeverHoldsTheTick(unittest.TestCase):
                 stuck=lambda: called.append(1)), 1)
         self.assertEqual(called, [])
 
+    def _told(self, **how):
+        """What reaches us when run_apex_check ends this way."""
+        from unittest import mock
+        from automations.icd_alerts import pnl
+        from automations.icd_alerts import relay as R
+        rec = {"office_key": "jairo15", "owner": "Jairo Ruiz"}
+        with mock.patch.object(pnl.C, "active_enrollments", return_value=[rec]), \
+                mock.patch.object(pnl, "_load", return_value={"pnl_test_v1": "x"}), \
+                mock.patch.object(pnl, "_save"), \
+                mock.patch.object(pnl, "read_apex", **how), \
+                mock.patch.object(R, "report_fault") as rf:
+            try:
+                pnl.run_apex_check_limited(log=lambda *a: None, max_s=5)
+            except (Exception, SystemExit):
+                pass
+        return [c[0][1] for c in rf.call_args_list]
+
+    def test_busy_is_said(self):
+        self.assertIn("busy (sign-in window open)", self._told(
+            return_value=("busy (sign-in window open)", None))[0])
+
+    def test_a_crash_is_said_even_a_systemexit(self):
+        told = self._told(side_effect=SystemExit("APEX SESSION EXPIRED"))
+        self.assertEqual(len(told), 1)
+        self.assertIn("crashed: SystemExit: APEX SESSION EXPIRED", told[0])
+
     def test_stuck_says_it_and_exits(self):
         from unittest import mock
         from automations.icd_alerts import pnl
