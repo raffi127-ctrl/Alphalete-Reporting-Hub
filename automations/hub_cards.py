@@ -7593,7 +7593,21 @@ AUTOMATED_REPORTS = [
         # \U0001F3AF Recruiting, beside blueink-docs: same weekly cohort, and
         # this is the step straight after their packet comes back signed.
         "category": "\U0001F3AF Recruiting",
+        # PAUSED 2026-12-31 (Megan: "Pause it now"). Apex was rebuilt in
+        # November and ignores what Fill Apex types, so nothing it does is ever
+        # saved: Alisson typed every Social for a week and all of them stayed
+        # on Pending. Raf's ECO machine is the path that saves.
+        # Here and NOT in paused_reports: the same-day Apex job logs under this
+        # id too, and that list would hide its failures as well.
+        # To bring it back: drop "paused", restore confirm_before from git, and
+        # rename the parked nudge in schedule_config.
+        "paused": ("Paused 2026-12-31 (Megan) \u2014 Fill Apex can't save in "
+                   "the new Apex. Raf's ECO machine adds the new starts "
+                   "instead."),
         "description": (
+            "\u23F8 PAUSED \u2014 don't use this. Apex no longer saves what "
+            "it types. Raf's ECO machine adds the new starts instead, Socials "
+            "included. What it used to do: "
             "Takes everyone in the sales board's 'New Starts/Raf' box who "
             "wasn't terminated this week and types their Blue Ink onboarding "
             "answers into a new Apex employee record \u2014 name, address, "
@@ -7694,11 +7708,9 @@ AUTOMATED_REPORTS = [
         # (Megan, 2026-09-17: "it didn't make me confirm that blue ink and apex
         # were open and logged in on this machine before starting").
         "confirm_before": (
-            "\u26a0\ufe0f Before this starts \u2014 is **Apex open and signed in** "
-            "in this machine's normal Chrome, on **Roster \u2192 Employees "
-            "\u2192 Pending**?\n\nBlue Ink is read through its API key, so "
-            "there is nothing to open there. Apex is the one nothing else can "
-            "check for you."),
+            "\u23F8 **This is paused. Press Stop.**\n\nApex no longer saves "
+            "what Fill Apex types, so any Socials you type in would be lost. "
+            "**Raf's ECO machine** adds the new starts now."),
         # Nothing to photograph: its whole output is a clipboard.
         "screenshot": False,
         # Not tracked to a schedule -- it runs when somebody wants it.

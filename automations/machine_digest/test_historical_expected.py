@@ -579,17 +579,33 @@ class TheNotRunYetNudge(unittest.TestCase):
     def test_undeclared_cards_are_never_nudged(self):
         self.assertEqual(self._specs({"apex_payroll": {"cadence": {"weekdays": []}}}), {})
 
-    def test_the_live_config_nudges_apex_on_thursday_and_friday(self):
+    def _parked(self):
+        """The reminder as it was, kept in the live config under a parked key."""
         from automations.day_orchestrator import registry as _reg
-        specs = _nudge_specs(_reg.load_config())
-        self.assertIn("apex-new-starts", specs)
+        return (_reg.load_config().raw["reports"]["apex_new_starts"]
+                ["_paused_nudge_if_not_run"])
+
+    def test_the_paused_card_does_not_nudge(self):
+        """Megan 2026-12-31, "Pause it now": Fill Apex cannot save in the
+        rebuilt Apex, so a reminder to press it costs somebody a week of typed
+        Socials. Card and reminder are paused together; un-pausing one without
+        the other fails here."""
+        from automations.day_orchestrator import registry as _reg
+        from automations.hub_cards import AUTOMATED_REPORTS
+        card = next(c for c in AUTOMATED_REPORTS
+                    if c["id"] == "apex-new-starts")
+        self.assertTrue(card.get("paused"))
+        self.assertNotIn("apex-new-starts", _nudge_specs(_reg.load_config()))
+
+    def test_the_parked_nudge_would_still_ask_thursday_and_friday(self):
+        specs = self._specs({"apex_new_starts": {
+            "cadence": {"weekdays": []}, "nudge_if_not_run": self._parked()}})
         self.assertEqual(specs["apex-new-starts"]["weekdays"], [3, 4])
         self.assertTrue(specs["apex-new-starts"]["how"])   # must say how to run it
 
     def test_the_apex_nudge_goes_to_its_group_dm(self):
         """Megan 2026-11-06: Alisson, JD, Eve and Megan, not #claudecorrections."""
-        from automations.day_orchestrator import registry as _reg
-        to = _nudge_specs(_reg.load_config())["apex-new-starts"]["to"]
+        to = self._parked()["to"]
         self.assertEqual(sorted(to), sorted(["U0BBG374GE9", "U05094TTPKQ",
                                              "U088E2KJEV8", "U04G5HJBGFN"]))
 
@@ -678,8 +694,10 @@ class TheNudgeSurvivesTheRetractor(unittest.TestCase):
 
     def _nudge_text(self):
         from automations.day_orchestrator import registry as _reg
-        cfg = _reg.load_config()
-        spec = _nudge_specs(cfg)["apex-new-starts"]
+        # The name, not the spec: the reminder is parked while the card is
+        # paused (2026-12-31), and the wording still has to be safe.
+        spec = {"name": _reg.load_config().raw["reports"]["apex_new_starts"]
+                ["display_name"]}
         # Mirrors what step 2c passes for both the Thursday and Friday post.
         return [
             f"*{spec['name']}* — heads up, nobody's run this yet",

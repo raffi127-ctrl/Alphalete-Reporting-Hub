@@ -16437,7 +16437,8 @@
    "cadence": {
     "weekdays": []
    },
-   "nudge_if_not_run": {
+   "_nudge_paused_note": "Parked 2026-12-31 with the card (Megan: \"Pause it now\"): it told Alisson, JD, Eve and Megan to press a button that cannot save. Rename the next key back to nudge_if_not_run to bring the reminder back.",
+   "_paused_nudge_if_not_run": {
     "weekdays": [
      3,
      4
