@@ -2946,3 +2946,38 @@ def test_a_miss_is_read_twice_before_it_counts():
     tail = src[src.index("ok = bool(shown)"):]
     assert "wait_for_timeout" in tail, "no second look before declaring a miss"
     assert tail.count("ok = bool(shown)") >= 2, "the miss is still decided on one read"
+
+def test_a_dropdown_whose_list_never_opens_is_set_through_its_widget():
+    """Pay Frequency timed out on every run: its list never appears, so no
+    row can be clicked. One miss fails the whole tab, so the employment tab
+    was declared NOT SAVED and the run stopped before the tax tab."""
+    assert hasattr(drive, "_set_through_widget"), "the widget route is gone"
+    src = inspect.getsource(drive.set_dropdown)
+    assert "_set_through_widget" in src, (
+        "the picker no longer falls back to the widget")
+    i = src.index("could not pick")
+    assert "_set_through_widget" in src[i:], (
+        "the fallback must come after the clicking has failed")
+
+
+def test_the_widget_route_takes_the_id_from_the_option():
+    """Measured 2026-12-31: the widget sits on a <select> (Weekly=1,
+    BiWeekly=2, Monthly=3) while its data items are keyed PayFrequencyID +
+    Name -- so Value/Id/ID find nothing and the label would be written where
+    an id belongs."""
+    src = inspect.getsource(drive._set_through_widget)
+    assert "if (host && host.tagName === 'SELECT') {" in src, (
+        "the option route is no longer reached")
+    assert "host.options" in src, "it no longer reads the option's own value"
+    assert "/id$/i.test(k)" in src, (
+        "the data-item fallback no longer finds a field-named id key")
+    assert "trigger('change')" in src, (
+        "without the change event the ng-model never hears about it")
+
+
+def test_the_widget_route_never_writes_a_label_where_an_id_goes():
+    """A wrong number on a payroll record is the one outcome that must never
+    happen: an empty option value is not used."""
+    src = inspect.getsource(drive._set_through_widget)
+    assert "String(opt.value).trim() !== ''" in src, (
+        "an option with no value could be written as the id")

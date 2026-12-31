@@ -1140,7 +1140,11 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
         page.evaluate("() => document.querySelectorAll('[data-ans-pick]')"
                       ".forEach(e => e.removeAttribute('data-ans-pick'))")
         settle_popups(page)
-        return False
+        # THE LIST IS NOT THE ONLY WAY IN. A dropdown whose list never opens
+        # can still be set through its own Kendo widget, which is the route
+        # the page itself uses. Tried only after the clicking has failed, so
+        # nothing changes for the four dropdowns that open normally.
+        return _set_through_widget(page, label, value, log=log)
     # NOT settle_popups: its Escape reverts a combobox and undoes the pick.
     close_list(page)
     shown = page.evaluate(
@@ -1170,6 +1174,122 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
     if not ok:
         log("    %s: clicked, but it shows %r" % (label, shown))
     return ok
+
+
+def _set_through_widget(page, label, value, log=print) -> bool:
+    """Set a dropdown through its Kendo widget when the list will not open.
+
+    WHY THIS EXISTS. Pay Frequency failed with a TimeoutError on every run:
+    its list never appears, so neither `li:text-is(...)` nor the type-to-
+    narrow fallback can click a row. The other four dropdowns on the tab open
+    normally. One miss is fatal -- save_tab refuses a tab with anything in
+    `missed` -- so the employment tab was declared NOT SAVED and the run
+    stopped before the tax tab, which was the page actually incomplete.
+
+    WHAT THE PAGE ACTUALLY HOLDS, measured on a real record 2026-12-31:
+    the widget is NOT on the named field. `PayFrequencyID_93` is a hidden
+    input carrying only an `$ngModelController`; the widget is a
+    kendoDropDownList on a `<select>` with no name or id at all, next to it
+    under the same `.form-group`. So this looks for the widget beside the
+    field rather than on it.
+
+    `widget.value(id)` then `trigger('change')` is Kendo's own API, and the
+    change is what the ng-model binding listens for -- the same route that
+    fixed the tax page's comboboxes. It matches the option by its TEXT and
+    writes the id behind it, so the record gets the id Apex stores, never the
+    label.
+    """
+    try:
+        got = page.evaluate(
+            r"""(a) => {
+                 const jq = window.jQuery || window.$;
+                 if (!jq) return 'no-jquery';
+                 const el = window.__ansFieldFor(a.label);
+                 if (!el) return 'no-field';
+                 const box = el.closest('.form-group') || el.parentElement;
+                 if (!box) return 'no-box';
+                 const KINDS = ['kendoDropDownList', 'kendoComboBox',
+                                'kendoAutoComplete'];
+                 let w = null, host = null;
+                 for (const cand of [...box.querySelectorAll('select, input')]) {
+                   const d = jq(cand).data() || {};
+                   const k = KINDS.find(x => d[x]);
+                   /* never a numeric box: setting one writes a number */
+                   if (k) { w = d[k]; host = cand; break; }
+                 }
+                 if (!w) return 'no-widget';
+                 /* THE ID COMES FROM THE OPTION, NOT A GUESSED KEY. Measured
+                    2026-12-31: the widget sits on a <select> whose options are
+                    Weekly=1, BiWeekly=2, Monthly=3, while its data items are
+                    objects keyed PayFrequencyID + Name -- so looking for
+                    Value/Id/ID finds nothing. Reading the option the text
+                    matches gives the id Apex actually stores, whatever the
+                    field is called. */
+                 if (host && host.tagName === 'SELECT') {
+                   const want0 = String(a.value).trim().toLowerCase();
+                   const opt = [...host.options].find(
+                     o => (o.text || '').trim().toLowerCase() === want0);
+                   if (opt && String(opt.value).trim() !== '') {
+                     try {
+                       w.value(opt.value);
+                       w.trigger('change');
+                     } catch (e) { return 'set-threw:' + e.name; }
+                     let now0 = '';
+                     try { now0 = String(w.text ? w.text() : w.value()); }
+                     catch (e) { now0 = ''; }
+                     return 'ok:' + now0;
+                   }
+                 }
+                 let items = [];
+                 try { items = (w.dataSource && w.dataSource.data()) || []; }
+                 catch (e) { items = []; }
+                 const want = String(a.value).trim().toLowerCase();
+                 const textOf = (o) => String(
+                   (o && (o.Text || o.text || o.Name || o.name)) || o || '');
+                 let hit = items.find(o => textOf(o).trim().toLowerCase() === want);
+                 if (!hit) hit = items.find(
+                   o => textOf(o).trim().toLowerCase().indexOf(want) === 0);
+                 if (!hit) return 'no-option:' + items.length;
+                 /* a data item's id key is named after the field, e.g.
+                    PayFrequencyID -- so take the first key ending in ID
+                    that holds a primitive, before the generic names. */
+                 const idOf = (o) => {
+                   if (!o || typeof o !== 'object') return undefined;
+                   if (o.Value !== undefined) return o.Value;
+                   if (o.Id !== undefined) return o.Id;
+                   if (o.ID !== undefined) return o.ID;
+                   for (const k of Object.keys(o)) {
+                     if (!/id$/i.test(k)) continue;
+                     const v = o[k];
+                     if (v === null || typeof v === 'object') continue;
+                     return v;
+                   }
+                   return undefined;
+                 };
+                 const id = idOf(hit);
+                 try {
+                   if (id !== undefined && id !== null) w.value(id);
+                   else w.text(textOf(hit));
+                   w.trigger('change');
+                 } catch (e) { return 'set-threw:' + e.name; }
+                 /* read back what the widget now reports */
+                 let now = '';
+                 try { now = String(w.text ? w.text() : w.value()); }
+                 catch (e) { now = ''; }
+                 return 'ok:' + now; }""",
+            {"label": label, "value": str(value)})
+    except Exception as e:     # noqa: BLE001
+        log("    %s: the widget route raised (%s)" % (label, type(e).__name__))
+        return False
+    if isinstance(got, str) and got.startswith("ok:"):
+        shown = got[3:]
+        if str(value).strip().lower() in shown.lower():
+            log("    %s: set through its widget -> %r" % (label, shown[:40]))
+            return True
+        log("    %s: widget took it but shows %r" % (label, shown[:40]))
+        return False
+    log("    %s: no widget route (%s)" % (label, got))
+    return False
 
 
 def set_dropdowns(page, pairs, log=print) -> dict:
