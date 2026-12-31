@@ -489,6 +489,7 @@ def confirmations(a, today: dt.date, rows: List[Dict], out_dir: Path) -> int:
         return 0
     from automations.second_round_report import calendar_starts as CS
     units = CS.read_first_day([day], office=V.OFFICE, log=log).get(day.isoformat()) or []
+    log("first-day list dropdowns: %s" % (CS._shape(units).get("selects") or "none"))
     mark_confirmations(mine, units, today)
     words = {}
     for r in mine:
