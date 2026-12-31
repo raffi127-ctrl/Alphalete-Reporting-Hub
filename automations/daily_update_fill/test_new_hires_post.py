@@ -39,11 +39,11 @@ class Words(unittest.TestCase):
 
 class Confirmations(unittest.TestCase):
     def test_when(self):
-        hol = {dt.date(2027, 1, 1)}
-        self.assertTrue(N.confirm_day_due(THU, hol))                 # Friday 1/1 is off
-        self.assertFalse(N.confirm_day_due(dt.date(2027, 1, 1), hol))
-        self.assertTrue(N.confirm_day_due(FRI, hol))
-        self.assertFalse(N.confirm_day_due(dt.date(2027, 1, 7), hol))
+        # Fridays only, a holiday Friday too (12/31: the calls are made Friday 1/1)
+        self.assertFalse(N.confirm_day_due(THU))
+        self.assertTrue(N.confirm_day_due(dt.date(2027, 1, 1)))
+        self.assertTrue(N.confirm_day_due(FRI))
+        self.assertFalse(N.confirm_day_due(dt.date(2027, 1, 7)))
 
     def test_status(self):
         mon = dt.date(2027, 1, 11)

@@ -43,8 +43,7 @@ A players text chain Friday evening"). Val's Friday post, 9/11-12/11:
   = Confirmed Classroom, anything else = NA Classroom; not on the list = "Not on
   calendar". The Secondary Status cells are written on the Daily Update too
   (blank or one of those words only; logged to 'DU Fill Log (Vantura)').
-  Runs in the 16:45 tick on Fridays -- on Thursday instead when Friday is on
-  the Vantura 'Holidays' tab.
+  Runs in the 16:45 tick on Fridays, holidays too (the calls are made that day).
 
     python -m automations.daily_update_fill.new_hires_post --day 2026-12-30 --out /tmp/x   # pictures only
     lucy rerun new_hires_post -- --day yesterday --slack --text aplayers                 # by hand
@@ -373,11 +372,11 @@ def holidays(sh=None) -> set:
     return out
 
 
-def confirm_day_due(today: dt.date, hol: set) -> bool:
-    """Friday; Thursday when that Friday is an office holiday (1/1/2027)."""
-    if today in hol:
-        return False
-    return today.weekday() == 4 or (today.weekday() == 3 and today + dt.timedelta(days=1) in hol)
+def confirm_day_due(today: dt.date, hol: set = frozenset()) -> bool:
+    """Fridays, holiday or not: the confirmation calls are made that day
+    (Carlos 12/31, Friday 1/1 a holiday: "They won't get a confirmation call
+    until tomorrow")."""
+    return today.weekday() == 4
 
 
 def classroom_rows(rows: List[Dict], today: dt.date) -> Tuple[Optional[dt.date], List[Dict]]:
@@ -555,7 +554,7 @@ def main(argv=None) -> int:
     ap.add_argument("--confirmations", action="store_true",
                     help="Monday's classroom confirmations instead of the new-hires post")
     ap.add_argument("--friday-confirmations", action="store_true",
-                    help="after the new-hires post: the confirmations too, on Fridays (Thursday before a Friday holiday)")
+                    help="after the new-hires post: the confirmations too, on Fridays")
     ap.add_argument("--no-write", action="store_true", help="confirmations: leave the Secondary Status cells alone")
     a = ap.parse_args(argv)
     today = dt.datetime.now(V.CENTRAL).date()
@@ -573,15 +572,10 @@ def main(argv=None) -> int:
         return confirmations(a, today, rows, out_dir)
     rc = new_hires(a, today, rows, out_dir)
     if a.friday_confirmations:
-        try:
-            due = confirm_day_due(today, holidays())
-        except Exception as e:  # noqa: BLE001
-            log("!! could not read the Holidays tab (%s: %s) -- Friday rule only" % (type(e).__name__, e))
-            due = today.weekday() == 4
-        if due:
+        if confirm_day_due(today):
             rc = max(rc, confirmations(a, today, read_rows(), out_dir))
         else:
-            log("confirmations: not today (Fridays; Thursday before a Friday holiday)")
+            log("confirmations: not today (Fridays only)")
     return rc
 
 

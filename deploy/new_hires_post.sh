@@ -6,7 +6,7 @@
 # been updated by then." launchd on LUCY 2, com.alphalete.new-hires-post:
 #   05:45  full Daily Update pass, then the latest day's post -> Morning Reports PDF (A Players)
 #   16:45  quick pass for today, then today's post -> recruiting channel + NEW A Players;
-#          Fridays (Thursday before a Friday holiday) also Monday's classroom confirmations
+#          Fridays (holidays too) also Monday's classroom confirmations
 set -u
 cd "$(dirname "$0")/.." || exit 1
 VENV_PY=".venv/bin/python"
