@@ -259,9 +259,10 @@ JOBS: Dict[str, dict] = {
         # reading a deploy/ plist as a running job. A date in the future means
         # `today < watch_from`, so the check skips it entirely.
         #
-        # MOVE THIS TO THE DAY IT IS INSTALLED. The date below is a placeholder
-        # far enough out to be obviously one, not a guess at a schedule.
-        "watch_from": "2026-12-31",
+        # MOVE THIS TO THE DAY IT IS INSTALLED. The date below is a placeholder,
+        # not a guess at a schedule. It was 2026-12-31 until that day arrived
+        # and the watch armed itself over a job nobody had installed.
+        "watch_from": "2099-12-31",
         "means": ("a new start brought on board today does not appear on the "
                   "OBCL extension until the hourly board run seeds at half "
                   "past. Nothing is lost and nothing is sent -- the office "
