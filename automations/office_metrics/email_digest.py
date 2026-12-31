@@ -170,6 +170,36 @@ def send_for_office(o, *, day: "dt.date | None" = None, dry_run: bool = False,
     return res
 
 
+# Eve gets a DM from Lucy saying whether this office's email went out, on these
+# days only. 2027-01-01 = Alex Roberts' first automatic email; she is away from
+# her computer that morning (Eve 2026-12-31).
+EVE_SLACK = "U088E2KJEV8"
+TELL_EVE = {"alex-roberts": ("2027-01-01",)}
+
+
+def tell_eve(o, res: dict, *, day: "dt.date | None" = None, client=None) -> bool:
+    """DM Eve the outcome of a real send. Best-effort: Slack being down must
+    never turn a delivered email into a failed run."""
+    day = day or dt.date.today()
+    if day.isoformat() not in TELL_EVE.get(o.key, ()):
+        return False
+    if res.get("ok"):
+        text = (f":white_check_mark: Salió el mail de métricas de {o.owner}, "
+                f"a {', '.join(o.email_to)} ({res.get('boards', 0)} cuadros).")
+    else:
+        text = (f":warning: El mail de métricas de {o.owner} NO salió: "
+                f"{str(res.get('reason', 'sin motivo'))[:200]}")
+    try:
+        if client is None:
+            from automations.shared.slack_metrics_post import _client
+            client = _client()
+        client.chat_postMessage(channel=EVE_SLACK, text=text)
+        return True
+    except Exception as e:                           # noqa: BLE001
+        print(f"  (couldn't DM Eve: {type(e).__name__}: {str(e)[:100]})")
+        return False
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--office", required=True)

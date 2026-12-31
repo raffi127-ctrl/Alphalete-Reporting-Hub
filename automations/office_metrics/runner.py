@@ -1787,6 +1787,8 @@ def main(argv=None, *, office_key: str | None = None) -> int:
             _res = _digest.send_for_office(o, to=review_to or None)
         except Exception as e:                  # noqa: BLE001
             _res = {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+        if not review_to:
+            _digest.tell_eve(o, _res)
         if _res.get("ok"):
             # A review copy must never read as the office's day being delivered
             # — the owner got nothing [[feedback_green_means_delivered]].
