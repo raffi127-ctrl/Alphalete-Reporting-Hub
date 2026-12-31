@@ -531,10 +531,70 @@ def recording_summary(records: Sequence[dict]) -> Dict[str, object]:
     return {"calls": len(records), "answered": len(answered), "recorded": recorded}
 
 
-def recordings(since: dt.date, log=print) -> int:
+def call_file_name(r: dict) -> str:
+    """'2026-01-02_1322_IN_5550001111.mp3': the call's local start, its
+    direction and the other side's number."""
+    from automations.rc_contact_sync import followup as F
+    inbound = (r.get("direction") or "").lower() == "inbound"
+    other = RC.norm_phone((r.get("from" if inbound else "to") or {}).get("phoneNumber", ""))
+    when = F._local(r.get("startTime") or "")
+    return "%s_%s_%s.mp3" % (when.strftime("%Y-%m-%d_%H%M%S") if when else "no-time",
+                             "IN" if inbound else "OUT", other or "unknown")
+
+
+def zip_part(files: Sequence[tuple], part: int, size: int) -> tuple:
+    """(bytes of part `part`, how many parts) of one zip holding these
+    (name, data) pairs. The same files always give the same zip, so parts
+    fetched by separate runs join back together."""
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in files:
+            z.writestr(zipfile.ZipInfo(name, (2000, 1, 1, 0, 0, 0)), data)
+    whole = buf.getvalue()
+    return whole[(part - 1) * size:part * size], (len(whole) + size - 1) // size
+
+
+def save_calls(records: Sequence[dict], token: str, part: int, log=print) -> int:
+    """The recorded calls' audio -> the private 'file drop' tab, for a Mac
+    that can hear it. One drop holds ~2 MB, so ask for part 1, 2, ... in turn.
+    Returns 1 when a recording could not be downloaded."""
+    import time
+    import requests
+    from automations.shared import lucy_send_file as L
+    files = []
+    for r in sorted(records, key=lambda x: x.get("startTime") or ""):
+        uri = (r.get("recording") or {}).get("contentUri")
+        if not uri:
+            continue
+        got = RC._authed(requests.get, uri, token, timeout=90)
+        if got.status_code == 429:
+            time.sleep(61)
+            got = RC._authed(requests.get, uri, token, timeout=90)
+        if not got.ok:
+            log("could not download a recording: %s" % got.status_code)
+            return 1
+        files.append((call_file_name(r), got.content))
+    data, parts = zip_part(files, part, L.MAX_BYTES)
+    if not data:
+        log("no part %d: %d recording(s), %d part(s)" % (part, len(files), parts))
+        return 0
+    tmp = C.CONFIG_DIR / ("rc-calls.zip.part%d" % part)
+    tmp.write_bytes(data)
+    try:
+        log("%d recording(s), part %d of %d -> the '%s' tab (%d chunk(s))"
+            % (len(files), part, parts, L.TAB, L.drop(str(tmp), "rc calls %d/%d" % (part, parts))))
+    finally:
+        tmp.unlink()
+    return 0
+
+
+def recordings(since: dt.date, save_part: int = 0, log=print) -> int:
     """Can the line's calls be listened to? Counts the calls RingCentral kept
     a recording of and tries to open the newest one. No names, numbers or
-    audio are printed or saved. Reads only."""
+    audio are printed or saved. Reads only. With save_part, that part of the
+    audio goes to the private file-drop tab instead."""
     import requests
     creds = C.rc_creds()
     info = RC.token_info(creds)
@@ -558,6 +618,10 @@ def recordings(since: dt.date, log=print) -> int:
         % (got["calls"], since, got["answered"], len(got["recorded"])))
     for when, kind, secs, _uri in sorted(got["recorded"])[-20:]:
         log("  %s  %s  %ss" % (when, kind, secs))
+    if save_part:
+        rc = save_calls(records, token, save_part, log=log)
+        print("=== done ===", flush=True)
+        return rc
     uris = [x[3] for x in sorted(got["recorded"]) if x[3]]
     if uris:
         r = RC._authed(requests.get, uris[-1], token, timeout=60)
@@ -594,10 +658,12 @@ def main(argv=None) -> int:
                     help="instead: every text since --since that says one of these (| between them)")
     ap.add_argument("--recordings", action="store_true",
                     help="instead: which of the line's calls have a recording, and can we open one (reads only)")
+    ap.add_argument("--save-calls", type=int, default=0, metavar="PART",
+                    help="with --recordings: the calls' audio into the private file-drop tab, part 1, 2, ... in turn")
     a = ap.parse_args(argv)
     if a.recordings:
         return recordings(dt.date.fromisoformat(a.since) if a.since
-                          else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS))
+                          else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS), save_part=a.save_calls)
     if a.grep:
         return grep(a.grep.split("|"), dt.date.fromisoformat(a.since) if a.since
                     else dt.date.today() - dt.timedelta(days=LOOKBACK_DAYS))

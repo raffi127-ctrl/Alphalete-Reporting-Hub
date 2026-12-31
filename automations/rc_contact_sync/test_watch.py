@@ -179,6 +179,23 @@ class Recordings(unittest.TestCase):
         self.assertEqual((got["calls"], got["answered"]), (3, 2))
         self.assertEqual(got["recorded"], [("a", "Automatic", 60, "https://example.test/1")])
 
+    def test_audio_file_is_named_for_the_other_side(self):
+        call = {"startTime": "2026-01-02T18:00:00Z", "from": {"phoneNumber": "+15550001111"},
+                "to": {"phoneNumber": "+15550002222"}}
+        self.assertTrue(W.call_file_name(dict(call, direction="Inbound")).endswith("_IN_5550001111.mp3"))
+        self.assertTrue(W.call_file_name(dict(call, direction="Outbound")).endswith("_OUT_5550002222.mp3"))
+
+    def test_audio_parts_from_separate_runs_join_back(self):
+        import io
+        import zipfile
+        files = [("a.mp3", b"x" * 700), ("b.mp3", b"y" * 900)]
+        parts = W.zip_part(files, 1, 500)[1]
+        whole = b"".join(W.zip_part(files, i + 1, 500)[0] for i in range(parts))
+        z = zipfile.ZipFile(io.BytesIO(whole))
+        self.assertIsNone(z.testzip())
+        self.assertEqual([(n, z.read(n)) for n in z.namelist()], files)
+        self.assertEqual(W.zip_part(files, parts + 1, 500)[0], b"")
+
     def test_no_calls(self):
         self.assertEqual(W.recording_summary([]), {"calls": 0, "answered": 0, "recorded": []})
 
