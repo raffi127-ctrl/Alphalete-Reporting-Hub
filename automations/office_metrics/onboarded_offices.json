@@ -1946,5 +1946,61 @@
     "churn_ni_tab": "Lucy New INT Churn",
     "churn_wl_tab": "Lucy Wireless Churn",
     "abp_tab": "Lucy New INT ABP%"
+  },
+  {
+    "key": "alex-roberts",
+    "report_id": "alex_roberts_metrics",
+    "label": "Alex Roberts' Local Office",
+    "owner": "Alex Roberts",
+    "channel_id": "",
+    "channel_name": "",
+    "sheet_id": "1wUIqiryPSburyb-lzfy3I3J4JveY2SZIYegr4zhaMDA",
+    "knocks_office": "Alex Roberts",
+    "ov_account": "17274",
+    "owner_office": "",
+    "business_name": "",
+    "website": "",
+    "header_label": "",
+    "thresholds": {
+      "green": 85,
+      "yellow": 75
+    },
+    "enrolled_reports": [
+      "knocks",
+      "order_log",
+      "sales_6plus",
+      "cancels",
+      "ongoing_cancel",
+      "disconnects",
+      "churn_ni",
+      "churn_wl",
+      "activations",
+      "abp",
+      "tableau_shot"
+    ],
+    "report_order": {
+      "knocks": 1,
+      "order_log": 2,
+      "sales_6plus": 3,
+      "cancels": 4,
+      "ongoing_cancel": 5,
+      "disconnects": 6,
+      "churn_ni": 7,
+      "churn_wl": 8,
+      "activations": 9,
+      "abp": 10,
+      "tableau_shot": 11
+    },
+    "per_office_views": {},
+    "machine": "Lucy 4",
+    "campaign": "fiber_d2d",
+    "notes": "Raf 2026-12-30 (email 'Metrics Email for just Alex Roberts'): the metrics normally posted on Slack, by email, for his office only. AT&T Fiber D2D, OwnerVille 17274, Portland OR = PACIFIC. Goes to Alex and Raf. NOT the 'alex' key -- that one is Alex Haberlach (NDS). Sheet 'Alex Roberts - Lucy Metrics' 1wUIqiryPSburyb-lzfy3I3J4JveY2SZIYegr4zhaMDA (Master Metrics Templates copy, 2026-12-31). Scheduler OFF until Eve approves the review copy (--email-to).",
+    "email_to": [
+      "robertsalexc14@gmail.com",
+      "raffi127@gmail.com"
+    ],
+    "churn_ni_tab": "Lucy New INT Churn",
+    "churn_wl_tab": "Lucy Wireless Churn",
+    "abp_tab": "Lucy New INT ABP%"
   }
 ]

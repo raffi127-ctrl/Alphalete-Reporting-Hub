@@ -24768,6 +24768,45 @@
    "_onboarded": true,
    "_note": "Office metrics for jean. wired by hand 2026-12-30 (Megan: 'Jean Bueno and Algemar Kennel are enrolling in ECO - let's do their dry runs'). AT&T Fiber ASSUMED (he sells in Oren Shezaf's Omnia office, Tableau rep 'Jean Carlos Bueno'); AppStream office 24459 (Megan 2026-12-30; not on Lucy's AppStream Offices list yet, and not confirmed as his OwnerVille number); business name and city NOT known yet. Time zone Central is a PLACEHOLDER. Eleven fiber boards like hasan. No Slack channel yet: held on Megan's DM until the ECO sign-up names it. Sheet 'Jean Bueno - Lucy Metrics' 1xYABekv0Ydgda5tIObIWbqwPQwjnWQhn9Y8Zx69FDNw (Master Metrics Templates copy, writer alphaletereporting@). Scheduler OFF until the dry run is read and the office signs up."
   },
+  "alex_roberts_metrics": {
+   "order": 34.09,
+   "machine": "Lucy 4",
+   "on_scheduler": false,
+   "display_name": "Alex Roberts' Daily Metrics (email: Alex + Raf)",
+   "source_type": "tableau",
+   "data_sources": [
+    "tableau:order_log"
+   ],
+   "command": [
+    "automations.office_metrics.runner"
+   ],
+   "base_args": [
+    "--office",
+    "alex-roberts",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   },
+   "priority": "P1",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 60,
+   "verify": {
+    "type": "manifest",
+    "report_id": "alex_roberts_metrics"
+   },
+   "_onboarded": true,
+   "_note": "Office metrics for alex-roberts. Raf 2026-12-30 (email 'Metrics Email for just Alex Roberts'): the metrics normally posted on Slack, by email, for his office only. AT&T Fiber D2D, OwnerVille 17274, Portland OR = PACIFIC. Goes to Alex and Raf. NOT the 'alex' key -- that one is Alex Haberlach (NDS). Sheet 'Alex Roberts - Lucy Metrics' 1wUIqiryPSburyb-lzfy3I3J4JveY2SZIYegr4zhaMDA (Master Metrics Templates copy, 2026-12-31). Scheduler OFF until Eve approves the review copy (--email-to)."
+  },
   "vincent_metrics": {
    "order": 36.999,
    "machine": "Lucy 6",
