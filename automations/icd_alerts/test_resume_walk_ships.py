@@ -124,9 +124,11 @@ class NobodyIsSentUntilSwitchedOn(unittest.TestCase):
     def test_the_test_run_offices_are_dry(self):
         # 10/25: nine offices switched on to TEST (Megan). Going live is a
         # deliberate per-office commit, never a side effect.
-        for key in ("drew", "hasani", "jamis10", "jennifer-att", "rashad",
+        # Drew came off the list 12/31 (Megan).
+        for key in ("hasani", "jamis10", "jennifer-att", "rashad",
                     "steve", "trang", "tre", "valeria"):
             self.assertEqual(RP.PUSH_OFFICES[key][1], "dry", key)
+        self.assertNotIn("drew", RP.PUSH_OFFICES)
 
     def test_every_listed_office_states_its_number_and_mode(self):
         for key, (office, mode) in RP.PUSH_OFFICES.items():

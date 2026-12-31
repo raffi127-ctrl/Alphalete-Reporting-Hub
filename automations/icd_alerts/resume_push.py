@@ -147,7 +147,10 @@ PUSH_OFFICES = {
     # automations/recruiting_report/office-mapping*.json / all-offices.json.
     # "dry" = walks and reports numbers, sends nobody. A wrong number is
     # refused at the Office ID check and filed, never pushed.
-    "drew": ("22583", "dry"),        # Drew Tepper, Precision Management Team
+    # DREW, 22583: OFF (Megan 2026-12-31: "take Drew off the test list so the
+    # hiccups stop"). Test run since 10/25, never live; the login there kept opening
+    # without the office. Not listed = that computer does nothing. Put
+    # "drew": ("22583", "dry") back only when Megan says so.
     "hasani": ("23701", "dry"),      # Hasani Lynch, Covenant United
     "jamis10": ("19592", "dry"),     # Jamis Garay, MIDSPIRE INC
     "jennifer-att": ("23132", "dry"),  # Jennifer Figueroa, Figspire
