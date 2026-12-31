@@ -1950,15 +1950,17 @@ def build_team_leaderboard(cols, crew, today, log=print) -> Path:
     """The Team Leaderboard page of the Morning Reports PDF (Carlos
     2026-12-14; leaderboard.py has the why). Monday's page is the week that
     just closed, Mon-Sun ("Today's should show where everyone finished Monday
-    - Sunday"); from Tuesday the week to date. Never posted in the thread
-    (HELD_FROM_THREAD): texted into the morning file only."""
+    - Sunday"); from Tuesday the week to date. In the thread every morning
+    and texted in the morning file. Each tier shows what it pays a line
+    (Carlos 2026-12-31: "add how much the tier is worth. like tier 1 is $30")."""
     from automations.nds_metrics import leaderboard as LB
     monday, asof, reps = team_week(cols, crew, today, log=log)
     final = today.weekday() == 0
+    bands = tier_bands()
     out = LB.render(reps, monday, LB.through_day(today, asof), final,
                     OUT_DIR / "nds_team_leaderboard.png",
-                    thresholds=[thr for thr, _rate in tier_bands()])
-    tiers = collections.Counter(LB.tier_of(r["customers"], [thr for thr, _ in tier_bands()])
+                    thresholds=[thr for thr, _rate in bands], pay=[rate for _thr, rate in bands])
+    tiers = collections.Counter(LB.tier_of(r["customers"], [thr for thr, _ in bands])
                                 for r in reps)
     log(f"[nds] team leaderboard: week {monday:%m/%d}-{asof:%m/%d}{' (final)' if final else ''}, "
         f"{len(reps)} rep(s), {sum(r['customers'] for r in reps)} customer(s), "
