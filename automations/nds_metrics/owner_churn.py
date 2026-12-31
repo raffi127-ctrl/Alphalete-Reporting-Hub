@@ -85,6 +85,10 @@ CLASSES = ("wireless", "byod", "air")          # the churn report's All Orders r
 # these two older order-date chunks (days back, from -> to) cover the same
 # window, each smaller than the 60 days that work.
 D2D_CHUNKS = ((105, 61), (150, 106))
+# The NDS export the same way (2026-12-31): 150 days in one request ran past what
+# Tableau holds a connection open for ("socket hang up", every try from 1pm on).
+# Days back, from -> to: no gap, no overlap.
+NDS_CHUNKS = ((30, 0), (60, 31), (90, 61), (120, 91), (150, 121))
 # A bucket is only shown when the order window reaches this far past its
 # oldest activation (installs and shipments lag the sale) -- a shorter pull
 # leaves it blank ("n/a"), never undercounted.
@@ -189,13 +193,28 @@ def pull_d2d_long(today: dt.date, log=print) -> Tuple[List[Path], int]:
     return paths, covered
 
 
-def load_merged(paths: Sequence[Path], log=print):
+def pull_nds_long(today: dt.date, log=print):
+    """The 150-day NDS order log pulled again now, in NDS_CHUNKS -> (Cols, rows,
+    owner index). A chunk that fails its three tries raises: a missing month
+    would undercount, not blank."""
+    from automations.nds_metrics import run as NM
+    from automations.office_metrics import nds_orderlog as NO
+    stamp = dt.datetime.now().strftime("%H%M")
+    paths = []
+    for back_from, back_to in NDS_CHUNKS:
+        paths.append(NM.pull(today, log=log, days=back_from, end=today - dt.timedelta(days=back_to),
+                             out=OUT_DIR / ("nds_orderlog_%d-%dd_%s_%s.csv" % (back_from, back_to, today.isoformat(), stamp))))
+    return load_merged(paths, log=lambda m: None, read=NO._read_csv)
+
+
+def load_merged(paths: Sequence[Path], log=print, read=None):
     """Several crosstabs of the same view -> one (Cols, rows, owner index),
     columns lined up by header name."""
-    from automations.commission_sheet.sources import read_crosstab
+    if read is None:
+        from automations.commission_sheet.sources import read_crosstab as read
     cols = data = i_owner = None
     for p in paths:
-        c, d, io = OW.load_export(read_crosstab(Path(p)), log=log)
+        c, d, io = OW.load_export(read(Path(p)), log=log)
         if cols is None:
             cols, data, i_owner = c, list(d), io
             continue
@@ -343,14 +362,12 @@ def day_back(offices: Sequence[OfficeChurn], today: dt.date, log=print, path: Op
     195/1582, Tableau's own was 181/1582), and a day adds next to nothing to
     them. 0-30 and 30 Day came out exact against a login on the right date.
     Rafael's D2D view is left as it is."""
-    from automations.nds_metrics import run as NM
     from automations.office_metrics import nds_orderlog as NO
     nds = [o for o in offices if o.source == "NDS" and o.views.get("phones")]
     if not nds:
         return False
-    path = path or NM.pull(today, log=log, days=LOOKBACK_DAYS, out=OUT_DIR / (
-        "nds_orderlog_%dd_%s_%s.csv" % (LOOKBACK_DAYS, today.isoformat(), dt.datetime.now().strftime("%H%M"))))
-    cols, data, i_owner = OW.load_export(NO._read_csv(path), log=lambda m: None)
+    cols, data, i_owner = (OW.load_export(NO._read_csv(path), log=lambda m: None) if path
+                           else pull_nds_long(today, log=log))
     got, off = {}, [0, 0]
     for o in nds:
         rows, hit = OW.office_rows(cols, data, i_owner, o.label)

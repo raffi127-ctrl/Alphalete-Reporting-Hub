@@ -160,6 +160,62 @@ class Coverage(unittest.TestCase):
         self.assertEqual(OC.D2D_CHUNKS[1][1], OC.D2D_CHUNKS[0][0] + 1)
         self.assertEqual(OC.D2D_CHUNKS[-1][0], OC.LOOKBACK_DAYS)
 
+    def test_nds_chunks_cover_the_window_with_no_gap_or_overlap(self):
+        self.assertEqual((OC.NDS_CHUNKS[0][1], OC.NDS_CHUNKS[-1][0]), (0, OC.LOOKBACK_DAYS))
+        for newer, older in zip(OC.NDS_CHUNKS, OC.NDS_CHUNKS[1:]):
+            self.assertEqual(older[1], newer[0] + 1)
+
+    def test_nds_long_pull_merges_every_chunk(self):
+        from automations.nds_metrics import run as NM
+        from automations.office_metrics import nds_orderlog as NO
+        today, asked = dt.date(2026, 12, 31), []
+
+        def fake(_today, log=print, days=60, out=None, end=None):
+            asked.append(((today - end).days, days))
+            return out
+        rows = lambda p: [["Owner Name", "Rep", "DTR Status"], ["Jairo Ruiz", p.name.split("_")[2], "Posted"]]
+        with mock.patch.object(NM, "pull", side_effect=fake), mock.patch.object(NO, "_read_csv", side_effect=rows):
+            _cols, data, _i = OC.pull_nds_long(today, log=lambda m: None)
+        self.assertEqual([(b, a) for a, b in asked], list(OC.NDS_CHUNKS))
+        self.assertEqual(len({r[1] for r in data}), 5)
+
+    def _pull(self, answers, out):
+        """run.pull against a stand-in Tableau; an Exception answer is raised."""
+        import contextlib
+        from automations.nds_metrics import run as NM
+        said, left = [], list(answers)
+
+        def get(_url, timeout=0):
+            a = left.pop(0)
+            if isinstance(a, Exception):
+                raise a
+            return mock.Mock(status=200, body=lambda: a)
+
+        @contextlib.contextmanager
+        def session(verbose=False):
+            page = mock.Mock()
+            page.context.request.get = get
+            yield page
+        with mock.patch("automations.shared.tableau_patchright.tableau_session", session), \
+             mock.patch("automations.shared.order_log_columns.translate_bytes", side_effect=lambda b: (b, None)):
+            try:
+                return NM.pull(dt.date(2026, 12, 31), log=said.append, days=30, out=out), said
+            except RuntimeError as e:
+                return e, said
+
+    def test_a_dropped_connection_is_tried_again_and_never_logs_the_login(self):
+        import tempfile
+        from pathlib import Path
+        drop = Exception("APIRequestContext.get: socket hang up\nCall log:\n  - cookie: workgroup_session_id=SECRET")
+        good = b"Owner Name,Rep,A,B,C,D,E\n" + b"x,y,1,2,3,4,5\n" * 60
+        with tempfile.TemporaryDirectory() as td:
+            got, said = self._pull([drop, good], Path(td, "o.csv"))
+            self.assertEqual(got, Path(td, "o.csv"))
+            self.assertIn("socket hang up", " ".join(said))
+            err, said2 = self._pull([drop] * 3, Path(td, "p.csv"))
+        self.assertIsInstance(err, RuntimeError)
+        self.assertNotIn("SECRET", " ".join(said + said2) + str(err))
+
     def test_merge_lines_up_columns_by_name(self):
         import tempfile
         from pathlib import Path

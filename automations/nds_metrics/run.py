@@ -139,11 +139,15 @@ def _parse_date(v) -> Optional[dt.date]:
 
 
 def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
-         out: Optional[Path] = None) -> Path:
+         out: Optional[Path] = None, end: Optional[dt.date] = None) -> Path:
     """The NDS-SN (RES-ATT-OOF) ORDERLOG .csv with OUR 60-day window (its
     saved window pins stale — same gotcha as every one of these views).
     `days` = a longer look-back with its own daily cache (owner_churn: the
-    90 Day churn bucket reaches 120 days back)."""
+    90 Day churn bucket reaches 120 days back). `end` = the window's last
+    order date when it is not today (owner_churn.pull_nds_long); needs `out`,
+    since the day's cached file is always the one that ends today."""
+    if end is not None and out is None:
+        raise ValueError("pull(end=...) needs its own out file")
     from automations.office_metrics import nds_orderlog as NO
     from automations.shared.tableau_patchright import tableau_session
     start = today - dt.timedelta(days=days)
@@ -179,12 +183,18 @@ def pull(today: dt.date, log=print, days: int = LOOKBACK_DAYS,
         return _sara_filled(out, today, log) if days == LOOKBACK_DAYS else out
     if out.exists() and not standin:
         out.unlink()                      # a cached bad download must die
-    url = NO._orderlog_url(start, today)
+    url = NO._orderlog_url(start, end or today)
     last = ""
     for attempt in (1, 2, 3):
         with tableau_session(verbose=False) as page:
-            r = page.context.request.get(url, timeout=300_000)
-            body = r.body() or b""
+            try:
+                r = page.context.request.get(url, timeout=300_000)
+                body = r.body() or b""
+            except Exception as e:  # noqa: BLE001 -- a dropped connection is a failed try, not the end
+                # first line only: the rest is the call log, login cookie and all
+                last = f"{type(e).__name__}: {(str(e).splitlines() or [''])[0][:160]}"
+                log(f"[nds] OL csv dropped ({last}) (try {attempt}/3)")
+                continue
             ok = r.status == 200 and len(body) >= 500 \
                 and _looks_like_csv(body)
             log(f"[nds] OL csv status={r.status} bytes={len(body):,} "
