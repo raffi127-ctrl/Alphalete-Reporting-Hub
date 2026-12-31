@@ -35,9 +35,9 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-# OFF until Megan approves the words and the holiday list. While it is False a
-# --send run asks nobody and does not paint the Hub card.
-LIVE = False
+# ON (Megan 2026-12-31, after the preview in her DM: "turn it on"). Set it to
+# False to stop: a --send run then asks nobody and does not paint the Hub card.
+LIVE = True
 DAYS_AHEAD = 3
 MEGAN = "U04G5HJBGFN"          # previews go to her DM and nowhere else
 HUB_REPORT_ID = "holiday_hours_ask"
