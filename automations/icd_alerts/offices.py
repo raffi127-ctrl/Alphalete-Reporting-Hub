@@ -346,7 +346,14 @@ OFFICES: Dict[str, AlertOffice] = {
 #   raf -- Raf 2026-12-20 (a Sunday, via Megan): "his lucy turned on today for
 #          knock boards / sales until 7:30" Central. His own computer's half
 #          (reading and announcing sales) is config.EXTRA_SELLING_DATES.
-EXTRA_FIELD_DAYS = {"raf": {"2026-12-20": ("12:00", "19:30")}}
+#   nicolas -- New Year's Eve 2026 (a Thursday): his reps were on the doors
+#          from 10:21 AM and Nico wrote "Nothing has been sent" at 11:51 --
+#          his weekday window opens at 1:30 PM (the org default; nobody has
+#          told us his own hours), so every board was held as "outside field
+#          hours". Megan, same day: "he wants 12 CST today" -- opened from
+#          noon that one day, his usual 8:30 PM end.
+EXTRA_FIELD_DAYS = {"raf": {"2026-12-20": ("12:00", "19:30")},
+                    "nicolas": {"2026-12-31": ("12:00", "20:30")}}
 
 
 def extra_field_day(office: "AlertOffice", now):
