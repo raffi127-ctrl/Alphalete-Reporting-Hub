@@ -2041,6 +2041,68 @@ AUTOMATED_REPORTS = [
         ],
     },
     {
+        "id": "holiday-hours-check",
+        "name": "Holiday Hours Check",
+        "creator": "Megan & Claude",
+        "emoji": "📅",
+        "color": "#F59E0B",
+        "category": "📲 Ops",
+        "assignees": ["Lucy"],
+        "description": "Three days before a major holiday, Lucy asks each owner if their hours are changing.",
+        "breakdown": (
+            "WHAT IT DOES\n"
+            "**•** **Three days before a major holiday**, Lucy sends **one "
+            "message to each owner** in their group DM with Megan and Eve: are "
+            "your hours changing, reply with your start and end time.\n"
+            "**•** It tells them the hours Lucy has for them now.\n"
+            "**•** One message per owner, even with two offices. Nobody is "
+            "asked twice.\n\n"
+            "THE HOLIDAYS\n"
+            "Memorial Day, the 4th of July, Labor Day, Thanksgiving and the day "
+            "after, Christmas Eve and Christmas Day, New Year's Eve and New "
+            "Year's Day.\n\n"
+            "WHAT HAPPENS WITH THE ANSWER\n"
+            "Lucy does not change hours by herself. When an owner answers, "
+            "tell Claude the office, the day and the hours, and Lucy's boards "
+            "and call-outs follow them for that day.\n\n"
+            "WHEN IT RUNS\n"
+            "**Every morning at 10:00 AM Central.** Most mornings there is "
+            "nothing to ask."
+        ),
+        "assignee_note": "Runs on Lucy 5. About six asks a year.",
+        "self_scheduled": True,
+        "hide_schedule": True,
+        "schedule": {
+            "frequency": "daily",
+            "time": "10:00 AM",
+            "time_label": "3 days before a holiday",
+            "estimated_minutes": 2,
+        },
+        "run_rerun_id": "holiday_hours_ask",
+        "checklist": [],
+        "post_run": {
+            "message_success": "✅ Done. See the log above for who would be asked.",
+            "message_failed": "❌ Something went wrong. See the log above.",
+        },
+        "actions": [
+            {
+                "label": "Preview To My DM",
+                "icon": "👀",
+                "primary": True,
+                "help": "Sends the next holiday's message to Megan's DM only. No owner gets anything.",
+                "module": "automations.holiday_hours_ask.run",
+                "args_fn": (lambda: ["--preview"]),
+            },
+            {
+                "label": "Show The Calendar",
+                "icon": "📅",
+                "help": "Lists the next holidays and the day each one is asked about. Sends nothing.",
+                "module": "automations.holiday_hours_ask.run",
+                "args_fn": (lambda: ["--calendar"]),
+            },
+        ],
+    },
+    {
         "id": "charter-uploads",
         "name": "Charter Uploads (IDs + BG reports)",
         "creator": "Megan & Claude",

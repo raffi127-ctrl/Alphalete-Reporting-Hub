@@ -285,6 +285,7 @@ _HUB_CARD = {
     # Lucy's Happy New Year message (Megan 2026-12-30): set once, Slack delivers
     # it at each office's midnight. Publishes only when run by hand.
     "new_year_midnight": "lucy-new-year",
+    "holiday_hours_ask": "holiday-hours-check",
     # Lucy Translate: 1-min poller — publishes only when a translation is
     # posted/updated, so a quiet card = no new Spanish posts.
     "lucy_translate": "lucy-translate",

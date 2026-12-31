@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.alphalete.holiday-hours-ask</string>
+
+    <!-- Holiday Hours Check: three days before a major holiday Lucy asks each
+         ECO owner, in their group DM, whether their hours are changing
+         (Megan 2026-12-31). About six asks a year; every other morning it
+         asks nobody and exits 0.
+
+         ONE LUCY ONLY (Lucy 5): the "already asked" list is a file on the
+         machine that sent, so a second machine would ask everyone again.
+
+         Path is the laptop placeholder; install_agent.py rewrites it to the
+         installing machine's repo path:
+         python -m automations.day_orchestrator.install_agent holiday-hours-ask -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/megan/1st Claude Folder/deploy/holiday_hours_ask.sh</string>
+        <string>--send</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/megan/1st Claude Folder</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PYTHONPATH</key>
+        <string>/Users/megan/1st Claude Folder</string>
+    </dict>
+
+    <!-- 10:00am machine-local, every day. Morning so an owner has the whole
+         day, and the two days after it, to answer.
+
+         TIME KNOB: edit this array, then re-install:
+           lucy rerun install_holiday_hours_ask_agent (machine: Lucy 5) -->
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/com.alphalete.holiday-hours-ask.out</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/com.alphalete.holiday-hours-ask.err</string>
+
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>
