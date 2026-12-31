@@ -89,6 +89,12 @@ def period_on_page(page):
 
 def logged_out(page) -> bool:
     try:
+        # Apex lands signed-in sessions on "change your password". Password
+        # boxes, but NOT a sign-in screen: with the Payroll link in the menu
+        # the way on is that link (Megan 2026-11-10; Colten 2026-12-31).
+        if ("changepassword" in (page.url or "").lower()
+                and page.locator('a[href="/payrolls"]').count() > 0):
+            return False
         if page.locator('input[type="password"]').count() > 0:
             return True
         body = (page.inner_text("body", timeout=5000) or "").lower()

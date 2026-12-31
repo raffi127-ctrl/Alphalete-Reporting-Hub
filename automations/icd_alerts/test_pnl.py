@@ -281,6 +281,30 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ChangePasswordPageIsNotASignIn(unittest.TestCase):
+    """Colten 2026-12-31: signed in, on Apex's change-password page, read as
+    'session expired' every hour."""
+
+    def _page(self, url, **counts):
+        from unittest import mock
+        page = mock.Mock(url=url)
+        page.locator.side_effect = lambda sel: mock.Mock(
+            count=lambda: counts.get("link" if "payrolls" in sel else "pw", 0))
+        page.inner_text.return_value = ""
+        return page
+
+    def test_with_the_payroll_link_he_is_signed_in(self):
+        from automations.carlos_payroll_pull import run as AP
+        u = "https://apex.herbjoyent.com/Identity/Account/Manage/ChangePassword"
+        self.assertFalse(AP.logged_out(self._page(u, pw=3, link=1)))
+        self.assertTrue(AP.logged_out(self._page(u, pw=3, link=0)))
+
+    def test_the_real_login_still_reads_as_signed_out(self):
+        from automations.carlos_payroll_pull import run as AP
+        u = "https://apex.herbjoyent.com/Identity/Account/Login"
+        self.assertTrue(AP.logged_out(self._page(u, pw=1, link=0)))
+
+
 class PnlTest(unittest.TestCase):
     """The one test against the hand-made PNL (Eve 2026-12-03)."""
 
