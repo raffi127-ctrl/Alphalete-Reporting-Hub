@@ -24813,7 +24813,7 @@
   "alex_roberts_metrics": {
    "order": 34.09,
    "machine": "Lucy 4",
-   "on_scheduler": false,
+   "on_scheduler": true,
    "display_name": "Alex Roberts' Daily Metrics (email: Alex + Raf)",
    "source_type": "tableau",
    "data_sources": [
@@ -24847,7 +24847,7 @@
     "report_id": "alex_roberts_metrics"
    },
    "_onboarded": true,
-   "_note": "Office metrics for alex-roberts. Raf 2026-12-30 (email 'Metrics Email for just Alex Roberts'): the metrics normally posted on Slack, by email, for his office only. AT&T Fiber D2D, OwnerVille 17274, Portland OR = PACIFIC. Goes to Alex and Raf. NOT the 'alex' key -- that one is Alex Haberlach (NDS). Sheet 'Alex Roberts - Lucy Metrics' 1wUIqiryPSburyb-lzfy3I3J4JveY2SZIYegr4zhaMDA (Master Metrics Templates copy, 2026-12-31). Scheduler OFF until Eve approves the review copy (--email-to)."
+   "_note": "Office metrics for alex-roberts. Raf 2026-12-30 (email 'Metrics Email for just Alex Roberts'): the metrics normally posted on Slack, by email, for his office only. AT&T Fiber D2D, OwnerVille 17274, Portland OR = PACIFIC. Goes to Alex and Raf. NOT the 'alex' key -- that one is Alex Haberlach (NDS). Sheet 'Alex Roberts - Lucy Metrics' 1wUIqiryPSburyb-lzfy3I3J4JveY2SZIYegr4zhaMDA (Master Metrics Templates copy, 2026-12-31). LIVE 2026-12-31: Eve approved the review copy."
   },
   "vincent_metrics": {
    "order": 36.999,
