@@ -2920,3 +2920,29 @@ def test_the_tax_picks_are_the_display_halves():
     keys = [k for k, _ in drive.TAX_PICKS]
     assert keys, "TAX_PICKS is empty"
     assert all(k.endswith("_input") for k in keys), keys
+
+def test_a_value_already_on_the_record_counts_as_set():
+    """Measured 2026-12-31: Pay Frequency displayed the wanted value, its
+    ng-model held the matching id and the form read valid -- the value was
+    saved on the record -- yet the run reported it as not set. save_tab
+    refuses any tab with something in `missed`, so one wrong miss failed the
+    whole employment tab and the run stopped before opening the tax tab, which
+    was the page actually incomplete."""
+    src = inspect.getsource(drive.set_dropdown)
+    assert "already = page.evaluate" in src, "the already-shows-it check is gone"
+    i = src.index("already = page.evaluate")
+    assert "if already and str(value).strip().lower() in already.lower():" in src, (
+        "the already-correct branch is no longer reached")
+    assert "return True" in src[i:i + 700], (
+        "an already-correct field no longer counts as set")
+    assert i < src.index("data-ans-pick"), (
+        "the check must come BEFORE the click, or it saves nothing")
+
+
+def test_a_miss_is_read_twice_before_it_counts():
+    """The widget repaints after the list closes, so one early read is not
+    evidence the pick failed -- and a single wrong miss fails the tab."""
+    src = inspect.getsource(drive.set_dropdown)
+    tail = src[src.index("ok = bool(shown)"):]
+    assert "wait_for_timeout" in tail, "no second look before declaring a miss"
+    assert tail.count("ok = bool(shown)") >= 2, "the miss is still decided on one read"

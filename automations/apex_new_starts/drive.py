@@ -1069,6 +1069,31 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
     # on the employment tab are set one after another, so each one opens on
     # top of the one before it.
     settle_popups(page)
+    # ALREADY RIGHT IS ALREADY SET. Measured on a real Pending record,
+    # 2026-12-31: Pay Frequency displayed "Weekly", its ng-model held the
+    # matching id, and the employment form read valid -- the value was on the
+    # record, saved. The run still reported "could not: Pay Frequency", and
+    # because save_tab refuses a tab with anything in `missed`, it declared
+    # the whole employment tab NOT SAVED and stopped before the tax tab was
+    # ever opened. So the one page that really was incomplete never got
+    # filled, and the person stayed on Pending.
+    #
+    # Re-picking a value a combobox already holds is what fails: the row is
+    # the selected one, and the click closes the list without a change event.
+    # Reading first costs one evaluate and skips the click entirely.
+    try:
+        already = page.evaluate(
+            """(L) => { const el = window.__ansFieldFor(L);
+                 if (!el) return '';
+                 const sp = el.parentElement.querySelector(
+                   '.k-combobox, .k-dropdown, .k-widget');
+                 return sp ? (sp.innerText || '').replace(/\\s+/g, ' ').trim()
+                           : ''; }""", label)
+    except Exception:          # noqa: BLE001 -- a read, never fatal
+        already = ""
+    if already and str(value).strip().lower() in already.lower():
+        log("    %s: already shows %r -- left as it is" % (label, already[:40]))
+        return True
     box = page.evaluate(
         """(L) => { const el = window.__ansFieldFor(L);
              if (!el) return '';
@@ -1126,6 +1151,22 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
     page.evaluate("() => document.querySelectorAll('[data-ans-pick]')"
                   ".forEach(e => e.removeAttribute('data-ans-pick'))")
     ok = bool(shown) and value.lower() in shown.lower()
+    if not ok:
+        # LOOK TWICE BEFORE CALLING IT A MISS. The widget repaints after the
+        # list closes, so a read taken too early sees the old text or none at
+        # all -- and a single wrong miss here fails the whole tab, because
+        # save_tab refuses to save a tab with anything in `missed`.
+        page.wait_for_timeout(600)
+        try:
+            shown = page.evaluate(
+                """(L) => { const el = window.__ansFieldFor(L);
+                     const sp = el && el.parentElement.querySelector(
+                       '.k-dropdown, .k-widget');
+                     return sp ? (sp.innerText || '').replace(/\\s+/g, ' ')
+                                   .trim() : ''; }""", label)
+        except Exception:      # noqa: BLE001 -- a read, never fatal
+            pass
+        ok = bool(shown) and value.lower() in shown.lower()
     if not ok:
         log("    %s: clicked, but it shows %r" % (label, shown))
     return ok
