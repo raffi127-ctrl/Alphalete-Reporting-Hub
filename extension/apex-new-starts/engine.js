@@ -1905,8 +1905,8 @@ window.__ansEngine = function (CFG) {
    for(i=0;i<REPORT.length;i++){
      r=REPORT[i];
      if(!r.ok) failed.push(r.name+(r.why?' \u2014 '+r.why:''));
-     else if(r.status==='pending') pend.push(r.name);
-     else done.push(r.name);
+     else if(r.status==='active') done.push(r.name);
+     else pend.push(r.name);
      for(k=0;k<r.miss.length;k++){
        (missBy[r.miss[k]]=missBy[r.miss[k]]||[]).push(r.name);
      }
@@ -1919,8 +1919,9 @@ window.__ansEngine = function (CFG) {
    if(done.length) out.push('<b style="color:#0F766E">'+done.length+
      ' now Active, off Pending \u2014 tick these on the OBCL:</b><br>'+
      done.join('<br>'));
-   if(pend.length) out.push('<b style="color:#b00">Still Pending ('+pend.length+
-     '):</b> '+pend.join(', ')+' \u2014 something on the record is incomplete');
+   if(pend.length) out.push('<b style="color:#b00">NOT in yet ('+pend.length+
+     '):</b> '+pend.join(', ')+' \u2014 Apex does not show them as Active. '+
+     'Do not tick these on the OBCL.');
    if(failed.length) out.push('<b style="color:#b00">Did not finish ('+
      failed.length+'):</b><br>'+failed.join('<br>'));
    var names=[], every=[];
@@ -2020,9 +2021,15 @@ window.__ansEngine = function (CFG) {
      say('<span style="color:#b00">'+p.name+
          ': all three saved but Apex still says Pending \u2014 something on the '+
          'record is still incomplete</span>');
-   else say('<b>'+p.name+': done</b>');
+   else say('<span style="color:#b00">'+p.name+': could not read a Status '+
+            'back, so this is NOT counted as done \u2014 check them on the '+
+            'Pending tab</span>');
    REPORT.push({name:p.name,ok:true,status:status,miss:seen});
-   return true;
+   /* ONLY ACTIVE IS DONE. The save step hears nothing back from a page that
+      ignored it and calls that saved, so a whole week read "done" while every
+      one of them sat on Pending with no Social (Alisson, 2026-12-31). The
+      Status Apex shows is the one thing here that is not our own opinion. */
+   return status==='active';
  }
  /* THE WHOLE OF ONE PERSON, as an entry point. runPerson walks the three
     tabs, saves each, and reads the Status back -- the orchestration that
@@ -2507,7 +2514,7 @@ window.__ansEngine = function (CFG) {
        var fnd=[], add=[], ri;
        for(ri=0;ri<REPORT.length;ri++){
          fnd.push(REPORT[ri].name);
-         if(REPORT[ri].ok&&REPORT[ri].status!=='pending') add.push(REPORT[ri].name);
+         if(REPORT[ri].ok&&REPORT[ri].status==='active') add.push(REPORT[ri].name);
        }
        var blob='APEX-OBCL '+JSON.stringify({week:'' + ANS_WEEK + '',start:START,
                                              found:fnd,added:add});

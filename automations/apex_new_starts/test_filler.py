@@ -2280,7 +2280,7 @@ def test_the_rundown_groups_what_was_missed(page, tmp_path):
     }""")
     assert "3 of 1 run" in out or "3 of" in out
     assert "1 now Active" in out
-    assert "Still Pending (1)" in out and "Rosa Capel" in out
+    assert "NOT in yet (1)" in out and "Rosa Capel" in out
     assert "Did not finish (1)" in out and "Deric Williams" in out
     assert "Gender (Aundre Browder)" in out, "missed by one person, so named"
     assert "Position (Aundre Browder, Rosa Capel)" in out, "two of three, so named"
