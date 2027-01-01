@@ -3529,8 +3529,10 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
                      const b = document.querySelector('[data-ans-save]');
                      const f = b && (b.form || b.closest('form'));
                      if (!f) return null;
-                     const cls = (e) => [...e.classList]
-                       .filter(c => c.indexOf('ng-') === 0).join(' ');
+                     const cls = (e) => String(
+                         (e && e.getAttribute && e.getAttribute('class')) || ''
+                       ).split(/[ ]+/)
+                        .filter(c => c.indexOf('ng-') === 0).join(' ');
                      const bad = [...f.elements]
                        .filter(e => (e.name || e.id)
                                     && /ng-invalid/.test(cls(e)))
@@ -3538,8 +3540,19 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
                        .map(e => (e.name || e.id) + ' [' + cls(e) + ']');
                      return {form: cls(f), bad: bad,
                              fields: [...f.elements].length}; }""")
-        except Exception:          # noqa: BLE001 -- a look never stops a save
+        except Exception as e:     # noqa: BLE001 -- a look never stops a save
+            # BUT IT SAYS SO. On .3 this block printed nothing at all: not
+            # the form, not a verdict, and the silence read exactly like a
+            # clean result. A diagnostic that can fail without a word is the
+            # same trap we are chasing in Apex itself.
             ng = None
+            log("    could not read Angular's view of the form (%s: %s)"
+                % (type(e).__name__, str(e).replace("\n", " ")[:120]))
+        if ng is None:
+            pass
+        elif not ng:
+            log("    Angular's view came back empty -- no form around the "
+                "Save we marked")
         if ng:
             if ng.get("bad"):
                 log("    ANGULAR IS UNHAPPY: %s" % "; ".join(ng["bad"]))

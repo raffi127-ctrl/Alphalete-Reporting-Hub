@@ -3407,3 +3407,16 @@ def test_angular_s_own_view_is_read_at_the_press():
     assert "ng-invalid" in before, "validity is not actually tested"
     assert "the form Angular sees" in before, (
         "the form's own state is not logged, so a valid form proves nothing")
+
+
+def test_a_probe_that_fails_says_so():
+    """On .3 the Angular probe printed nothing at all -- not the form, not a
+    verdict -- and the silence read exactly like a clean result, costing a
+    full run. A diagnostic that can fail without a word is the same trap we
+    are chasing in Apex itself."""
+    src = inspect.getsource(drive.save_tab)
+    assert "could not read Angular's view of the form" in src, (
+        "the probe can still fail silently")
+    assert "Angular's view came back empty" in src, (
+        "a null answer and a thrown error are different and must read "
+        "differently")
