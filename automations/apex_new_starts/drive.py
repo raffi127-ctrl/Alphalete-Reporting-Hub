@@ -2324,6 +2324,16 @@ def fill_tax(page, values, social=None, log=print) -> dict:
                 blank.remove(b)
                 if b not in set_:
                     set_.append(b)
+                # AND SHUT THE LIST BEHIND IT. This put-back is the LAST
+                # thing before Save, and an open Kendo list is drawn over
+                # the page: the Save click goes through force=True, which
+                # clicks whatever is on top rather than refusing to click a
+                # covered button. On .18 every box read set and valid --
+                # MaritalStatus "4", StateToBeTaxedIn "45" -- and the press
+                # still posted nothing, which a popup eating the click
+                # explains. close_list, not settle_popups: its Escape
+                # reverts a combobox and undoes the pick.
+                close_list(page)
         for b in blank:
             if b in set_:
                 set_.remove(b)

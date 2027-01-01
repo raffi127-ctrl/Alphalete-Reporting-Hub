@@ -3264,3 +3264,18 @@ def test_the_widget_route_does_not_need_jquerys_global():
     assert "_field(a.label)" in src, (
         "the route resolves by label alone again, and the tax pickers have "
         "no label")
+
+
+def test_the_list_is_shut_after_a_put_back():
+    """The put-back is the last thing before Save, and an open Kendo list is
+    drawn over the page -- the Save click uses force=True, which clicks
+    whatever is on top rather than refusing a covered button. On .18 every
+    box read set and valid and the press still posted nothing."""
+    src = inspect.getsource(drive.fill_tax)
+    i = src.index("THE FORM WENT BLANK")
+    tail = src[i:]
+    assert "close_list(page)" in tail, (
+        "an open list can sit over Save and eat the click")
+    assert "settle_popups(page" not in tail, (
+        "settle_popups presses Escape, which reverts a combobox and undoes "
+        "the pick")
