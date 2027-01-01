@@ -2314,67 +2314,29 @@ def _model_truth(page) -> str:
         return "could not read (%s)" % type(e).__name__
 
 
-def wait_until_wired(page, log=print, seconds: int = 30) -> bool:
-    """Wait until Angular and the Kendo widgets on this tab are really up.
+def wait_until_wired(page, log=print, seconds: int = 5) -> bool:
+    """Say whether Angular is reachable from here. NEVER block, never reload.
 
-    THE BOXES EXIST BEFORE ANYTHING IS BOUND TO THEM, and that is what has
-    been failing the tax tab. `wait_for_all_named` only proves the inputs are
-    in the DOM. On 1/1 ten of eleven people filled every field, Angular called
-    the form valid, and then all three ways of pressing Save "sent nothing at
-    all" -- not a rejected write, no write attempted -- and the same five
-    fields read back empty. An unbound form has no submit handler to run,
-    which is exactly what sending nothing looks like.
+    THIS LOOK IS NOT A GATE, AND IT MUST NOT BECOME ONE AGAIN. As a gate it
+    made the run strictly worse: on the office machine `window.angular` is
+    undefined on EVERY look, 30s and a reload included, because the page is
+    driven through an extension and everything read here runs in its
+    isolated world -- the page's own globals are not visible from it, and
+    no amount of waiting changes that. Twenty-three people who had been
+    failing at "did not save tax & bank" turned into "Error while filling"
+    instead, and nobody was added at all.
 
-    The page itself said so in the same run: "this tab's controls bind to:
-    window.angular is undefined". On the very same record in a browser where
-    the page had settled, `window.angular` is an object, `window.kendo` is an
-    object, and MaritalStatus carries a real kendoComboBox. So the difference
-    is not the browser and not the record: it is being early.
-
-    It is also why this looked intermittent. One person of eleven went
-    Active on the same run, on the same release, with the same code: that
-    page was ready by the time the fill reached it.
+    So it reports and returns. A false answer here means only "not visible
+    from this world", never "the page is broken".
     """
-    want = """() => {
-        const jq = window.jQuery || window.$;
-        if (typeof window.angular !== 'object' || !window.angular) return 'angular';
-        if (typeof window.kendo !== 'object' || !window.kendo) return 'kendo';
-        if (!jq) return 'jquery';
-        const el = [...document.querySelectorAll('input, select')]
-          .find(x => (x.getAttribute('name') || x.id || '') === 'MaritalStatus');
-        if (!el) return 'no MaritalStatus yet';
-        const d = jq(el).data() || {};
-        if (!d.kendoComboBox && !d.kendoDropDownList) return 'no widget on it';
-        if (!d.$ngModelController) return 'no ng-model on it';
-        return '';
-    }"""
-    missing = "never looked"
-    for _ in range(max(1, seconds)):
-        try:
-            missing = page.evaluate(want)
-        except Exception:      # noqa: BLE001 -- a read, never fatal
-            missing = "unreadable"
-        if missing == "":
-            return True
-        page.wait_for_timeout(1000)
-    log("    this tab is still not wired after %ds (%s) -- reloading it once"
-        % (seconds, missing))
     try:
-        page.reload(wait_until="domcontentloaded")
-    except Exception:          # noqa: BLE001
-        log("    the reload raised; carrying on with the page as it is")
-    for _ in range(max(1, seconds)):
-        try:
-            missing = page.evaluate(want)
-        except Exception:      # noqa: BLE001
-            missing = "unreadable"
-        if missing == "":
-            log("    wired after the reload")
-            return True
-        page.wait_for_timeout(1000)
-    log("    STILL not wired (%s) -- a press here sends nothing, so this tab "
-        "will be reported unsaved rather than looking filled" % missing)
-    return False
+        seen = page.evaluate(
+            """() => (typeof window.angular === 'object' && window.angular)
+                      ? 'angular visible' : 'angular not visible here'""")
+    except Exception:          # noqa: BLE001 -- a look is never fatal
+        seen = "could not look"
+    log("    %s" % seen)
+    return seen == "angular visible"
 
 
 def fill_tax(page, values, social=None, log=print) -> dict:

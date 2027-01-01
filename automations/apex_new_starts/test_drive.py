@@ -3540,20 +3540,18 @@ def test_a_pick_whose_field_stays_empty_goes_through_the_widget():
         "the field is not read a second time after a wait")
 
 
-def test_the_tax_tab_waits_until_angular_and_kendo_are_up():
-    """The inputs exist before anything is bound to them. A press on an
-    unbound form sends nothing at all, which is what ten people hit on 1/1,
-    so the fill waits for the widgets and the ng-model, not just the DOM."""
+def test_the_angular_look_never_blocks_or_reloads():
+    """As a gate this made the run strictly worse: on the office machine
+    angular is never visible (the page is driven through an extension, so
+    reads land in an isolated world), so it failed every person and turned
+    23 "did not save" into "Error while filling", adding nobody."""
     import inspect
     src = inspect.getsource(drive.wait_until_wired)
     assert "if False" not in src
-    for needle in ("window.angular", "window.kendo", "kendoComboBox",
-                   "$ngModelController"):
-        assert needle in src, "wait_until_wired does not check %s" % needle
-    assert "page.reload" in src, "it never reloads a tab that stays unwired"
-    tax = inspect.getsource(drive.fill_tax)
-    assert "wait_until_wired(page, log=log)" in tax, (
-        "fill_tax does not wait for the tab to be wired")
+    assert "page.reload" not in src, (
+        "the angular look reloads the tab again -- that is what errored")
+    assert "raise" not in src, "the look must never raise"
+    assert "NOT A GATE" in src, "the look is not marked as a look"
 
 
 def test_the_model_is_read_from_angular_not_from_the_input():
