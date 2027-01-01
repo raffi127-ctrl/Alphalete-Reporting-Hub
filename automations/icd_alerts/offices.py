@@ -356,10 +356,85 @@ EXTRA_FIELD_DAYS = {"raf": {"2026-12-20": ("12:00", "19:30")},
                     "nicolas": {"2026-12-31": ("12:00", "20:30")}}
 
 
+# ONE-OFF HOURS AN OWNER GAVE LUCY (Megan 2026-12-31: "will lucy check the
+# responses and adjust accordingly?" -- "build it"). The Holiday Hours Check
+# (automations/holiday_hours_ask) asks each owner three days before a holiday,
+# reads the answer in their group DM and appends it to this tab of the relay
+# workbook: Office | Day | Start | End | Set At | From. The LAST row for an
+# office + day wins; Start "off" = closed that day; a blank Start = back to the
+# usual hours.
+#
+# Every machine keeps its own copy (ONE_OFF_CACHE), rewritten each time it
+# re-reads the signup tab, so judging an office's hours never waits on Google
+# and never depends on another machine. No file = everyone's usual hours.
+ONE_OFF_TAB = "Holiday Hours"
+ONE_OFF_CACHE = Path.home() / ".config" / "recruiting-report" / "one_off_hours.json"
+_ONE_OFF_MEMO: tuple = (None, {})
+
+
+def one_off_rows_to_map(rows: List[List[str]]) -> Dict[str, Dict[str, list]]:
+    """Tab rows (no header) -> {office key: {YYYY-MM-DD: [start, end] or ["off"]}}."""
+    out: Dict[str, Dict[str, list]] = {}
+    for r in rows:
+        r = [str(c).strip() for c in list(r) + ["", "", "", ""]][:4]
+        key, day, start, end = r[0].lower(), r[1], r[2].lower(), r[3]
+        if not key or len(day) != 10:
+            continue
+        if not start:                       # "back to usual": forget the day
+            out.get(key, {}).pop(day, None)
+        elif start == "off":
+            out.setdefault(key, {})[day] = ["off"]
+        else:
+            try:
+                _hm(start), _hm(end)
+            except Exception:  # noqa: BLE001 -- a typo in the tab is no hours, not a crash
+                continue
+            out.setdefault(key, {})[day] = [start, end]
+    return out
+
+
+def _save_one_off(book) -> None:
+    """Refresh this machine's copy from the tab. Never raises: a missing tab or
+    a slow Google leaves the last copy in place."""
+    import json
+    try:
+        rows = book.worksheet(ONE_OFF_TAB).get_all_values()[1:]
+        ONE_OFF_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ONE_OFF_CACHE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(one_off_rows_to_map(rows), sort_keys=True))
+        tmp.replace(ONE_OFF_CACHE)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def one_off_hours(office: "AlertOffice", day) -> Optional[list]:
+    """[start, end], ["off"], or None -- what the owner told Lucy for that day."""
+    import json
+    global _ONE_OFF_MEMO
+    try:
+        stamp = ONE_OFF_CACHE.stat().st_mtime
+        if _ONE_OFF_MEMO[0] != stamp:
+            _ONE_OFF_MEMO = (stamp, json.loads(ONE_OFF_CACHE.read_text()))
+        return (_ONE_OFF_MEMO[1].get(str(getattr(office, "key", "") or "").lower())
+                or {}).get(day.isoformat())
+    except Exception:  # noqa: BLE001 -- no file, or half-written: usual hours
+        return None
+
+
+def closed_day(office: "AlertOffice", now) -> bool:
+    """The owner told Lucy the office is off that day."""
+    return one_off_hours(office, now.date()) == ["off"]
+
+
 def extra_field_day(office: "AlertOffice", now):
-    """(start, end) if `now`'s date is a one-off field day for this office."""
-    return (EXTRA_FIELD_DAYS.get(str(getattr(office, "key", "") or "").lower())
-            or {}).get(now.date().isoformat())
+    """(start, end) if `now`'s date is a one-off field day for this office.
+    What is written here in EXTRA_FIELD_DAYS wins over what an owner told Lucy."""
+    fixed = (EXTRA_FIELD_DAYS.get(str(getattr(office, "key", "") or "").lower())
+             or {}).get(now.date().isoformat())
+    if fixed:
+        return fixed
+    told = one_off_hours(office, now.date())
+    return tuple(told) if told and len(told) == 2 else None
 
 
 def in_field_hours(office: "AlertOffice", now=None) -> bool:
@@ -373,6 +448,8 @@ def in_field_hours(office: "AlertOffice", now=None) -> bool:
     once = extra_field_day(office, now)
     if once:
         return _hm(once[0]) <= (now.hour, now.minute) <= _hm(once[1])
+    if closed_day(office, now):
+        return False
     if now.weekday() == 6:
         return False
     if now.weekday() == 5:
@@ -558,7 +635,9 @@ def _read_signup_tab() -> List[Dict]:
     from automations.icd_alerts import post as P
     from automations.recruiting_report.fill import open_by_key
     book = open_by_key(P.RELAY_SPREADSHEET_ID)
-    return book.worksheet("ICD Signup").get_all_records()
+    rows = book.worksheet("ICD Signup").get_all_records()
+    _save_one_off(book)      # same workbook, already open: the hours owners gave Lucy
+    return rows
 
 
 def sheet_offices(force: bool = False) -> Dict[str, AlertOffice]:

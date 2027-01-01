@@ -2,8 +2,11 @@
 # Holiday Hours Check — three days before a major holiday, Lucy asks each ECO
 # owner in their group DM whether their hours are changing (Megan 2026-12-31).
 #
-# Runs every morning; on all but about six days a year it asks nobody and
-# exits 0. That is a clean run, not a miss.
+# Then she reads their answers in that DM and sets the hours herself.
+#
+# Runs every 15 minutes. The question goes once a day (first pass from 10:00);
+# answers are read only while a question is open. On all but a few weeks a
+# year a pass does nothing and exits 0. That is a clean run, not a miss.
 #
 # Manual dry test (lists who would be asked, sends nothing):
 #   bash deploy/holiday_hours_ask.sh
@@ -30,7 +33,8 @@ export NO_COLOR=1
 export PYTHONPATH="$(pwd)"
 
 LOG_FILE="$LOG_DIR/holiday-hours-ask-$(date +%Y-%m-%d).log"
-echo "[$(date)] holiday-hours-ask starting: $*" > "$LOG_FILE"
+# APPENDS: it runs every 15 minutes, and one pass must not erase the last.
+echo "[$(date)] holiday-hours-ask starting: $*" >> "$LOG_FILE"
 
 "$VENV_PY" -u -m automations.holiday_hours_ask.run "$@" >> "$LOG_FILE" 2>&1
 # CAPTURED BEFORE ANY $(date): a `$(...)` between the run and `$?` overwrites

@@ -2062,12 +2062,16 @@ AUTOMATED_REPORTS = [
             "after, Christmas Eve and Christmas Day, New Year's Eve and New "
             "Year's Day.\n\n"
             "WHAT HAPPENS WITH THE ANSWER\n"
-            "Lucy does not change hours by herself. When an owner answers, "
-            "tell Claude the office, the day and the hours, and Lucy's boards "
-            "and call-outs follow them for that day.\n\n"
+            "**•** Lucy reads the reply in that DM. A clear one, like **12 to "
+            "8**, **off** or **no change**, she sets herself and says back "
+            "what she set. Her boards and call-outs follow it that day.\n"
+            "**•** One she can't read exactly, she hands to **Megan and Eve** "
+            "in the thread. Either of you can type the hours there and she "
+            "sets them.\n"
+            "**•** She never guesses.\n\n"
             "WHEN IT RUNS\n"
-            "**Every morning at 10:00 AM Central.** Most mornings there is "
-            "nothing to ask."
+            "**The question goes at 10:00 AM Central.** After that Lucy checks "
+            "for answers every 15 minutes until the holiday is over."
         ),
         "assignee_note": "Runs on Lucy 5. About six asks a year.",
         "self_scheduled": True,
@@ -2089,7 +2093,7 @@ AUTOMATED_REPORTS = [
                 "label": "Preview To My DM",
                 "icon": "👀",
                 "primary": True,
-                "help": "Sends the next holiday's message to Megan's DM only. No owner gets anything.",
+                "help": "Sends the next holiday's message to Megan's DM only. No owner gets anything. Reply to it there to try Lucy's answers.",
                 "module": "automations.holiday_hours_ask.run",
                 "args_fn": (lambda: ["--preview"]),
             },

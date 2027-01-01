@@ -7,10 +7,10 @@
 
     <!-- Holiday Hours Check: three days before a major holiday Lucy asks each
          ECO owner, in their group DM, whether their hours are changing
-         (Megan 2026-12-31). About six asks a year; every other morning it
-         asks nobody and exits 0.
+         (Megan 2026-12-31), then reads their answers and sets the hours.
+         About six asks a year; every other day it does nothing and exits 0.
 
-         ONE LUCY ONLY (Lucy 5): the "already asked" list is a file on the
+         ONE LUCY ONLY (Lucy 5): the list of who was asked, and where, is a file on the
          machine that sent, so a second machine would ask everyone again.
 
          Path is the laptop placeholder; install_agent.py rewrites it to the
@@ -32,15 +32,15 @@
         <string>/Users/megan/1st Claude Folder</string>
     </dict>
 
-    <!-- 10:00am machine-local, every day. Morning so an owner has the whole
-         day, and the two days after it, to answer.
+    <!-- Every 15 minutes. The QUESTION still goes once a day, on the first
+         pass at or after 10:00am (run.py ASK_HOUR). The other passes read the
+         owners' ANSWERS, and only while a question is open: from the ask until
+         the holiday is over. Every other pass does nothing and exits 0.
 
-         TIME KNOB: edit this array, then re-install:
+         TIME KNOB: edit this number, then re-install:
            lucy rerun install_holiday_hours_ask_agent (machine: Lucy 5) -->
-    <key>StartCalendarInterval</key>
-    <array>
-        <dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
-    </array>
+    <key>StartInterval</key>
+    <integer>900</integer>
 
     <key>StandardOutPath</key>
     <string>/tmp/com.alphalete.holiday-hours-ask.out</string>

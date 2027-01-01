@@ -18,13 +18,23 @@ WHAT IT DOES
   A missed day catches up: any run after the ask day and before the holiday
   still sends, and the marker file keeps anyone from being asked twice.
 
-WHAT IT DOES NOT DO
-  It does not change anyone's hours. A person reads the answer and sets the
-  one-off window in automations/icd_alerts/offices.py EXTRA_FIELD_DAYS.
+THE ANSWER (Megan 2026-12-31: "will lucy check the responses and adjust
+accordingly?" -- "build it")
+  Every 15 minutes, from the ask until the holiday is over, Lucy reads each
+  group DM she asked in. A clear answer ("12 to 8", "off", "no change") is
+  written to the "Holiday Hours" tab of the relay workbook -- every Lucy reads
+  that tab before she posts (icd_alerts/offices.one_off_hours) -- and she says
+  what she set, in the DM. An answer she cannot read exactly is handed to
+  Megan and Eve in the same thread; either of them can type the hours there
+  and she sets them. She never guesses (answers.py).
+
+  WHERE AN ANSWER COUNTS: any reply in the question's thread; and in the DM
+  itself only while the question is still the last thing Lucy said there --
+  after a sign-in alert, "it was off" is about a computer, not a holiday.
 
   python -m automations.holiday_hours_ask.run             # dry run: who, what, when
   python -m automations.holiday_hours_ask.run --preview   # the message, to Megan's DM only
-  python -m automations.holiday_hours_ask.run --send      # the real thing (the daily timer)
+  python -m automations.holiday_hours_ask.run --send      # the real thing (the timer, every 15 min)
   python -m automations.holiday_hours_ask.run --date 2027-05-28   # pretend it's that day
 """
 import argparse
@@ -35,6 +45,8 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from automations.holiday_hours_ask import answers as A
+
 # ON (Megan 2026-12-31, after the preview in her DM: "turn it on"). Set it to
 # False to stop: a --send run then asks nobody and does not paint the Hub card.
 LIVE = True
@@ -44,6 +56,14 @@ HUB_REPORT_ID = "holiday_hours_ask"
 HUB_CARD = "Holiday Hours Check"
 MARKER = Path.home() / ".config" / "recruiting-report" / "holiday_hours_ask.json"
 GAP_SECONDS = 1.2              # between owners: Slack's posting rate
+ASK_HOUR = 10                  # the question goes out on the first tick at or after 10:00
+# Reading answers and setting hours from them. OFF until Megan approves what
+# Lucy says back. While it is False Lucy still answers a --preview in Megan's
+# own DM (that is how the words get approved) and changes nothing for anyone.
+ANSWERS_LIVE = False
+READ_GAP_SECONDS = 0.6         # between DMs read
+PREVIEW_DAYS = 2               # how long a preview in Megan's DM keeps being answered
+HOURS_HEADER = ["Office", "Day", "Start", "End", "Set At", "From"]
 
 _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July",
@@ -188,18 +208,36 @@ def _sent() -> Dict[str, Dict[str, str]]:
         return {}
 
 
-def _mark(hid: str, owner_id: str) -> None:
-    have = _sent()
-    have.setdefault(hid, {})[owner_id] = dt.datetime.now().isoformat(timespec="seconds")
+def _write(have: dict) -> None:
     MARKER.parent.mkdir(parents=True, exist_ok=True)
     tmp = MARKER.with_suffix(".tmp")
     tmp.write_text(json.dumps(have, indent=1, sort_keys=True))
     tmp.replace(MARKER)
 
 
-def _post(people: List[str], text: str) -> None:
+def _mark(hid: str, owner_id: str, entry: Optional[dict] = None) -> None:
+    """Remember the question: who, where (channel + ts), and about which offices,
+    so the answer can be found and set."""
+    have = _sent()
+    row = dict(entry or {})
+    row.setdefault("at", dt.datetime.now().isoformat(timespec="seconds"))
+    have.setdefault(hid, {})[owner_id] = row
+    _write(have)
+
+
+def _client():
     from automations.icd_alerts import post as P
-    P._group_dm(people, text)
+    from automations.shared import slack_metrics_post as smp
+    P._require_lucy()              # owner DMs go out as Lucy or not at all
+    return smp._client()
+
+
+def _post(people: List[str], text: str) -> Tuple[str, str]:
+    """One group DM with these people (plus Lucy). Returns (channel, ts)."""
+    c = _client()
+    channel = c.conversations_open(users=",".join(people))["channel"]["id"]
+    r = c.chat_postMessage(channel=channel, text=text, unfurl_links=False, unfurl_media=False)
+    return channel, r["ts"]
 
 
 def run(today: dt.date, *, send: bool, log=print, post=_post, offices=None) -> int:
@@ -213,7 +251,7 @@ def run(today: dt.date, *, send: bool, log=print, post=_post, offices=None) -> i
         return 0
     rows, missing = owners(offices)
     hid = holiday_id(h)
-    done = _sent().get(hid, {})
+    done = _sent().get(hid) or {}
     todo = [r for r in rows if r["owner_id"] not in done]
     log("%s -- %d owner(s), %d already asked, %d to ask" % (
         " + ".join(n for _d, n in h), len(rows), len(rows) - len(todo), len(todo)))
@@ -229,8 +267,11 @@ def run(today: dt.date, *, send: bool, log=print, post=_post, offices=None) -> i
             log("  would ask %s (%d in the DM): %s" % (r["owner"], len(r["people"]), text))
             continue
         try:
-            post(r["people"], text)
-            _mark(hid, r["owner_id"])
+            where = post(r["people"], text) or ("", "")
+            _mark(hid, r["owner_id"], {
+                "channel": where[0], "ts": where[1], "owner": r["owner"], "people": r["people"],
+                "offices": [o.key for o in r["offices"]],
+                "days": [[d.isoformat(), n] for d, n in h]})
             log("  asked %s" % r["owner"])
         except Exception as e:  # noqa: BLE001 -- one owner's DM must not stop the rest
             failed += 1
@@ -245,8 +286,211 @@ def run(today: dt.date, *, send: bool, log=print, post=_post, offices=None) -> i
     return 1 if failed else 0
 
 
+# ---------------------------------------------------------------- the answer
+
+def _stand_in():
+    """Megan's preview has no office: the org's default hours stand in."""
+    from types import SimpleNamespace
+    return SimpleNamespace(key="preview", day_start="13:30", day_end="20:30",
+                           sat_start="10:45", sat_end="17:00", saturday=True)
+
+
+def _hours_words(start: str, end: str) -> str:
+    if start == "off":
+        return "off"
+    if not start:
+        return "your usual hours"
+    return "%s to %s" % (_clock(start), _clock(end))
+
+
+def confirm_text(who: str, rows: List[Tuple[str, str, str, str]]) -> Optional[str]:
+    """WHAT LUCY SAYS BACK when she has set the hours. Megan approves every
+    word. None when one owner's offices would end up on different hours for
+    the same day -- that is not something to say in one line, so a person
+    sets it."""
+    per: Dict[str, set] = {}
+    for _key, day, a, b in rows:
+        per.setdefault(day, set()).add((a, b))
+    if any(len(v) != 1 for v in per.values()):
+        return None
+    hi = "Got it, <@%s>!" % who
+    if all(not a for v in per.values() for a, _b in v):
+        return "%s No change, so I'll keep your usual hours. \u2705" % hi
+    lines = ["\u2022 *%s:* %s" % (_day(dt.date.fromisoformat(day)), _hours_words(*next(iter(per[day]))))
+             for day in sorted(per)]
+    return ("%s \u2705\n%s\nMy boards and call-outs will follow that. Not right? "
+            "Reply with the fix." % (hi, "\n".join(lines)))
+
+
+def unclear_text(who: str, approvers: List[str]) -> str:
+    """WHAT LUCY SAYS when she cannot read the answer exactly."""
+    if who in approvers:
+        return ("I couldn't work out the hours from that. Try it like \"12 to 8\", "
+                "\"off\" or \"no change\".")
+    return ("Thanks, <@%s>! I couldn't work out the hours from that. %s, can one of you "
+            "reply here with the hours for me?" % (who, " ".join("<@%s>" % a for a in approvers)))
+
+
+def _is_bot(m: dict, me: str) -> bool:
+    return m.get("user") == me or bool(m.get("bot_id")) or not m.get("user")
+
+
+def new_messages(c, me: str, entry: dict, approvers: List[str]) -> List[dict]:
+    """People's messages since the question that may be its answer: every reply
+    in its thread, and top-level ones only while the question is still the last
+    thing Lucy said in that DM (her own answers to this question don't count)."""
+    ch, q = entry["channel"], entry["ts"]
+    ours = set(entry.get("said") or [])
+    top = sorted(c.conversations_history(channel=ch, oldest=q, inclusive=True, limit=200)["messages"],
+                 key=lambda m: float(m["ts"]))
+    question = next((m for m in top if m["ts"] == q), None)
+    cutoff = next((float(m["ts"]) for m in top
+                   if float(m["ts"]) > float(q) and _is_bot(m, me) and m["ts"] not in ours), None)
+    everyone = set(entry.get("people") or [])
+    in_dm = everyone if entry.get("preview") else everyone - set(approvers)
+    out = []
+    for m in top:
+        ts = float(m["ts"])
+        if ts <= float(q) or _is_bot(m, me) or m.get("subtype"):
+            continue
+        if m.get("thread_ts") and m["thread_ts"] != m["ts"]:
+            continue                              # a thread reply shown in the DM: read below
+        if (cutoff and ts > cutoff) or m["user"] not in in_dm:
+            continue
+        out.append({"ts": m["ts"], "user": m["user"], "text": m.get("text") or "", "thread": False})
+    if question and int(question.get("reply_count") or 0):
+        for m in c.conversations_replies(channel=ch, ts=q, limit=200)["messages"][1:]:
+            if _is_bot(m, me) or m.get("subtype") not in (None, "thread_broadcast"):
+                continue
+            if m["user"] in everyone:
+                out.append({"ts": m["ts"], "user": m["user"], "text": m.get("text") or "", "thread": True})
+    return sorted(out, key=lambda m: float(m["ts"]))
+
+
+def _save_hours(rows: List[Tuple[str, str, str, str]], who: str) -> int:
+    """Append to the Holiday Hours tab. A "back to usual" row is only written
+    when there is something to undo. Returns how many rows went in."""
+    import gspread
+    from automations.icd_alerts import offices as O
+    from automations.icd_alerts import post as P
+    from automations.recruiting_report.fill import open_by_key
+    book = open_by_key(P.RELAY_SPREADSHEET_ID)
+    try:
+        ws = book.worksheet(O.ONE_OFF_TAB)
+        have = O.one_off_rows_to_map(ws.get_all_values()[1:])
+    except gspread.WorksheetNotFound:
+        ws = book.add_worksheet(O.ONE_OFF_TAB, rows=500, cols=len(HOURS_HEADER))
+        ws.update("A1", [HOURS_HEADER], value_input_option="RAW")
+        have = {}
+    at = dt.datetime.now().isoformat(timespec="seconds")
+    new = [[k, d, a, b, at, who] for k, d, a, b in rows if a or d in (have.get(k) or {})]
+    if new:
+        ws.append_rows(new, value_input_option="RAW")
+        O._save_one_off(book)
+    return len(new)
+
+
+def _open_entries(state: dict, now: dt.datetime) -> List[Tuple[str, str, dict]]:
+    """(holiday id, owner id, entry) for every question still worth reading."""
+    out = []
+    for hid, owners_ in state.items():
+        if hid.startswith("_") or not isinstance(owners_, dict):
+            continue
+        for uid, e in owners_.items():
+            if not isinstance(e, dict) or not e.get("channel") or not e.get("ts") or not e.get("days"):
+                continue
+            if e.get("preview"):
+                if now.timestamp() - float(e["ts"]) <= PREVIEW_DAYS * 86400:
+                    out.append((hid, uid, e))
+            elif now.date().isoformat() <= e["days"][-1][0]:
+                out.append((hid, uid, e))
+    return out
+
+
+def read_answers(now: dt.datetime, *, send: bool, log=print, client=None, save=_save_hours,
+                 sleep=time.sleep) -> int:
+    """Read each open question's DM and act on what came back. Returns how many
+    DMs could not be read or answered."""
+    from automations.icd_alerts import offices as O
+    state = _sent()
+    todo = _open_entries(state, now)
+    if not todo:
+        return 0
+    c = client or _client()
+    me = c.auth_test()["user_id"]
+    approvers = list(O.APPROVERS)
+    bad = 0
+    for hid, uid, e in todo:
+        test = bool(e.get("preview"))
+        real = send and (ANSWERS_LIVE or test)
+        try:
+            msgs = [m for m in new_messages(c, me, e, approvers)
+                    if float(m["ts"]) > float(e.get("handled") or 0)]
+            days = [(dt.date.fromisoformat(d), n) for d, n in e["days"]]
+            offices = [o for o in (O.get(k) for k in e.get("offices") or []) if o] or [_stand_in()]
+            for m in msgs:
+                parsed = A.parse(m["text"], days)
+                if parsed is None:
+                    e["handled"] = m["ts"]
+                    continue
+                rows = None if "unclear" in parsed else A.settle(parsed, offices, usual_hours)
+                text = confirm_text(m["user"], rows) if rows else None
+                if text is None:
+                    if e.get("handed") and not test:
+                        e["handled"] = m["ts"]          # already handed over: once is enough
+                        continue
+                    text = unclear_text(m["user"], approvers)
+                    rows = None
+                log("  %s %s: %r -> %s" % ("preview" if test else hid, e.get("owner") or uid, m["text"][:80],
+                                          "; ".join("%s %s %s-%s" % r for r in rows) if rows else "UNCLEAR"))
+                if not real:
+                    continue                            # dry, or not switched on: look, don't touch
+                if rows and not test:
+                    save(rows, "%s, in Slack" % (e.get("owner") or uid))
+                if test:
+                    text = "_Test only. Nothing was changed._\n" + text
+                r = c.chat_postMessage(channel=e["channel"], text=text, unfurl_links=False,
+                                       unfurl_media=False, **({"thread_ts": e["ts"]} if m["thread"] else {}))
+                e["said"] = (e.get("said") or []) + [r["ts"]]
+                e["handed"] = rows is None
+                e["handled"] = m["ts"]
+        except Exception as ex:  # noqa: BLE001 -- one DM must not stop the rest
+            bad += 1
+            log("  COULD NOT READ %s %s: %s: %s" % (hid, e.get("owner") or uid, type(ex).__name__, str(ex)[:120]))
+        if real:
+            fresh = _sent()
+            fresh.setdefault(hid, {})[uid] = e
+            _write(fresh)
+        sleep(READ_GAP_SECONDS)
+    return bad
+
+
+def tick(now: dt.datetime, *, send: bool, log=print) -> int:
+    """One pass of the timer: the question (once a day, from ASK_HOUR), then
+    the answers (every pass while a question is open)."""
+    today = now.date()
+    rc = 0
+    if not send:
+        rc = run(today, send=False, log=log)
+    elif now.hour >= ASK_HOUR and _sent().get("_daily") != today.isoformat():
+        rc = run(today, send=True, log=log)
+        state = _sent()
+        state["_daily"] = today.isoformat()
+        _write(state)
+    bad = read_answers(now, send=send, log=log)
+    if bad and send and ANSWERS_LIVE:
+        state = _sent()
+        if state.get("_answers_problem") != today.isoformat():      # once a day, not every pass
+            state["_answers_problem"] = today.isoformat()
+            _write(state)
+            _publish("problem", "could not read %d owner DM(s) for answers" % bad)
+    return 1 if (rc or bad) else 0
+
+
 def preview(today: dt.date, log=print) -> None:
-    """The message for the next holiday, now, to Megan's DM -- owners get nothing."""
+    """The message for the next holiday, now, to Megan's DM -- owners get
+    nothing. Sent from a Lucy, it is also a try-out: reply to it there and Lucy
+    answers the way she would answer an owner, changing nothing."""
     from automations.shared import slack_metrics_post as smp
     h = due(today) or upcoming(today)[0]
     client = smp._client()
@@ -254,8 +498,13 @@ def preview(today: dt.date, log=print) -> None:
     client.chat_postMessage(
         channel=channel,
         text="_Preview only. This is what each owner gets in their group DM on "
-             "%s. Nothing has been sent to them._" % _day(ask_day(h[0][0])))
-    client.chat_postMessage(channel=channel, text=message(h, MEGAN))
+             "%s. Nothing has been sent to them._\n_Try it: reply to the message below "
+             "like an owner would (\"12 to 8\", \"off\", \"no change\") and I'll answer "
+             "within 15 minutes. Nothing gets changed._" % _day(ask_day(h[0][0])))
+    r = client.chat_postMessage(channel=channel, text=message(h, MEGAN))
+    _mark("preview", MEGAN, {"channel": channel, "ts": r["ts"], "owner": "Megan (preview)",
+                             "people": [MEGAN], "offices": [], "preview": True,
+                             "days": [[d.isoformat(), n] for d, n in h]})
     log("preview sent to Megan's DM; no owner was messaged")
 
 
@@ -286,7 +535,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.preview:
         preview(today)
         return 0
-    return run(today, send=a.send and not a.dry_run)
+    now = dt.datetime.now()
+    if a.date:
+        now = dt.datetime.combine(today, dt.time(max(now.hour, ASK_HOUR), now.minute))
+    return tick(now, send=a.send and not a.dry_run)
 
 
 if __name__ == "__main__":

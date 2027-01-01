@@ -5050,7 +5050,7 @@
   },
   "holiday_hours_ask": {
    "on_scheduler": false,
-   "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Holiday Hours Check runs itself at 10:00am machine-local EVERY day from the standalone com.alphalete.holiday-hours-ask LaunchAgent on Lucy 5 (Megan 2026-12-31: 'a message to go to the ICD DM 3 days prior to major holidays to ask if their hours are changing so we can adjust lucy'). LUCY 5 ONLY: the already-asked list is a file on the machine that sent, so a second machine would ask every owner again. MOST DAYS IT ASKS NOBODY AND EXITS 0 -- about six asks a year. `lucy rerun holiday_hours_ask` is a DRY RUN (lists who would be asked, sends nothing); `--preview` sends the message to Megan's DM only; only the timer passes --send. The words are message() in automations/holiday_hours_ask/run.py and Megan approves every one; LIVE there is the on/off switch (ON since 2026-12-31).",
+   "_off_scheduler_note": "on_scheduler:false = NOT in the 4am batch. Holiday Hours Check runs itself EVERY 15 MINUTES from the standalone com.alphalete.holiday-hours-ask LaunchAgent on Lucy 5: the question once a day (first pass from 10:00am), then the owners' ANSWERS while a question is open -- a clear one is written to the 'Holiday Hours' tab of the relay workbook (every Lucy reads it before posting: offices.one_off_hours) and confirmed in the DM, an unclear one is handed to Megan and Eve in the thread (ANSWERS_LIVE in run.py is that half's switch) (Megan 2026-12-31: 'a message to go to the ICD DM 3 days prior to major holidays to ask if their hours are changing so we can adjust lucy'). LUCY 5 ONLY: the already-asked list is a file on the machine that sent, so a second machine would ask every owner again. MOST PASSES DO NOTHING AND EXIT 0 -- about six asks a year. `lucy rerun holiday_hours_ask` is a DRY RUN (lists who would be asked, sends nothing); `--preview` sends the message to Megan's DM only; only the timer passes --send. The words are message() in automations/holiday_hours_ask/run.py and Megan approves every one; LIVE there is the on/off switch (ON since 2026-12-31).",
    "machine": "Lucy 5",
    "display_name": "Holiday Hours Check (3 days before a holiday -> each owner's DM)",
    "source_type": "local",
@@ -5069,8 +5069,8 @@
   "install_holiday_hours_ask_agent": {
    "on_scheduler": false,
    "machine": "Lucy 5",
-   "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Present only so `lucy rerun install_holiday_hours_ask_agent --machine \"Lucy 5\"` can install/refresh the STANDALONE com.alphalete.holiday-hours-ask LaunchAgent (10:00am daily, deploy/holiday_hours_ask.sh -> automations.holiday_hours_ask.run --send). Megan 2026-12-31. Only loads the plist.",
-   "display_name": "Install Holiday Hours Check agent (10:00am daily)",
+   "_off_scheduler_note": "on_scheduler:false so it is NOT in the 4am batch. Present only so `lucy rerun install_holiday_hours_ask_agent --machine \"Lucy 5\"` can install/refresh the STANDALONE com.alphalete.holiday-hours-ask LaunchAgent (every 15 min, deploy/holiday_hours_ask.sh -> automations.holiday_hours_ask.run --send). Megan 2026-12-31. Only loads the plist.",
+   "display_name": "Install Holiday Hours Check agent (every 15 min)",
    "source_type": "local",
    "data_sources": [],
    "command": [
