@@ -3254,26 +3254,72 @@ def complete_person(page, who, apex_id, *, values=None, social=None,
 SAVE_WORDS = ("save", "submit", "update")
 
 
-def find_save(page) -> str:
-    """Mark the tab's own Save control. Returns what it says, or ''."""
-    return page.evaluate(
-        """(words) => {
+def find_save(page, belongs_to=None, log=None) -> str:
+    """Mark the tab's own Save control. Returns what it says, or ''.
+
+    `belongs_to` names a field we just filled. A tab can carry more than one
+    form -- Tax & Bank Information carries the tax section and the bank
+    section, each with its own Save -- and the first Save on the page is not
+    necessarily the one that posts our work. Given a field, the Save inside
+    THAT field's own form wins.
+
+    2027-01-01, the run that made this necessary: on the tax tab all three
+    real press routes sent nothing ("the click sent nothing", "the forced
+    click sent nothing", "the Enter on the button sent nothing"), while the
+    same three saved the other two tabs on the first click. The browser was
+    happy with the form we asked about, the button was enabled and every box
+    read ng-valid -- consistent with pressing a Save that had nothing to
+    post, in a form we had not touched, and asking that same wrong form
+    whether it was valid.
+    """
+    out = page.evaluate(
+        """(a) => {
+             const words = a.words, want = a.belongs_to;
              document.querySelectorAll('[data-ans-save]')
                .forEach(e => e.removeAttribute('data-ans-save'));
+             const field = want ? [...document.querySelectorAll(
+               'input, select, textarea')].find(
+                 e => (e.name || e.id || '') === want) : null;
+             const theirs = field && (field.form
+                                      || field.closest('form'));
              const cands = [...document.querySelectorAll(
                'button, input[type=submit], a.btn')];
-             const hit = cands.find(e => {
+             const usable = cands.filter(e => {
                if (!e.offsetParent || e.disabled) return false;
                const t = ((e.innerText || e.value || '') + ' ' +
                           (e.getAttribute('aria-label') || ''))
                          .replace(/\\s+/g, ' ').trim().toLowerCase();
                return t.length < 24 && words.some(w => t === w || t.startsWith(w + ' '));
              });
-             if (!hit) return '';
+             /* THE ONE IN OUR OWN FORM FIRST, then the page's first Save. */
+             const mine = theirs
+               ? usable.find(e => (e.form || e.closest('form')) === theirs)
+               : null;
+             const hit = mine || usable[0];
+             const seen = usable.map(e => {
+               const f = e.form || e.closest('form');
+               return ((e.innerText || e.value || 'Save')
+                        .replace(/\\s+/g, ' ').trim().slice(0, 18))
+                      + (f === theirs ? ' [holds ' + want + ']' : '')
+                      + (e === hit ? ' <- pressing this' : '');
+             });
+             if (!hit) return {said: '', seen: seen, matched: false};
              hit.setAttribute('data-ans-save', '1');
-             return ((hit.innerText || hit.value || 'Save')
-                     .replace(/\\s+/g, ' ').trim().slice(0, 24)); }""",
-        list(SAVE_WORDS))
+             return {said: ((hit.innerText || hit.value || 'Save')
+                            .replace(/\\s+/g, ' ').trim().slice(0, 24)),
+                     seen: seen, matched: !!mine,
+                     forms: document.querySelectorAll('form').length}; }""",
+        {"words": list(SAVE_WORDS), "belongs_to": belongs_to})
+    if log and isinstance(out, dict):
+        if (out.get("forms") or 0) > 1 or len(out.get("seen") or []) > 1:
+            log("    %d form(s) here, Save controls: %s"
+                % (out.get("forms") or 0, "; ".join(out.get("seen") or [])))
+        if belongs_to and not out.get("matched"):
+            log("    no Save inside %s's own form -- pressing the page's "
+                "first one" % belongs_to)
+    if isinstance(out, dict):
+        return out.get("said") or ""
+    return out or ""
 
 
 def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
@@ -3303,7 +3349,21 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         log("    NOT SAVED -- these did not take: %s" % ", ".join(got["missed"]))
         return False
 
-    which = find_save(page)
+    # WHICH SAVE IS OURS. `got` names the fields this tab just filled, so
+    # the Save that belongs to them can be told from any other Save on the
+    # page. A model-bound name is the best anchor: on the tax tab that is
+    # MaritalStatus or StateToBeTaxedIn, which sit in the tax section's own
+    # form, not the bank section's.
+    mine = None
+    if isinstance(got, dict):
+        for source in (got.get("model") or {}, got.get("set") or []):
+            for name in (source or []):
+                if name and not str(name).endswith("_input"):
+                    mine = str(name)
+                    break
+            if mine:
+                break
+    which = find_save(page, belongs_to=mine, log=log)
     if not which:
         log("    NOT SAVED -- no Save control on this tab")
         return False

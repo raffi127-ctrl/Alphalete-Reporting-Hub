@@ -3358,3 +3358,38 @@ def test_the_form_is_asked_before_save_is_pressed():
         "a hidden invalid field is the likeliest cause and must be marked")
     assert "except Exception" in before, (
         "a diagnostic that can stop a save is worse than no diagnostic")
+
+
+def test_the_save_in_our_own_form_is_the_one_pressed():
+    """A tab can carry more than one form. Tax & Bank Information carries the
+    tax section and the bank section, each with its own Save, and the first
+    Save on the page need not be the one that posts our work.
+
+    2027-01-01: on the tax tab all three real press routes sent nothing,
+    while the same three saved the other two tabs on the first click, with
+    the button enabled, every box ng-valid and the browser happy with the
+    form we asked about -- which is what pressing a Save in a form we never
+    touched looks like, and asking that same wrong form whether it is valid.
+    """
+    src = inspect.getsource(drive.find_save)
+    assert "belongs_to" in src, "find_save cannot be told whose Save to take"
+    assert "field.form" in src or "e.form" in src, (
+        "the form a control belongs to is never consulted")
+    assert "usable.find" in src, "the field's own form does not win"
+    assert "usable[0]" in src, (
+        "there is no fallback when no Save sits in that form")
+
+    caller = inspect.getsource(drive.save_tab)
+    assert "find_save(page, belongs_to=mine" in caller, (
+        "save_tab still asks for any Save at all")
+    assert '.endswith("_input")' in caller, (
+        "the visible half of a Kendo pair is not a bound field and makes a "
+        "poor anchor")
+
+
+def test_every_save_on_the_page_is_named_in_the_log():
+    """Inferring which button was pressed is what cost 1/1; the run should
+    say it outright."""
+    src = inspect.getsource(drive.find_save)
+    assert "pressing this" in src, "the chosen Save is not marked in the log"
+    assert "holds " in src, "the form holding our field is not marked"
