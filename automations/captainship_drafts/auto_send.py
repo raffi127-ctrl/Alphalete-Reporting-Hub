@@ -154,6 +154,11 @@ def _short_for(flavor: str, shortfalls: Sequence[str]) -> List[str]:
             if s.lower().startswith(sec.lower() + " looks half-loaded")]
 
 
+def _board_repulling(state: dict) -> bool:
+    from automations.captainship_drafts import board_repull
+    return board_repull.running(state, _ct_now())
+
+
 def _ct_now() -> dt.datetime:
     from automations.shared.weekend_release import CENTRAL
     return dt.datetime.now(CENTRAL).replace(tzinfo=None)
@@ -720,7 +725,7 @@ class Verdict:
 def judge(today: dt.date, keys: Sequence[str], *, state: dict,
           upstream_held: Optional[Dict[str, str]] = None,
           visual=visual_review, tableau=tableau_status,
-          short=None,
+          short=None, repulling=None,
           verbose: bool = True) -> Dict[str, Verdict]:
     """Revisa a cada capitán de `keys` y devuelve su veredicto.
 
@@ -731,6 +736,14 @@ def judge(today: dt.date, keys: Sequence[str], *, state: dict,
     deadline = past_tableau_deadline(today)
     shortfalls = (short or board_shortfalls)(today)
     short_held = set(state.setdefault("short_held", []))
+    # Only asked when a held captain's section just came in: a re-pull fills the
+    # section first and the captains' own blocks last (see board_repull).
+    asked: List[bool] = []
+
+    def _mid_pull() -> bool:      # one queue read per check, not per captain
+        if not asked:
+            asked.append((repulling or _board_repulling)(state))
+        return asked[0]
     vis_cache = state.setdefault("visual", {})
     rebuilt = state.setdefault("rebuilds", {})
     tableau_rebuilt = set(state.setdefault("tableau_rebuilt", []))
@@ -772,6 +785,8 @@ def judge(today: dt.date, keys: Sequence[str], *, state: dict,
             v.blocked.append(f"Tableau numbers incomplete: {sec} on the board "
                              f"is under half of the same day last week{when}")
             short_held.add(key)
+        elif key in short_held and _mid_pull():
+            v.waiting.append("the board is still being re-pulled")
         elif key in short_held:
             # Se completó DESPUÉS de armar: el draft tiene el dato a medias.
             v.fixable.append(HOLIDAY_REBUILD if is_holiday(today)
@@ -931,6 +946,15 @@ def hold_text(heading: str, reasons: Sequence[str], mentions: str,
             + f"\n_{tail}✅ the link above to send it anyway._")
 
 
+def heals_itself(reasons: Sequence[str]) -> bool:
+    """Held ONLY because the board is half loaded, before the 12:00 CT cutoff:
+    board_repull is on it, so nobody is needed yet."""
+    from automations.captainship_drafts import board_repull
+    return bool(reasons) and all(
+        r.startswith(board_repull.REASON) and "12:00 CT" not in r
+        for r in reasons)
+
+
 def alert_corrections(today: dt.date, held: Dict[str, Tuple[str, List[str], bool]],
                       *, dry_run: bool = False) -> None:
     """El mismo aviso, en #claudecorrections-and-requests, en UN hilo por día.
@@ -954,9 +978,14 @@ def alert_corrections(today: dt.date, held: Dict[str, Tuple[str, List[str], bool
                          + who_line([held[k][0] for k in keys]))
         all_tableau = all(r.startswith("Tableau not updated")
                           for _h, rs, _nh in held.values() for r in rs)
+        half = all(heals_itself(rs) for _h, rs, _nh in held.values())
         fix = ("*Nothing to re-run:* Tableau is behind. They rebuild and send "
                "on their own once the extract loads."
                if all_tableau else
+               "*Nothing to do yet:* Lucy re-pulls the board on her own until "
+               "12:00 CT, and these rebuild and send once the numbers are in. "
+               "If they are still short at 12:00 CT, this thread says so."
+               if half else
                "*To fix it, ON LUCY 3:* `lucy rerun captainship_drafts --only "
                "<captain> --dry-run` (rebuilds and re-seals the same link); the "
                "15-minute check reviews it again and sends it if it comes out "

@@ -35,6 +35,32 @@ class HasNoPost(unittest.TestCase):
         self.assertFalse(R._auto_send_has_no_post("headcount-approved", DAY))
 
 
+class HoldAlreadyPosted(unittest.TestCase):
+    """12/28: the hold post AND "waiting for approval" on the same emails."""
+
+    def _ask(self, cid, **kw):
+        from automations.shared import incident_thread as it
+        with mock.patch.object(it, "find_live", **kw) as f:
+            return R._hold_already_posted(cid, DAY), f
+
+    def test_open_hold_silences_the_reminder(self):
+        for cid, key in (("captainship-drafts-approved",
+                          "captainship-autosend-2026-11-09"),
+                         (ORG, "board-autosend-org-2026-11-09")):
+            got, f = self._ask(cid, return_value={"ts": "1"})
+            self.assertTrue(got)
+            f.assert_called_once_with(key)
+
+    def test_no_hold_or_no_answer_still_reminds(self):
+        self.assertFalse(self._ask(ORG, return_value=None)[0])
+        self.assertFalse(self._ask(ORG, side_effect=RuntimeError)[0])
+
+    def test_other_gates_are_untouched(self):
+        got, f = self._ask("headcount-approved", return_value={"ts": "1"})
+        self.assertFalse(got)
+        f.assert_not_called()
+
+
 class Wording(unittest.TestCase):
     def test_alert_names_no_approval_and_tags_nobody(self):
         with mock.patch.object(notify, "_corrections_channel", return_value="C1"), \

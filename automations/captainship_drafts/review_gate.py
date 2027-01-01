@@ -1228,6 +1228,7 @@ def auto_check(today: dt.date, blocks: Sequence["config.Block"],
     igual abra cada draft (un dia sin 4am, 2026-11-12, frenaba a todos antes
     de mirar ninguno)."""
     from automations.captainship_drafts import auto_send as A
+    from automations.captainship_drafts import board_repull
     keys = [k for b in blocks for k in b.captains if k not in done]
     if not keys:
         return set(), {}, {}
@@ -1259,6 +1260,12 @@ def auto_check(today: dt.date, blocks: Sequence["config.Block"],
 
     verdicts = A.judge(today, keys, state=state, upstream_held=upstream,
                        verbose=verbose)
+    if (act and rebuild and today == A._ct_now().date()
+            and not A.past_tableau_deadline(today)
+            and any(not v.waiting and any(r.startswith(board_repull.REASON)
+                                          for r in v.blocked)
+                    for v in verdicts.values())):
+        board_repull.request(state, A._ct_now())
     for k, names in nc_stale.items():
         v = verdicts.get(k)
         if v is not None and not v.blocked:
@@ -1482,7 +1489,7 @@ def auto_day(today: dt.date, blocks: Sequence["config.Block"],
                       f"({type(e).__name__}: {e})", flush=True)
                 if parent is None:
                     parent = ensure_parent(today, channel)
-            fresh[k] = (block.heading, reasons, True)
+            fresh[k] = (block.heading, reasons, not A.heals_itself(reasons))
         # Cada uno con su link (el ✅ es por capitán), pero UNA nota por motivo
         # con todos los afectados (Eve 2026-10-13). La nota lleva la marca de
         # cada uno, así el próximo tick no vuelve a anunciar a ninguno.

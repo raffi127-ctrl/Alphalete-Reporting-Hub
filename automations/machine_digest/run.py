@@ -594,6 +594,26 @@ _AUTO_SEND_APPROVALS = {"sales-board-screenshot-email-approved": "org",
                         "country-sales-board-email-approved": "country"}
 
 
+def _hold_already_posted(cid: str, day: dt.date) -> bool:
+    """Is today's "not sent automatically" thread for this email still open?
+
+    Then "waiting for approval to send email" is a second post about the same
+    hold: 12/8, 12/17, 12/23, 12/26 and 12/28 had both (Megan 2027-01-01). Once
+    the hold closes the reminder can post again. Can't tell -> False, post."""
+    board = _AUTO_SEND_APPROVALS.get(cid)
+    if cid == "captainship-drafts-approved":
+        key = f"captainship-autosend-{day.isoformat()}"
+    elif board:
+        key = f"board-autosend-{board}-{day.isoformat()}"
+    else:
+        return False
+    try:
+        from automations.shared import incident_thread as it
+        return bool(it.find_live(key))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _auto_send_has_no_post(cid: str, day: dt.date) -> bool:
     """True only when this is a self-sending email with NO review post today,
     so there is nothing to approve (Eve 2026-11-09). Can't tell -> False: the
@@ -1764,6 +1784,8 @@ def _run_watch(day: str, day_human: str, lucy2_hosts: str, dry_run: bool, ts: st
         elif cid.endswith("-approved"):
             if cid in _NO_APPROVAL_REMINDER:
                 continue
+            if _hold_already_posted(cid, target_date):
+                continue      # the hold post already says it went nowhere
             if _auto_send_has_no_post(cid, target_date):
                 kind = "AUTO_WAITING"
                 status = "not sent yet"
