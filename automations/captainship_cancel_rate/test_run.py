@@ -88,6 +88,13 @@ def setUpModule():
     p = mock.patch("automations.captainship_cancel_rate.paused_watch.check")
     p.start()
     unittest.addModuleCleanup(p.stop)
+    # Every blank is worth a post here; test_dark_watch covers which ones are.
+    p = mock.patch("automations.captainship_cancel_rate.dark_watch.worth_a_post",
+                   side_effect=lambda dark, *a, **k: {
+                       (t, n) for t, per in dark.items()
+                       for ns in per.values() for n in ns})
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 @contextlib.contextmanager
@@ -228,6 +235,14 @@ class ExitCodeSemantics(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(mc.called, "a clean run should mark the manifest clean")
         self.assertFalse(wm.called, "a clean run writes no failure manifest")
+
+    def test_a_blank_not_worth_a_post_yet_is_a_clean_run(self):
+        with mock.patch("automations.captainship_cancel_rate.dark_watch"
+                        ".worth_a_post", return_value=set()):
+            rc, wm, mc = self._run(lambda *a, **k: _DARK_RESULT)
+        self.assertEqual(rc, 0)
+        self.assertTrue(mc.called)
+        self.assertFalse(wm.called)
 
     def test_dry_run_with_finding_exits_zero_no_manifest(self):
         """--dry-run that finds a stopped-filling ICD: exit 0, and no manifest

@@ -195,3 +195,20 @@ def is_inactive(name: str) -> bool:
     """Is this ICD a known wind-down, i.e. is a blank today EXPECTED?"""
     key = " ".join((name or "").split()).strip().lower()
     return key in INACTIVE_ICDS or key in PAUSED_ICDS
+
+
+def blank_is_expected(name: str, slug: str) -> bool:
+    """is_inactive, plus the two lists that already say who left: the roster's
+    own removals (captain_gate.EXCLUDE, per captain) and Terminated ICDs. Until
+    12/31 each removal had to be copied into INACTIVE_ICDS by hand, and the
+    report posted every morning until somebody did."""
+    if is_inactive(name):
+        return True
+    try:
+        from automations.new_owners import captain_gate
+        if captain_gate._excluded(slug, name):
+            return True
+        from automations.shared import terminated_icds
+        return bool(terminated_icds.terminated_lookup()(name))
+    except Exception:  # noqa: BLE001 -- can't tell: treat the blank as real
+        return False

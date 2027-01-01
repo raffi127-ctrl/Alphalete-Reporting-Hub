@@ -138,8 +138,9 @@ def _fill_one(cap, parsed: dict, today: dt.date, args) -> dict:
                 if history.get(period, {}).get(fill._norm(n))]
         # A known wind-down going blank is EXPECTED, not a dropped filter —
         # note it, but never fail the report on it (see C.INACTIVE_ICDS).
-        winding = [n for n in dark if C.is_inactive(n)]
-        dark = [n for n in dark if not C.is_inactive(n)]
+        # Off the captainship or terminated counts too (Megan 2026-12-31).
+        winding = [n for n in dark if C.blank_is_expected(n, cap.slug)]
+        dark = [n for n in dark if n not in winding]
         if winding:
             expected_blank[period] = sorted(winding)
         if dark:
@@ -245,7 +246,7 @@ def main(argv=None) -> int:
     # team, 0-30)". The ALERT names these, not the tab, because the reader's
     # question is "which owner?" and a bare tab title makes a fine run look like
     # a broken tab (Megan 2026-08-15).
-    dark_items: list = []
+    dark_rows: list = []          # (tab, owner, that line)
     for cap in selected:
         try:
             res = _fill_one(cap, parsed, today, args)
@@ -259,8 +260,9 @@ def main(argv=None) -> int:
             went_dark_all[cap.tab] = res["went_dark"]
             for period in sorted(res["went_dark"]):
                 for name in res["went_dark"][period]:
-                    dark_items.append(
-                        f"{name} ({cap.slug.title()}'s team, {period})")
+                    dark_rows.append((
+                        cap.tab, name,
+                        f"{name} ({cap.slug.title()}'s team, {period})"))
         um = sorted({n for s in res["summary"].values() for n in s["unmatched"]})
         if um:
             unmatched_all[cap.tab] = um
@@ -281,6 +283,31 @@ def main(argv=None) -> int:
     from automations.shared import tab_mirror
     for tab in tab_mirror.after_fill(target, filled_tabs, dry_run=args.dry_run):
         failed.append(next(c.slug for c in selected if c.tab == tab))
+
+    # A blank owner is posted once, when it means something -- not every morning
+    # (Megan 2026-12-31, dark_watch). The blank itself is always printed above.
+    post = None
+    if not args.dry_run and not args.sandbox and args.only is None:
+        try:
+            from automations.captainship_cancel_rate import dark_watch
+            post = dark_watch.worth_a_post(
+                went_dark_all, today,
+                unread=tuple(c.tab for c in selected if c.slug in failed))
+        except Exception as e:  # noqa: BLE001 -- unsure = say it
+            print(f"  (blank-owner check skipped: {type(e).__name__}: "
+                  f"{str(e)[:120]})")
+    if post is not None:
+        quiet = [i for t, n, i in dark_rows if (t, n) not in post]
+        if quiet:
+            print(f"\n  · blank today, not posted (one or two owners post "
+                  f"once, on day 3): {', '.join(quiet)}")
+        dark_rows = [d for d in dark_rows if (d[0], d[1]) in post]
+        went_dark_all = {
+            t: {p: [n for n in ns if (t, n) in post] for p, ns in per.items()
+                if any((t, n) in post for n in ns)}
+            for t, per in went_dark_all.items()
+            if any((t, n) in post for ns in per.values() for n in ns)}
+    dark_items = [i for _, _, i in dark_rows]
 
     # --- Manifest (Hub 'Retry failed only' + failure-help callout) ---
     if not args.dry_run and args.only is None:
