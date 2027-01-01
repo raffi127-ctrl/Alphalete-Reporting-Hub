@@ -64,6 +64,11 @@ SALES_HOURS_OFFICE = "raf"            # icd_alerts.offices key whose hours we fo
 TEXT_GROUP = "Knocking Chat A-Players"   # Raf's iMessage room
 SHEET_URL = ("https://docs.google.com/spreadsheets/d/"
              "1qUiljtWXhcy3OGhQ_81LnNPIsUXjad3MJi-VzjEIDV8/edit#gid=24854023")
+# THE TIMED POSTS ARE OFF, both channels: Spectrum is ON Raf's knocks board now
+# (spectrum_knocks.combine), which posts in both of them. Megan 2027-01-01: "It
+# should just be one post now", then "turn off the spectrum post in the
+# knocking data channel too". The tab (fill.py) still fills; --slot still works.
+TICK_POSTS = False
 TZ = "America/Chicago"
 # A slot posts only within this many minutes after its time; a box that was
 # asleep at 2 PM must not drop the 2 PM board at 3:30.
@@ -346,6 +351,9 @@ def main(argv: Optional[List[str]] = None) -> int:
               % (TEXT_GROUP, r["resolved_name"], r["participants"]))
         return 0
     sales: Optional[Slot] = None
+    if a.tick and not TICK_POSTS:
+        print("[spectrum_board] timed posts are off: Spectrum is on the combined knocks board")
+        return 0
     if a.tick:
         slot = due(now, set())
         key = "%s|%s" % (now.date().isoformat(), slot.key) if slot else ""

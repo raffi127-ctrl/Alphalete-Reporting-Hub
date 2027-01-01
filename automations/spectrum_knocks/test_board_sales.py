@@ -80,7 +80,8 @@ class Tick(unittest.TestCase):
             self.pulls.append(day)
             return self.rows
 
-        for p in (mock.patch.object(B, "STATE_PATH", self.tmp / "posted.json"),
+        for p in (mock.patch.object(B, "TICK_POSTS", True),   # the clock, if it's ever back on
+                  mock.patch.object(B, "STATE_PATH", self.tmp / "posted.json"),
                   mock.patch.object(B, "OUT_DIR", self.tmp),
                   mock.patch.object(B, "render", lambda rows, sub, out: out),
                   mock.patch.object(B, "post", fake_post),
@@ -103,6 +104,13 @@ class Tick(unittest.TestCase):
         self.assertIn("Full sheet", knock_cap)
         self.assertNotIn("docs.google.com", sales_cap)     # whole sales floor
         self.assertEqual(self.posts[0][2], self.posts[1][2])  # same First Knocks picture
+
+    def test_off_posts_nothing_in_either_channel(self):
+        # Megan 2027-01-01: one post now, the combined board.
+        with mock.patch.object(B, "TICK_POSTS", False):
+            self.tick(at(14, 2))
+            self.tick(at(14, 31))
+        self.assertEqual((self.posts, self.pulls), ([], []))
 
     def test_half_hour_is_sales_only_and_once(self):
         self.tick(at(14, 2))
