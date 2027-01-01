@@ -5759,6 +5759,11 @@ _CRED_FILES = {
         lambda: Path.home() / ".config" / "recruiting-report" / "gmail-app-password-carloshidalgo349",
     "ownerville-creds":
         lambda: REPO_ROOT / "ownerville-creds.json",
+    # ONLY the Charter OpenDoor login out of that same file (see
+    # _CRED_PUSH_FIELDS): Lucy 1 draws Raf's combined knocks board and needs
+    # it, and pushing the whole file would replace her own OwnerVille login.
+    "spectrum-creds":
+        lambda: REPO_ROOT / "ownerville-creds.json",
     # SaraPlus portal login for the Alphalete Sales Board sweep
     # (alphalete_sales_board.config.creds). Its own account, not one of the
     # per-machine Google/ownerville identities -- so the ONLY thing that keeps
@@ -6016,6 +6021,7 @@ _CRED_FILES = {
 # so don't delete, blank it.
 _CRED_FILES_MERGE = {
     "ownerville-creds",
+    "spectrum-creds",
     "blueink-creds",
     "saraplus-creds",
     "slack-skool-creds",
@@ -6030,6 +6036,7 @@ _CRED_PUSH_FIELDS = {
     # + the plan-credit keys (Megan, 2026-12-18): tried before the main key,
     # see automations/brand_audit/anthropic_credit.py.
     "brand-audit-anthropic": ("anthropic_api_key", "anthropic_credit_keys"),
+    "spectrum-creds": ("spectrum_username", "spectrum_password"),
 }
 
 
