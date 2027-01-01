@@ -66,14 +66,24 @@ class OrgTest(unittest.TestCase):
 
 class SectionTest(unittest.TestCase):
     def run_section(self, **kw):
-        with mock.patch.object(osr, "fetch", **kw):
+        with mock.patch.object(osr, "fetch", **kw) as self.fetch, mock.patch.object(osr.time, "sleep"):
             return osr.section([{"id": "a", "name": "Ann"}, {"id": "b", "name": "Bo"}], {"a": ["1"], "b": ["2"]},
                                [], {}, {("2026-12-21", "1"): 1, ("2026-12-21", "2"): 1}, DAYS, norm, lambda m: None)
 
-    def test_ownerville_down_says_so_and_does_not_raise(self):
-        out, ok = self.run_section(side_effect=RuntimeError("busy"))
-        self.assertFalse(ok)
-        self.assertIn("Not available today", out)
+    def test_ownerville_down_leaves_the_chart_out_and_does_not_raise(self):
+        for kw in ({"side_effect": RuntimeError("busy")},
+                   {"return_value": {"1": {"error": "x"}, "2": {"error": "x"}}}):
+            self.assertEqual(self.run_section(**kw), ("", False))
+            self.assertEqual(self.fetch.call_count, 3)
+
+    def test_a_failed_try_is_tried_again(self):
+        good = {"owner": "Ann", "held": [["Ann", True, "09:00"]]}
+        out, ok = self.run_section(side_effect=[RuntimeError("profile in use"), {"1": good, "2": good}])
+        self.assertTrue(ok)
+        self.assertIn("Ann", out)
+
+    def test_an_empty_chart_is_never_drawn(self):
+        self.assertEqual(osr.html([], DAYS), "")
 
     def test_no_access_is_not_a_failed_run_but_a_broken_read_is(self):
         good = {"owner": "Ann", "held": [["Ann", True, "09:00"]]}

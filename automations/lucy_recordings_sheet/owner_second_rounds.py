@@ -28,6 +28,7 @@ a dash, never a 0.
 from __future__ import annotations
 
 import re
+import time
 from collections import defaultdict
 from html import escape
 
@@ -37,7 +38,12 @@ from html import escape
 OWNER_PX, COL_PX = 177, 84
 WIDTH_PX = OWNER_PX + 4 * COL_PX
 
-SESSION_WAIT_S = 600        # the email waits at most this long for OwnerVille
+SESSION_WAIT_S = 600        # each try waits at most this long for OwnerVille
+RETRY_PAUSES_S = (120, 300)  # wait before the 2nd and the 3rd try
+
+# This job's own browser folder. On the shared one it waited 30 minutes behind another
+# report on 2027-01-01, gave up, and ~56 people got the email with an empty chart.
+PROFILE_NAME = ".browser_profile__lucy_recordings_sheet"
 
 # Four offices at a time (91 offices took ~10 s); each call gets two tries, 45 s each.
 # Only the interviewer and the owner flag leave the page, no candidate names.
@@ -73,11 +79,29 @@ _JS = """async ([ids, rqst, a, b]) => {
 def fetch(office_ids: list, days: list) -> dict:
     """{office id: {"owner", "held": [[done by, owner did it, "HH:MM"], ...]} or {"error"}}."""
     from automations.b2b_dispositions.capture import capture_rqst
-    from automations.shared.tableau_patchright import ownerville_session
-    with ownerville_session(headless=True, session_wait_s=SESSION_WAIT_S) as page:
+    from automations.shared.tableau_patchright import PROFILE_DIR, ownerville_session
+    with ownerville_session(headless=True, session_wait_s=SESSION_WAIT_S,
+                            profile_dir=PROFILE_DIR.parent / PROFILE_NAME) as page:
         rqst = capture_rqst(page)
         return page.evaluate(_JS, [sorted(office_ids), rqst,
                                    days[0].isoformat(), days[-1].isoformat()])
+
+
+def fetch_with_retries(office_ids: list, days: list, log) -> dict:
+    """fetch(), tried again when it breaks or no office at all could be read."""
+    for pause in RETRY_PAUSES_S + (None,):
+        try:
+            raw = fetch(office_ids, days)
+            if any("error" not in r for r in raw.values()):
+                return raw
+            why = "no office could be read: %s" % next(
+                (r["error"] for r in raw.values()), "empty answer")
+        except Exception as e:  # noqa: BLE001
+            why = "%s: %s" % (type(e).__name__, str(e)[:300])
+        if pause is None:
+            raise RuntimeError(why)
+        log("owner 2nd rounds: try failed (%s) - again in %ds" % (why, pause))
+        time.sleep(pause)
 
 
 def is_afternoon(hhmm: str) -> bool:
@@ -166,7 +190,10 @@ def table(people: list, totals: dict, raw: dict, canon) -> list:
 def html(rows: list, days: list, title: str = "LUCY · 2nd Rounds Done by the Owner") -> str:
     """The email section, first in the email, same look as the recordings
     table under it (Megan 12/27).
-    No rows -> a line saying so, never a silent gap."""
+    No rows -> nothing at all: an empty chart never goes out (Megan 2027-01-01);
+    run.py alerts the corrections channel instead."""
+    if not rows:
+        return ""
     from automations.lucy_recordings_sheet.run import _cell_color, _pct, even_columns, week_label
     head = (
         '<div style="font-family:Roboto,Arial,sans-serif;max-width:%dpx;margin-bottom:26px">'
@@ -176,9 +203,6 @@ def html(rows: list, days: list, title: str = "LUCY · 2nd Rounds Done by the Ow
         '<span style="font-size:22px;font-weight:bold;color:#1F2A44">%s</span>'
         '<span style="font-size:14px;color:#5B6478;padding-left:8px">· Week to date</span></div>'
         % (WIDTH_PX, escape(title), week_label(days)))
-    if not rows:
-        return head + ('<div style="padding:4px 2px;font-size:13px;color:#1F2A44">'
-                       'Not available today.</div></div>')
     num = lambda v: "—" if v is None else str(v)
     known = [r for r in rows if r[1] is not None]
     own, of = sum(r[1] for r in known), sum(r[2] for r in known)
@@ -228,17 +252,17 @@ def section(owners: list, offices: dict, confirmed: list, owner_of: dict, done: 
         if not people:
             log("owner 2nd rounds: no 2nd rounds yet for %s - section left out" % days[0])
             return "", True
-        raw = fetch([x for _n, ids in people for x in ids], days)
+        raw = fetch_with_retries([x for _n, ids in people for x in ids], days, log)
         errors = {x: r["error"] for x, r in raw.items() if "error" in r}
         bad = {x: e for x, e in errors.items() if NO_ACCESS not in e}
         log("owner 2nd rounds: %d owner(s), %d office(s) read, no access to %s, failed: %s" % (
             len(people), len(raw) - len(errors), ", ".join(sorted(set(errors) - set(bad))) or "none",
             bad or "none"))
-        rows = table(people, totals, raw, canon) if len(errors) < len(raw) else []
+        rows = table(people, totals, raw, canon)
         for r in rows:
             log("  %-32s owner=%-4s office=%-4s pct=%-6s afternoon=%-4s not marked=%s" % tuple(
                 "—" if v is None else v for v in r))
         return html(rows, days), bool(rows) and not bad
     except Exception as e:  # noqa: BLE001
         log("owner 2nd rounds NOT read: %s: %s" % (type(e).__name__, str(e)[:300]))
-        return html([], days), False
+        return "", False

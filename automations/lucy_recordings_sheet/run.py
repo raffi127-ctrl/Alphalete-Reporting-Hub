@@ -1423,6 +1423,9 @@ def main(argv=None) -> int:
     ap.add_argument("--email", action="store_true", help="after writing, email the report to Raf + Colten")
     ap.add_argument("--email-org", action="store_true",
                     help="after writing, email the whole org (Alphalete Org Owners), once a day")
+    ap.add_argument("--email-org-again", action="store_true",
+                    help="resend today's org email by hand, past the once-a-day lock; sends "
+                         "nothing unless the owner scorecard was read in full")
     ap.add_argument("--email-to", help="after writing, email THESE addresses (comma separated) the org version (test)")
     ap.add_argument("--restyle", action="store_true",
                     help="rebuild the two visible tabs' layout (keeps the sheet + link)")
@@ -1572,16 +1575,22 @@ def main(argv=None) -> int:
     month = week_label(days)
     owner_rows, _r, totals, _m, _u = build(export, done, owner_of, guesses,
                                            period=week_period(days), label=lambda _k: month)
-    if a.email or a.email_to or a.email_org:
+    if a.email or a.email_to or a.email_org or a.email_org_again:
         # Raf's Loom 2026-12-27, FIRST of the three charts (Megan, same day). Email only:
         # the owner threads' picture stays as it was.
         own_html, own_ok = _owner_second_rounds(export, owner_of, done, days)
-        if a.email_to:
+        if a.email_org_again:
+            if not (own_ok and own_html):
+                log("org email NOT resent: the owner scorecard is missing or has gaps")
+                return 1
+            rc = _send_org(month, totals, owner_rows, ssid, extra_html, own_html, again=True)
+        elif a.email_to:
             send_email([x.strip() for x in a.email_to.split(",") if x.strip()], month, totals,
                        owner_rows, ssid, show_link=False, extra_html=extra_html,
                        top_html=own_html)
         elif a.email_org:
             rc = _send_org(month, totals, owner_rows, ssid, extra_html, own_html)
+            _owner_chart_alert(own_ok, bool(own_html))
         else:
             send_email(TRIAL_TO, month, totals, owner_rows, ssid, extra_html=extra_html,
                        top_html=own_html)
@@ -1596,6 +1605,26 @@ def main(argv=None) -> int:
             log("owner threads NOT posted: %s" % e)
             rc = rc or 1
     return rc
+
+
+def _owner_chart_alert(ok: bool, sent: bool) -> None:
+    """The launchd wrapper always exits 0, so a chart that is missing or has gaps is said
+    in the corrections channel. Never raises: the email already went out."""
+    try:
+        from automations.shared import incident_thread as inc
+        key, what = "lucy-recordings-owner-chart", "*2nd Rounds Done by the Owner* (LUCY recordings email)"
+        if ok:
+            inc.resolve_if_open(key, what=what)
+            return
+        inc.open_or_followup(
+            key=key,
+            title="⚠️ %s: %s" % (what, "some offices could not be read" if sent
+                                 else "left out of today's email"),
+            body=["OwnerVille could not be read for some offices; they show a dash." if sent else
+                  "OwnerVille could not be read after 3 tries, so the email went out without that chart.",
+                  "Log on Lucy 1: output/logs/lucy-recordings-<today>.log, line 'owner 2nd rounds'."])
+    except Exception as e:  # noqa: BLE001
+        log("owner chart alert NOT posted: %s" % e)
 
 
 def _owner_second_rounds(export, owner_of, done, days) -> tuple:
@@ -1684,12 +1713,12 @@ def _day_scores(a, kept_all, dropped, export, guesses) -> int:
 
 
 def _send_org(month: str, totals: list, owner_rows: list, ssid: str, extra_html: str = "",
-              top_html: str = "") -> int:
+              top_html: str = "", again: bool = False) -> int:
     """Whole org, at most once a day: a rerun must never mail ~56 people again.
     No sheet button: the sheet isn't shared with the owners."""
     from automations.org_sales_board.screenshot_email import resolve_distro
     lock = ORG_SENT_DIR / ("%s.sent" % dt.datetime.now(CT).strftime("%Y-%m-%d"))
-    if lock.exists():
+    if lock.exists() and not again:
         log("org email already went out today (%s) - not sending again" % lock.name)
         return 0
     to = resolve_distro()
