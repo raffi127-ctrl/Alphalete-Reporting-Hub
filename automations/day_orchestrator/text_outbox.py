@@ -32,6 +32,10 @@ OUTBOX_DIR = Path.home() / ".config" / "recruiting-report" / "text_outbox"
 #: makes the second drainer step aside instead of even trying.
 DRAIN_LOCK_NAME = "drain.lock"           # inside OUTBOX_DIR (not *.json)
 MAX_ATTEMPTS = 30          # ~1h of 2-min polls before a ticket is parked
+#: Knocks board / gaps texts go stale: a backed-up lane must not dump an hour of
+#: old boards into the chats at once (Carlos 2026-12-31, the 5:00-6:00 boards
+#: stuck behind "Too many open files"). Older than this -> parked, not sent.
+STALE_AFTER_MIN = {"nds_oof": 25}
 _Send = Callable[[str], Tuple[bool, str]]
 
 
@@ -91,6 +95,17 @@ def drain(send: _Send, *, log: Callable[[str], None] = print,
         return _drain(send, log=log, max_attempts=max_attempts)
 
 
+def _stale(info: dict, now: "dt.datetime | None" = None) -> bool:
+    limit = STALE_AFTER_MIN.get(str(info.get("by") or ""))
+    if not limit:
+        return False
+    try:
+        at = dt.datetime.fromisoformat(str(info.get("queued_at") or ""))
+    except ValueError:
+        return False
+    return ((now or dt.datetime.now()) - at).total_seconds() > limit * 60
+
+
 def _drain(send: _Send, *, log: Callable[[str], None] = print,
            max_attempts: int = MAX_ATTEMPTS) -> Tuple[int, int]:
     """Send every pending ticket, oldest first. Returns (sent, still_pending).
@@ -106,6 +121,11 @@ def _drain(send: _Send, *, log: Callable[[str], None] = print,
             info = json.loads(ticket.read_text())
         except Exception as e:  # noqa: BLE001 — a half-written ticket
             log("[outbox] %s unreadable (%s) — parked" % (ticket.name, type(e).__name__))
+            _park(ticket)
+            continue
+        if _stale(info):
+            log("[outbox] %s (by %s) queued %s -- too old, parked unsent"
+                % (info.get("manifest"), info.get("by"), info.get("queued_at")))
             _park(ticket)
             continue
         args = "%s %s" % (info.get("manifest", ""), info.get("day", ""))

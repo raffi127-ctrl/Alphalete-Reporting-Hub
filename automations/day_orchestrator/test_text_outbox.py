@@ -123,3 +123,12 @@ def test_a_close_that_breaks_does_not_stop_the_drain(tmp_path, monkeypatch):
     tob.drop(_manifest(tmp_path, name="b.json"), by="nds_oof")
     sent, left = tob.drain(lambda a: (True, "ok"), log=lambda s: None)
     assert (sent, left) == (2, 0)
+
+
+
+def test_old_nds_oof_ticket_is_stale_others_not():
+    import datetime as _dt
+    now = _dt.datetime(2026, 12, 31, 18, 20)
+    assert tob._stale({"by": "nds_oof", "queued_at": "2026-12-31T17:30:05"}, now)
+    assert not tob._stale({"by": "nds_oof", "queued_at": "2026-12-31T18:00:05"}, now)
+    assert not tob._stale({"by": "icd_alerts", "queued_at": "2026-12-31T12:00:00"}, now)
