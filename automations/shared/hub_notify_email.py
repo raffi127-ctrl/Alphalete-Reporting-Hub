@@ -65,7 +65,8 @@ def send_html(subject: str, html_body: str, text_body: str,
               f"{', '.join(recipients)})", flush=True)
         return
 
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=_ssl_context()) as s:
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=_ssl_context(),
+                          timeout=300) as s:
         s.login(FROM_ADDR, app_password())
         s.send_message(msg)
     print(f"[hub-notify] sent '{subject}' to {', '.join(recipients)}", flush=True)

@@ -278,7 +278,8 @@ def send(team: str, png_path: Path, subject: str,
     pw = app_password()
     ctx = ssl.create_default_context()
     try:
-        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx) as s:
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx,
+                              timeout=300) as s:
             s.login(FROM_ADDR, pw)
             s.send_message(msg)
             try:  # delivery ledger: lets a clean send close its own ticket (2026-10-20)

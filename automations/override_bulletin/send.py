@@ -252,7 +252,8 @@ def send_email(msg, *, report_id: str = ""):
         ctx = ssl.create_default_context(cafile=certifi.where())
     except ImportError:                       # pragma: no cover - mini has certifi
         ctx = ssl.create_default_context()
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx) as s:
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx,
+                          timeout=300) as s:
         s.login(FROM_ADDR, app_password())
         s.send_message(msg)
     try:

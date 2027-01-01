@@ -133,7 +133,8 @@ def send(dry_run: bool = True, final: "bool | None" = None) -> int:
     except Exception:
         ctx = ssl.create_default_context()
     import smtplib
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx) as s:
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx,
+                          timeout=300) as s:
         s.login(FROM_ADDR, app_password())
         s.send_message(msg)
         try:  # delivery ledger: lets a clean send close its own ticket (2026-10-20)

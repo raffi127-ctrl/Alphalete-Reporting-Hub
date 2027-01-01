@@ -319,7 +319,8 @@ def send_email(to: str, items: list[Listing]) -> None:
     msg.add_alternative(format_html(items), subtype="html")
     # certifi: python 3.14's default context can't verify Gmail's chain here.
     ctx = ssl.create_default_context(cafile=certifi.where())
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx) as s:
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx,
+                          timeout=300) as s:
         s.login(FROM_ADDR, app_password())
         s.send_message(msg)
 

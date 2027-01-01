@@ -236,7 +236,8 @@ def send(msg: EmailMessage, to_addrs: Sequence[str], *, logfn=print) -> str:
     if not msg["Message-ID"]:
         from email.utils import make_msgid
         msg["Message-ID"] = make_msgid(domain="alphalete.report")
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=_ssl_context()) as conn:
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=_ssl_context(),
+                          timeout=300) as conn:
         conn.login(FROM_ADDR, app_password())
         conn.send_message(msg, from_addr=FROM_ADDR, to_addrs=list(to_addrs))
         try:  # delivery ledger: lets a clean send close its own ticket (2026-10-20)

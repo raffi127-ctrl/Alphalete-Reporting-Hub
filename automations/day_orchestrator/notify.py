@@ -1598,7 +1598,8 @@ def _send_email(subject, html, text, recipients, dry_run, tag):
         ctx = ssl.create_default_context(cafile=certifi.where())
     except Exception:
         ctx = ssl.create_default_context()
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx) as s:
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx,
+                          timeout=300) as s:
         s.login(FROM_ADDR, pw)
         s.send_message(msg)
     print(f"[notify] sent {tag} email to {', '.join(recipients)}", flush=True)

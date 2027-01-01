@@ -151,7 +151,8 @@ def _send(msg, to, cc, log=print):
         ctx = ssl.create_default_context(cafile=certifi.where())
     except Exception:                              # noqa: BLE001
         ctx = ssl.create_default_context()
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx) as conn:
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx,
+                          timeout=300) as conn:
         conn.login(FROM_ADDR, app_password())
         conn.send_message(msg, from_addr=FROM_ADDR, to_addrs=to + cc)
     log(f"   emailed {msg['Subject']!r} to {', '.join(to)}" + (f"  cc {', '.join(cc)}" if cc else ""))

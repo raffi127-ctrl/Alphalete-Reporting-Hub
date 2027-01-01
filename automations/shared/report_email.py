@@ -320,7 +320,8 @@ def build_message(*, subject: str, to: Sequence[str], title: str,
 
 def send_message(msg: EmailMessage) -> None:
     ctx = ssl.create_default_context()
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx) as s:
+    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx,
+                          timeout=300) as s:
         s.login(FROM_ADDR, app_password())
         s.send_message(msg)
     try:  # the evidence that closes this report's corrections ticket

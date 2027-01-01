@@ -494,7 +494,8 @@ def _send(msg: EmailMessage) -> None:
     import certifi
     ctx = ssl.create_default_context(cafile=certifi.where())
     try:
-        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx) as s:
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx,
+                              timeout=300) as s:
             s.login(FROM_ADDR, app_password())
             s.send_message(msg)
             try:  # delivery ledger: lets a clean send close its own ticket (2026-10-20)

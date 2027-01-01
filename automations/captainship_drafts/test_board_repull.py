@@ -49,7 +49,8 @@ class Running(unittest.TestCase):
     ST = {"board_repulls": ["2026-12-30T09:00:00"]}
 
     def _rows(self, status):
-        return lambda: [["t", "rerun", R.ARGS, "x", status]]
+        return lambda: [["2026-12-30T09:00:02-06:00", "rerun", R.ARGS, "x",
+                         status]]
 
     def test_queue_status(self):
         for s, want in (("queued", True), ("running", True), ("done", False),
@@ -57,10 +58,24 @@ class Running(unittest.TestCase):
             self.assertEqual(R.running(self.ST, at(9, 10), rows=self._rows(s)),
                              want, s)
 
-    def test_not_asked_reads_nothing(self):
-        rows = mock.Mock()
-        self.assertFalse(R.running({}, at(9), rows=rows))
-        rows.assert_not_called()
+    def test_a_pull_the_org_email_asked_for_counts_too(self):
+        row = ["2026-12-30T09:00:02-06:00", "rerun",
+               R.args_for(["Retail NL"]), "x", "running"]
+        self.assertTrue(R.running({}, at(9, 10), rows=lambda: [row]))
+        self.assertFalse(R.running({}, at(11), rows=lambda: [row]))  # stuck
+        self.assertFalse(R.running({}, at(9), rows=mock.Mock(
+            side_effect=OSError)))
+
+    def test_finished_is_the_last_one_we_asked_for(self):
+        st = {}
+        R.request(st, at(9), args=R.args_for(["Retail NL"]), enqueue=mock.Mock())
+        row = ["2026-12-30T09:00:02-06:00", "rerun",
+               "org_sales_board --no-manifest --sections "
+               "'Retail NL,Retail Internet'", "x", "done"]
+        self.assertTrue(R.finished(st, rows=lambda: [row]))
+        self.assertFalse(R.finished(st, rows=lambda: [row[:4] + ["failed"]]))
+        self.assertFalse(R.finished(
+            st, rows=lambda: [["2026-12-30T07:00:00-06:00"] + row[1:]]))
 
     def test_unknown_waits_but_not_forever(self):
         bad = mock.Mock(side_effect=OSError)

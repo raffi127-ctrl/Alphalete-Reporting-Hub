@@ -164,6 +164,11 @@ UPDATE_HELD_MARK = "Updated email not sent"
 # Verizon) are left out: a blank day there is normal.
 SHORT_RATIO = 0.5
 SHORT_MIN_LAST_WEEK = 20     # below this a weekday is too small to judge
+# A SMALL section swings by itself: Retail NL is two owners, and 12/31's real 23
+# (52 the Thursday before, 10 the one before that) held the email past noon.
+# Under this many last week, a low day is believed once Lucy's own re-pull brings
+# back the same number AND it is normal next to the week before.
+SMALL_SECTION = 100
 
 
 def _ct_now() -> dt.datetime:
@@ -221,6 +226,9 @@ class Target:
     # Sections whose yesterday looks half-loaded — counted as late, like a
     # stale Tableau source. [] = nothing to say / can't tell.
     short_sections: Optional[Callable[[dt.date], List[str]]] = None
+    # Which of those lines are believable once a re-pull repeats them
+    # (SMALL_SECTION). Set = Lucy re-pulls this board herself (board_repull).
+    plausible_short: Optional[Callable[[dt.date], List[str]]] = None
     # grid -> owner names. None = owner_names (ranked rows of a sales board).
     owners: Optional[Callable[[Sequence[Sequence[str]]], Set[str]]] = None
     # Extra lines for the visual check about THIS board ("" = none).
@@ -267,11 +275,13 @@ _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday",
 
 
 def short_sections(g: Sequence[Sequence[str]], numbers_day: dt.date,
-                   skip: Sequence[str] = (), *, slow_day=None) -> List[str]:
+                   skip: Sequence[str] = (), *, slow_day=None,
+                   only_plausible: bool = False) -> List[str]:
     """Daily sections whose `numbers_day` total is under SHORT_RATIO of the
     same weekday last week ('Totals' vs 'Last Week' row, the day's column found
     by its header — never by index). `skip`: section-name prefixes to leave out
-    (the day-behind ones)."""
+    (the day-behind ones). `only_plausible`: just the small ones that are normal
+    next to the 'Prior Week' row (see SMALL_SECTION)."""
     from automations.board_emails import slow_day as SD
     from automations.org_sales_board import screenshot_email as se
     slow_day = slow_day or SD.is_slow_day
@@ -291,7 +301,7 @@ def short_sections(g: Sequence[Sequence[str]], numbers_day: dt.date,
                     if str(v).strip().lower() == want), None)
         if col is None:
             continue
-        tot = last = None
+        tot = last = prior = None
         for r in range(hr + 1, min(end, len(g)) + 1):
             lab = str(g[r - 1][0]).strip().lower()
             cell = g[r - 1][col] if col < len(g[r - 1]) else ""
@@ -299,6 +309,14 @@ def short_sections(g: Sequence[Sequence[str]], numbers_day: dt.date,
                 tot = _num(cell)
             elif lab == "last week":
                 last = _num(cell)
+            elif lab == "prior week":
+                prior = _num(cell)
+        for r in range(end + 1, min(end + 2, len(g)) + 1):  # the row below it
+            if str(g[r - 1][0]).strip().lower() == "prior week":
+                prior = _num(g[r - 1][col] if col < len(g[r - 1]) else "")
+        if only_plausible and not (last and last < SMALL_SECTION and tot
+                                   and prior and tot >= prior * SHORT_RATIO):
+            continue
         if tot is None or last is None or last < SHORT_MIN_LAST_WEEK:
             continue
         if tot < last * SHORT_RATIO:
@@ -310,7 +328,7 @@ def short_sections(g: Sequence[Sequence[str]], numbers_day: dt.date,
     return out
 
 
-def _org_short_sections(run_day: dt.date) -> List[str]:
+def _org_short_sections(run_day: dt.date, **kw) -> List[str]:
     """Never raises: a board it can't read says nothing here (the other
     checks still look at it)."""
     try:
@@ -318,7 +336,7 @@ def _org_short_sections(run_day: dt.date) -> List[str]:
         skip = tuple(LAGGING_SECTIONS) + tuple(
             sec.lower() for _m, sec in ORG.no_wait_sources)
         return short_sections(_org_grid(), run_day - dt.timedelta(days=1),
-                              skip)
+                              skip, **kw)
     except Exception as e:  # noqa: BLE001
         print(f"  (short-section check skipped: {type(e).__name__}: {e})",
               flush=True)
@@ -418,7 +436,9 @@ ORG = Target("org", "Org Sales Board", "org_sales_board_email",
              no_wait_sources=(("justenergyrtl", "Retail JE"),),
              skip_empty_je=True,
              ask_when_late=True,
-             short_sections=lambda day: _org_short_sections(day))
+             short_sections=lambda day: _org_short_sections(day),
+             plausible_short=lambda day: _org_short_sections(
+                 day, only_plausible=True))
 COUNTRY = Target("country", "Country Sales Board", "country-sales-board-email",
                  _country_images, _country_grid, _country_totals,
                  sections=(), skip_empty_je=True)
@@ -862,6 +882,7 @@ class Verdict:
     new: List[str] = field(default_factory=list)
     waiting: bool = False            # not built yet / Tableau still loading
     ask: List[str] = field(default_factory=list)   # late at the cutoff: ask Eve
+    short: List[str] = field(default_factory=list)  # half-loaded: re-pull it
 
     @property
     def send(self) -> bool:
@@ -872,9 +893,47 @@ class Verdict:
         return self.blocked + self.fixable
 
 
+def _board_repulling(state: dict) -> bool:
+    from automations.captainship_drafts import board_repull
+    return board_repull.running(state, _ct_now())
+
+
+def _not_confirmed(t: Target, day: dt.date, state: dict, lines: List[str], *,
+                   tableau_late: bool) -> List[str]:
+    """`lines` minus the low days that are real: a re-pull Lucy asked for while
+    the number was already this one has finished, it is still the same number,
+    its Tableau is current, and the day is normal for a small section."""
+    if not lines or not t.plausible_short:
+        return lines
+    sure = state.setdefault("short_confirmed", [])
+    left = [s for s in lines if s not in sure]
+    asked = state.get("short_asked") or []
+    if left and not tableau_late and any(s in asked for s in left):
+        from automations.captainship_drafts import board_repull
+        if board_repull.finished(state):
+            ok = t.plausible_short(day)
+            sure += [s for s in left if s in asked and s in ok]
+            left = [s for s in left if s not in sure]
+    return left
+
+
+def _ask_repull(t: Target, day: dt.date, state: dict, short: List[str]) -> None:
+    """Half-loaded and it is still this morning: have Lucy 1 pull it again
+    (2026-12-29, 12-30 and 2027-01-01 all sat until a person did)."""
+    now = _ct_now()
+    if (not short or not t.plausible_short or day != now.date()
+            or past_tableau_deadline(day, TABLEAU_DEADLINE)):
+        return
+    from automations.captainship_drafts import board_repull
+    names = [s.split(" looks half-loaded")[0] for s in short]
+    if board_repull.request(state, now, args=board_repull.args_for(names),
+                            by=f"board_emails {t.key}"):
+        state["short_asked"] = list(short)
+
+
 def judge(t: Target, day: dt.date, state: dict, *,
           clean=None, tableau=None, names=None, visual=None, short=None,
-          verbose: bool = True) -> Verdict:
+          repulling=None, verbose: bool = True) -> Verdict:
     # The email's OWN job is judged by what it built, not by its status: the
     # --post run builds the images and the 15-min --check can tick before the
     # orchestrator marks that same run DONE. On 2026-11-11 that held the Country
@@ -937,7 +996,9 @@ def judge(t: Target, day: dt.date, state: dict, *,
         late.append(line)
     if not v.blocked:
         # Only a board that finished can look short; mid-fill it is just early.
-        for s in short():
+        v.short = _not_confirmed(t, day, state, short(),
+                                 tableau_late=bool(must_wait))
+        for s in v.short:
             must_wait.append(f"Tableau may not be complete: {s}")
 
     try:
@@ -956,6 +1017,15 @@ def judge(t: Target, day: dt.date, state: dict, *,
         v.waiting = True
         if verbose:
             print(f"  auto-check {t.key}: waiting — {why_wait}", flush=True)
+        return v
+    if (not must_wait and t.plausible_short and state.get("held_upstream")
+            and (repulling or _board_repulling)(state)):
+        # The section fills first and the rest of the board minutes later: a
+        # rebuild now would picture half of each.
+        v.waiting = True
+        if verbose:
+            print(f"  auto-check {t.key}: waiting — the board is being "
+                  f"re-pulled", flush=True)
         return v
     if must_wait:
         # Waits instead of holding: no link, no tag. `held_upstream` makes the
@@ -1076,6 +1146,8 @@ def run(t: Target, day: dt.date, hooks: Hooks, *, send: bool = True,
     if state.get("sent"):
         return 0
     v = judge(t, day, state, verbose=verbose, **judge_kw)
+    if send:
+        _ask_repull(t, day, state, v.short)
     save_state(t, day, state)
     if v.waiting:
         return 1
@@ -1101,7 +1173,8 @@ def run(t: Target, day: dt.date, hooks: Hooks, *, send: bool = True,
             hooks.reply(
                 f"{hooks.mentions} ⏳ *{LATE_ASK_MARK}* "
                 f"({t.tableau_deadline:%H:%M} CT) — not sent:\n"
-                f"{_bullets(v.ask)}\n_Check with Rafael. *Wait:* do nothing — "
+                f"{_bullets(v.ask)}\n_Lucy pulls half-loaded numbers again on "
+                f"her own until noon CT. Check with Rafael. *Wait:* do nothing — "
                 f"it goes out on its own once the numbers are in. *Send now:* "
                 f"✅ the link — an updated email follows on its own once they "
                 f"are in (same subject, a note on top)._", LATE_ASK_MARK)
