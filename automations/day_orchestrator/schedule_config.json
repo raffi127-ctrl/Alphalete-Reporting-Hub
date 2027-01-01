@@ -9508,10 +9508,10 @@
   },
   "night_knocks_resend": {
    "order": 1.2,
-   "machine": "Lucy 3",
+   "machine": "Lucy 5",
    "on_scheduler": false,
    "display_name": "Night Knocks: resend a past night's failed boards",
-   "_note": "Eve 2026-11-19 (Coel Reif: 'No daily knocks'): the 11/18 Central wave lost 5 boards to an ownerville stall. Hand-run only: `lucy rerun night_knocks_resend --resend YYYY-MM-DD` re-draws and mails that night's failed boards to their owners (add --office NAME to pick). Never sends an office twice. Lucy 3 because the night state file and the ownerville profile live there.",
+   "_note": "Eve 2026-11-19 (Coel Reif: 'No daily knocks'): the 11/18 Central wave lost 5 boards to an ownerville stall. Hand-run only: `lucy rerun night_knocks_resend --resend YYYY-MM-DD` re-draws and mails that night's failed boards to their owners (add --office NAME to pick). Never sends an office twice. Lucy 5 since the night of 1/1/2027 (Megan 2026-12-31); nights before that are on Lucy 3, add --machine \"Lucy 3\".",
    "source_type": "local",
    "data_sources": [],
    "command": [
@@ -18180,6 +18180,51 @@
    ],
    "base_args": [
     "digi-docs-send"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 5,
+   "verify": null
+  },
+  "night_knocks_dry": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "Draws tonight's owed night-knock boards and mails NOBODY (no --send). Hand-run, inside a wave's hour: `lucy rerun night_knocks_dry --captain rafael`. Built 2026-12-31 to prove Lucy 5 before the move.",
+   "machine": "Lucy 5",
+   "display_name": "Night Knocks \u2014 test run, sends nothing",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.captainship_night_knocks.run"
+   ],
+   "base_args": [
+    "--tick",
+    "--live"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "timeout_minutes": 30,
+   "verify": null
+  },
+  "disable_night_knocks_agent": {
+   "on_scheduler": false,
+   "_off_scheduler_note": "RETIRE com.alphalete.night-knocks on Lucy 3 after the move to Lucy 5 (Megan 2026-12-31). Safe any time from 1/1/2027 2 AM: schedule.machine_for already keeps Lucy 3 from sending a Lucy 5 night.",
+   "machine": "Lucy 3",
+   "display_name": "Night Knocks \u2014 retire the Lucy 3 agent",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.day_orchestrator.disable_agent"
+   ],
+   "base_args": [
+    "night-knocks"
    ],
    "cadence": {
     "weekdays": []

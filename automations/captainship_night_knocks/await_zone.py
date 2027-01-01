@@ -99,6 +99,17 @@ def main(argv=None) -> int:
                     help="harvest and print, but write nothing and mail nobody")
     args = ap.parse_args(argv)
 
+    # The zone is kept on the box that reads it, so only the Lucy that sends
+    # the nights may: on the other one it would mail Eve "starts tonight" for
+    # an office whose mail the sender still cannot place.
+    from automations.captainship_night_knocks import run, schedule
+    owner = run.not_this_machine(
+        schedule.night_of(dt.datetime.now(dt.timezone.utc)))
+    if owner and not args.dry_run:
+        print("[await-zone] %s sends the night mail now and checks this "
+              "itself" % owner)
+        return 0
+
     todo = pending()
     if not todo:
         print("[await-zone] nothing pending — every auto office has a zone")

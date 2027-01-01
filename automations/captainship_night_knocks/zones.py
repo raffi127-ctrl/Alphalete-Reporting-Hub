@@ -84,6 +84,9 @@ ICD_TIMEZONES: Dict[str, str] = {
     "Chan Park":        "America/Chicago",               # Metairie, LA
     "Coel Reif":        "America/Chicago",               # Huntsville, AL
     # Ja Mosley (El Paso, TX) OUT 2026-10-23: office 23882 closed (Eve).
+    # Was only in Lucy 3's own auto file; read again on Lucy 5 2026-12-31 so the
+    # move there does not drop this office's mail.
+    "Jaden Prevost":    "America/Denver",                # Albuquerque, NM
     "Marcial Rodriguez": "America/Chicago",              # Wichita, KS (split state; Wichita is Central)
     "Nicholas Weldon":  "America/Chicago",               # Birmingham, AL
     "Sam Park":         "America/New_York",              # Morrisville, NC

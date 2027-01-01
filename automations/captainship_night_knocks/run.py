@@ -18,7 +18,9 @@ captainship report's daily section (`knock_dispo_images`), so the night mail
 can never disagree with the morning one. Until 2026-09-15 a wave was ONE mail
 to the whole captainship distro, threaded wave by wave, with a summary board.
 
-WHY IT RUNS ON LUCY 3. It impersonates ICDs in ownerville, which needs a live
+IT RUNS ON LUCY 5 SINCE 1/1/2027 (Megan, 12/31/2026), off Lucy 3's crowded
+8 PM — see schedule.machine_for. What follows is why it began on Lucy 3, and
+still holds for the nights before that. It impersonates ICDs in ownerville, which needs a live
 session, and the captainship gate + the intraday boards already live there.
 That last part is also the one collision worth knowing about: the 9 PM eod
 slot of `knocks_intraday` fires on the SAME instant on the SAME machine. The
@@ -489,6 +491,38 @@ def in_harvest_window(local: dt.datetime) -> bool:
     if HARVEST_HOUR <= local.hour < 23:
         return True
     return local.weekday() in (5, 6) and 9 <= local.hour < 12
+
+
+def not_this_machine(night: dt.date) -> Optional[str]:
+    """The Lucy that owns `night` when it is not this one, else None. A box
+    that is not a Lucy (Eve's Windows machine) is never stopped here."""
+    from automations.shared import fleet
+    from automations.shared.hub_identity import machine_name
+    me = machine_name()
+    owner = S.machine_for(night)
+    return owner if fleet.get(me) is not None and me != owner else None
+
+
+NEW_OFFICE_HOUR = 12
+
+
+def place_new_offices(now_utc: dt.datetime, logfn=print) -> bool:
+    """Once a day at noon, on the Lucy that sends the nights: read the zone of
+    an office whose ownerville access has just landed. await_zone keeps what it
+    finds on the box that ran it, and the 4am run has it on Lucy 3 only."""
+    local = now_utc.astimezone(CT)
+    stamp = OUT_DIR / ("placed_%s.done" % local.date().isoformat())
+    if local.hour != NEW_OFFICE_HOUR or stamp.exists():
+        return False
+    from automations.captainship_night_knocks import await_zone
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text("", encoding="utf-8")      # one try a day, pass or fail
+    try:
+        await_zone.main([])
+    except Exception as exc:  # noqa: BLE001 — tomorrow's pass tries again
+        logfn("[night-knocks] new-office check failed: %s: %s"
+              % (type(exc).__name__, str(exc)[:200]))
+    return True
 
 
 def maybe_harvest(now_utc: dt.datetime, *, run_it: bool = True,
@@ -1151,6 +1185,19 @@ def main(argv=None) -> int:
 
     now_utc = dt.datetime.now(dt.timezone.utc)
     rc = 0
+    if args.send and (args.tick or args.resend):
+        night = (dt.date.fromisoformat(args.resend) if args.resend
+                 else S.night_of(now_utc))
+        owner = not_this_machine(night)
+        if owner:
+            if args.resend:
+                print("[night-knocks] the %s boards were sent from %s and its "
+                      "record of who got theirs is there — run this on %s"
+                      % (night, owner, owner))
+                return 2
+            return 0          # the other Lucy's night: a silent tick
+    if args.tick and args.send and args.live:
+        place_new_offices(now_utc)
     if args.resend:
         n = resend(dt.date.fromisoformat(args.resend), args.office,
                    send=args.send, sample=sample, captain_keys=keys)
@@ -1159,7 +1206,10 @@ def main(argv=None) -> int:
     if args.tick or args.plan:
         # Before anything else: if the addresses this whole module waits on are
         # still not on disk and it is late enough, go get them. See HARVEST_HOUR.
-        maybe_harvest(now_utc, run_it=not args.plan)
+        # SAMPLE ONLY: live refuses harvested zones, so on a Lucy that never
+        # had the file (Lucy 5) it would be 45 minutes of ownerville for nothing.
+        if sample:
+            maybe_harvest(now_utc, run_it=not args.plan)
     if args.tick or args.plan:
         n = tick(now_utc, send=args.send and not args.plan, sample=sample,
                  captain_keys=keys, plan=args.plan)

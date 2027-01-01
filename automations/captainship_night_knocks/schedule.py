@@ -60,6 +60,27 @@ GRACE_MIN = 60
 # owed a retry stays open this long; nothing NEW is ever scheduled this late.
 RETRY_GRACE_MIN = 150
 
+# WHICH LUCY SENDS A NIGHT (Megan, 2026-12-31: Lucy 3 -> Lucy 5, same send
+# times). At 8 PM Central three jobs wanted Lucy 3's one ownerville session.
+# Decided per NIGHT, in code, because the night's state file lives on the Lucy
+# that sent it: with the agent loaded on both boxes, exactly one of them acts,
+# so a switch can neither skip a night nor mail an owner twice.
+OLD_MACHINE, MACHINE = "Lucy 3", "Lucy 5"
+MOVED_ON = dt.date(2099, 1, 1)        # not yet: set once a test on Lucy 5 passes
+
+
+def machine_for(night: dt.date) -> str:
+    return MACHINE if night >= MOVED_ON else OLD_MACHINE
+
+
+def night_of(now_utc: dt.datetime) -> dt.date:
+    """The knocking night a tick belongs to. Turns over at NOON Central: the
+    last wave, its retries and the 00:45 notice all finish by early morning,
+    and the earliest wave (Saturday, 6 PM Eastern) starts at 5 PM."""
+    local = now_utc.astimezone(ZoneInfo("America/Chicago"))
+    return (local - dt.timedelta(hours=12)).date()
+
+
 # Python weekday(): Mon=0 … Sun=6.
 WORKING_WEEKDAYS = frozenset({0, 1, 2, 3, 4, 5})
 

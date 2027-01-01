@@ -25,7 +25,7 @@ class AutoLayer(unittest.TestCase):
 
     def test_no_file_means_no_zone(self):
         self.assertIsNone(Z.zone_for("Shealey Miller"))
-        self.assertEqual(AZ.pending(), ["Shealey Miller", "Jaden Prevost"])
+        self.assertEqual(AZ.pending(), ["Shealey Miller"])
 
     def test_a_recorded_zone_places_her(self):
         new = AZ.record({"Shealey Miller": {"zone": "America/Denver",
