@@ -2261,6 +2261,69 @@ def _ssn_boxes_agree(page) -> bool:
         return False
 
 
+def wait_until_wired(page, log=print, seconds: int = 30) -> bool:
+    """Wait until Angular and the Kendo widgets on this tab are really up.
+
+    THE BOXES EXIST BEFORE ANYTHING IS BOUND TO THEM, and that is what has
+    been failing the tax tab. `wait_for_all_named` only proves the inputs are
+    in the DOM. On 1/1 ten of eleven people filled every field, Angular called
+    the form valid, and then all three ways of pressing Save "sent nothing at
+    all" -- not a rejected write, no write attempted -- and the same five
+    fields read back empty. An unbound form has no submit handler to run,
+    which is exactly what sending nothing looks like.
+
+    The page itself said so in the same run: "this tab's controls bind to:
+    window.angular is undefined". On the very same record in a browser where
+    the page had settled, `window.angular` is an object, `window.kendo` is an
+    object, and MaritalStatus carries a real kendoComboBox. So the difference
+    is not the browser and not the record: it is being early.
+
+    It is also why this looked intermittent. One person of eleven went
+    Active on the same run, on the same release, with the same code: that
+    page was ready by the time the fill reached it.
+    """
+    want = """() => {
+        const jq = window.jQuery || window.$;
+        if (typeof window.angular !== 'object' || !window.angular) return 'angular';
+        if (typeof window.kendo !== 'object' || !window.kendo) return 'kendo';
+        if (!jq) return 'jquery';
+        const el = [...document.querySelectorAll('input, select')]
+          .find(x => (x.getAttribute('name') || x.id || '') === 'MaritalStatus');
+        if (!el) return 'no MaritalStatus yet';
+        const d = jq(el).data() || {};
+        if (!d.kendoComboBox && !d.kendoDropDownList) return 'no widget on it';
+        if (!d.$ngModelController) return 'no ng-model on it';
+        return '';
+    }"""
+    missing = "never looked"
+    for _ in range(max(1, seconds)):
+        try:
+            missing = page.evaluate(want)
+        except Exception:      # noqa: BLE001 -- a read, never fatal
+            missing = "unreadable"
+        if missing == "":
+            return True
+        page.wait_for_timeout(1000)
+    log("    this tab is still not wired after %ds (%s) -- reloading it once"
+        % (seconds, missing))
+    try:
+        page.reload(wait_until="domcontentloaded")
+    except Exception:          # noqa: BLE001
+        log("    the reload raised; carrying on with the page as it is")
+    for _ in range(max(1, seconds)):
+        try:
+            missing = page.evaluate(want)
+        except Exception:      # noqa: BLE001
+            missing = "unreadable"
+        if missing == "":
+            log("    wired after the reload")
+            return True
+        page.wait_for_timeout(1000)
+    log("    STILL not wired (%s) -- a press here sends nothing, so this tab "
+        "will be reported unsaved rather than looking filled" % missing)
+    return False
+
+
 def fill_tax(page, values, social=None, log=print) -> dict:
     """The Tax & Bank Information tab, Social included. Never presses Save.
 
@@ -2269,6 +2332,7 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     """
     wait_for_all_named(page, [n for n, _k in TAX_PICKS]
                        + ["SSN", "ConfirmSSN"], log=log)
+    wait_until_wired(page, log=log)
     set_, miss = [], []
     # THE SOCIAL FIRST, AND THE PICKERS AFTER IT. Typing into the Social
     # pair is what empties this tab. The old order set Marital Status and

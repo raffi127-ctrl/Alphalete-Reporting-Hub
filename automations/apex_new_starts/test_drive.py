@@ -3538,3 +3538,19 @@ def test_a_pick_whose_field_stays_empty_goes_through_the_widget():
         "the read does not strip _input to reach the named field")
     assert head.count("page.wait_for_timeout(700)") >= 1, (
         "the field is not read a second time after a wait")
+
+
+def test_the_tax_tab_waits_until_angular_and_kendo_are_up():
+    """The inputs exist before anything is bound to them. A press on an
+    unbound form sends nothing at all, which is what ten people hit on 1/1,
+    so the fill waits for the widgets and the ng-model, not just the DOM."""
+    import inspect
+    src = inspect.getsource(drive.wait_until_wired)
+    assert "if False" not in src
+    for needle in ("window.angular", "window.kendo", "kendoComboBox",
+                   "$ngModelController"):
+        assert needle in src, "wait_until_wired does not check %s" % needle
+    assert "page.reload" in src, "it never reloads a tab that stays unwired"
+    tax = inspect.getsource(drive.fill_tax)
+    assert "wait_until_wired(page, log=log)" in tax, (
+        "fill_tax does not wait for the tab to be wired")
