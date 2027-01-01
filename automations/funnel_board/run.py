@@ -39,6 +39,7 @@ from automations.funnel_board import guard
 from automations.funnel_board.roster import CAPTAINSHIP, ORG as OFFICES
 from automations.funnel_board.auth import identity as _auth_identity
 from automations.funnel_board.auth import session as _auth_session
+from automations.shared import appstream_access
 from automations.shared.tableau_patchright import (
     appstream_direct_session, APPSTREAM_PROFILE_DIR,
 )
@@ -294,6 +295,13 @@ def pull(page, rqst, weeks, today):
     return got
 
 
+DRY = False                       # main() sets it: a dry run notes nothing
+
+
+class OfficeLost(RuntimeError):
+    """AppStream says this login no longer has the office."""
+
+
 def switch(page, oid, hint, rqst):
     """Switch office by URL, not by driving the autocomplete.
 
@@ -306,6 +314,7 @@ def switch(page, oid, hint, rqst):
     The switcher is really just a query parameter (`&newOfficeId=`), so ask for
     the office directly and confirm by reading it back off the page.
     """
+    refused = False
     for attempt in range(3):
         try:
             page.goto("https://applicantstream.com/index.cfm?p=104&rqst=%s&newOfficeId=%s"
@@ -314,7 +323,10 @@ def switch(page, oid, hint, rqst):
             who = page.evaluate(
                 "() => (document.body.innerText.match(/Office ID: *(\\d+)/) || [])[1]")
             if who == oid:
+                appstream_access.opened(oid, dry_run=DRY)
                 return True
+            refused = appstream_access.refused(
+                page.evaluate("() => (document.body.innerText||'')"))
             if attempt == 2:
                 # say WHAT came back — an access refusal reads very differently
                 # from a slow render, and we can't shell into Lucy 2 to look
@@ -326,6 +338,8 @@ def switch(page, oid, hint, rqst):
             if attempt == 2:
                 log("   %s: %s: %s" % (oid, type(e).__name__, str(e)[:120]))
         page.wait_for_timeout(1500)
+    if refused:
+        raise OfficeLost(oid)
     return False
 
 
@@ -479,7 +493,9 @@ def main():
         # hand-editing STOPPED, not only when it started (Eve 2026-08-14).
         guard.resolved(log, dry_run=a.dry_run)
 
-    fresh, failed = {}, []
+    global DRY
+    DRY = bool(a.dry_run)
+    fresh, failed, gone = {}, [], []
     # headless=True trips a Cloudflare re-challenge on the AppStream login;
     # every successful pull has been headed. Lucy 2 runs with a display.
     # (The account is whatever creds.appstream_username() resolves to —
@@ -521,6 +537,11 @@ def main():
                         raise RuntimeError("no days returned")
                     fresh[name] = {"office_id": oid, "days": days}
                     log("%-20s %d day(s)" % (name, len(days)))
+                except OfficeLost:
+                    since = appstream_access.lost(oid, dry_run=a.dry_run)
+                    gone.append((name, since))
+                    log("%-20s AppStream no longer opens it%s"
+                        % (name, " (reported %s)" % since if since else ""))
                 except Exception as e:
                     still.append((name, oid, hint))
                     log("%-20s failed: %s: %s" % (name, type(e).__name__, e))
@@ -591,6 +612,9 @@ def main():
                 % (round_no, len(left), ", ".join(n for n, _, _ in left)))
             left = attempt(left)
         failed = [n for n, _, _ in left]
+        # Alert the day an office is lost, then skip it (appstream_access).
+        many = appstream_access.too_many(len(gone), len(todo))
+        failed += [n for n, since in gone if many or not since]
 
     if not fresh:
         log("nothing pulled — leaving the sheet untouched")

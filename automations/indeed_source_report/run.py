@@ -18,7 +18,8 @@ import traceback
 import urllib.parse
 
 from . import fetch, parse, sheet
-from .offices import OFFICES, month_window
+from automations.shared import appstream_access
+from .offices import OFFICES, month_window, owner_expect, same_owner
 
 # Hub identity. log_completed self-registers a Report Library card under this
 # id on the first real run, so the report is visible on the Hub (card + pill +
@@ -323,6 +324,7 @@ def main(argv=None):
     with appstream_direct_session(headless=not a.headed, verbose=False,
                                   allow_form_login=a.headed) as page:
         tok = fetch.token(page)
+        refused, expect = [], owner_expect()
         busy = []                 # offices AppStream turned away — tried again last
         relogins = 0
         for oid, name in _with_late_retry(targets, busy, page):
@@ -333,6 +335,16 @@ def main(argv=None):
                     print("  (%s pulls the full month window: %s to %s)"
                           % (name, start, o_end), flush=True)
                 html, owner, nrows = fetch.source_report(page, tok, start, o_end)
+                want = expect.get(str(oid))
+                if want and not same_owner(owner, want):
+                    fetch.select_office(page, tok, oid)
+                    html, owner, nrows = fetch.source_report(page, tok, start,
+                                                             o_end)
+                if want and not same_owner(owner, want):
+                    raise RuntimeError(
+                        "WRONG OFFICE: asked for %r, the report came back for "
+                        "%r. Nothing was written for %s." % (want, owner, name))
+                appstream_access.opened(oid, dry_run=a.dry_run)
                 rescued_total += len(parse.WRAPPER.findall(html))
                 ads, fl = parse.ads_for_month(html)
                 if name in CITY_AGNOSTIC:
@@ -342,6 +354,12 @@ def main(argv=None):
                     flags.append((name, period) + f)
                 print("  OK   %-38s owner=%-22s raw=%-4d ads=%d"
                       % (name, owner[:22], nrows, len(ads)), flush=True)
+            except fetch.OfficeNotAssigned as e:
+                since = appstream_access.lost(oid, dry_run=a.dry_run)
+                refused.append((oid, name, _headline(e), since))
+                print("  GONE %-38s AppStream no longer opens it%s"
+                      % (name, " (reported %s)" % since if since else ""),
+                      flush=True)
             except fetch.AppStreamLoggedOut as e:
                 # Session died mid-run: log back in once (twice at most) and
                 # try this office again at the end (see fetch.AppStreamLoggedOut).
@@ -376,6 +394,10 @@ def main(argv=None):
                 # failure you cannot fix; the log is what keeps all of it.
                 for ln in str(e).strip().splitlines():
                     print("       | %s" % ln.rstrip()[:200], flush=True)
+
+    # Alert the day an office is lost, then skip it (appstream_access).
+    many = appstream_access.too_many(len(refused), len(targets))
+    failures += [(o, n, e) for o, n, e, since in refused if many or not since]
 
     if not fresh:
         print("nothing pulled — leaving the sheet alone", flush=True)

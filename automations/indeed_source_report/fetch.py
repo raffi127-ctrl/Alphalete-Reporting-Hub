@@ -23,10 +23,26 @@ def token(page):
     return m.group(1)
 
 
+class OfficeNotAssigned(RuntimeError):
+    """AppStream says this login no longer has the office."""
+
+
 def select_office(page, tok, office_id, timeout=60000):
-    page.goto("%s?p=104&rqst=%s&newOfficeId=%s" % (BASE, tok, office_id), timeout=timeout)
-    page.wait_for_load_state("domcontentloaded")
-    page.wait_for_timeout(1500)
+    """Switch office. READ THE ANSWER: a refused switch leaves the session on
+    the office before it, and the next report is then that office's numbers
+    under this one's name (the Indeed sheet carried Jamis Garay's December as
+    Jackie LeRoy's from 2026-12-29)."""
+    from automations.shared import appstream_access
+    for attempt in range(2):
+        page.goto("%s?p=104&rqst=%s&newOfficeId=%s" % (BASE, tok, office_id),
+                  timeout=timeout)
+        page.wait_for_load_state("domcontentloaded")
+        page.wait_for_timeout(1500)
+        if not appstream_access.refused(page.inner_text("body")):
+            return
+    raise OfficeNotAssigned(
+        "AppStream says office %s is not assigned to our login any more, so "
+        "nothing was pulled. Usually the owner left." % office_id)
 
 
 def owner_name(page):

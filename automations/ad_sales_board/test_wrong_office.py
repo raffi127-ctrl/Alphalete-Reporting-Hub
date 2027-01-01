@@ -23,6 +23,7 @@ whether office 22767 is still selectable on that login at all.
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from automations.ad_sales_board import run as ad
 from automations.indeed_source_report.offices import OFFICES
@@ -41,11 +42,17 @@ class PreviousOfficeLookup(unittest.TestCase):
     def test_unknown_office_is_not_an_error(self):
         self.assertEqual(ad._prev_office_name("99999"), "")
 
+    # The September roster order: both left the org list since, and a live
+    # roster is not what these two are testing.
+    THEN = mock.patch("automations.indeed_source_report.offices.OFFICES",
+                      [("23206", "Joey Ramirez"), ("22767", "Dhyey Patel")])
+
+    @THEN
     def test_the_live_case_dhyey_follows_joey(self):
-        """The pairing that produced the misdiagnosis. If the roster order ever
-        changes this stops being the example — that is worth knowing."""
+        """The pairing that produced the misdiagnosis."""
         self.assertEqual(ad._prev_office_name("22767"), "Joey Ramirez")
 
+    @THEN
     def test_a_stuck_switch_is_told_apart_from_a_stolen_session(self):
         """_same_owner against the predecessor is the whole discriminator."""
         prev = ad._prev_office_name("22767")

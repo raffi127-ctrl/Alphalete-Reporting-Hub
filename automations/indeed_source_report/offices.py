@@ -81,6 +81,24 @@ def _dedupe():
 
 OFFICES = _dedupe()
 
+
+def owner_expect():
+    """office id -> the owner name AppStream prints for it (roster spelling)."""
+    return {str(o): w for _n, o, w in list(ORG) + list(CAPTAINSHIP)}
+
+
+def same_owner(got, want):
+    """True when two owner spellings name the same person.
+
+    Token overlap, not equality: the roster carries AppStream's own spelling
+    and it varies in case and form ('CARLOS HIDALGO' vs 'Carlos Hidalgo',
+    Salik's office listed under 'Muhammad UI Haque'). Any shared name token
+    passes; a completely different person shares none.
+    """
+    a = {w for w in str(got).lower().split() if w.isalpha()}
+    b = {w for w in str(want).lower().split() if w.isalpha()}
+    return bool(a and b and (a & b))
+
 MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
                "August", "September", "October", "November", "December"]
 

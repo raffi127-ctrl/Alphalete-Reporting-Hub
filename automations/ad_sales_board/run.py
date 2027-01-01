@@ -25,7 +25,9 @@ import traceback
 from pathlib import Path
 
 from automations.indeed_source_report import fetch, parse
-from automations.indeed_source_report.offices import OFFICES
+from automations.indeed_source_report.offices import (
+    OFFICES, owner_expect as _owner_expect, same_owner as _same_owner)
+from automations.shared import appstream_access
 from automations.indeed_source_report.run import CITY_AGNOSTIC, _headline
 
 from . import names, sheet, weeks
@@ -186,12 +188,6 @@ def ads_for_week(html):
     return m, flags
 
 
-def _owner_expect():
-    """office id -> the owner name AppStream prints for it (roster spelling)."""
-    from automations.funnel_board.roster import CAPTAINSHIP, ORG
-    return {str(o): w for n, o, w in list(ORG) + list(CAPTAINSHIP)}
-
-
 def _prev_office_name(office_id):
     """The office selected immediately BEFORE `office_id` in this run's order.
 
@@ -206,19 +202,6 @@ def _prev_office_name(office_id):
     except ValueError:
         return ""
     return list(OFFICES)[i - 1][1] if i else ""
-
-
-def _same_owner(got, want):
-    """True when two owner spellings name the same person.
-
-    Token overlap, not equality: the roster carries AppStream's own spelling
-    and it varies in case and form ('CARLOS HIDALGO' vs 'Carlos Hidalgo',
-    Salik's office listed under 'Muhammad UI Haque'). Any shared name token
-    passes; a completely different person shares none.
-    """
-    a = {w for w in str(got).lower().split() if w.isalpha()}
-    b = {w for w in str(want).lower().split() if w.isalpha()}
-    return bool(a and b and (a & b))
 
 
 def pull_day(page, tok, d, agnostic, want_owner=None):
@@ -590,6 +573,7 @@ def main(argv=None):
     fresh, failures = {}, []      # fresh[(manager, label)] = data rows
     rescued_total = 0
     expect = _owner_expect()
+    refused = []                  # offices AppStream took off our login
     empty_days = []               # (manager, date) a day report would not read
     # allow_form_login ONLY when a human asked for a headed run. AppStream put an
     # interactive human-check on the login form in v2026.08.20.1, so unattended
@@ -651,6 +635,7 @@ def main(argv=None):
                             "WRONG OFFICE for %s: asked for %r, the report came "
                             "back for %r, and re-selecting office %s did not fix "
                             "it. %s." % (label, want_owner, owner, oid, why))
+                    appstream_access.opened(oid, dry_run=a.dry_run)
                     rescued = len(names.WRAPPER.findall(html))
                     rescued_total += rescued
                     ads, _flags = ads_for_week(html)
@@ -797,6 +782,12 @@ def main(argv=None):
                              sum(g["rec"]["apps"] for g in ads), len(wk_names),
                              "  (+%d wrapped subjects kept)" % rescued if rescued else ""),
                           flush=True)
+            except fetch.OfficeNotAssigned as e:
+                since = appstream_access.lost(oid, dry_run=a.dry_run)
+                refused.append((oid, name, _headline(e), since))
+                print("  GONE %-38s AppStream no longer opens it%s"
+                      % (name, " (reported %s)" % since if since else ""),
+                      flush=True)
             except fetch.AppStreamLoggedOut as e:
                 # The session died mid-roster (fetch.AppStreamLoggedOut). Log
                 # back in once (twice at most per run) and redo this office;
@@ -818,6 +809,10 @@ def main(argv=None):
                 # failure you cannot fix (see the monthly job, 2026-08-24).
                 for ln in str(e).strip().splitlines():
                     print("       | %s" % ln.rstrip()[:200], flush=True)
+
+    # Alert the day an office is lost, then skip it (appstream_access).
+    many = appstream_access.too_many(len(refused), len(targets))
+    failures += [(o, n, e) for o, n, e, since in refused if many or not since]
 
     if not fresh:
         print("nothing pulled — leaving the sheet alone", flush=True)
