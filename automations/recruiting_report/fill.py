@@ -40,7 +40,11 @@ def _retry(fn, *args, attempts: int = 6, base_delay: float = 1.5, **kwargs):
                 _say_waiting(status, wait, fn, i + 1, attempts)
                 time.sleep(wait)
                 continue
-            if status and 500 <= status < 600 and i < attempts - 1:
+            # 409 "The operation was aborted": Google dropped the call because
+            # another write hit the same sheet, so nothing was applied and it is
+            # safe to send again (Lucy 1's poster, 2026-12-12 and 12-29).
+            aborted = status == 409 and "aborted" in str(e).lower()
+            if ((status and 500 <= status < 600) or aborted) and i < attempts - 1:
                 wait = base_delay * (2 ** i) + random.uniform(0, 0.5)
                 _say_waiting(status, wait, fn, i + 1, attempts)
                 time.sleep(wait)

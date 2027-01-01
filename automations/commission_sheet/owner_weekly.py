@@ -25,6 +25,7 @@ import argparse
 import datetime as dt
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from automations.commission_sheet import owner_pct as O
@@ -213,6 +214,19 @@ def sync(owner, email=False):
     return ok
 
 
+# The internet or Google dropping out for a few minutes (2026-12-15: 27 of 30
+# owners in one go). Those owners are done again after a wait, in this run.
+NET_WAIT_S = 300
+NET_TRIES = 2
+_NET = ("ServerNotFoundError", "ConnectionError", "TransportError", "URLError",
+        "gaierror", "ReadTimeout", "ConnectTimeout", "TimeoutError", "timeout",
+        "RemoteDisconnected", "ConnectionResetError")
+
+
+def _network(err) -> bool:
+    return any(c.__name__ in _NET for c in type(err).__mro__)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("mode", choices=("build", "sync"))
@@ -224,8 +238,11 @@ def main(argv=None):
     if not todo:
         _log("no scheduled owners (owner_pct.OWNERS[...]['scheduled'])")
         return 0
-    bad, why = [], {}
-    for o in todo:
+    bad, why, net, tries = [], {}, [], 0
+    queue = list(todo)
+    while queue:
+        o = queue.pop(0)
+        last = not queue
         try:
             ok = build(o) if a.mode == "build" else sync(o, email=a.email)
             ok = bool(ok)                            # "no_dd" = skipped, not a failure
@@ -237,8 +254,18 @@ def main(argv=None):
         except Exception as e:                       # noqa: BLE001 — next owner still runs
             _log(f"   !! {o}: {type(e).__name__}: {e}")
             ok, why[o] = False, explain(e)
+            if _network(e) and tries < NET_TRIES:
+                net.append(o)
+                why.pop(o)
+                ok = True                            # not decided yet
         if not ok:
             bad.append(o)
+        if last and net:
+            tries += 1
+            _log(f"   the internet dropped for {len(net)} owner(s): waiting "
+                 f"{NET_WAIT_S // 60} min, then them again ({tries}/{NET_TRIES})")
+            time.sleep(NET_WAIT_S)
+            queue, net = net, []
     _log(f"done — {len(todo) - len(bad)}/{len(todo)} ok" + (f"; check: {bad}" if bad else ""))
     _record_delivery(a.mode, todo, why, one_owner=bool(a.owner))
     _report(a.mode, len(todo), why)

@@ -270,8 +270,8 @@
    "freshness_target": null,
    "depends_on": [],
    "verify": null,
-   "timeout_minutes": 40,
-   "_note": "ADDED 2026-12-07 (Maud: Option 2 'run Tuesdays night at 11:30pm on Lucy 4' + 'can the PNL keep refreshing to check any manually changes on Wednesdays'). Real schedule = LaunchAgent com.alphalete.owner-comm-sheets on Lucy 4. For every owner_pct.OWNERS entry with scheduled:true: Tuesday builds the sheet (everyone 35%, owner edits) into <owner>/Commission Sheets; Wednesday syncs rep tabs + the owner's All in One PNL (pnl:false owners = dry run, e.g. Cy the test owner). `lucy rerun owner_comm_sheets` = a sync pass (builds first if the week's sheet is missing)."
+   "timeout_minutes": 90,
+   "_note": "ADDED 2026-12-07 (Maud: Option 2 'run Tuesdays night at 11:30pm on Lucy 4' + 'can the PNL keep refreshing to check any manually changes on Wednesdays'). Real schedule = LaunchAgent com.alphalete.owner-comm-sheets on Lucy 4. For every owner_pct.OWNERS entry with scheduled:true: Tuesday builds the sheet (everyone 35%, owner edits) into <owner>/Commission Sheets; Wednesday syncs rep tabs + the owner's All in One PNL (pnl:false owners = dry run, e.g. Cy the test owner). `lucy rerun owner_comm_sheets` = a sync pass (builds first if the week's sheet is missing). 2026-12-31: cap 40 -> 90 min, a hand run that builds all 30 was cut at owner 29 on 12/29."
   },
   "fiber_zip_penetration": {
    "on_scheduler": true,

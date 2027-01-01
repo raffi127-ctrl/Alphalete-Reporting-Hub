@@ -179,10 +179,23 @@ echo "[$(date)] poster done (exit $rc, alerts $((t1 - t0))s)" >> "$LOG_FILE"
 # tick with no manifest left failure-icd_alerts_poster open all evening
 # (2026-09-14). Written BEFORE publish_done, because that is where the close is
 # decided. alert=False on the failed one: publish_done already alerts.
+#
+# ONE MISSED MINUTE IS NOT AN ALERT (2026-12-31). tick_fails says when a
+# failure is real: 3 in a row, 10 minutes, or the 10th of the day. Exit 10 =
+# a blip; anything else alerts, a crash of the check included.
 FAIL_STAMP="$LOG_DIR/.icd-alerts-poster-failed"
+BLIP=0
+if [ "$rc" -eq 0 ]; then
+  rm -f "$LOG_DIR/.icd-tick-fails-alerts"
+else
+  "$VENV_PY" -m automations.icd_alerts.tick_fails "$LOG_DIR" alerts >> "$LOG_FILE" 2>&1
+  [ $? -ne 10 ] || BLIP=1
+fi
 case " $* " in
   *" --send "*)
-    if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -ne 0 ] && [ "$BLIP" -eq 1 ]; then
+      _PUB=""
+    elif [ "$rc" -ne 0 ]; then
       _PUB=failed
     elif tail -c +$((START_BYTES + 1)) "$LOG_FILE" 2>/dev/null | grep -q "credit check line(s) ->\|^QUIET:"; then
       _PUB=success

@@ -29,7 +29,14 @@ rk=$?
 t2=$(date +%s)
 echo "[$(date)] side legs done (knocks $((t1 - t0))s, callouts $((t2 - t1))s, exit $rk)" >> "$LOG_FILE"
 
-if [ "$rk" -ne 0 ]; then
+# One miss is not an alert, same rule as the tick (icd_alerts/tick_fails.py).
+LOG_DIR="$(dirname "$LOG_FILE")"
+if [ "$rk" -eq 0 ]; then
+  rm -f "$LOG_DIR/.icd-tick-fails-callouts"
+  exit 0
+fi
+"$VENV_PY" -m automations.icd_alerts.tick_fails "$LOG_DIR" callouts >> "$LOG_FILE" 2>&1
+if [ $? -ne 10 ]; then
   case " $* " in
     *" --send "*)
       touch "$(dirname "$LOG_FILE")/.icd-alerts-poster-failed"

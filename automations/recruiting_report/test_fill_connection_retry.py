@@ -47,3 +47,26 @@ def test_write_is_not_resent():
         except requests.exceptions.ConnectionError:
             pass
     assert calls["n"] == 1
+
+
+def _api(code, msg):
+    resp = mock.Mock(status_code=code)
+    resp.json.return_value = {"error": {"code": code, "message": msg, "status": "X"}}
+    return fill.gspread.exceptions.APIError(resp)
+
+
+def test_google_aborted_is_sent_again_but_another_409_is_not():
+    for msg, want in (("The operation was aborted.", 2), ("Already exists", 1)):
+        calls = []
+
+        def fn():
+            calls.append(1)
+            if len(calls) == 1:
+                raise _api(409, msg)
+            return "ok"
+        with mock.patch.object(fill.time, "sleep"):
+            try:
+                fill._retry(fn)
+            except fill.gspread.exceptions.APIError:
+                pass
+        assert len(calls) == want

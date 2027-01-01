@@ -53,6 +53,32 @@ class Alert(unittest.TestCase):
         self.assertIn("2 of 3", why.call_args[0][1])
         self.assertTrue(post.call_args[1]["needs_human"])
 
+    def _net(self, downs):
+        n = {"Gone": 0}
+
+        class ServerNotFoundError(Exception):
+            pass
+
+        def fake_build(o):
+            if o == "Gone":
+                n["Gone"] += 1
+                if n["Gone"] <= downs:
+                    raise ServerNotFoundError("Unable to find the server")
+            return True
+        with mock.patch.object(W, "owners", lambda only=None: ["Good", "Gone"]), \
+             mock.patch.object(W, "build", fake_build), \
+             mock.patch.object(W.time, "sleep") as slept, \
+             mock.patch("automations.day_orchestrator.notify.post_alert") as post, \
+             mock.patch("automations.day_orchestrator.hub_publish.write_failure_reason"):
+            rc = W.main(["build"])
+        return rc, n["Gone"], slept.call_count, post.called
+
+    def test_internet_blip_is_done_again_and_not_alerted(self):
+        self.assertEqual(self._net(1), (0, 2, 1, False))
+
+    def test_internet_still_down_alerts(self):
+        self.assertEqual(self._net(99), (1, 3, 2, True))
+
     def test_only_tableau_late_is_not_red(self):
         def late(o, email=False):
             W._WHY[o] = W.TABLEAU_LATE + " — the next run tries again"
