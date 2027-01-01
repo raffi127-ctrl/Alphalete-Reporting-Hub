@@ -73,6 +73,11 @@ TOOLS = [
     ("eco_onboarding/app.py", "onboarding-enrollment", "Onboarding enrolment",
      ":material/assignment:",
      "Offices being set up — the answers their onboarding needs", False),
+    # LINK ONLY, sent to front desk / admin APPLICANTS (Megan 2027-01-01).
+    # They never see a score; results land on the "Admin Applicants" tab.
+    ("automations/personality/apply_app.py", "work-style-evaluation",
+     "Work Style Evaluation", ":material/assignment_ind:",
+     "Front desk / admin applicants", False),
     ("disposition_signup/app.py", "daily-dispositions", "Daily Dispositions",
      ":material/schedule:",
      "Being replaced by Lucy ECOsystem — reachable by link only", False),

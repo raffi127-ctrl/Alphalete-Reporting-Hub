@@ -582,6 +582,27 @@
    "timeout_minutes": 40,
    "verify": null
   },
+  "personality_results_email": {
+   "on_scheduler": false,
+   "_note": "Megan 2027-01-01: front desk / admin applicants take the personality test at lucyeco.streamlit.app/work-style-evaluation; finishing queues this on Lucy 1, which emails each un-emailed row of the 'Admin Applicants' tab (AUTOMATION MASTER) to Raf, Megan and Aisha and stamps it. No timer. Test: `lucy rerun personality_results_email --dry-run`.",
+   "machine": "Lucy 1",
+   "stay_home": true,
+   "display_name": "Work Style Evaluation results (email)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.personality.email_results"
+   ],
+   "base_args": [],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P2",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null,
+   "timeout_minutes": 5
+  },
   "ov_roster_dump": {
    "on_scheduler": false,
    "_off_scheduler_note": "Build run (Eve/JD 2026-11-19, reception contacts cleanup step 2): READ-ONLY dump of every OwnerVille rep incl. retired with email+phone to output/logs/ov-roster-dump.json. Runs only through `lucy rerun`.",

@@ -1,0 +1,33 @@
+{
+ "_how_to_fill": "What we look for in a front desk / admin hire. Each trait lists words from questions.json: 'plus' words raise it, 'minus' words lower it. Move, add or remove a word here and the score follows -- no code change. 'swap' changes a row for applicants only (the Slack /personality test keeps the original).",
+ "traits": {
+  "organized": {
+   "name": "Organized",
+   "plus": ["Analytical", "Planner", "Scheduled", "Orderly", "Detailed", "Chart maker", "Perfectionist", "Productive"],
+   "minus": ["Undisciplined", "Forgetful", "Haphazard", "Disorganized", "Messy", "Scatterbrained"]
+  },
+  "friendly": {
+   "name": "Friendly",
+   "plus": ["Sociable", "Considerate", "Refreshing", "Friendly", "Cheerful", "Delightful", "Pleasant", "Mixes easily", "Obliging", "Listener"],
+   "minus": ["Unsympathetic", "Unenthusiastic", "Tactless", "Unaffectionate", "Nonchalant", "Loner", "Intolerant"]
+  },
+  "calm": {
+   "name": "Calm Under Pressure",
+   "plus": ["Adaptable", "Peaceful", "Controlled", "Patient", "Diplomatic", "Balanced", "Tolerant", "Mediator", "Contented"],
+   "minus": ["Impatient", "Angered easily", "Argumentative", "Short tempered", "Moody", "Rash", "Too sensitive"]
+  },
+  "reliable": {
+   "name": "Reliable",
+   "plus": ["Persistent", "Self reliant", "Faithful", "Consistent", "Loyal", "Behaved", "Productive", "Scheduled"],
+   "minus": ["Inconsistent", "Unpredictable", "Aimless", "Lazy", "Reluctant", "Sluggish", "Changeable", "Uninvolved"]
+  },
+  "professional": {
+   "name": "Professional",
+   "plus": ["Respectful", "Considerate", "Diplomatic", "Inoffensive", "Behaved", "Thoughtful", "Listener"],
+   "minus": ["Brassy", "Interrupts", "Argumentative", "Tactless", "Manipulative", "Show-off", "Loud", "Crafty", "Revengeful"]
+  }
+ },
+ "swap": {
+  "Depressed": {"word": "Discouraged", "means": "loses steam when something goes wrong"}
+ }
+}
