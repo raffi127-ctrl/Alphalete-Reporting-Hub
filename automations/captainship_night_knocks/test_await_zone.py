@@ -33,7 +33,7 @@ class AutoLayer(unittest.TestCase):
         self.assertIn("Shealey Miller", new)
         self.assertEqual(Z.zone_for("Shealey Miller"), "America/Denver")
         self.assertEqual(Z.label_for("shealey  miller"), "Mountain")
-        self.assertEqual(AZ.pending(), ["Jaden Prevost"])
+        self.assertEqual(AZ.pending(), [])
 
     def test_unresolved_harvest_writes_nothing(self):
         new = AZ.record({"Shealey Miller": {"zone": None,
@@ -54,10 +54,9 @@ class AutoLayer(unittest.TestCase):
             AZ.record({"Shealey Miller": {"zone": "America/Denver"}})
             self.assertEqual(Z.zone_for("Shealey Miller"), "America/Chicago")
 
-    def test_jaden_is_on_the_auto_list(self):
-        new = AZ.record({"Jaden Prevost": {"zone": "America/Chicago"}})
-        self.assertIn("Jaden Prevost", new)
-        self.assertEqual(Z.zone_for("Jaden Prevost"), "America/Chicago")
+    def test_jaden_needs_no_machines_own_file(self):
+        """This zone lived only on Lucy 3 until the mail moved to Lucy 5."""
+        self.assertEqual(Z.zone_for("Jaden Prevost"), "America/Denver")
 
     def test_nothing_pending_never_opens_ownerville(self):
         AZ.record({"Shealey Miller": {"zone": "America/Denver"},

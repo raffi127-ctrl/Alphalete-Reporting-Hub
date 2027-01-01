@@ -323,6 +323,27 @@ def _accounts() -> List[str]:
     return _appstream_ids("raf")
 
 
+NEWEST_WEEKS = 2
+
+
+def weeks_tonight(weeks: Sequence[dt.date], today: dt.date) -> List[dt.date]:
+    """Which start weeks' calendars to read tonight: the newest two, plus ONE
+    older week in rotation, so every older one is still re-checked about once
+    a week.
+
+    12/30/2026: all 8 open weeks x 3 accounts took 90 minutes of Lucy 2's one
+    AppStream browser and filled nothing, and the 5:05 Ad Sales pass crashed
+    waiting for it. An old week hardly ever changes. The rotation counts
+    WORKING nights: this does not run on Sundays, and on calendar days a list
+    of 7 would never reach one of its weeks."""
+    weeks = sorted(set(weeks))
+    older, newest = weeks[:-NEWEST_WEEKS], weeks[-NEWEST_WEEKS:]
+    if not older:
+        return newest
+    night = (today.toordinal() - 1) // 7 * 6 + min(today.weekday(), 5)
+    return [older[night % len(older)]] + newest
+
+
 def _months(month: dt.date) -> List[dt.date]:
     prev = (month.replace(day=1) - dt.timedelta(days=1)).replace(day=1)
     return [prev, month.replace(day=1)]
@@ -330,7 +351,8 @@ def _months(month: dt.date) -> List[dt.date]:
 
 def sweep(sheet_id: str, month: dt.date, write: bool, tab: str = "",
           today: Optional[dt.date] = None,
-          answers: Optional[Dict[str, str]] = None) -> int:
+          answers: Optional[Dict[str, str]] = None,
+          all_weeks: bool = False) -> int:
     """Fill K on the month's tab and the one before it. Returns cells written
     (or that would be, on a dry run)."""
     from automations.raf_daily_update.run import read_tab
@@ -361,6 +383,11 @@ def sweep(sheet_id: str, month: dt.date, write: bool, tab: str = "",
             try:
                 weeks = sorted({L.parse_sheet_date(L.sheet_date(s_), s_.year)
                                 or s_ for s_ in starts})
+                if not all_weeks:
+                    tonight = weeks_tonight(weeks, today)
+                    log("  calendar: reading %d of %d open week(s) tonight"
+                        % (len(tonight), len(weeks)))
+                    weeks = tonight
                 answers.update(read_calendar(weeks, _accounts()))
             except Exception as e:                          # noqa: BLE001
                 log("  calendar unavailable (%s) -- board and OBCL only"
@@ -400,6 +427,8 @@ def main(argv=None) -> int:
     ap.add_argument("--test-sheet", action="store_true",
                     help="write the office's test copy")
     ap.add_argument("--dry-run", action="store_true", help="never write")
+    ap.add_argument("--all-weeks", action="store_true",
+                    help="read every open week's calendar (~90 min)")
     args = ap.parse_args(argv)
     try:
         office = OFF.get(args.office)
@@ -416,7 +445,8 @@ def main(argv=None) -> int:
     log("=== SHOWED TO DAY 1 · %s · %s · %s ==="
         % (office.key, month.strftime("%B %Y"),
            "WRITE" if args.write else "DRY-RUN"))
-    n = sweep_riding_quota(sheet, month, args.write, office.tab)
+    n = sweep_riding_quota(sheet, month, args.write, office.tab,
+                           all_weeks=args.all_weeks)
     log("filled %d cell(s)" % n)
     return 0
 
@@ -433,8 +463,8 @@ def _is_quota(exc: BaseException) -> bool:
 
 
 def sweep_riding_quota(sheet_id: str, month: dt.date, write: bool,
-                       tab: str = "", waits=QUOTA_WAITS_S, sleep=time.sleep
-                       ) -> int:
+                       tab: str = "", waits=QUOTA_WAITS_S, sleep=time.sleep,
+                       all_weeks: bool = False) -> int:
     """sweep(), tried again after a longer pause when Sheets answers 429.
 
     WHY (2026-11-21): the 5pm run died on "Quota exceeded for 'Read requests
@@ -451,7 +481,7 @@ def sweep_riding_quota(sheet_id: str, month: dt.date, write: bool,
                 "%ds, then trying again (%d of %d)" % (wait, i, len(waits)))
             sleep(wait)
         try:
-            return sweep(sheet_id, month, write, tab)
+            return sweep(sheet_id, month, write, tab, all_weeks=all_weeks)
         except Exception as exc:                            # noqa: BLE001
             if not _is_quota(exc) or i == len(waits):
                 raise

@@ -231,5 +231,30 @@ class RidesTheReadQuota(unittest.TestCase):
         self.assertEqual(slept, [])
 
 
+class WeeksTonight(unittest.TestCase):
+    """12/30: reading all 8 weeks took 90 minutes and filled nothing."""
+
+    def _weeks(self, n):
+        return [dt.date(2026, 11, 9) + dt.timedelta(weeks=i) for i in range(n)]
+
+    def test_newest_two_every_night_and_three_at_most(self):
+        for n in (1, 2, 3, 8):
+            w = self._weeks(n)
+            got = D.weeks_tonight(w, dt.date(2026, 12, 30))
+            self.assertEqual(got[-2:], w[-2:])
+            self.assertEqual(len(got), min(n, 3))
+        self.assertEqual(D.weeks_tonight([], dt.date(2026, 12, 30)), [])
+
+    def test_every_older_week_comes_round_on_working_nights(self):
+        for n in range(3, 11):
+            w, seen = self._weeks(n), set()
+            day = dt.date(2027, 1, 1)
+            for _ in range(14):
+                if day.weekday() != 6:
+                    seen.update(D.weeks_tonight(w, day))
+                day += dt.timedelta(days=1)
+            self.assertEqual(seen, set(w), n)
+
+
 if __name__ == "__main__":
     unittest.main()
