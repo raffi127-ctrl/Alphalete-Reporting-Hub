@@ -183,9 +183,12 @@ def week_of(g, day: dt.date) -> bool:
         return True                                  # no range to check
     m1, d1 = int(nums[0][0]), int(nums[0][1])
     m2, d2 = int(nums[1][0]), int(nums[1][1])
-    lo = dt.date(day.year, m1, d1)
-    hi = dt.date(day.year if m2 >= m1 else day.year + 1, m2, d2)
-    return lo <= day <= hi
+    # 'WE 12/28 - 1/3' starts LAST year when `day` is 1/1: built off day.year
+    # alone it began 12/28/2027, and the board got no knocks on 1/1/2027.
+    for y in ((day.year,) if m2 >= m1 else (day.year, day.year - 1)):
+        if dt.date(y, m1, d1) <= day <= dt.date(y + (m2 < m1), m2, d2):
+            return True
+    return False
 
 
 # --------------------------------------------------------------- match ---
