@@ -41,6 +41,9 @@ LEFT_KEY = "tableau-outage-left"
 WINDOW = dt.timedelta(hours=3)        # how far back a run of failures may reach
 RECENT = dt.timedelta(minutes=45)     # ...and how fresh its last one must be
 MIN_FAILS, MIN_REPORTS, MIN_VIEWS = 6, 2, 3
+# ...and it must have gone on this long. Lucy 2 had two 10-13 minute bad patches
+# (12/4 and 12/6) that cleared by themselves; 12/15 was at 30+ when called.
+MIN_SPAN = dt.timedelta(minutes=20)
 MIN_OK = 2                            # good pulls that prove it is back
 RERUN_AFTER = dt.timedelta(minutes=90)
 EPISODE_MAX = dt.timedelta(hours=36)
@@ -121,6 +124,7 @@ def looks_down(pulls: List[dict], now: dt.datetime,
             break
         run.append(r)
     if (len(run) < MIN_FAILS or now - run[0]["at"] > RECENT
+            or run[0]["at"] - run[-1]["at"] < MIN_SPAN
             or len({r.get("report") for r in run}) < MIN_REPORTS
             or len({r.get("view") for r in run}) < MIN_VIEWS):
         return None

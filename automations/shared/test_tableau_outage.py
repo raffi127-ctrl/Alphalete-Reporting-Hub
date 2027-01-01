@@ -35,23 +35,27 @@ class LooksDownTests(unittest.TestCase):
         self.assertEqual(to.looks_down(DOWN, at(30)), at(5))
 
     def test_one_broken_report_is_not_an_outage(self):
-        p = [pull(i, "org_sales_board", "v%d" % i) for i in range(12)]
-        self.assertIsNone(to.looks_down(p, at(13)))
+        p = [pull(3 * i, "org_sales_board", "v%d" % i) for i in range(12)]
+        self.assertIsNone(to.looks_down(p, at(34)))
 
     def test_two_deleted_views_are_not_an_outage(self):
-        p = [pull(i, "ab"[i // 3], "v%d" % (i // 3)) for i in range(6)]
-        self.assertIsNone(to.looks_down(p, at(7)))
+        p = [pull(5 * i, "ab"[i // 3], "v%d" % (i // 3)) for i in range(6)]
+        self.assertIsNone(to.looks_down(p, at(26)))
 
     def test_one_good_pull_in_between_says_no(self):
         p = DOWN + [pull(27, "x", "v9", ok=True), pull(29, "x", "v1")]
         self.assertIsNone(to.looks_down(p, at(30)))
+
+    def test_a_short_bad_patch_is_not_an_outage(self):
+        p = [pull(i, "abc"[i % 3], "v%d" % (i % 4)) for i in range(14)]
+        self.assertIsNone(to.looks_down(p, at(14)))
 
     def test_old_failures_say_nothing_about_now(self):
         self.assertIsNone(to.looks_down(DOWN, at(120)))
 
     def test_replay_finds_one_outage_with_its_end(self):
         p = DOWN + [pull(300, "x", "v1", ok=True), pull(302, "y", "v2", ok=True)]
-        self.assertEqual(to.replay(p), [(at(20), at(5), at(302))])
+        self.assertEqual(to.replay(p), [(at(26), at(5), at(302))])
 
 
 class Base(unittest.TestCase):
