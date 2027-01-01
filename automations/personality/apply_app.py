@@ -34,6 +34,9 @@ st.set_page_config(page_title="Work Style Evaluation", page_icon="📝",
                    layout="centered")
 st.markdown("""<style>
 div[data-testid="stButton"] button {min-height: 3.6rem;}
+/* applicants get no Fork / GitHub links to our code */
+[data-testid="stToolbar"], header[data-testid="stHeader"] {display: none !important;}
+div[data-testid="stMainBlockContainer"] {padding-top: 2rem;}
 </style>""", unsafe_allow_html=True)
 
 data, cfg = FD.load()
