@@ -3197,3 +3197,22 @@ def test_the_widget_the_input_sits_in_counts():
         "the wrapping widget is ignored again")
     assert "_numeric" in drive._PICK_JS, (
         "the numeric guard is gone -- clicking a numeric arrow spins it")
+
+
+def test_a_combobox_is_read_from_its_input():
+    """A k-dropdown paints its text into a span, so innerText reads it. A
+    COMBOBOX paints it into an <input>, and the innerText of a span wrapping
+    an input is always '' -- which is how both tax pickers reported
+    "clicked, but it shows ''" on a pick that had in fact landed (12/31).
+    One false miss fails the whole tab."""
+    assert "const _shown = (sp) =>" in drive._PICK_JS, "the reader is gone"
+    assert "input.k-input" in drive._PICK_JS, (
+        "a combobox's own input is not read, so its value reads empty")
+    src = inspect.getsource(drive.set_dropdown)
+    assert "_shown(_widget(el))" in src, (
+        "set_dropdown is back to reading innerText")
+    assert "sp.innerText" not in src, (
+        "a raw innerText read is back in set_dropdown -- it reports a good "
+        "pick on a combobox as a miss")
+    assert src.count("_shown(") == 3, (
+        "all three reads -- already-shows and both read-backs -- must use it")

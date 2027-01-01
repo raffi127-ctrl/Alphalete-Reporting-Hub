@@ -1079,7 +1079,7 @@ def _filter_to(page, value: str, log=print) -> bool:
 # parent for a .k-combobox *inside* it finds nothing. The employment record's
 # five dropdowns are built the other way round, which is why only the tax tab
 # ever failed this way.
-_PICK_JS = """
+_PICK_JS = r"""
 const _field = (L) => {
   let el = null;
   try { el = window.__ansFieldFor ? window.__ansFieldFor(L) : null; }
@@ -1091,6 +1091,19 @@ const _field = (L) => {
 };
 const _numeric = (sp) => !!sp && (sp.matches('.k-numerictextbox')
   || !!sp.querySelector('[role=spinbutton]'));
+/* WHAT THE WIDGET IS SHOWING. A k-dropdown paints its text into a span, so
+   innerText reads it. A COMBOBOX paints it into an <input>, and the
+   innerText of a span wrapping an input is always '' -- which is how the
+   two tax pickers reported "clicked, but it shows ''" on a pick that had
+   in fact landed (12/31). One false miss fails the whole tab, because
+   save_tab refuses to save a tab with anything in `missed`. */
+const _shown = (sp) => {
+  if (!sp) return '';
+  const box = sp.querySelector('input.k-input, input.k-textbox, input');
+  const v = box ? String(box.value || '') : '';
+  if (v.trim()) return v.replace(/\s+/g, ' ').trim();
+  return (sp.innerText || '').replace(/\s+/g, ' ').trim();
+};
 const _widget = (el) => {
   /* NOT the numeric box -- see the note in _mark_by_name. Clicking a
      numeric widget's arrow spins its value. */
@@ -1149,9 +1162,7 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
         already = page.evaluate(
             _PICK_JS + """(L) => { const el = _field(L);
                  if (!el) return '';
-                 const sp = _widget(el);
-                 return sp ? (sp.innerText || '').replace(/\\s+/g, ' ').trim()
-                           : ''; }""", label)
+                 return _shown(_widget(el)); }""", label)
     except Exception:          # noqa: BLE001 -- a read, never fatal
         already = ""
     if already and str(value).strip().lower() in already.lower():
@@ -1205,8 +1216,7 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
     close_list(page)
     shown = page.evaluate(
         _PICK_JS + """(L) => { const el = _field(L);
-             const sp = el && _widget(el);
-             return sp ? (sp.innerText || '').replace(/\\s+/g, ' ').trim() : ''; }""",
+             return el ? _shown(_widget(el)) : ''; }""",
         label)
     page.evaluate("() => document.querySelectorAll('[data-ans-pick]')"
                   ".forEach(e => e.removeAttribute('data-ans-pick'))")
@@ -1220,9 +1230,7 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
         try:
             shown = page.evaluate(
                 _PICK_JS + """(L) => { const el = _field(L);
-                     const sp = el && _widget(el);
-                     return sp ? (sp.innerText || '').replace(/\\s+/g, ' ')
-                                   .trim() : ''; }""", label)
+                     return el ? _shown(_widget(el)) : ''; }""", label)
         except Exception:      # noqa: BLE001 -- a read, never fatal
             pass
         ok = bool(shown) and value.lower() in shown.lower()
