@@ -3482,3 +3482,23 @@ def test_the_boxes_are_checked_for_holding_values_before_the_press():
     assert not bare, (
         "save_tab uses `model`, which does not exist here (it is "
         "`model_values`): %r" % bare[:3])
+
+
+def test_the_social_is_typed_before_the_tax_pickers():
+    """Typing into the Social pair is what empties this tab. With the picks
+    set first, every run logged "THE FORM WENT BLANK before Save:
+    MaritalStatus_input" straight after the Social went in -- and the picks
+    had reached Angular's scope correctly (ng-dirty ng-valid-parse, the same
+    classes a real list click gives in an ordinary browser). They were set
+    and then wiped. Nothing reads the Social back, so it costs nothing to
+    type it first; the pickers go last, where nothing follows to blank
+    them."""
+    import inspect
+    from automations.apex_new_starts import drive
+    src = inspect.getsource(drive.fill_tax)
+    i = src.index('type_by_name(page, "SSN"')
+    j = src.index("for name, key in TAX_PICKS:")
+    assert i < j, (
+        "the Social is still typed after the pickers, which is what wipes "
+        "them")
+    assert "if False" not in src, "dead code in fill_tax"

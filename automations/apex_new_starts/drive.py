@@ -2208,6 +2208,43 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     wait_for_all_named(page, [n for n, _k in TAX_PICKS]
                        + ["SSN", "ConfirmSSN"], log=log)
     set_, miss = [], []
+    # THE SOCIAL FIRST, AND THE PICKERS AFTER IT. Typing into the Social
+    # pair is what empties this tab. The old order set Marital Status and
+    # the tax state, typed the Social, and then found
+    # "THE FORM WENT BLANK before Save: MaritalStatus_input" -- every time,
+    # on run after run. The picks were reaching Angular's scope perfectly
+    # well: a real list click on this page gives
+    # `ng-dirty ng-valid-parse`, and the box's own log shows the same
+    # classes. They were being set correctly and then wiped by what came
+    # next.
+    #
+    # Nothing reads the Social back and nothing can: it is typed with
+    # secret=True and verified by counting characters. So it goes first,
+    # where a re-render costs nothing, and the two pickers go last, where
+    # nothing follows them to blank them out.
+    if social is not None:
+        ok1 = type_by_name(page, "SSN", social, log=log, secret=True)
+        ok2 = type_by_name(page, "ConfirmSSN", social, log=log, secret=True)
+        # AND THE TWO BOXES HAVE TO AGREE (2026-11-23). type_by_name verifies
+        # a masked box by COUNTING characters, because the value comes back
+        # masked and the digits cannot be read. A digit that lands wrong but
+        # keeps the length is therefore invisible to it -- which is what Apex
+        # refused on one person: both boxes nine long, "Confirm SSN" in
+        # red, and the run sat waiting for a Save that could never succeed.
+        #
+        # The boxes mask IDENTICALLY, so they can be compared to each other
+        # without ever reading the Social. That is a real check on the thing
+        # Apex is actually testing, and it costs nothing.
+        if ok1 and ok2 and not _ssn_boxes_agree(page):
+            log("    the two Social boxes do not match -- retyping the "
+                "confirmation")
+            ok2 = type_by_name(page, "ConfirmSSN", social, log=log, secret=True)
+            if not _ssn_boxes_agree(page):
+                log("    they still do not match. Apex will refuse this tab, "
+                    "so it is reported rather than left for a Save that "
+                    "cannot work.")
+                ok2 = False
+        (set_ if (ok1 and ok2) else miss).append("Social")
     for name, key in TAX_PICKS:
         v = values.get(key)
         if not v:
@@ -2257,29 +2294,6 @@ def fill_tax(page, values, social=None, log=print) -> dict:
             set_.append(label)
         elif v:
             miss.append(label)
-    if social is not None:
-        ok1 = type_by_name(page, "SSN", social, log=log, secret=True)
-        ok2 = type_by_name(page, "ConfirmSSN", social, log=log, secret=True)
-        # AND THE TWO BOXES HAVE TO AGREE (2026-11-23). type_by_name verifies
-        # a masked box by COUNTING characters, because the value comes back
-        # masked and the digits cannot be read. A digit that lands wrong but
-        # keeps the length is therefore invisible to it -- which is what Apex
-        # refused on Alexis Justice: both boxes nine long, "Confirm SSN" in
-        # red, and the run sat waiting for a Save that could never succeed.
-        #
-        # The boxes mask IDENTICALLY, so they can be compared to each other
-        # without ever reading the Social. That is a real check on the thing
-        # Apex is actually testing, and it costs nothing.
-        if ok1 and ok2 and not _ssn_boxes_agree(page):
-            log("    the two Social boxes do not match -- retyping the "
-                "confirmation")
-            ok2 = type_by_name(page, "ConfirmSSN", social, log=log, secret=True)
-            if not _ssn_boxes_agree(page):
-                log("    they still do not match. Apex will refuse this tab, "
-                    "so it is reported rather than left for a Save that "
-                    "cannot work.")
-                ok2 = False
-        (set_ if (ok1 and ok2) else miss).append("Social")
     gaps = absent(values, TAX_REQUIRED)
     if gaps:
         log("    NO VALUE FOR (Apex requires these): %s" % ", ".join(gaps))
