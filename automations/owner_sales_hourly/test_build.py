@@ -40,11 +40,21 @@ class OwnerTotals(unittest.TestCase):
 
     def test_office_with_no_reading_today_is_left_off_not_zero(self):
         relay = {"rashad": {DAY - dt.timedelta(days=9): {"A": {"Int": 4}}},
-                 "steve": {DAY: {}}}
+                 "steve": {DAY: {"A": {"Int": 0, "Credit Checked": 2}}}}
         offices = {"rashad": _office("Rashad Reed"),
                    "steve": _office("Steve McElwee")}
         self.assertEqual(run.owner_totals(relay, offices, DAY),
                          {"Steve McElwee": 0})
+
+    def test_nico_is_listed_like_everyone_else(self):
+        """His tally relays every rep at 0 before the first post."""
+        offices = {"nicolas": _office("Nicolas Murrugarra", "verizon")}
+        relay = {"nicolas": {DAY: {"A": {"Int": 0, "Lines": 0, "Sales": 0}}}}
+        self.assertEqual(run.owner_totals(relay, offices, DAY), {})
+        self.assertEqual(run.owner_totals({}, offices, DAY), {})
+        relay["nicolas"][DAY]["A"]["Lines"] = 2
+        self.assertEqual(run.owner_totals(relay, offices, DAY),
+                         {"Nicolas Murrugarra": 2})
 
     def test_unknown_key_uses_fallback_name(self):
         relay = {"rafael_hidalgo": {DAY: {"A": {"Int": 2}}}}

@@ -107,16 +107,15 @@ def owner_totals(relay: Dict, offices: Dict, day: dt.date,
         office_campaign = getattr(office, "campaign", None)
         if campaign and office_campaign != campaign:
             continue
+        # Nothing but zeros (no sale, no credit check) is not a reading. Nico's
+        # Slack tally relays his whole roster at 0 until somebody posts; every
+        # other feed sends nothing. Same rule for all (Megan 2027-01-01: "he
+        # should work just like everyone else").
+        if not any(v for m in days[day].values() for v in m.values()):
+            continue
         total = sum(H.rep_total(m, office_campaign) for m in days[day].values())
         name = owner_name(key, office)
         out[name] = out.get(name, 0) + total
-    for key in getattr(cfg, "SHOW_AT_ZERO", ()):
-        office = offices.get(key)
-        if office is None:
-            continue
-        if campaign and getattr(office, "campaign", None) != campaign:
-            continue
-        out.setdefault(owner_name(key, office), 0)
     return out
 
 
@@ -516,7 +515,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 def any_sales(*lists: Dict[str, int]) -> bool:
     """True once any owner on any list has a sale. Before that the only names
-    are Nico (SHOW_AT_ZERO) and whoever ran a credit check, all at 0 — the
+    are whoever ran a credit check, all at 0 — the
     12:15 PM text on 2027-01-01 was just Nico 0 and Colten 0 (Megan)."""
     return any(n for totals in lists for n in totals.values())
 
