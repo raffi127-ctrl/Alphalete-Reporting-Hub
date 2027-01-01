@@ -210,7 +210,7 @@ def read_board(starts: List[dt.date]) -> Dict[str, str]:
 # ------------------------------------------------- the training calendar
 
 def read_calendar(weeks: List[dt.date], accounts: Sequence[str],
-                  log=log) -> Dict[str, str]:
+                  log=log, nos: Optional[set] = None) -> Dict[str, str]:
     """{folded name: 'YES'} off ApplicantStream's FIRST DAY OF TRAINING rows.
 
     Megan, 2026-11-21: "we can mark this yes if they show up to day one on
@@ -226,7 +226,12 @@ def read_calendar(weeks: List[dt.date], accounts: Sequence[str],
     A name the calendar does not carry is left out, not marked NO: the
     calendar says who DID turn up, and saying nothing about somebody is not
     the same as saying they did not.
+
+    `nos`, when given, collects (folded name, that week's Sunday) for everyone
+    a recruiter marked Show Up = No. Same pages, no extra load. An explicit No
+    is a person saying they did not come; it is not a missing name.
     """
+    from automations.shared.onboarding_week import week_start_of
     from automations.applicant_tracker.applicantstream import session
     from automations.office_admin import fdot
 
@@ -235,6 +240,7 @@ def read_calendar(weeks: List[dt.date], accounts: Sequence[str],
         for acct in accounts:
             app.select_office(acct)
             for wk in weeks:
+                fdot._LAST_RAW.clear()      # the last account's days
                 try:
                     got = fdot.read_week(app, acct, wk, log=lambda *a: None)
                 except Exception as e:                      # noqa: BLE001
@@ -249,6 +255,26 @@ def read_calendar(weeks: List[dt.date], accounts: Sequence[str],
                                        r.get("last_name", ""))).strip()
                     if name:
                         out[_fold(name)] = YES
+                if nos is not None:
+                    try:
+                        # A day with nobody in it is not kept by the reader,
+                        # which would load its page a second time here.
+                        for i in range(7):
+                            fdot._LAST_RAW.setdefault(
+                                week_start_of(wk) + dt.timedelta(days=i), [])
+                        gone = fdot.no_shows_week(app, acct, wk,
+                                                  log=lambda *a: None)
+                    except Exception as e:                  # noqa: BLE001
+                        log("  calendar %s week of %s: no-shows unreadable "
+                            "(%s)" % (acct, wk, type(e).__name__))
+                        gone = []
+                    for r in gone:
+                        name = ("%s %s" % (r.get("first_name", ""),
+                                           r.get("last_name", ""))).strip()
+                        if name:
+                            nos.add((_fold(name), week_start_of(wk)))
+                    log("  calendar %s, week of %s: %d marked no show"
+                        % (acct, wk, len(gone)))
                 log("  calendar %s, week of %s: %d showed up to day one"
                     % (acct, wk, len(got)))
     return out
@@ -323,6 +349,25 @@ def _accounts() -> List[str]:
     return _appstream_ids("raf")
 
 
+# Somebody marked No on their start day can still walk in the week after, and a
+# filled cell is never looked at again. So a No waits this long, by which time
+# the week after has been read too.
+NO_AFTER_DAYS = 7
+
+
+def marked_no(nos: set, name: str, start: dt.date, today: dt.date) -> bool:
+    """Did a recruiter mark THIS start as a no show? The week has to match:
+    a No from an earlier date says nothing about a rescheduled one."""
+    from automations.shared.onboarding_week import week_start_of
+    if (today - start).days < NO_AFTER_DAYS:
+        return False
+    wk, short = week_start_of(start), short_key(name)
+    here = {n for n, w in nos if w == wk}
+    if _fold(name) in here:
+        return True
+    return bool(short) and sum(short_key(n) == short for n in here) == 1
+
+
 NEWEST_WEEKS = 2
 
 
@@ -352,7 +397,7 @@ def _months(month: dt.date) -> List[dt.date]:
 def sweep(sheet_id: str, month: dt.date, write: bool, tab: str = "",
           today: Optional[dt.date] = None,
           answers: Optional[Dict[str, str]] = None,
-          all_weeks: bool = False) -> int:
+          all_weeks: bool = False, nos: Optional[set] = None) -> int:
     """Fill K on the month's tab and the one before it. Returns cells written
     (or that would be, on a dry run)."""
     from automations.raf_daily_update.run import read_tab
@@ -372,6 +417,7 @@ def sweep(sheet_id: str, month: dt.date, write: bool, tab: str = "",
             continue
         tabs.append((ws, lay, pending(grid, lay, m.year, today)))
 
+    nos = set() if nos is None else nos
     if answers is None:
         starts = sorted({st for _ws, _l, owed in tabs for _n, _nm, st in owed})
         answers = {}
@@ -388,7 +434,8 @@ def sweep(sheet_id: str, month: dt.date, write: bool, tab: str = "",
                     log("  calendar: reading %d of %d open week(s) tonight"
                         % (len(tonight), len(weeks)))
                     weeks = tonight
-                answers.update(read_calendar(weeks, _accounts()))
+                answers.update(read_calendar(weeks, _accounts(),
+                                             nos=nos))
             except Exception as e:                          # noqa: BLE001
                 log("  calendar unavailable (%s) -- board and OBCL only"
                     % type(e).__name__)
@@ -398,15 +445,17 @@ def sweep(sheet_id: str, month: dt.date, write: bool, tab: str = "",
     for ws, lay, owed in tabs:
         data, unknown = [], []
         for n, name, start in owed:
-            verdict = look_up(answers, name)
+            # A YES from anywhere wins. The recruiter's own No comes last.
+            verdict = look_up(answers, name) or (
+                NO if marked_no(nos, name, start, today) else "")
             if not verdict:
                 unknown.append("%s (started %s)" % (name, L.sheet_date(start)))
                 continue
             data.append({"range": "'%s'!%s%d" % (ws.title,
                                                  L.col_letter(lay["day1"]), n),
                          "values": [[verdict]]})
-        log("  %r: %d started and still blank, %d answered, %d not on the "
-            "board or the OBCL yet%s"
+        log("  %r: %d started and still blank, %d answered, %d nobody has "
+            "said yes or no for yet%s"
             % (ws.title, len(owed), len(data), len(unknown),
                "" if write else "  (dry-run)"))
         for u in unknown:

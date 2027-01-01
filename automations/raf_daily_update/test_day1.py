@@ -1,6 +1,7 @@
 """python -m unittest automations.raf_daily_update.test_day1"""
 import datetime as dt
 import unittest
+from unittest import mock
 
 from automations.raf_daily_update import day1 as D
 from automations.raf_daily_update import layout as L
@@ -229,6 +230,49 @@ class RidesTheReadQuota(unittest.TestCase):
         self.assertIsInstance(n, KeyError)
         self.assertEqual(len(calls), 1)
         self.assertEqual(slept, [])
+
+
+class MarkedNoShow(unittest.TestCase):
+    """12/31: 142 of 149 blanks were on the OBCL with nothing ticked; the
+    calendar's own No was being read and thrown away."""
+    SUN = dt.date(2026, 12, 13)
+    NOS = {("ana lopez diaz", SUN)}
+
+    def test_a_no_counts_once_the_week_after_is_over(self):
+        mon = dt.date(2026, 12, 14)
+        self.assertFalse(D.marked_no(self.NOS, "Ana Lopez", mon,
+                                     dt.date(2026, 12, 18)))
+        self.assertTrue(D.marked_no(self.NOS, "Ana Lopez", mon,
+                                    dt.date(2026, 12, 21)))
+
+    def test_a_no_for_another_week_says_nothing(self):
+        self.assertFalse(D.marked_no(self.NOS, "Ana Lopez",
+                                     dt.date(2026, 12, 21),
+                                     dt.date(2026, 12, 31)))
+
+    def test_an_unmarked_person_and_a_shared_short_name_stay_blank(self):
+        today, mon = dt.date(2026, 12, 31), dt.date(2026, 12, 14)
+        self.assertFalse(D.marked_no(self.NOS, "Bo Reed", mon, today))
+        two = self.NOS | {("ana lopez ruiz", self.SUN)}
+        self.assertFalse(D.marked_no(two, "Ana Lopez", mon, today))
+
+    def _sweep(self, answers):
+        grid, lay = tab([{"date": "12/7", "first": "Ana", "last": "Lopez",
+                          "status": L.BOB, "bob_date": "12/14"}])
+        ws = mock.Mock(title="December-2026")
+        def read_tab(_sid, m, _tab):
+            if m.month != 12:
+                raise RuntimeError("no tab")
+            return ws, lay, grid
+        with mock.patch("automations.raf_daily_update.run.read_tab", read_tab):
+            D.sweep("sid", dt.date(2026, 12, 1), True,
+                    today=dt.date(2026, 12, 31), answers=answers, nos=self.NOS)
+        body = ws.spreadsheet.values_batch_update.call_args.kwargs["body"]
+        return body["data"][0]["values"]
+
+    def test_the_cell_says_no_but_a_yes_always_wins(self):
+        self.assertEqual(self._sweep({}), [["NO"]])
+        self.assertEqual(self._sweep({"ana lopez": "YES"}), [["YES"]])
 
 
 class WeeksTonight(unittest.TestCase):
