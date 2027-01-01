@@ -68,9 +68,14 @@ def setUpModule():
     # …and this machine's real freshness state stays untouched.
     _REAL_STATE_DIR = tf.STATE_DIR
     tf.STATE_DIR = Path(tempfile.mkdtemp())
+    # These tests are about WHAT alerts; the 6 AM wait is test_tableau_recheck's.
+    global _REAL_BEFORE
+    _REAL_BEFORE = tf.before_alert_hour
+    tf.before_alert_hour = lambda today: False
 
 
 def tearDownModule():
+    tf.before_alert_hour = _REAL_BEFORE
     from automations.shared import incident_thread as inc
     from automations.shared import section_drop_alert as sda
     from automations.shared import slack_metrics_post as smp

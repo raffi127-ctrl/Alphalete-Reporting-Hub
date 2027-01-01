@@ -540,21 +540,112 @@ def _say(msg: str) -> None:
         pass
 
 
+# --- LATE IS NOT AN ALERT BEFORE 6 AM ----------------------------------------
+# Megan 2026-12-31: "maybe we try at 4 and then every hour and alert at 6am if
+# still delayed?" The 4am run reads Tableau before it has normally loaded, and
+# the same workbook posted at 4:01 on four of the last five mornings of
+# December and caught up by itself each time.
+#
+# Only the POST waits. The state file says `alerted` straight away, because the
+# email gates read it to keep a late email from going out. What is owed is kept
+# in `held_alert`; a pull that comes back current drops it (clear_stale), and
+# shared/tableau_recheck pulls again at 5 and 6 and posts what is still behind.
+ALERT_FROM_HOUR = 6     # Central
+
+
+def _ct_now() -> dt.datetime:
+    from automations.shared.weekend_release import CENTRAL
+    return dt.datetime.now(CENTRAL).replace(tzinfo=None)
+
+
+def before_alert_hour(today: dt.date) -> bool:
+    try:
+        now = _ct_now()
+    except Exception:  # noqa: BLE001 -- can't tell the time: post now
+        return False
+    return now.date() == today and now.hour < ALERT_FROM_HOUR
+
+
+def held_alerts(today: dt.date) -> List[dict]:
+    """Alerts owed for `today` that are waiting for ALERT_FROM_HOUR."""
+    out = []
+    for p in sorted(STATE_DIR.glob("*-{}.json".format(today.isoformat()))):
+        try:
+            h = json.loads(p.read_text("utf-8")).get("held_alert")
+        except Exception:  # noqa: BLE001
+            continue
+        if h:
+            out.append(h)
+    return out
+
+
+def _drop_held(source_key: str, today: dt.date) -> bool:
+    """This source is current again before its alert was due: say nothing."""
+    dropped = False
+    for key in (source_key, "{} frozen".format(source_key)):
+        state = _load_state(key, today)
+        if state.pop("held_alert", None):
+            state["caught_up_quietly"] = _ct_now().strftime("%H:%M")
+            _save_state(key, today, state)
+            dropped = True
+    return dropped
+
+
+def post_held(today: dt.date) -> int:
+    """Post every alert still owed. Returns how many went out. An alert whose
+    post fails stays owed, so the next pass tries it again."""
+    if before_alert_hour(today):
+        return 0
+    n = 0
+    for h in held_alerts(today):
+        reports = list(h.get("reports") or [])
+        rep = reports[0] if reports else ""
+        if h.get("kind") == "frozen":
+            n += bool(alert_frozen(h["source_key"], h["view"], h["days_same"],
+                                   today, rep))
+        else:
+            n += bool(alert_stale(
+                h["source_key"], h["view"],
+                dt.date.fromisoformat(h["newest"]) if h.get("newest") else None,
+                dt.date.fromisoformat(h["needs"]), today, rep,
+                detail=h.get("detail") or ""))
+    return n
+
+
 def alert_stale(source_key: str, view_label: str, newest: Optional[dt.date],
                 needs: dt.date, today: dt.date, report: str,
-                detail: str = "") -> bool:
+                detail: str = "", pull: Optional[dict] = None) -> bool:
     """Fire (or extend) today's ONE alert for this stale source.
+
+    `pull` = {"url", "sheet"} of the export, so it can be pulled again before
+    the alert is due (see ALERT_FROM_HOUR).
 
     Returns True if a message went out, False if today's alert already exists
     and this report was already on it. Never raises."""
     try:
         state = _load_state(source_key, today)
         reports = list(state.get("reports") or [])
-        first_time = not state.get("alerted")
+        first_time = not state.get("alerted") or bool(state.get("held_alert"))
         if report and report not in reports:
             reports.append(report)
         _mark_open(source_key, view_label, today)
         _note_workbook(view_label, today, reports)
+        if first_time and before_alert_hour(today):
+            old = state.get("held_alert") or {}
+            state.update({
+                "alerted": True, "reports": reports,
+                "newest": newest.isoformat() if newest else None,
+                "view": view_label,
+                "held_alert": {
+                    "kind": "stale", "source_key": source_key,
+                    "view": view_label, "needs": needs.isoformat(),
+                    "newest": newest.isoformat() if newest else None,
+                    "detail": detail or old.get("detail") or "",
+                    "reports": reports, "pull": pull or old.get("pull")}})
+            _save_state(source_key, today, state)
+            _say("  [freshness] {} is late -- checking again until {} AM "
+                 "before alerting".format(view_label, ALERT_FROM_HOUR))
+            return False
         if not first_time:
             # ONE message per stale source per day. Every later report that hits
             # the same frozen view is recorded in the state file but stays quiet:
@@ -592,6 +683,7 @@ def alert_stale(source_key: str, view_label: str, newest: Optional[dt.date],
         state.update({"alerted": True, "reports": reports,
                       "newest": newest.isoformat() if newest else None,
                       "view": view_label})
+        state.pop("held_alert", None)
         _save_state(source_key, today, state)
         return True
     except Exception:  # noqa: BLE001 — an alert must never sink a run
@@ -616,6 +708,8 @@ def clear_stale(source_key: str, view_label: str, newest: Optional[dt.date],
     a report whose data is FINE must never fail because the all-clear didn't
     post."""
     try:
+        if not dry_run:
+            _drop_held(source_key, today)
         from automations.shared import incident_thread as _inc
         note = (("Serving current data again — newest is now {}.".format(
                      newest.isoformat()) if newest else
@@ -672,8 +766,11 @@ def record_stale(source_key: str, view_label: str, newest: Optional[dt.date],
     try:
         state = _load_state(source_key, today)
         posted = False
-        if not state.get("alerted") and not _workbook_alerted(view_label,
-                                                               today):
+        # Before the alert hour each view is held on its own: the workbook's
+        # other view may catch up, and then nothing would speak for this one.
+        if not state.get("alerted") and (before_alert_hour(today)
+                                         or not _workbook_alerted(view_label,
+                                                                  today)):
             posted = alert_stale(source_key, view_label, newest, needs, today,
                                  report, detail=detail)
             state = _load_state(source_key, today)
@@ -1284,7 +1381,8 @@ def _history_path(source_key: str) -> Path:
 
 def check_unchanged(path, source_key: str, view_label: str,
                     today: dt.date, report: str = "",
-                    frozen_after: int = FROZEN_AFTER_DAYS) -> Dict[str, object]:
+                    frozen_after: int = FROZEN_AFTER_DAYS,
+                    pull: Optional[dict] = None) -> Dict[str, object]:
     """Track this source's content day over day; alert when a feed that USED to
     move stops. The dateless half of the freshness story — see the block comment.
 
@@ -1337,14 +1435,15 @@ def check_unchanged(path, source_key: str, view_label: str,
              "and this source normally changes. The numbers behind it have "
              "stopped moving.".format(view_label, same))
         out["alerted"] = alert_frozen(source_key, view_label, same, today,
-                                      report or _current_report())
+                                      report or _current_report(), pull=pull)
         return out
     except Exception:  # noqa: BLE001
         return out
 
 
 def alert_frozen(source_key: str, view_label: str, days_same: int,
-                 today: dt.date, report: str = "") -> bool:
+                 today: dt.date, report: str = "",
+                 pull: Optional[dict] = None) -> bool:
     """One daily alert for a source whose contents stopped changing."""
     try:
         key = "{} frozen".format(source_key)
@@ -1354,8 +1453,18 @@ def alert_frozen(source_key: str, view_label: str, days_same: int,
             reports.append(report)
         _mark_open(source_key, view_label, today)
         _note_workbook(view_label, today, reports)
-        if state.get("alerted"):
+        if state.get("alerted") and not state.get("held_alert"):
             _save_state(key, today, dict(state, reports=reports))
+            return False
+        if before_alert_hour(today):
+            old = state.get("held_alert") or {}
+            _save_state(key, today, {
+                "alerted": True, "reports": reports, "view": view_label,
+                "kind": "frozen",
+                "held_alert": {"kind": "frozen", "source_key": source_key,
+                               "view": view_label, "days_same": days_same,
+                               "reports": reports,
+                               "pull": pull or old.get("pull")}})
             return False
         line = ("{} — returned IDENTICAL data {} days running. This source "
                 "normally changes day to day, so the feed behind it has "
@@ -1466,7 +1575,8 @@ def check_export(path,
                                         frozen_after=(WEEKLY_FROZEN_AFTER_DAYS
                                                       if weekly or week_pinned
                                                       or closed
-                                                      else FROZEN_AFTER_DAYS))
+                                                      else FROZEN_AFTER_DAYS),
+                                        pull={"url": view_url, "sheet": sheet})
             out["verdict"] = {"frozen": "stale"}.get(
                 unchanged["verdict"], "unknown")
             out["days_same"] = unchanged["days_same"]
@@ -1512,7 +1622,8 @@ def check_export(path,
         # :iid, a uuid segment) also collapse to one source, which is right.
         out["alerted"] = alert_stale(
             source_key=label, view_label=label, newest=newest,
-            needs=needs, today=today, report=report or _current_report())
+            needs=needs, today=today, report=report or _current_report(),
+            pull={"url": view_url, "sheet": sheet})
         return out
     except Exception:  # noqa: BLE001
         return out

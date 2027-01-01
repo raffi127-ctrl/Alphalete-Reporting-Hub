@@ -1,5 +1,6 @@
 import datetime as dt
 import unittest
+from unittest import mock
 
 from automations.day_orchestrator import stall_watch as sw
 
@@ -211,6 +212,25 @@ class PicturesDue(unittest.TestCase):
     def test_never_during_the_4am_batch(self):
         self.assertFalse(sw.pictures_due({}, self.NOW.replace(hour=4), 5))
         self.assertFalse(sw.pictures_due({}, self.NOW.replace(hour=3), 5))
+
+
+class LateTableauRecheckTests(unittest.TestCase):
+    def run_at(self, hour, owed, saved):
+        from automations.shared import tableau_freshness as tf
+        with mock.patch.object(sw, "_load", return_value=dict(saved)), \
+                mock.patch.object(sw, "_save", side_effect=saved.update), \
+                mock.patch.object(tf, "held_alerts", return_value=owed), \
+                mock.patch.object(sw.subprocess, "Popen") as popen:
+            sw.tableau_recheck(dt.datetime(2026, 12, 30, hour, 5))
+            return popen.call_count
+
+    def test_starts_once_an_hour_from_5_only_while_something_is_late(self):
+        saved = {}
+        self.assertEqual(self.run_at(4, [{"view": "x"}], saved), 0)
+        self.assertEqual(self.run_at(5, [], saved), 0)
+        self.assertEqual(self.run_at(5, [{"view": "x"}], saved), 1)
+        self.assertEqual(self.run_at(5, [{"view": "x"}], saved), 0)
+        self.assertEqual(self.run_at(6, [{"view": "x"}], saved), 1)
 
 
 if __name__ == "__main__":

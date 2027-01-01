@@ -387,12 +387,43 @@ def pictures_due(st: dict, now: dt.datetime, free: float) -> bool:
     return (today - last).days >= PICTURES_EVERY_DAYS or free < DISK_LOW_GB
 
 
+def tableau_recheck(now: dt.datetime) -> bool:
+    """Start this Lucy's late-Tableau re-check when one is due (5 and 6 AM, and
+    after that while an alert is still owed). In its own process: a Tableau
+    pull takes minutes and the poller must keep polling. True if started."""
+    try:
+        from automations.shared import tableau_recheck as tr
+        st = _load()
+        slot = tr.due(now, st.get("tableau_recheck") or "")
+        if not slot:
+            return False
+        st["tableau_recheck"] = slot
+        _save(st)
+        log = REPO_ROOT / "output" / "logs" / ("tableau-recheck-%s.log"
+                                              % now.date().isoformat())
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "ab") as fh:
+            subprocess.Popen(
+                [sys.executable, "-u", "-m",
+                 "automations.shared.tableau_recheck"],
+                cwd=str(REPO_ROOT), stdout=fh, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, start_new_session=True,
+                env=dict(os.environ, PYTHONPATH=str(REPO_ROOT)))
+        return True
+    except Exception as e:  # noqa: BLE001
+        print("stall_watch: late-Tableau re-check didn't start: %s: %s"
+              % (type(e).__name__, str(e)[:160]))
+        return False
+
+
 def check(machine: str, *, rows: Optional[List[dict]] = None,
           now: Optional[dt.datetime] = None, dry_run: bool = False) -> int:
     """Run the checks for THIS machine; open/close incidents. `rows` = the
     queue rows the poll already read (None skips the queue check rather than
     reading the Sheet). Returns how many alerts it opened. Never raises: the
     poller calling it must keep polling."""
+    if not dry_run:
+        tableau_recheck(now or dt.datetime.now())
     try:
         from automations.day_orchestrator import notify, registry as _reg
         from automations.day_orchestrator import mini_control as mc
