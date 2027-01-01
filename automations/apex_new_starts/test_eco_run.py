@@ -1633,9 +1633,26 @@ def test_a_terminated_record_is_named_not_reported_as_a_failed_save():
         "branch has been disabled")
     assert "if False" not in src, "dead code in eco_run"
     i = src.index('"terminated" in status_now')
-    j = src.index('if emp and "active" not in status_now')
+    j = src.index('if status_now and "active" not in status_now:')
     assert i < j, (
         "the generic not-Active branch runs first and swallows the "
         "terminated case")
     assert "Apex will not save a" in src, (
         "the reason does not say that Apex is refusing, not us")
+
+
+def test_a_stale_status_does_not_hold_back_a_record_whose_pages_all_saved():
+    """The status is read while the FIRST tab is walked, before the other two
+    save, and Apex flips a record to Active once all three pages are
+    complete. Judging on that reading held back people who were in fact
+    Active -- one person on 1/1 -- and made "did it work?" unanswerable."""
+    import inspect
+    from automations.apex_new_starts import eco_run
+    src = inspect.getsource(eco_run)
+    assert "THE TABS FIRST, THEN THE STATUS" in src
+    i = src.index('short = [t for t, _p, _v in drive.TABS')
+    j = src.index('if status_now and "active" not in status_now:')
+    assert i < j, "the status is still judged before the tabs are"
+    assert '"why": "saved, but the status is' not in src, (
+        "a complete save is still reported as a hold")
+    assert "if False" not in src, "dead code in eco_run"

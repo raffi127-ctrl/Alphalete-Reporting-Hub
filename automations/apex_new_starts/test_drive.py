@@ -3439,3 +3439,46 @@ def test_the_button_is_checked_for_being_in_the_page_before_each_press():
     assert "find_save(page, belongs_to=mine" in loop, (
         "a button that has gone is never looked for again")
     assert "return True" in inspect.getsource(drive.save_tab), "sanity"
+
+
+def test_the_boxes_are_checked_for_holding_values_before_the_press():
+    """Valid is not the same as filled. On 1/1 one person reached the press
+    with every box confirmed set and Angular calling the form valid, and the
+    read-back found all five EMPTY: Angular had redrawn the tab from its own
+    model after the fill, and our typing only reaches the DOM. The person who
+    saved minutes earlier differed only in her record loading before the fill
+    instead of after it."""
+    import inspect
+    from automations.apex_new_starts import drive
+    src = inspect.getsource(drive.save_tab)
+    assert "wiped between the fill and the press" in src, (
+        "nothing checks that the boxes still hold values before Save")
+    # THE VALUE, not the validity class: the class check already existed and
+    # passed on the empty form that failed.
+    i = src.index("!String(e.value || '').trim()")
+    j = src.index("posted = []")
+    assert i < j, "the value check runs after the press, too late to help"
+    assert "put back again" in src, (
+        "a wiped box is reported but never restored")
+    # THE EXACT BRANCH LINE. `if False and model:` satisfied the checks above
+    # and the gate never ran -- the fourth test today to pass over dead code.
+    assert "\n    if model_values:\n        for attempt in range(3):\n" in src, (
+        "the value gate is not the live branch, or has been disabled")
+    assert "if False" not in src, "dead code in save_tab"
+    # AND THE NAME THAT EXISTS HERE. save_tab's dict is `model_values`;
+    # `model` is fill_tax's. The first version of this gate used `model` and
+    # would have raised NameError on EVERY tab save -- tests that only read
+    # the source all passed, because the line was there to be read.
+    import re as _re
+    code = []
+    for line in src.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            continue          # prose says "view model" all over this file
+        code.append(line.split("  # ")[0])
+    bare = [m.group(0) for m in
+            _re.finditer(r"\bmodel\b(?!_values)\s*(\.|\[|\)|,)",
+                         "\n".join(code))]
+    assert not bare, (
+        "save_tab uses `model`, which does not exist here (it is "
+        "`model_values`): %r" % bare[:3])

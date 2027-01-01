@@ -1395,19 +1395,32 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
                                  "terminated record, so nothing here can make "
                                  "this one Active"})
             continue
-        if emp and "active" not in status_now:
-            stuck.append({"name": name,
-                          "why": "saved, but the status is %s, not Active"
-                                 % (emp.get("status") or "unchanged")})
-            continue
+        # THE TABS FIRST, THEN THE STATUS. This status was read while the
+        # employment record was being walked -- BEFORE the profile and the
+        # tax tab saved. Apex flips a record to Active once all three pages
+        # are complete (Megan, 2026-12-31: "once all 3 pages are fullly
+        # complete they will go active"), so a status read at the first tab
+        # is stale by construction and a person whose three pages all saved
+        # was reported "saved, but the status is ..., not Active" and never
+        # counted. One person was held that way on 1/1 and was Active
+        # in Apex when her record was looked at directly. A week of "did it
+        # work?" could not be answered because of this one line.
         short = [t for t, _p, _v in drive.TABS
                  if not (walked.get(t) or {}).get("saved")]
         if short:
             # SILENCE IS NOT A SAVE, and neither is a partial walk.
             stuck.append({"name": name,
                           "why": "did not save " + ", ".join(short)})
-        else:
-            added.append(name)
+            continue
+        if status_now and "active" not in status_now:
+            # SAY IT WITHOUT CALLING IT A FAILURE. All three pages saved and
+            # the read-backs agreed; the status was simply read earlier in
+            # the run. Counted, and what was seen is named so nobody reads
+            # this as Active-confirmed.
+            log("  %s: all three pages saved; status read %s at the first "
+                "tab, which Apex flips once the record is complete"
+                % (name, emp.get("status") or "unchanged"))
+        added.append(name)
     out = {"added": added, "blocked": stuck}
     out["blocked"] = list(out["blocked"]) + by_hand + name_alerts
     return out

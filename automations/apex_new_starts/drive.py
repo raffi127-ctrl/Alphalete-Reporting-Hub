@@ -3413,6 +3413,45 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         log("    NOT SAVED -- Apex still wants: %s" % ", ".join(names or ["?"]))
         return False
 
+    # AND THAT THE BOXES STILL HOLD WHAT WE PUT IN THEM. The loop above
+    # waits for Angular to call the form valid, which is NOT the same as the
+    # form being filled: on 1/1 one person reached this point with
+    # MaritalStatus "4" and StateToBeTaxedIn "45" confirmed set and valid,
+    # the one real Save pressed three ways -- and the read-back found all
+    # five boxes EMPTY. Angular had redrawn the tab from its own model
+    # between the fill and the press, and since our typing only ever reaches
+    # the DOM (no window.angular, no jQuery, no Kendo: the page's JS context
+    # is not ours), the redraw wiped it. The person who saved minutes earlier did so from an
+    # identical state only because her record's load finished
+    # BEFORE the fill rather than after it. That is the whole difference
+    # between the two, and why this failure looked person-specific.
+    #
+    # So: press on a form that still reads filled, or put it back first.
+    if model_values:
+        for attempt in range(3):
+            gone = page.evaluate(
+                """(names) => names.filter(n => {
+                     const e = [...document.querySelectorAll('input, select')]
+                       .find(x => (x.getAttribute('name') || x.id || '') === n);
+                     return e && !String(e.value || '').trim(); })""",
+                sorted(model_values.keys()))
+            if not gone:
+                break
+            log("    the form was wiped between the fill and the press: %s"
+                % ", ".join(gone))
+            for name in gone:
+                v = model_values.get(name)
+                if not v:
+                    continue
+                if (set_dropdown(page, name + "_input", v, log=log)
+                        or set_dropdown(page, name, v, log=log)):
+                    log("      %s: put back again" % name)
+                    close_list(page)
+            page.wait_for_timeout(600)
+        else:
+            log("    the form keeps being wiped -- pressing anyway, and the "
+                "record read-back below is what decides")
+
     posted = []
     # EVERY NON-GET RESPONSE, matched or not. "nothing posted" has ended the
     # trail four times: it says no write of OURS landed, not whether the page
