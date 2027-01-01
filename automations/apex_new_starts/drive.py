@@ -3571,9 +3571,38 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
                 page.keyboard.press("Enter")
             yield ("Enter on the button", _keyboard)
 
+        def _still_there() -> bool:
+            """Is the button we marked still the page's Save?
+
+            IT IS NOT ALWAYS. the second person reached the press in a state identical
+            to the first's -- same single Save holding MaritalStatus, form
+            ng-valid, every box set -- and all three routes sent nothing,
+            where the first's opening click saved. Identical state, different
+            outcome, so the cause is not state: Angular re-renders this tab
+            as its fields change, and a marked button that has been replaced
+            is a node outside the document. Clicking one does nothing at all,
+            silently, and only sometimes -- which is this tab's whole history.
+            """
+            try:
+                ok = page.evaluate(
+                    """() => {
+                         const b = document.querySelector('[data-ans-save]');
+                         return !!(b && document.contains(b)
+                                   && b.offsetParent && !b.disabled); }""")
+            except Exception:      # noqa: BLE001
+                return True        # never block a press on a failed look
+            return bool(ok)
+
         for how, press in _press_routes():
             if posted:
                 break
+            if not _still_there():
+                log("    the Save we marked is gone from the page -- "
+                    "finding it again before the %s" % how)
+                again = find_save(page, belongs_to=mine, log=log)
+                if not again:
+                    log("    and there is no Save on the tab now")
+                    break
             try:
                 press()
             except Exception as e:             # noqa: BLE001
@@ -3645,11 +3674,12 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         # own submit event, which a click on a styled anchor never raises but
         # Return in a field does. Tried once, and only here, where the save
         # has already failed and the alternative is a person doing it by hand.
-        if _submit_by_return(page, log=log):
-            page.wait_for_timeout(1500)
-            if _tab_reads_back_saved(page, log=log):
-                log("    saved (Return in the form, after Save did nothing)")
-                return True
+        # RETURN IS NOT TRIED ANY MORE. It has never once produced a save,
+        # and 1/1 caught what it costs: the second person filled correctly, every
+        # box ng-valid, and the line after "pressed Return in the form" was
+        # "read back: 5 field(s), 5 empty, 5 invalid". It empties a form that
+        # was right, exactly as Apex's own "Use the employee's address"
+        # button did, and then the record reads blank to everything after it.
         # AND IF THE MODEL NEVER SAW IT, hand it over through Angular itself.
         # `vm.onSubmit()` reads the view model, not the boxes: values that
         # reached the screen and not the model are a save that turns back

@@ -2468,24 +2468,21 @@ def test_typing_can_find_a_visible_box_that_is_not_called_input():
     assert "data-ans-typed" in typed
 
 
-def test_a_save_that_posts_nothing_describes_the_form_and_tries_return():
-    """Four runs ended on a state that named nothing anybody could act on.
-
-    No write on the wire, nothing marked invalid, no Angular blocker, record
-    reads empty. The form's own method is the open question -- a GET submit
-    cannot save -- so the form says what it is, and Return is tried once to
-    raise the submit event an ng-submit listens for.
-    """
-    import inspect
-    from automations.apex_new_starts import drive
-
-    body = inspect.getsource(drive.save_tab) if hasattr(drive, "save_tab") \
-        else inspect.getsource(drive)
-    where = body.index("nothing posted and the record")
-    before = body[:where]
-    assert "_describe_form" in before, "the form must describe itself first"
-    assert "_submit_by_return" in before, "Return is tried before giving up"
-
+def test_return_is_never_pressed_in_the_tax_form():
+    """It never once produced a save, and 1/1 caught what it costs: Janet
+    the second person filled correctly, every box ng-valid, and the line after "pressed
+    Return in the form" was "read back: 5 field(s), 5 empty, 5 invalid". It
+    empties a form that was right, exactly as Apex's own "Use the employee's
+    address" button did."""
+    src = inspect.getsource(drive.save_tab)
+    assert "_submit_by_return" not in src, (
+        "Return is pressed again -- it empties a correctly filled form")
+    assert "if False" not in src, (
+        "dead code left behind instead of removed")
+    # the form is still described when a save posts nothing: that reading is
+    # what named the wrong-Save and isolated-context causes in the first place
+    assert "_describe_form(page)" in src, (
+        "a save that posts nothing no longer says what the form was")
 
 def test_return_is_never_pressed_in_a_social_box():
     import inspect
@@ -3333,7 +3330,9 @@ def test_every_save_route_is_a_real_input_event():
     scripted submit reaches nothing. Every route has to be real input."""
     src = inspect.getsource(drive.save_tab)
     i = src.index("def _press_routes")
-    routes = src[i:src.index("for how, press in _press_routes()")]
+    # The generator itself -- a read-only look at whether the button is still
+    # in the page sits outside it and is not a way of submitting anything.
+    routes = src[i:src.index("def _still_there")]
     for banned in ("evaluate(", "dispatchEvent", "requestSubmit", ".submit()"):
         assert banned not in routes, (
             "%s is not a real input event -- it cannot work here" % banned)
@@ -3420,3 +3419,23 @@ def test_a_probe_that_fails_says_so():
     assert "Angular's view came back empty" in src, (
         "a null answer and a thrown error are different and must read "
         "differently")
+
+
+def test_the_button_is_checked_for_being_in_the_page_before_each_press():
+    """the second person reached the press in a state identical to the first's -- same
+    single Save holding MaritalStatus, form ng-valid, every box set -- and
+    all three routes sent nothing where the first's opening click saved. Same
+    state, different outcome, so the cause is not state: Angular re-renders
+    this tab as its fields change, and clicking a button that has been
+    replaced does nothing, silently, and only sometimes."""
+    src = inspect.getsource(drive.save_tab)
+    assert "document.contains(b)" in src, (
+        "a detached button is indistinguishable from a working one")
+    assert "_still_there()" in src, "the check is never called"
+    i = src.index("for how, press in _press_routes()")
+    loop = src[i:]
+    assert "if not _still_there():" in loop, (
+        "the check must run before EACH route, not once before the loop")
+    assert "find_save(page, belongs_to=mine" in loop, (
+        "a button that has gone is never looked for again")
+    assert "return True" in inspect.getsource(drive.save_tab), "sanity"
