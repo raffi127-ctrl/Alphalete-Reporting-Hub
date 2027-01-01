@@ -1264,6 +1264,38 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
         except Exception:      # noqa: BLE001 -- a read, never fatal
             pass
         ok = bool(shown) and value.lower() in shown.lower()
+    if ok:
+        # THE WORDS IN THE BOX ARE NOT THE PICK. Typing fills the box and
+        # leaves Angular's field empty, so this read passed while the model
+        # held nothing -- eleven people on 1/1 reported every value "set"
+        # and valid, then the press sent nothing and the read-back showed
+        # 5 of 5 fields empty. The display agreeing is exactly what a
+        # failed pick looks like, so the field behind it has to be read.
+        #
+        # Twice, with a wait: Apex writes the id on blur or submit, so one
+        # read taken too early sees an empty field on a pick that did land.
+        held = ""
+        for _ in range(2):
+            try:
+                held = page.evaluate(
+                    """(L) => { const base = String(L).replace(/_input$/, '');
+                         const el = [...document.querySelectorAll(
+                                      'input, select')]
+                           .find(x => (x.getAttribute('name') || x.id || '')
+                                      === base);
+                         return el ? String(el.value || '').trim()
+                                   : '(no field)'; }""",
+                    label)
+            except Exception:      # noqa: BLE001 -- a read, never fatal
+                held = "(unreadable)"
+            if held:
+                break
+            page.wait_for_timeout(700)
+        if held == "":
+            log("    %s: the box shows %r but the field behind it is still "
+                "empty -- typing never commits a pick, so going in through "
+                "the widget" % (label, shown))
+            return _set_through_widget(page, label, value, log=log)
     if not ok:
         log("    %s: clicked, but it shows %r" % (label, shown))
     return ok

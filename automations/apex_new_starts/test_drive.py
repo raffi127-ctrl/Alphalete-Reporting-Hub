@@ -3520,3 +3520,21 @@ def test_a_list_row_is_scrolled_clear_before_it_is_clicked():
         assert i < j, (
             "%s clicks the row before scrolling it clear" % fn.__name__)
         assert "if False" not in src, "dead code in %s" % fn.__name__
+
+
+def test_a_pick_whose_field_stays_empty_goes_through_the_widget():
+    """Typing fills the box and commits nothing, so the display agreeing is
+    not proof. The field behind the box decides, and an empty one sends the
+    pick through the Kendo widget instead."""
+    import inspect
+    head = inspect.getsource(drive.set_dropdown)
+    assert "if False" not in head
+    assert "the field behind it is still " in head, (
+        "set_dropdown does not report a box whose field stayed empty")
+    after = head.split("    if ok:", 1)[-1]
+    assert "return _set_through_widget(page, label, value, log=log)" in after, (
+        "an empty field does not fall through to the widget route")
+    assert "_input$" in head, (
+        "the read does not strip _input to reach the named field")
+    assert head.count("page.wait_for_timeout(700)") >= 1, (
+        "the field is not read a second time after a wait")
