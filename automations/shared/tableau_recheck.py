@@ -4,7 +4,8 @@ Megan 2026-12-31: "maybe we try at 4 and then every hour and alert at 6am if
 still delayed?" The 4am run is the first try. tableau_freshness holds its alert
 (`held_alert`) instead of posting; this pulls just those sources again.
 
-  * current again      -> the held alert is dropped, nothing is posted
+  * current again      -> the held alert is dropped; only a report that already
+                          used the old numbers is named, so it can be updated
   * still behind at 6  -> the alert posts, whether or not the re-pull worked
 
 Started by day_orchestrator/stall_watch on each Lucy's own poll, for the sources
@@ -35,11 +36,12 @@ PROFILE_DIR = REPO_ROOT / ".browser_profile_tableau_recheck"   # gitignored name
 
 def due(now: dt.datetime, last: str) -> str:
     """The slot to run now ("2026-12-31 05"), or "" for nothing to do. `last` =
-    the slot already run. Hourly, and only while an alert is owed."""
+    the slot already run. Hourly, and only while something is owed."""
     if not RECHECK_HOURS[0] <= now.hour <= LAST_HOUR:
         return ""
     slot = now.strftime("%Y-%m-%d %H")
-    if slot == last or not tf.held_alerts(now.date()):
+    if slot == last or not (tf.held_alerts(now.date())
+                            or tf.used_old_due(now.date())):
         return ""
     return slot
 
@@ -82,14 +84,24 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     today = tf._ct_now().date()
     if a.pull:
+        os.environ[tf.RECHECK_ENV] = "1"
         pull_again(today)
         return 0
     owed = tf.held_alerts(today)
     print("[%s] late Tableau sources: %d" % (tf._ct_now(), len(owed)))
     for h in owed:
         print("  - %s (newest %s)" % (h.get("view"), h.get("newest")))
-    if a.dry_run or not owed:
+    if a.dry_run:
         return 0
+    if owed:
+        _pull_in_its_own_process()
+    left = len(tf.held_alerts(today))
+    print("[%s] still late: %d, alerts posted: %d, reports on old numbers: %d"
+          % (tf._ct_now(), left, tf.post_held(today), tf.post_used_old(today)))
+    return 0
+
+
+def _pull_in_its_own_process() -> None:
     try:
         subprocess.run([sys.executable, "-u", "-m",
                         "automations.shared.tableau_recheck", "--pull"],
@@ -98,10 +110,6 @@ def main(argv=None) -> int:
         print("  the re-pull took too long; going with what we had")
     except OSError as e:
         print("  the re-pull didn't start: %s" % e)
-    left = len(tf.held_alerts(today))
-    print("[%s] still late: %d, alerts posted: %d"
-          % (tf._ct_now(), left, tf.post_held(today)))
-    return 0
 
 
 if __name__ == "__main__":

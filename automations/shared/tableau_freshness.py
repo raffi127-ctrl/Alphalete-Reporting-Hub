@@ -80,6 +80,7 @@ import csv
 import datetime as dt
 import io
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -587,8 +588,116 @@ def _drop_held(source_key: str, today: dt.date) -> bool:
         if state.pop("held_alert", None):
             state["caught_up_quietly"] = _ct_now().strftime("%H:%M")
             _save_state(key, today, state)
+            _note_used_old(source_key, state, today)
             dropped = True
     return dropped
+
+
+# --- CAUGHT UP QUIETLY, BUT A REPORT ALREADY USED THE OLD NUMBERS ------------
+# Megan 2026-12-31: "we want to make sure we would still have this so it can be
+# updated". The late alert used to name every report that had pulled the old
+# numbers; dropping it must not drop that. So each such report is kept here
+# until it pulls that source again itself, and is named at ALERT_FROM_HOUR.
+# One file a day, named so the email gates' "*-<day>.json" glob skips it.
+RECHECK_ENV = "TABLEAU_RECHECK"     # the re-check's own pulls update no report
+# Pull to see whether the data is in; they deliver nothing themselves.
+NOT_REPORTS = ("unknown-report", "day_orchestrator", "shared")
+# Refresh themselves once the source is current (fiber_zip_catchup, every 30
+# min from 6:00), so they get until this hour before anyone is told.
+SELF_UPDATING = {"fiber_zip_penetration": 7}
+
+
+def _used_old_path(today: dt.date) -> Path:
+    return STATE_DIR / "usedold.{}.json".format(today.isoformat())
+
+
+def _load_used_old(today: dt.date) -> dict:
+    try:
+        return json.loads(_used_old_path(today).read_text("utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _save_used_old(today: dt.date, d: dict) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    _used_old_path(today).write_text(json.dumps(d, indent=1), encoding="utf-8")
+
+
+def _note_used_old(source_key: str, state: dict, today: dt.date) -> None:
+    held = {str(r) for r in state.get("held") or []}
+    d = _load_used_old(today)
+    for r in state.get("reports") or []:
+        if r and r not in NOT_REPORTS and r not in held:
+            d.setdefault(r, {"views": {}})["views"][source_key] = (
+                state.get("view") or source_key)
+    if d:
+        _save_used_old(today, d)
+
+
+def _old_numbers_key(report: str) -> str:
+    return "old-tableau-numbers-{}".format(_slug(report))
+
+
+def _report_refreshed(source_key: str, today: dt.date) -> None:
+    """The running report just pulled this source CURRENT, so it is no longer
+    sitting on the old numbers. Its post closes with its last old source."""
+    if os.environ.get(RECHECK_ENV):
+        return
+    d = _load_used_old(today)
+    report = _current_report()
+    row = d.get(report)
+    if not row or source_key not in row["views"]:
+        return
+    row["views"].pop(source_key)
+    if not row["views"]:
+        d.pop(report)
+    _save_used_old(today, d)
+    if not row["views"] and row.get("posted"):
+        from automations.shared import incident_thread as it
+        it.resolve_if_open(_old_numbers_key(report),
+                           what="*{}* ran again on current numbers".format(report))
+
+
+def used_old_due(today: dt.date) -> Dict[str, dict]:
+    """Reports to name now: {report: row}. Not before the alert hour."""
+    if before_alert_hour(today):
+        return {}
+    hour = _ct_now().hour
+    return {r: row for r, row in _load_used_old(today).items()
+            if not row.get("posted") and hour >= SELF_UPDATING.get(r, 0)}
+
+
+def post_used_old(today: dt.date) -> int:
+    """One post per report that went out on old numbers and hasn't pulled the
+    current ones since. Returns how many posted; a failed one stays owed."""
+    n = 0
+    for report, row in sorted(used_old_due(today).items()):
+        try:
+            from automations.shared import incident_thread as it
+            views = sorted(set(row["views"].values()))
+            posted = it.open_or_followup(
+                key=_old_numbers_key(report),
+                title="⚠️ *{}* used old Tableau numbers this morning".format(
+                    report),
+                body=["Tableau was late when it ran and has caught up since, "
+                      "but what it already filled or sent still has the old "
+                      "numbers.", "",
+                      "*Late at the time:*"] + ["• " + v for v in views] + [
+                      "", "*To update it:* `lucy rerun {}`. If it posts or "
+                      "emails, that sends again.".format(report)],
+                subjects=views, day=today, label="*{}*".format(report),
+                needs_human=True)
+            if not posted:
+                continue            # Slack didn't take it: still owed
+            d = _load_used_old(today)
+            if report in d:
+                d[report]["posted"] = True
+                _save_used_old(today, d)
+            n += 1
+        except Exception as e:  # noqa: BLE001
+            _say("  could not post the old-numbers note for {}: {}: {}".format(
+                report, type(e).__name__, str(e)[:160]))
+    return n
 
 
 def post_held(today: dt.date) -> int:
@@ -710,6 +819,7 @@ def clear_stale(source_key: str, view_label: str, newest: Optional[dt.date],
     try:
         if not dry_run:
             _drop_held(source_key, today)
+            _report_refreshed(source_key, today)
         from automations.shared import incident_thread as _inc
         note = (("Serving current data again — newest is now {}.".format(
                      newest.isoformat()) if newest else
