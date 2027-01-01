@@ -3393,3 +3393,17 @@ def test_every_save_on_the_page_is_named_in_the_log():
     src = inspect.getsource(drive.find_save)
     assert "pressing this" in src, "the chosen Save is not marked in the log"
     assert "holds " in src, "the form holding our field is not marked"
+
+
+def test_angular_s_own_view_is_read_at_the_press():
+    """The browser's validation passing says nothing about Angular's, and
+    vm.onSubmit() returning early is silent: no request, no error. 1/1 left
+    that the only candidate, with the SSN pair never once read back."""
+    src = inspect.getsource(drive.save_tab)
+    i = src.index("def _press_routes")
+    before = src[:i]
+    assert "ANGULAR IS UNHAPPY" in before, (
+        "an ng-invalid control is not named before the press")
+    assert "ng-invalid" in before, "validity is not actually tested"
+    assert "the form Angular sees" in before, (
+        "the form's own state is not logged, so a valid form proves nothing")

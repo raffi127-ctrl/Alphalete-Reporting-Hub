@@ -3516,6 +3516,35 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         elif bad:
             log("    the browser is happy with the form (novalidate=%s)"
                 % bad.get("novalidate"))
+        # AND WHAT ANGULAR THINKS, at the moment of the press. The browser's
+        # own validation passing says nothing about Angular's: vm.onSubmit()
+        # reads its form's validity and a handler that returns early is
+        # silent -- no request, no error, nothing thrown, which is this tab's
+        # exact signature while the other two save on the first click. This
+        # reads the form's own ng- classes and every bound control's, the
+        # SSN pair included, which no run has shown yet.
+        try:
+            ng = page.evaluate(
+                """() => {
+                     const b = document.querySelector('[data-ans-save]');
+                     const f = b && (b.form || b.closest('form'));
+                     if (!f) return null;
+                     const cls = (e) => [...e.classList]
+                       .filter(c => c.indexOf('ng-') === 0).join(' ');
+                     const bad = [...f.elements]
+                       .filter(e => (e.name || e.id)
+                                    && /ng-invalid/.test(cls(e)))
+                       .slice(0, 8)
+                       .map(e => (e.name || e.id) + ' [' + cls(e) + ']');
+                     return {form: cls(f), bad: bad,
+                             fields: [...f.elements].length}; }""")
+        except Exception:          # noqa: BLE001 -- a look never stops a save
+            ng = None
+        if ng:
+            if ng.get("bad"):
+                log("    ANGULAR IS UNHAPPY: %s" % "; ".join(ng["bad"]))
+            log("    the form Angular sees: [%s] over %d control(s)"
+                % (ng.get("form") or "(no ng- classes)", ng.get("fields") or 0))
 
         def _press_routes():
             yield ("click", lambda: page.click("[data-ans-save]",
