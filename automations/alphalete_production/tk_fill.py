@@ -407,6 +407,28 @@ def relay_records(day: dt.date, now: dt.datetime):
         return None
 
 
+def with_spectrum(records: list, day: dt.date) -> list:
+    """Raf's AT&T rows plus his Spectrum reps' doors (Raf 2027-01-01: "make it
+    where the knocks get added to the sales board"). KNOCKS AND TALK-TO'S ONLY:
+    Spectrum SALES stay off this sheet (spectrum_fill.FILL, his call 12/14).
+
+    Same rows his combined knocks board draws, so the two agree. Spectrum
+    unreadable = the AT&T rows as they came; the fill only ever raises, so a
+    missed pass leaves the last Spectrum number standing, never a smaller one."""
+    try:
+        from automations.spectrum_knocks import combine as SC
+        from automations.weekly_knock_dispositions import teams as TEAMS
+        spectrum = SC.load(day, _log)
+        if spectrum is None:
+            return records
+        out, only = SC.combine(records, spectrum, TEAMS.for_office(RELAY_OWNER, day))
+        _log(f"spectrum: {len(spectrum)} rep(s) with doors, {len(only)} not on the AT&T list")
+        return out
+    except Exception as e:  # noqa: BLE001 -- Spectrum never costs the AT&T fill
+        _log(f"spectrum knocks not added ({type(e).__name__}: {str(e)[:160]})")
+        return records
+
+
 def compare_relay(day: dt.date, now: dt.datetime) -> int:
     """Pull BOTH sources for today and print them rep by rep. Writes nothing.
     The evidence for switching: knocks only rise, so the relay may trail the
@@ -516,6 +538,7 @@ def main(argv=None) -> int:
     from automations.total_knocks import guests as _guests
     all_records = list(records)        # the Roadtrips tab reads the unsplit pull
     records, _guested = _guests.split(GUEST_HOST, records, logfn=_log)
+    records = with_spectrum(records, day)
 
     def _counts(column, recs=None):
         out = {}
