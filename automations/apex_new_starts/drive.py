@@ -2306,8 +2306,21 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         for b in list(blank):
             key = next((k for n, k in TAX_PICKS if n == b), None)
             v = values.get(key) if key else None
-            if v and _set_through_widget(page, b, v, log=log):
-                log("    %s: put back through its own widget" % b)
+            # CLICKED, NOT SCRIPTED. .17 answered 'no-kendo' where .16 said
+            # 'no-jquery', on a page whose widgets plainly work -- the list
+            # opens and a row picks. window.angular, window.jQuery and
+            # window.kendo are ALL missing at once, which no real page does:
+            # our JavaScript runs in an isolated context on this machine and
+            # cannot see the page's globals. That single fact is behind every
+            # "no jQuery", "window.angular is undefined" and "nothing written
+            # to the view model" in today's runs. Real clicks and keystrokes
+            # are unaffected, being input rather than script, so the put-back
+            # goes through the same real-click route that sets the other
+            # seven dropdowns. The widget route stays after it for a machine
+            # where the globals ARE visible.
+            if v and (set_dropdown(page, b, v, log=log)
+                      or _set_through_widget(page, b, v, log=log)):
+                log("    %s: put back" % b)
                 blank.remove(b)
                 if b not in set_:
                     set_.append(b)

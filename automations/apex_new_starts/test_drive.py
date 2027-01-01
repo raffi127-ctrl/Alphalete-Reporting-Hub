@@ -3227,8 +3227,11 @@ def test_a_blanked_picker_is_put_back_through_its_widget():
     src = inspect.getsource(drive.fill_tax)
     i = src.index("THE FORM WENT BLANK")
     tail = src[i:]
-    assert "            if v and _set_through_widget(page, b, v, log=log):" in tail, (
-        "the put-back is gone, or something was put in front of the call")
+    assert "            if v and (set_dropdown(page, b, v, log=log)" in tail, (
+        "the put-back no longer clicks first -- scripting the widget "
+        "cannot work where the page's globals are invisible to us")
+    assert "or _set_through_widget(page, b, v, log=log)):" in tail, (
+        "the widget route should stay for a machine that can see them")
     assert "blank.remove(b)" in tail, (
         "a picker put back is still counted as a miss, which fails the tab")
     # and only then is what is still blank counted against the tab
