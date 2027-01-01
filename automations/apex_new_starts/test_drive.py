@@ -3554,3 +3554,21 @@ def test_the_tax_tab_waits_until_angular_and_kendo_are_up():
     tax = inspect.getsource(drive.fill_tax)
     assert "wait_until_wired(page, log=log)" in tax, (
         "fill_tax does not wait for the tab to be wired")
+
+
+def test_the_model_is_read_from_angular_not_from_the_input():
+    """The engine writes .value from an isolated world where window.angular
+    is undefined, so a box reads full while Angular's model is empty. Every
+    check that reads .value passes on exactly the people it should catch."""
+    import inspect
+    src = inspect.getsource(drive.set_dropdown)
+    assert "if False" not in src
+    assert "$ngModelController" in src, (
+        "set_dropdown still judges a pick by the input's own value")
+    truth = inspect.getsource(drive._model_truth)
+    assert "$ngModelController" in truth and "$modelValue" in truth
+    assert "SSN" in truth and "never the Social itself" in truth, (
+        "the model line must not be able to print the Social")
+    save = inspect.getsource(drive.save_tab)
+    assert "_model_truth(page)" in save, (
+        "save_tab does not record what Angular's model held at the press")

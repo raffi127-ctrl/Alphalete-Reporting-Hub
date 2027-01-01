@@ -1283,8 +1283,25 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
                                       'input, select')]
                            .find(x => (x.getAttribute('name') || x.id || '')
                                       === base);
-                         return el ? String(el.value || '').trim()
-                                   : '(no field)'; }""",
+                         if (!el) return '(no field)';
+                         /* ANGULAR'S MODEL, NOT THE INPUT'S value. The
+                            engine writes .value from an isolated world,
+                            where window.angular is undefined -- so the box
+                            looks full while Angular's model never heard a
+                            thing, vm.onSubmit() posts nothing, and the
+                            digest repaints the boxes empty. Reading .value
+                            here is reading the engine's own handiwork, so
+                            this check passed on every person it was meant
+                            to catch. */
+                         const jq = window.jQuery || window.$;
+                         const c = jq ? (jq(el).data() || {})
+                                          .$ngModelController : null;
+                         if (c) {
+                           const v = c.$modelValue;
+                           return (v === undefined || v === null || v === '')
+                                  ? '' : String(v).trim();
+                         }
+                         return String(el.value || '').trim(); }""",
                     label)
             except Exception:      # noqa: BLE001 -- a read, never fatal
                 held = "(unreadable)"
@@ -2261,6 +2278,42 @@ def _ssn_boxes_agree(page) -> bool:
         return False
 
 
+def _model_truth(page) -> str:
+    """What Angular's model holds for this tab's five fields, as one line.
+
+    THE INPUT'S value IS NOT EVIDENCE. The engine writes values from an
+    isolated world, where `window.angular` is undefined -- it says so in its
+    own line on every run -- so a box can read full while Angular's model is
+    empty. That is indistinguishable from a real fill by every check that
+    reads `.value`, and it is the state in which vm.onSubmit() posts nothing
+    and the digest then repaints the boxes empty. This reads the
+    $ngModelController instead, from the main world, where angular IS
+    defined, so a run says plainly which of the two it is in.
+    """
+    try:
+        return page.evaluate(
+            """() => {
+                 const jq = window.jQuery || window.$;
+                 const names = ['MaritalStatus', 'StateToBeTaxedIn',
+                                'ClaimDependants', 'SSN', 'ConfirmSSN'];
+                 return names.map(n => {
+                   const el = [...document.querySelectorAll('input, select')]
+                     .find(x => (x.getAttribute('name') || x.id || '') === n);
+                   if (!el) return n + '=(absent)';
+                   const c = jq ? (jq(el).data() || {}).$ngModelController
+                                : null;
+                   if (!c) return n + '=(no ng-model)';
+                   const v = c.$modelValue;
+                   const shown = (v === undefined || v === null || v === '')
+                                 ? 'EMPTY' : 'set';
+                   /* never the Social itself, only whether it is there */
+                   return n + '=' + shown;
+                 }).join(' ');
+            }""")
+    except Exception as e:     # noqa: BLE001 -- a look is never fatal
+        return "could not read (%s)" % type(e).__name__
+
+
 def wait_until_wired(page, log=print, seconds: int = 30) -> bool:
     """Wait until Angular and the Kendo widgets on this tab are really up.
 
@@ -2544,6 +2597,7 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         # that does not hold the typed values, which blanks them -- so the
         # fallback that exists for a form nothing else could fill was
         # wiping the form that was already filled.
+        log("    what Angular's own model holds: %s" % _model_truth(page))
         if _reads_filled_and_valid(seen, model):
             log("    every box reads set and Angular calls the form valid "
                 "-- leaving it alone (writing the view model here is what "
@@ -3789,6 +3843,8 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
                 return True        # never block a press on a failed look
             return bool(ok)
 
+        log("    at the press, Angular's model holds: %s"
+            % _model_truth(page))
         for how, press in _press_routes():
             if posted:
                 break
