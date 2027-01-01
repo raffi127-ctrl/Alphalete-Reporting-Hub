@@ -863,6 +863,52 @@ def extra_knocks_day(now: Optional[dt.datetime] = None) -> bool:
     return _enrolled_for(EXTRA_KNOCKS_DATES, now or dt.datetime.now())
 
 
+# HOLIDAY KNOCK READS (Megan 2026-12-31: "i want this to be hands off. We
+# should follow the hours they want"). Three days before a holiday Lucy asks
+# each owner for that day's hours (automations/holiday_hours_ask) and her
+# boards follow the answer -- but a board can only draw what THIS computer
+# read, and knocks are read in the selling window: from 10:00, Monday to
+# Saturday. An owner who said "8 to 12", or who works the 4th on a Sunday,
+# got a confirmed answer and a silent board.
+#
+# So on those dates, and only those, the knocks read runs from
+# HOLIDAY_READ_START to HOLIDAY_READ_END, Sunday included. Like
+# EXTRA_KNOCKS_DATES it only READS and relays: no SaraPlus sign-in, no credit
+# check, no alert. What POSTS is decided on our side, by the hours the owner
+# gave. Every office, and no list to keep: the dates are worked out from the
+# calendar, the same ones holiday_hours_ask.holidays() asks about
+# (holiday_hours_ask/test_answers holds the two together).
+HOLIDAY_READ_START_HHMM = (7, 0)
+HOLIDAY_READ_END_HHMM = (22, 0)
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
+    """The n-th `weekday` (Mon=0) of a month; n=-1 is the last one."""
+    if n > 0:
+        first = dt.date(year, month, 1)
+        return first + dt.timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+    last = (dt.date(year + (month == 12), month % 12 + 1, 1) - dt.timedelta(days=1))
+    return last - dt.timedelta(days=(last.weekday() - weekday) % 7)
+
+
+def holiday_dates(year: int) -> set:
+    """The holiday dates that fall in `year`."""
+    thanks = _nth_weekday(year, 11, 3, 4)
+    return {dt.date(year, 1, 1), _nth_weekday(year, 5, 0, -1), dt.date(year, 7, 4),
+            _nth_weekday(year, 9, 0, 1), thanks, thanks + dt.timedelta(days=1),
+            dt.date(year, 12, 24), dt.date(year, 12, 25), dt.date(year, 12, 31)}
+
+
+def holiday_knocks_now(now: Optional[dt.datetime] = None) -> bool:
+    """Is this a holiday date, inside the hours the knocks read stays open?"""
+    now = now or dt.datetime.now()
+    try:
+        return (now.date() in holiday_dates(now.year)
+                and HOLIDAY_READ_START_HHMM <= (now.hour, now.minute) <= HOLIDAY_READ_END_HHMM)
+    except Exception:  # noqa: BLE001 -- never lose a tick to a calendar sum
+        return False
+
+
 def in_selling_window(now: Optional[dt.datetime] = None) -> bool:
     now = now or dt.datetime.now()
     if now.weekday() not in SELLING_DAYS and not _extra_selling_day(now):

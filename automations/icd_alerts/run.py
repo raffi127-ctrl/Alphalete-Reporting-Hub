@@ -1237,7 +1237,18 @@ def _main(argv=None) -> int:
         alerting = C.in_selling_window()
         # Sales read noon to midnight every day; alerts keep their own hours.
         # Outside BOTH, nothing to do.
+        # A HOLIDAY'S KNOCKS (config.holiday_knocks_now): the owner may have
+        # told Lucy they start at 8 or work the Sunday, so the knocks read
+        # stays open 7:00-22:00 on those dates. Read and relay only.
+        holiday = C.holiday_knocks_now()
         if args.if_due and not (alerting or C.in_sales_window()):
+            if holiday and not args.dry_run:
+                # Before noon on a holiday, outside the selling window: the
+                # knocks read is the only thing to do. No SaraPlus.
+                try:
+                    knocks_in_background(headless, day)
+                except Exception as e:  # noqa: BLE001 -- never lose a tick to this
+                    _log("holiday knocks read skipped: %s" % type(e).__name__)
             # Quiet on purpose. This fires every 15 minutes on somebody's
             # laptop; a line per skip would be the only thing in the log.
             # EXCEPT THE SARAPLUS SESSION, which must not idle out overnight:
@@ -1281,7 +1292,7 @@ def _main(argv=None) -> int:
         # the finished day either way. EXCEPT a config.EXTRA_KNOCKS_DATES day
         # (Carlos 2026-11-22: Raf's Sunday rows for the NDS board) -- the read
         # only relays; the boards keep their own hours.
-        if sales_only and not C.extra_knocks_day():
+        if sales_only and not (C.extra_knocks_day() or holiday):
             rk = 0
         elif args.if_due and not args.dry_run:
             # the next tick's SaraPlus read waits for nobody

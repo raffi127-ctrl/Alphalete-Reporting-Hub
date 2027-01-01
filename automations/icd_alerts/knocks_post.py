@@ -581,6 +581,11 @@ def run(day: Optional[dt.date] = None, *, send: bool = False,
             continue
 
         now = _office_now(office)
+        if O.closed_day(office, now) and not force:
+            # The owner told Lucy they are off today (Holiday Hours). No
+            # board, no set-time board, no final -- even if somebody knocks.
+            log("%-10s off today (the owner's holiday answer) -- nothing posts" % key)
+            continue
         # When these knocks were read, on the office's clock. Every gap list
         # below is measured to THIS, never to `now` (see _read_moment).
         gap_now = _read_moment(now, row[KN_RECEIVED])

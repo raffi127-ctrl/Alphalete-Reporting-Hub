@@ -190,11 +190,12 @@ class ActTest(unittest.TestCase):
         self.saved = []
         self.now = dt.datetime(2027, 5, 29, 12, 0)
 
-    def go(self, c, entry, *, live=True, send=True, hid="2027-05-31", uid="U1"):
+    def go(self, c, entry, *, live=True, send=True, hid="2027-05-31", uid="U1", releases=None):
         self.marker.write_text(json.dumps({hid: {uid: entry}}))
         with mock.patch.object(R, "ANSWERS_LIVE", live):
             bad = R.read_answers(self.now, send=send, log=lambda *_: None, client=c,
-                                 save=lambda rows, who: self.saved.append((rows, who)), sleep=lambda _s: None)
+                                 save=lambda rows, who: self.saved.append((rows, who)), sleep=lambda _s: None,
+                                 releases=releases or {})
         return bad, json.loads(self.marker.read_text())[hid][uid]
 
     def test_a_clear_answer_is_set_and_confirmed_where_it_was_given(self):
@@ -222,6 +223,12 @@ class ActTest(unittest.TestCase):
         self.go(c, dict(ENTRY))
         self.assertEqual(self.saved, [])
         self.assertIn("outside the ones I can follow", c.sent[0]["text"]); self.assertIn("<@%s>" % EVE, c.sent[0]["text"])
+
+    def test_early_hours_are_set_once_the_office_computer_reads_them(self):
+        c = FakeSlack([q(), msg("101.0", "U1", "8 to 12")])
+        self.go(c, dict(ENTRY), releases={"a": R.HOLIDAY_READ_SINCE})
+        self.assertEqual(self.saved[0][0], [("a", "2027-05-31", "08:00", "12:00")])
+        self.assertIn("8:00 AM to 12:00 PM", c.sent[0]["text"])
 
     def test_megan_sets_it_in_the_thread_after_a_handover(self):
         c = FakeSlack([q(1), msg("101.0", "U1", "maybe a half day?")], [msg("103.0", MEGAN, "12 to 5", thread_ts="100.0")])
@@ -265,28 +272,72 @@ class ActTest(unittest.TestCase):
         self.assertEqual((self.saved, c.sent), ([], []))
 
 
+NEW = R.HOLIDAY_READ_SINCE
+OLD = "2026.12.31.12"
+
+
 class CanFollowTest(unittest.TestCase):
     """Lucy only confirms hours the office's own computer reads knocks for."""
 
-    def test_inside_the_reading_day(self):
+    def test_inside_the_everyday_reading_day_needs_no_update(self):
         self.assertTrue(R.can_follow(office(), D(2027, 5, 31), "12:00", "20:00"))
-        self.assertTrue(R.can_follow(office(), D(2027, 5, 31), "10:00", "21:30"))
+        self.assertTrue(R.can_follow(office(), D(2027, 5, 31), "10:00", "21:30", OLD))
         self.assertTrue(R.can_follow(office(), D(2027, 12, 25), "10:00", "16:00"))      # a Saturday
 
     def test_off_and_usual_always(self):
         self.assertTrue(R.can_follow(office(), D(2027, 7, 4), "off", ""))
         self.assertTrue(R.can_follow(office(), D(2027, 7, 4), "", ""))
 
-    def test_before_ten_past_the_last_read_or_a_sunday_is_for_a_person(self):
-        self.assertFalse(R.can_follow(office(), D(2027, 5, 31), "08:00", "12:00"))
-        self.assertFalse(R.can_follow(office(), D(2027, 5, 31), "12:00", "22:00"))
-        self.assertFalse(R.can_follow(office(), D(2027, 12, 25), "10:00", "19:00"))     # Saturday past 5
-        self.assertFalse(R.can_follow(office(), D(2027, 7, 4), "12:00", "18:00"))       # a Sunday
+    def test_an_early_holiday_start_is_followed_on_an_updated_computer(self):
+        self.assertTrue(R.can_follow(office(), D(2027, 5, 31), "08:00", "12:00", NEW))
+        self.assertTrue(R.can_follow(office(), D(2027, 5, 31), "07:00", "15:00", "2027.03.02.1"))
+        self.assertFalse(R.can_follow(office(), D(2027, 5, 31), "08:00", "12:00", OLD))
+        self.assertFalse(R.can_follow(office(), D(2027, 5, 31), "08:00", "12:00", ""))
+        self.assertFalse(R.can_follow(office(), D(2027, 5, 31), "06:30", "12:00", NEW))  # before the read opens
+
+    def test_a_worked_sunday_holiday(self):
+        self.assertTrue(R.can_follow(office(), D(2027, 7, 4), "12:00", "18:00", NEW))
+        self.assertFalse(R.can_follow(office(), D(2027, 7, 4), "12:00", "18:00", OLD))
+        self.assertFalse(R.can_follow(office("valeria"), D(2027, 7, 4), "12:00", "18:00", NEW))  # set-time boards
+
+    def test_an_ordinary_day_is_not_a_holiday(self):
+        self.assertFalse(R.can_follow(office(), D(2027, 6, 1), "08:00", "12:00", NEW))
+        self.assertFalse(R.can_follow(office(), D(2027, 6, 6), "12:00", "18:00", NEW))   # a plain Sunday
+
+    def test_the_end_never_moves_past_what_posts_today(self):
+        self.assertFalse(R.can_follow(office(), D(2027, 5, 31), "12:00", "22:00", NEW))
+        self.assertFalse(R.can_follow(office(), D(2027, 12, 25), "10:00", "19:00", NEW))    # Saturday past 5
 
     def test_hours_an_office_already_keeps_are_followed(self):
         late_sat = office(sat_end="20:30")
         self.assertTrue(R.can_follow(late_sat, D(2027, 12, 25), "12:00", "20:30"))
         self.assertTrue(R.can_follow(office("steve"), D(2027, 12, 25), "12:00", "20:30"))  # his own later end
+
+
+class OfficeComputerTest(unittest.TestCase):
+    """The half that runs on the office's own computer (icd_alerts/config)."""
+
+    def test_the_two_calendars_are_one(self):
+        from automations.icd_alerts import config as C
+        for year in (2027, 2028, 2029, 2030):
+            asked = {d for y in (year - 1, year) for h in R.holidays(y) for d, _n in h if d.year == year}
+            self.assertEqual(C.holiday_dates(year), asked, year)
+
+    def test_the_read_is_open_seven_to_ten_on_a_holiday_only(self):
+        from automations.icd_alerts import config as C
+        at = lambda y, mo, d, h, mi=0: dt.datetime(y, mo, d, h, mi)
+        self.assertTrue(C.holiday_knocks_now(at(2027, 5, 31, 7, 0)))
+        self.assertTrue(C.holiday_knocks_now(at(2027, 5, 31, 22, 0)))
+        self.assertTrue(C.holiday_knocks_now(at(2027, 7, 4, 9, 30)))            # a Sunday
+        self.assertTrue(C.holiday_knocks_now(at(2028, 1, 1, 8, 0)))
+        self.assertFalse(C.holiday_knocks_now(at(2027, 5, 31, 6, 59)))
+        self.assertFalse(C.holiday_knocks_now(at(2027, 5, 31, 22, 1)))
+        self.assertFalse(C.holiday_knocks_now(at(2027, 6, 1, 9, 0)))
+        self.assertFalse(C.holiday_knocks_now(at(2027, 6, 6, 12, 0)))           # a plain Sunday
+
+    def test_the_release_that_carries_it_is_the_one_being_shipped_or_older(self):
+        shipped = (Path(R.__file__).resolve().parents[1] / "icd_alerts" / "agent_release.txt").read_text().strip()
+        self.assertLessEqual(R._rel(R.HOLIDAY_READ_SINCE), R._rel(shipped))
 
 
 class FieldEndTest(unittest.TestCase):

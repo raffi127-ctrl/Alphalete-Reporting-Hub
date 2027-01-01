@@ -28,11 +28,15 @@ accordingly?" -- "build it")
   Megan and Eve in the same thread; either of them can type the hours there
   and she sets them. She never guesses (answers.py).
 
-  WHAT SHE CANNOT FOLLOW BY HERSELF (can_follow): a start before 10:00 AM, an
-  end past the office computer's last knock read, or a Sunday. The boards post
-  what the office's own computer reads, and it reads nothing then -- that
-  half lives in icd_alerts/config.py on the office's machine and is not moved
-  by the Holiday Hours tab. Those answers go to Megan and Eve too.
+  THE OFFICE'S COMPUTER HAS A HALF TOO. The boards draw what the office's own
+  computer reads, and on any other day that is 10:00 on, Monday to Saturday.
+  On a holiday date it reads knocks 7:00-22:00, Sunday included
+  (icd_alerts/config.holiday_knocks_now), so early hours and a worked Sunday
+  have something behind them.
+
+  WHAT SHE STILL CANNOT FOLLOW BY HERSELF (can_follow): a start before 7:00
+  AM, an end past the last read and Megan's own board stops, or an office
+  whose computer has not taken that update. Those go to Megan and Eve.
 
   WHERE AN ANSWER COUNTS: any reply in the question's thread; and in the DM
   itself only while the question is still the last thing Lucy said there --
@@ -338,21 +342,49 @@ def unclear_text(who: str, approvers: List[str]) -> str:
             "reply here with the hours for me?" % (who, " ".join("<@%s>" % a for a in approvers)))
 
 
-def can_follow(office, day: dt.date, start: str, end: str) -> bool:
-    """Can Lucy deliver these hours by herself? Her boards run on what the
-    office's OWN computer reads, and that computer reads knocks Monday to
-    Saturday from 10:00 AM to its closing read, never on a Sunday
-    (icd_alerts/config: DAY_START_HHMM, DAY_END_HHMM, SATURDAY_END_HHMM and
-    the per-office later ends). Hours outside that would be a promise with a
-    silent board behind it, so they go to a person. "off" and "usual" always
-    can."""
+# The office release that first reads knocks 7:00-22:00 on holiday dates,
+# Sunday included (icd_alerts/config.holiday_knocks_now). An office computer
+# on an older release still reads from 10:00, Monday to Saturday only.
+HOLIDAY_READ_SINCE = "2026.12.31.13"
+
+
+def _rel(text) -> tuple:
+    try:
+        return tuple(int(x) for x in str(text or "").strip().split("."))
+    except ValueError:
+        return ()
+
+
+def office_releases() -> Dict[str, str]:
+    """{office key: the release its most recently heard-from computer runs}."""
+    from automations.icd_alerts import fleet_release as F
+    newest: Dict[str, dict] = {}
+    for m in F.machine_releases():
+        have = newest.get(m["office"])
+        if not have or str(m.get("last") or "") > str(have.get("last") or ""):
+            newest[m["office"]] = m
+    return {k: str(m.get("release") or "") for k, m in newest.items()}
+
+
+def can_follow(office, day: dt.date, start: str, end: str, release: str = "") -> bool:
+    """Can Lucy deliver these hours by herself? Her boards draw what the
+    office's OWN computer reads (icd_alerts/config.py, on their machine):
+
+      any day      knocks are read Monday to Saturday from 10:00 to the
+                   closing read, never on a Sunday;
+      a holiday    on a computer at HOLIDAY_READ_SINCE or newer, from 7:00,
+                   Sunday included (`release` = what that computer runs).
+
+    Hours outside that would be a promise with a silent board behind it, so
+    they go to a person. The END never moves past what is read and posted
+    today: Megan's Saturday board stop and the call-out cutoffs stay hers.
+    "off" and "usual" always can."""
     if start in ("", "off"):
         return True
     from automations.icd_alerts import config as C
     key = str(getattr(office, "key", "") or "").lower()
     wd = day.weekday()
-    if wd == 6 and day.isoformat() not in (C.EXTRA_SELLING_DATES.get(key) or ()):
-        return False
+    a, b = [tuple(int(x) for x in t.split(":")) for t in (start, end)]
     limit = tuple(C.SATURDAY_END_HHMM if wd == 5 else C.DAY_END_HHMM)
     later = (C.SELLING_END_OVERRIDES.get(key) or {}).get(wd)
     if later and tuple(later) > limit:
@@ -361,13 +393,25 @@ def can_follow(office, day: dt.date, start: str, end: str) -> bool:
     if usual:
         h, m = [int(x) for x in usual[1].split(":")]
         limit = max(limit, (h, m))                 # the hours they already keep are followed today
-    a, b = [tuple(int(x) for x in t.split(":")) for t in (start, end)]
-    return a >= tuple(C.DAY_START_HHMM) and b <= limit
+    if b > limit:
+        return False
+    sunday_ok = wd != 6 or day.isoformat() in (C.EXTRA_SELLING_DATES.get(key) or ())
+    if sunday_ok and a >= tuple(C.DAY_START_HHMM):
+        return True
+    # Early, or a Sunday: only the holiday read covers it.
+    if day not in C.holiday_dates(day.year) or not _rel(release) or _rel(release) < _rel(HOLIDAY_READ_SINCE):
+        return False
+    if wd == 6:
+        from automations.icd_alerts import knocks_post as K
+        if key in K.SET_TIMES:                     # set-time boards have no Sunday times
+            return False
+    return a >= tuple(C.HOLIDAY_READ_START_HHMM)
 
 
 def outside_text(who: str, approvers: List[str]) -> str:
     """WHAT LUCY SAYS when she read the hours fine but cannot follow them by
-    herself (before 10:00 AM, past her last read, or a Sunday)."""
+    herself (see can_follow: before 7:00 AM, past her last read, or an office
+    computer that has not taken the holiday update)."""
     if who in approvers:
         return ("Those hours are outside the ones I can follow by myself. "
                 "This one needs setting up by hand.")
@@ -452,7 +496,7 @@ def _open_entries(state: dict, now: dt.datetime) -> List[Tuple[str, str, dict]]:
 
 
 def read_answers(now: dt.datetime, *, send: bool, log=print, client=None, save=_save_hours,
-                 sleep=time.sleep) -> int:
+                 sleep=time.sleep, releases=None) -> int:
     """Read each open question's DM and act on what came back. Returns how many
     DMs could not be read or answered."""
     from automations.icd_alerts import offices as O
@@ -480,9 +524,16 @@ def read_answers(now: dt.datetime, *, send: bool, log=print, client=None, save=_
                 rows = None if "unclear" in parsed else A.settle(parsed, offices, usual_hours)
                 text = confirm_text(m["user"], rows) if rows else None
                 by_key = {o.key: o for o in offices}
+                if text is not None and releases is None:
+                    try:                                # once a pass, and only when there is an answer
+                        releases = office_releases()
+                    except Exception:  # noqa: BLE001 -- unknown = only the everyday hours can be promised
+                        releases = {}
                 if text is None:
                     text, rows = unclear_text(m["user"], approvers), None
-                elif not all(can_follow(by_key[k], dt.date.fromisoformat(d), a, b) for k, d, a, b in rows):
+                elif not all(can_follow(by_key[k], dt.date.fromisoformat(d), a, b,
+                                        HOLIDAY_READ_SINCE if test else releases.get(k, ""))
+                             for k, d, a, b in rows):
                     text, rows = outside_text(m["user"], approvers), None
                 if rows is None and e.get("handed") and not test:
                     e["handled"] = m["ts"]              # already handed over: once is enough
