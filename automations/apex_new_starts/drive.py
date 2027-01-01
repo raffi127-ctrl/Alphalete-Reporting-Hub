@@ -2370,7 +2370,15 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         # record read back filled (2026-12-23). Leave Apex's own plumbing
         # alone -- and note that skipping only the ID field was not enough,
         # the whole step has to go.
-        _use_the_employees_state(page, log=log)
+        # THE STEP ITSELF IS GONE NOW, as the note above always said it had
+        # to be. The run on .20 clicked it AFTER the boxes were filled and
+        # every field read empty on the next line:
+        #     clicked Apex's own "Use the employee's address ..."
+        #     still wanting: MaritalStatus=empty ... StateToBeTaxedIn=empty
+        # The button rebuilds the bank-info form, so it throws away whatever
+        # was filled before it and leaves Save with nothing to post. We no
+        # longer need it: the state is picked from its own list by clicking,
+        # and reads back as StateToBeTaxedIn "45" [ng-valid-required].
         # AND WHAT ANGULAR MAKES OF IT, before anybody presses Save. The
         # Socials are named here too: they are typed with real keystrokes
         # and still read back empty, so whatever is happening is not about
@@ -3512,23 +3520,24 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         # with nothing to show, which is this tab's whole history. Tried once
         # and only here, with the record read back afterwards -- a save is
         # never called done on the strength of having written something.
-        if model_values and _set_through_kendo(page, model_values, log=log):
-            pass
-        # Same again on the retry: handing the view model values by hand is
-        # the thing that breaks the save, so the retry no longer does it.
-        if model_values:
-            _use_the_employees_state(page, log=log)
-        if model_values and _set_through_angular(
-                page, model_values, log=log):
-            try:
-                page.click("[data-ans-save]", timeout=8000)
-                page.wait_for_timeout(2000)
-            except Exception:      # noqa: BLE001
-                pass
-            if _tab_reads_back_saved(page, log=log):
-                log("    saved (through the view model, after Save did "
-                    "nothing)")
-                return True
+        # THE RETRY NO LONGER TOUCHES THE FORM. All three steps that used to
+        # live here are scripted, and our JavaScript runs outside the page's
+        # context on that machine, so none of them can reach Angular: the
+        # log says so in its own words, "no jQuery on the page, so there are
+        # no Kendo widgets to set (kendo=False)" and "nothing written to the
+        # view model (reached it, wrote nothing)". They were not merely
+        # useless. The middle one clicked Apex's "Use the employee's
+        # address ..." button, which rebuilds the form, so a retry emptied a
+        # tab that had been filled correctly and then pressed Save on the
+        # blank -- which is where "5 field(s), 5 empty, 5 invalid" came from
+        # on .18, .19 and .20, long after the fill itself was right.
+        # THE RECORD STILL DECIDES, not what we saw on the wire. A save is
+        # never called done on the strength of having written something, and
+        # never called failed without looking either.
+        if _tab_reads_back_saved(page, log=log):
+            log("    saved (the record reads back filled, though no write "
+                "was seen going out)")
+            return True
         log("    NOT SAVED -- pressed %r, nothing posted and the record "
             "still reads empty" % which)
         for line in heard:

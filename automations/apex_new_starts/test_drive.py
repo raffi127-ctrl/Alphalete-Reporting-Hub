@@ -2569,9 +2569,16 @@ def test_the_model_write_is_still_judged_by_reading_the_record_back():
     import inspect
     from automations.apex_new_starts import drive
     body = inspect.getsource(drive.save_tab)
-    i = body.index("_set_through_angular")
-    assert "_tab_reads_back_saved" in body[i:], (
-        "a save is never called done on the strength of having written")
+    # The scripted write this used to anchor on is gone -- it could not
+    # reach Angular from outside the page's context, and it emptied tabs
+    # that had filled correctly. The rule it guarded stands: the record
+    # decides, both ways. So the verdict -- saved or not -- is never
+    # reached without reading the record back first.
+    i = body.index("NOT SAVED -- pressed %r")
+    assert "_tab_reads_back_saved" in body[:i], (
+        "the record is not read back before a save is called failed")
+    assert "was seen going out" in body[:i], (
+        "a record that reads back filled should still count as saved")
 
 
 def test_a_typed_pick_never_presses_enter():
@@ -2682,12 +2689,31 @@ def test_the_taxed_in_state_uses_apex_s_own_button():
     assert "b.click()" in body
 
 
-def test_the_bound_controls_are_set_before_the_first_save():
-    """Filling the model on the first pass, not after a Save posts nothing."""
-    body = inspect.getsource(drive.fill_tax)
-    assert "_set_through_ng_model" in body
-    assert "_use_the_employees_state" in body
+def test_apex_s_own_state_button_is_never_clicked_on_the_tax_tab():
+    """It rebuilds the bank-info form, so it throws away everything filled
+    before it. .20 clicked it after a correct fill and the very next lines
+    read "still wanting: MaritalStatus=empty ... StateToBeTaxedIn=empty",
+    which is why Save had nothing to post. The note above the old call said
+    the whole step had to go -- a parallel session saw PUT
+    /employees/bankinfo/<id> come back 200 with it gone (2026-12-23) -- and
+    the call was still there. The state is picked from its own list instead,
+    and reads back as StateToBeTaxedIn "45" [ng-valid-required]."""
+    src = inspect.getsource(drive.fill_tax)
+    assert "_use_the_employees_state" not in src, (
+        "Apex's own state button is clicked again -- it empties the tab")
 
+
+def test_the_retry_does_not_write_the_view_model():
+    """Our JavaScript runs outside the page's context there, so a scripted
+    write reaches nothing -- and the retry's writes actively emptied a tab
+    that had been filled correctly."""
+    src = inspect.getsource(drive.save_tab)
+    assert "_set_through_angular" not in src, (
+        "the retry writes the view model again")
+    assert "_set_through_kendo" not in src, (
+        "the retry writes through Kendo again")
+    assert "if False" not in src, (
+        "dead code left behind -- a test can pass over code that never runs")
 
 def test_the_bindings_report_names_the_shape_and_whether_angular_exists():
     """Four runs were spent on a global that was never there.
