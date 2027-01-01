@@ -687,6 +687,23 @@ def owed_holds(held: dict, still_behind: dict, *, late_only: bool,
     return {b: r for b, r in held.items() if not _fr.post_when_behind(b)}
 
 
+def _every_org(args) -> bool:
+    """A run over every channel, not one scoped with --orgs (default "all")."""
+    return (args.orgs or "all").strip().lower() == "all"
+
+
+def _clear_morning_holds(args, up_everywhere, today: dt.date) -> None:
+    # Not on a run scoped to some offices: "everywhere" there is only those.
+    if not (args.late_only and _every_org(args)):
+        return
+    try:
+        if close_morning_holds(up_everywhere, today):
+            print("  ✓ every board held this morning is up now", flush=True)
+    except Exception as e:                            # noqa: BLE001
+        print(f"  (couldn't clear the morning hold: {type(e).__name__}: "
+              f"{str(e)[:100]})", flush=True)
+
+
 def close_morning_holds(up_everywhere, today: dt.date) -> bool:
     """Once later passes have put every board the morning run HELD in every
     channel, clear the morning run's own record. True when it did.
@@ -1579,12 +1596,18 @@ def _main(argv=None) -> int:
     # pass has posted Box everywhere, this run used to open Chrome anyway, wait
     # on the profile, and get killed at 45m — a ❌ for a board nobody was
     # missing. Read Slack first; any doubt falls through to the normal capture.
-    if (args.late_only and not args.settle and not args.dry_run
+    # Settle passes too (2027-01-01): the 2pm one on 12/8 and both tries on 12/14
+    # had nothing to post and were still killed at 45m, going through all 47
+    # channels on a day Google Sheets was slow. The re-measure above still ran,
+    # so numbers that moved after posting are still caught.
+    if (args.late_only and not args.dry_run
             and not (args.replace or args.fresh or args.full or args.only
                      or args.new_thread)
             and selected and not still_behind):
         if sp.already_delivered(pages_mod.PAGES, [s["id"] for s in selected],
-                                orgs, today):
+                                orgs, today,
+                                org_token=lambda o: _org_slack_token(
+                                    o, sp.ORG_LABEL[o])):
             print("↷ every channel already has today's "
                   f"{', '.join(s['id'] for s in selected)} — nothing to "
                   "capture or post", flush=True)
@@ -1593,8 +1616,17 @@ def _main(argv=None) -> int:
                 succeeded=[sp.ORG_LABEL[o] for o in orgs if set(
                     sp.tracker_ids_for(o, pages_mod.PAGES))
                     & {s["id"] for s in selected}],
-                note="already posted earlier today (settle pass); no capture",
+                note="already posted earlier today; no capture",
                 dry_run=False)
+            # The same hand-offs a full pass makes after posting, in case the
+            # run that posted was stopped before it got to them. Both are safe
+            # to repeat: one text per day, and only empty headcount cells fill.
+            ids = {s["id"] for s in selected}
+            _clear_morning_holds(args, ids, today)
+            if _every_org(args):
+                _queue_headcount_refill(ids, posted_alphalete=True)
+                if args.text_trackers:
+                    _queue_tracker_texts(ids, True, dry_run=False)
             return 0
 
     # Reuse today's images when another org already captured them — no browser, no
@@ -2033,14 +2065,7 @@ def _main(argv=None) -> int:
         retry_args=retry_args,
         alert_after=holds_only_until(parts, today, only=bool(args.only)),
         note=note, dry_run=args.dry_run)
-    # Not on a run scoped to some offices: "everywhere" there is only those.
-    if args.late_only and not args.orgs:
-        try:
-            if close_morning_holds(up_everywhere, today):
-                print("  ✓ every board held this morning is up now", flush=True)
-        except Exception as e:                        # noqa: BLE001
-            print(f"  (couldn't clear the morning hold: {type(e).__name__}: "
-                  f"{str(e)[:100]})", flush=True)
+    _clear_morning_holds(args, up_everywhere, today)
 
     # Carlos 2026-08-09: mirror the B2B AT&T / B2B Box boards to their iMessage
     # groups, right after they land in Slack. Off unless --text-trackers is passed.
@@ -2049,7 +2074,7 @@ def _main(argv=None) -> int:
     # the same country-wide board the morning run already texted, so handing
     # it to Lucy 2 again sends ATT B2B Leaders / NEW A Players the NDS tracker
     # twice (2026-11-06 Nigel's day, 2026-11-09 Juan + Zaid's).
-    if args.text_trackers and (args.orgs or "all").strip().lower() != "all":
+    if args.text_trackers and not _every_org(args):
         print("  (text_tracker hand-off skipped: a per-org re-post never re-texts "
               "the org groups)", flush=True)
     elif args.text_trackers:

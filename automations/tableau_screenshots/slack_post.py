@@ -1596,12 +1596,32 @@ def post_all(captures: list, pages: list, today: dt.date | None = None,
     }
 
 
-def already_delivered(pages: list, selected_ids, orgs, today: dt.date) -> bool:
+def _org_has(client, org: str, owed: set, pages: list, today: dt.date) -> bool:
+    """Every channel of this org carries every `owed` board, under a header that
+    no longer says Tableau is behind (a full run is what clears that line)."""
+    for ch in channels_for(org):
+        ts, _legacy = find_thread_ts(client, ch, today)
+        if not ts or not owed <= posted_ids(client, ch, ts, pages, today):
+            return False
+        head = _parent_text(client, ch, ts)          # "" = couldn't read it
+        if not head or STALE_NOTICE in head:
+            return False
+    return True
+
+
+def already_delivered(pages: list, selected_ids, orgs, today: dt.date, *,
+                      org_token=None) -> bool:
     """True only when EVERY org already has every selected board it posts today.
 
-    Read-only, and it never guesses: any channel it can't read, any org on
-    another workspace's token, any board missing anywhere -> False, and the run
-    captures as before. Lets the Box catch-up skip the browser entirely once a
+    Read-only, and it never guesses: any channel it can't read, any board missing
+    anywhere, any header still saying Tableau is behind -> False, and the run
+    captures as before.
+
+    `org_token(org)` is run._org_slack_token: a context that signs in as the
+    workspace that owns the org's channel and yields "" when it can. Without it
+    an org on another workspace answers False, which is why this never once said
+    True from a full run until 2027-01-01: trang is one, and trang is in every
+    full run. Lets the Box catch-up skip the browser entirely once a
     settle pass has already put Box everywhere (2026-10-28: it queued behind
     that pass for the shared tracker profile and was killed at 45m, raising a
     ❌ for a board every channel already had)."""
@@ -1611,10 +1631,8 @@ def already_delivered(pages: list, selected_ids, orgs, today: dt.date) -> bool:
         CROSS_WS_TOKEN_FILES = {}
     sel = set(selected_ids)
     try:
-        client = smp._client()
+        home = smp._client()
         for org in orgs:
-            if org in CROSS_WS_TOKEN_FILES:
-                return False
             owed = sel & set(tracker_ids_for(org, pages))
             if not owed:
                 continue
@@ -1622,9 +1640,14 @@ def already_delivered(pages: list, selected_ids, orgs, today: dt.date) -> bool:
                 if not owed <= _emailed_today(org, today):
                     return False
                 continue
-            for ch in channels_for(org):
-                ts, _legacy = find_thread_ts(client, ch, today)
-                if not ts or not owed <= posted_ids(client, ch, ts, pages, today):
+            if org not in CROSS_WS_TOKEN_FILES:
+                if not _org_has(home, org, owed, pages, today):
+                    return False
+                continue
+            if org_token is None:
+                return False
+            with org_token(org) as cannot:
+                if cannot or not _org_has(smp._client(), org, owed, pages, today):
                     return False
         return True
     except BaseException:                             # noqa: BLE001 — incl. SystemExit

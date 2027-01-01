@@ -56,6 +56,15 @@ class ClosingTheMorningHold(unittest.TestCase):
         self.assertTrue(self.go(held, {"nds", "b2b_att_country", "x"}))
         self.assertFalse(self.go(held, {"nds"}))
 
+    def test_runs_on_a_normal_settle_pass_only(self):
+        """--orgs defaults to "all", not to nothing."""
+        from types import SimpleNamespace as NS
+        for orgs, late, want in (("all", True, True), ("elevate", True, False),
+                                 ("all", False, False)):
+            with mock.patch.object(R, "close_morning_holds") as c:
+                R._clear_morning_holds(NS(orgs=orgs, late_only=late), {"nds"}, DAY)
+            self.assertEqual(c.called, want, (orgs, late))
+
     def test_a_real_miss_or_another_day_is_left_alone(self):
         self.assertFalse(self.go(["stale:nds", "tracker:x"], {"nds", "x"}))
         self.assertFalse(self.go(["stale:nds"], {"nds"}, day="2026-12-31"))
