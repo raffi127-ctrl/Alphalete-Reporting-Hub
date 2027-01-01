@@ -1381,7 +1381,21 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
         # still read Terminated, which is not payable -- so a person whose
         # status did not end Active is held back and named, never counted.
         emp = walked.get("employment record") or {}
-        if emp and "active" not in str(emp.get("status") or "").lower():
+        status_now = str(emp.get("status") or "").lower() if emp else ""
+        # TERMINATED IS NOT A FAILED SAVE. Apex refuses to save a terminated
+        # record at all: on 1/1 a person filled correctly, the form read
+        # ng-valid, the right Save was pressed, all three real input routes
+        # sent nothing, and she was Terminated in Apex -- visible only under
+        # All Employees, on neither Pending nor Active. "saved, but the
+        # status is ... not Active" read as our bug and cost live runs. Say
+        # what it is, so nobody goes looking for a fault in the filling.
+        if "terminated" in status_now:
+            stuck.append({"name": name,
+                          "why": "terminated in Apex -- Apex will not save a "
+                                 "terminated record, so nothing here can make "
+                                 "this one Active"})
+            continue
+        if emp and "active" not in status_now:
             stuck.append({"name": name,
                           "why": "saved, but the status is %s, not Active"
                                  % (emp.get("status") or "unchanged")})

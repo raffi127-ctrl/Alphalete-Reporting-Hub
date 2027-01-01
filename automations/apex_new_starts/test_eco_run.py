@@ -1614,3 +1614,28 @@ def test_the_create_form_says_what_angular_refuses():
     from automations.apex_new_starts import drive as D
     assert "_invalid_now(" in inspect.getsource(D.create_person)
     assert "ng-invalid" in inspect.getsource(D._invalid_now)
+
+
+def test_a_terminated_record_is_named_not_reported_as_a_failed_save():
+    """Apex refuses to save a terminated record at all. On 1/1 a person
+    filled correctly, the form read ng-valid, the right Save was pressed,
+    all three real input routes sent nothing -- and she was Terminated in
+    Apex, visible only under All Employees. Reporting that as "saved, but
+    the status is ... not Active" read as our own bug and cost live runs."""
+    import inspect
+    from automations.apex_new_starts import eco_run
+    src = inspect.getsource(eco_run)
+    # THE EXACT LINE, not the text somewhere in the file: `if False and
+    # "terminated" in status_now:` satisfied a looser check and the branch
+    # was dead. Three tests passed over disabled code today before this.
+    assert '\n        if "terminated" in status_now:\n' in src, (
+        "a terminated record is not told apart from a failed save, or the "
+        "branch has been disabled")
+    assert "if False" not in src, "dead code in eco_run"
+    i = src.index('"terminated" in status_now')
+    j = src.index('if emp and "active" not in status_now')
+    assert i < j, (
+        "the generic not-Active branch runs first and swallows the "
+        "terminated case")
+    assert "Apex will not save a" in src, (
+        "the reason does not say that Apex is refusing, not us")

@@ -3051,6 +3051,23 @@ def set_status_active(page, log=print) -> str:
     if held:
         log("    STATUS IS NOT APEX'S TO SET -- this record is read-only. "
             "Apex says: %s" % held)
+        # AND WHICH STATUS IT IS READ-ONLY AT. "read-only (TeleMapper)" on
+        # its own hid the one fact that mattered: a record that is read-only
+        # at Terminated will not take a save at all. On 1/1 a person filled
+        # correctly, the form read ng-valid, the right Save was pressed, all
+        # three real routes sent nothing, and the record turned out to be
+        # Terminated in Apex -- visible only under All Employees. Every
+        # theory that fit that silence cost a live run to disprove. A
+        # terminated record is not a bug to chase: Apex is refusing, as it
+        # should.
+        word = page.evaluate(r"""() => {
+          const t = String(document.body.innerText || '');
+          const m = t.match(/\b(Terminated|Active|Pending)\b/);
+          return m ? m[1] : '';
+        }""") or ""
+        if word:
+            log("    and the status it is held at is %s" % word)
+            return "read-only (TeleMapper), %s" % word
         return "read-only (TeleMapper)"
     out = {}
     for _ in range(20):
