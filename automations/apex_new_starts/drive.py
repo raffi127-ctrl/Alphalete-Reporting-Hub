@@ -2267,6 +2267,23 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     if blank:
         log("    THE FORM WENT BLANK before Save: %s. Nothing was posted."
             % ", ".join(blank))
+        # PUT IT BACK THROUGH THE WIDGET, WHICH IS THE ROUTE THAT REACHES
+        # THE MODEL. The 12/31 runs put the order beyond doubt: Marital
+        # Status is picked first, State to be Taxed In second, and it is the
+        # FIRST that comes back blank. Angular repaints a widget from its own
+        # model when the next pick runs a digest, so a display the click
+        # filled and a model it did not reach end up disagreeing -- and the
+        # repaint wins. _set_through_widget sets the id through the widget's
+        # own Kendo API and proves it by reading the bound $modelValue back,
+        # which is the one route measured to land on this page (ok-id:4).
+        for b in list(blank):
+            key = next((k for n, k in TAX_PICKS if n == b), None)
+            v = values.get(key) if key else None
+            if v and _set_through_widget(page, b, v, log=log):
+                log("    %s: put back through its own widget" % b)
+                blank.remove(b)
+                if b not in set_:
+                    set_.append(b)
         for b in blank:
             if b in set_:
                 set_.remove(b)

@@ -3216,3 +3216,28 @@ def test_a_combobox_is_read_from_its_input():
         "pick on a combobox as a miss")
     assert src.count("_shown(") == 3, (
         "all three reads -- already-shows and both read-backs -- must use it")
+
+
+def test_a_blanked_picker_is_put_back_through_its_widget():
+    """12/31: Marital Status is picked first, State to be Taxed In second,
+    and it is the FIRST that comes back blank -- Angular repaints a widget
+    from its own model when the next pick runs a digest, so a display the
+    click filled and a model it never reached disagree, and the repaint
+    wins. The widget's own API is the route measured to land (ok-id:4)."""
+    src = inspect.getsource(drive.fill_tax)
+    i = src.index("THE FORM WENT BLANK")
+    tail = src[i:]
+    assert "            if v and _set_through_widget(page, b, v, log=log):" in tail, (
+        "the put-back is gone, or something was put in front of the call")
+    assert "blank.remove(b)" in tail, (
+        "a picker put back is still counted as a miss, which fails the tab")
+    # and only then is what is still blank counted against the tab
+    assert tail.index("_set_through_widget") < tail.index("miss.append(b)"), (
+        "the retry must come before the miss is recorded")
+
+
+def test_a_picker_put_back_is_matched_to_its_own_value():
+    """The retry has to type that picker's value, not another's."""
+    src = inspect.getsource(drive.fill_tax)
+    assert "next((k for n, k in TAX_PICKS if n == b), None)" in src, (
+        "the retry no longer looks its value up by the field it is fixing")
