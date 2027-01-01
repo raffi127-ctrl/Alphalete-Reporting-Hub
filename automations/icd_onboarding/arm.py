@@ -193,6 +193,16 @@ def open_setup(office: str, *, live: bool = False, reception: str = "",
     return str(out["job_id"])
 
 
+def disk(office: str) -> str:
+    """Ask the box what is filling its disk (icd_alerts.disk_look). Sizes only."""
+    out = _call({"office_job_enqueue": {
+        "office": (office or "").strip().lower(), "kind": CHROME_KIND,
+        "mode": "dry", "payload": {"disk": True}}}, tries=RELAY_TRIES)
+    if not out.get("ok"):
+        raise RuntimeError("relay refused the disk look: %s" % out.get("error"))
+    return str(out["job_id"])
+
+
 def chrome_state(office: str, *, attach: bool = False) -> str:
     """Ask the box whether its Chrome is answering. Read-only.
 
@@ -274,6 +284,8 @@ def main(argv=None) -> int:
                         "NOTHING (a shakedown). Needs --live to take effect.")
     g.add_argument("--let-write", action="store_true", dest="let_write",
                    help="undo --hold-dry: the box's board writes again")
+    g.add_argument("--disk", action="store_true",
+                   help="what is filling that computer's disk (sizes only)")
     g.add_argument("--chrome", action="store_true",
                    help="ask the box whether its Chrome is answering")
     g.add_argument("--open-setup", action="store_true", dest="open_setup",
@@ -352,6 +364,19 @@ def main(argv=None) -> int:
         for l in (res.get("said") or []):
             print("      | %s" % l)
         return 0 if res.get("status") in ("ok", "dry_run") else 1
+
+    if args.disk:
+        jid = disk(args.office)
+        print("queued the disk look for %s -- job %s" % (args.office, jid))
+        got = wait(jid, minutes=args.wait)
+        res = (got or {}).get("result") or {}
+        if "sizes" not in res:
+            print("  no sizes came back: %s" % (res.get("error") or "no answer, "
+                  "or an agent from before the disk look"))
+            return 1
+        from automations.icd_alerts.disk_look import lines
+        print("\n".join("  " + ln for ln in lines(res)))
+        return 0
 
     if args.chrome:
         jid = chrome_state(args.office, attach=args.attach)

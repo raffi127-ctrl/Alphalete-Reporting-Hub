@@ -315,6 +315,9 @@ def run(log=print, today: Optional[dt.date] = None) -> bool:
             return False
 
         _stamp(today, release)
+        # The new copy works, so the old one is done with. These were never
+        # removed: about 4 MB an update, several updates a day.
+        shutil.rmtree(backup, ignore_errors=True)
         log("self-update: updated %d file(s). The next run uses them."
             % replaced)
         # AND THE SCHEDULE, which is code's blind spot: setup.py wrote the

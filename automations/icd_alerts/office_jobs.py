@@ -1467,6 +1467,11 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # relay already allows -- the same way in as `status_only` above.
             from automations.icd_alerts import sales_screen
             res = sales_screen.receive(job["payload"]["sales_screen"], office_key, log=log)
+        elif kind == "chrome_state" and (job.get("payload") or {}).get("disk"):
+            # WHAT IS FILLING THE DISK (Eveliz, 2026-12-31). Sizes only, opens
+            # nothing; rides on this kind for the same reason as the one above.
+            from automations.icd_alerts import disk_look
+            res = dict(disk_look.look(log=log), status="ok")
         elif kind == "chrome_state":
             # WHAT THIS BOX'S CHROME IS DOING, because guessing it from here
             # cost two speculative fixes. The seed and the no-shows walk both

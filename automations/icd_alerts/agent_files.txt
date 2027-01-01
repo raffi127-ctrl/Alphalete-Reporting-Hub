@@ -1,6 +1,6 @@
 # The files that make up the Lucy Reports agent, one per line.
 # Generated from package.AGENT_FILES -- see test_knocks.UpdateScriptTests.
-# release: 2026.12.31.23
+# release: 2027.01.01.1
 automations/icd_alerts/__init__.py
 automations/icd_alerts/config.py
 automations/icd_alerts/relay.py
@@ -202,6 +202,7 @@ automations/office_admin/fdot.py
 automations/icd_onboarding/run.py
 automations/icd_onboarding/runs_itself.py
 automations/icd_alerts/sales_screen.py
+automations/icd_alerts/disk_look.py
 automations/lucy_screens/__init__.py
 automations/lucy_screens/new_year.py
 automations/lucy_screens/viewer.js
