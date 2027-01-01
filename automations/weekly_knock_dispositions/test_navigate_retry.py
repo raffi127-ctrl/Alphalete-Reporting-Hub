@@ -46,6 +46,24 @@ class FakePage:
 DAY = dt.date(2026, 9, 19)
 
 
+class TwoLoadsOfOnePage(unittest.TestCase):
+    """Justin Clowdus 2027-01-01: the last try was "interrupted by another
+    navigation" to the same page. Stop the old load and pause before asking."""
+
+    def test_the_old_load_is_stopped_before_every_retry(self):
+        from automations.shared import ownerville_knocks as office
+        for go in (lambda p: daily._navigate(p, "R", "12/31/2026"),
+                   lambda p: weekly._navigate_day(p, "R", DAY, verbose=False),
+                   lambda p: office.navigate(p, "R", "12/31/2026", log=lambda *_: None)):
+            page, seen = FakePage(fail_gotos=2), []
+            real = page.goto
+            page.goto = lambda url, **kw: (seen.append("goto"), real(url, **kw))
+            page.evaluate = lambda js: seen.append("stop")
+            page.wait_for_timeout = lambda ms: seen.append("wait")
+            go(page)
+            self.assertEqual(seen, ["goto", "stop", "wait"] * 2 + ["goto"])
+
+
 class WeeklyNavigateTests(unittest.TestCase):
 
     def test_one_slow_load_is_retried_not_fatal(self):

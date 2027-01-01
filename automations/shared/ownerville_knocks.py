@@ -245,6 +245,23 @@ def pin_campaign(page, rqst: str, campaign_id: str, *, log=print) -> bool:
         return False
 
 
+def stop_loading(page, attempt: int) -> None:
+    """Let go of a page load that failed before asking for the same page again.
+
+    Justin Clowdus 2027-01-01 used all three tries; the last died on "is
+    interrupted by another navigation" to the very same address, which comes
+    back at once. LIKELY the earlier load still running (not reproduced on a
+    test page), so stop it, and leave OwnerVille a few seconds either way."""
+    try:
+        page.evaluate("() => window.stop()")
+    except Exception:  # noqa: BLE001 — mid-load there may be no page to ask
+        pass
+    try:
+        page.wait_for_timeout(3_000 * attempt)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def navigate(page, rqst: str, mdy: str, *, attempts: int = 3, log=print) -> None:
     """Disposition by Rep for ONE day. The date filters server-side via the
     URL; the on-page picker only sets local JS vars.
@@ -268,6 +285,7 @@ def navigate(page, rqst: str, mdy: str, *, attempts: int = 3, log=print) -> None
                 raise
             log("page load timed out (try %d/%d) — re-navigating"
                 % (attempt, attempts))
+            stop_loading(page, attempt)
             continue
         try:
             page.wait_for_selector(DISPOSITIONS_TABLE + " thead th", timeout=15_000)

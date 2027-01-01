@@ -21,6 +21,7 @@ from __future__ import annotations  # Lucy 2 / mini run Python 3.9
 import argparse
 import datetime as dt
 import sys
+import time
 import traceback
 from pathlib import Path
 
@@ -134,6 +135,28 @@ def _count_miss(key, clean):
 # The --office ids of this run; main() sets it, so a crash post lands on the
 # right thread too.
 RUN_OFFICES = None
+
+
+RETRY_WAIT_S = 20
+
+
+def _connection_dropped(e) -> bool:
+    """The page never arrived: our internet, or AppStream not answering."""
+    s = str(e)
+    return "net::ERR_" in s or ("Page.goto" in s and "Timeout" in s)
+
+
+def _try_again_later(queue, again, oid, name, e) -> bool:
+    """Put a dropped office back at the end, once. True = not a failure yet."""
+    if not _connection_dropped(e) or oid in again:
+        return False
+    again.add(oid)
+    queue.append((oid, name))
+    print("  LATER %-23s connection dropped — trying again after the others"
+          % name, flush=True)
+    if all(q[0] in again for q in queue):
+        time.sleep(RETRY_WAIT_S)                     # nobody else left to pull
+    return True
 
 
 def _publish_outcome(status, headline, details, *, started_at=None, dry_run=False):
@@ -586,7 +609,7 @@ def main(argv=None):
     with appstream_direct_session(headless=not a.headed, verbose=False,
                                   allow_form_login=a.headed) as page:
         tok = fetch.token(page)
-        queue, relogins = list(targets), 0
+        queue, relogins, again = list(targets), 0, set()
         while queue:
             oid, name = queue.pop(0)
             CANON_ACTIVE = canon_by_office.get(str(oid), [])
@@ -803,6 +826,10 @@ def main(argv=None):
                 failures.append((oid, name, _headline(e)))
                 print("  FAIL %-38s %s" % (name, _headline(e)[:70]), flush=True)
             except Exception as e:  # noqa: BLE001 — one office must not kill the run
+                # THE INTERNET BLINKED, not the office (2027-01-01 2 AM: three
+                # offices in a row, the other 14 fine). Once more, at the end.
+                if _try_again_later(queue, again, oid, name, e):
+                    continue
                 failures.append((oid, name, _headline(e)))
                 print("  FAIL %-24s %s" % (name, _headline(e)[:70]), flush=True)
                 # The WHOLE error, unclipped — a failure you cannot read is a

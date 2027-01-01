@@ -168,6 +168,28 @@ def _parse(page):
     return recs
 
 
+def _open_office(page):
+    """Switch to the office, trying twice. fetch_office calls a row that will
+    not take a click "transient, retried by the caller", and this caller never
+    did (2027-01-01 4:48). A plain no is raised too: reading on would put
+    whatever office was open under this one's name."""
+    for attempt in (1, 2):
+        try:
+            if fo._switch_office(page, OFFICE_ID, OWNER):
+                return
+            why = "the switcher has no row for it"
+        except Exception as e:  # noqa: BLE001
+            if attempt == 2:
+                raise
+            why = f"{type(e).__name__}: {str(e)[:120]}"
+        if attempt == 1:
+            print(f"  ⚠ office {OFFICE_ID}: {why} — reloading, one more try",
+                  flush=True)
+            fo._reload_console(page)
+    raise RuntimeError(f"office {OFFICE_ID} could not be opened ({why}); "
+                       "nothing was read")
+
+
 def pull_as_weeks(as_sundays, verbose=True):
     """Pull each AppStream Sun-Sat week. Returns {as_sunday: {rec: {Sch:[7],SU:[7]}}}."""
     out = {}
@@ -175,7 +197,7 @@ def pull_as_weeks(as_sundays, verbose=True):
         page.wait_for_timeout(3000)
         page.wait_for_selector("#searchMC", timeout=20000)
         if f"Office ID: {OFFICE_ID}" not in (page.evaluate("() => document.body.innerText || ''")):
-            fo._switch_office(page, OFFICE_ID, OWNER)
+            _open_office(page)
             page.wait_for_timeout(1500)
         for sun in sorted(as_sundays):
             _load_as_week(page, sun)

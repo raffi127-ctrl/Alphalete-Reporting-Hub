@@ -145,9 +145,13 @@ def _parse(page):
 
 def year_weeks(today):
     """Every Sun-Sat week's starting Sunday from the first Sunday of the year
-    through the current week's Sunday, oldest first."""
+    through the current week's Sunday, oldest first.
+
+    THE YEAR IS THE WEEK'S, not today's: 1/1/2027 was a Friday, in the week
+    that started 12/27, so "2027" had no weeks yet and the run crashed on an
+    empty list. Until the new year's first Sunday the board stays on the old."""
     cur_sun = today - dt.timedelta(days=(today.weekday() + 1) % 7)
-    d = dt.date(today.year, 1, 1)
+    d = dt.date(cur_sun.year, 1, 1)
     d += dt.timedelta(days=(6 - d.weekday()) % 7)     # first Sunday of the year
     out = []
     while d <= cur_sun:

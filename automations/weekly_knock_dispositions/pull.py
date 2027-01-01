@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from automations.shared.ownerville_knocks import stop_loading
 from automations.total_knocks import pull as knocks
 from automations.total_knocks.pull import (
     COL_FIRST_KNOCK,
@@ -208,6 +209,7 @@ def _navigate_day(page, rqst: str, day: dt.date,
             if verbose:
                 print(f"[wkd] ownerville did not finish loading "
                       f"(try {attempt}/{attempts}) — re-navigating", flush=True)
+            stop_loading(page, attempt)
             continue
         try:
             page.wait_for_selector("#table-dispositions thead th",

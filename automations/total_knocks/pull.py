@@ -18,6 +18,7 @@ import sys
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from automations.shared.ownerville_knocks import stop_loading
 from automations.shared.tableau_patchright import ownerville_session
 
 # Raf's Local Office is in Texas — anchor "today"/"yesterday" to Central Time,
@@ -376,6 +377,7 @@ def _navigate(page, rqst: str, target_mdy: str, *, attempts: int = 3) -> None:
                 raise      # really down: keep the navigation error as the note
             print(f"[knocks] ownerville did not finish loading "
                   f"(try {attempt}/{attempts}) — re-navigating", flush=True)
+            stop_loading(page, attempt)
             continue
         try:
             page.wait_for_selector("#table-dispositions thead th", timeout=15000)

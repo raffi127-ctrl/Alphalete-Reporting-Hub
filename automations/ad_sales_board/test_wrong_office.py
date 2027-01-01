@@ -60,5 +60,29 @@ class PreviousOfficeLookup(unittest.TestCase):
         self.assertFalse(ad._same_owner("Kinsey Guenther", prev))
 
 
+class ADroppedConnection(unittest.TestCase):
+    """2027-01-01 2 AM: three offices in a row lost to our own internet."""
+
+    def go(self, queue, again, msg):
+        with mock.patch.object(ad.time, "sleep") as slept:
+            return ad._try_again_later(queue, again, "1", "Cody",
+                                       RuntimeError(msg)), slept.called
+
+    def test_it_goes_to_the_back_once(self):
+        q, again = [("2", "Cyrus")], set()
+        net = "Page.goto: net::ERR_NETWORK_CHANGED at https://x"
+        self.assertEqual(self.go(q, again, net), (True, False))
+        self.assertEqual(q, [("2", "Cyrus"), ("1", "Cody")])
+        self.assertEqual(self.go(q, again, net), (False, False))
+
+    def test_the_last_one_waits_first(self):
+        self.assertEqual(self.go([], set(), "Page.goto: Timeout 60000ms exceeded."),
+                         (True, True))
+
+    def test_anything_else_fails_at_once(self):
+        for msg in ("WRONG OFFICE for Dec 28", "no Source Report table came back"):
+            self.assertEqual(self.go([], set(), msg), (False, False))
+
+
 if __name__ == "__main__":
     unittest.main()

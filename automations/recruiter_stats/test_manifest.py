@@ -50,6 +50,20 @@ def _pull(weeks, reach=True, week_ok=True, parsed=ADMINS):
     return raw, misses
 
 
+class NewYear(unittest.TestCase):
+    def test_every_january_has_a_week(self):
+        for y in range(2025, 2036):
+            for d in range(1, 9):
+                day = dt.date(y, 1, d)
+                weeks = R.year_weeks(day)
+                self.assertTrue(weeks, day)
+                self.assertTrue(0 <= (day - weeks[-1]).days < 7, day)
+
+    def test_the_old_year_stays_until_the_first_sunday(self):
+        self.assertEqual(len(R.year_weeks(dt.date(2027, 1, 1))), 52)
+        self.assertEqual(R.year_weeks(dt.date(2027, 1, 3)), [dt.date(2027, 1, 3)])
+
+
 class PullMisses(unittest.TestCase):
     def test_clean_pull_has_no_misses(self):
         _raw, misses = _pull([OLD])
