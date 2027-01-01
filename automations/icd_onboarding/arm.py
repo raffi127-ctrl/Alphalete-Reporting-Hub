@@ -203,6 +203,17 @@ def disk(office: str) -> str:
     return str(out["job_id"])
 
 
+def disk_clear(office: str, *, live: bool = False) -> str:
+    """Lucy's own leftovers on that box (icd_alerts.disk_clear): list or clear."""
+    out = _call({"office_job_enqueue": {
+        "office": (office or "").strip().lower(), "kind": CHROME_KIND,
+        "mode": "dry", "payload": {"disk_clear": "clear" if live else "list"}}},
+        tries=RELAY_TRIES)
+    if not out.get("ok"):
+        raise RuntimeError("relay refused the disk clear: %s" % out.get("error"))
+    return str(out["job_id"])
+
+
 def chrome_state(office: str, *, attach: bool = False) -> str:
     """Ask the box whether its Chrome is answering. Read-only.
 
@@ -286,6 +297,8 @@ def main(argv=None) -> int:
                    help="undo --hold-dry: the box's board writes again")
     g.add_argument("--disk", action="store_true",
                    help="what is filling that computer's disk (sizes only)")
+    g.add_argument("--disk-clear", action="store_true", dest="disk_clear",
+                   help="list LUCY'S OWN leftovers there; with --live, clear them")
     g.add_argument("--chrome", action="store_true",
                    help="ask the box whether its Chrome is answering")
     g.add_argument("--open-setup", action="store_true", dest="open_setup",
@@ -375,6 +388,18 @@ def main(argv=None) -> int:
                   "or an agent from before the disk look"))
             return 1
         from automations.icd_alerts.disk_look import lines
+        print("\n".join("  " + ln for ln in lines(res)))
+        return 0
+
+    if args.disk_clear:
+        jid = disk_clear(args.office, live=bool(args.live))
+        print("queued the leftovers %s for %s -- job %s"
+              % ("clear" if args.live else "list", args.office, jid))
+        res = (wait(jid, minutes=args.wait) or {}).get("result") or {}
+        if "cleared" not in res:
+            print("  no answer, or an agent from before this: %s" % res.get("error"))
+            return 1
+        from automations.icd_alerts.disk_clear import lines
         print("\n".join("  " + ln for ln in lines(res)))
         return 0
 

@@ -1472,6 +1472,12 @@ def work(job: Dict, office_key: str, log=print) -> Dict:
             # nothing; rides on this kind for the same reason as the one above.
             from automations.icd_alerts import disk_look
             res = dict(disk_look.look(log=log), status="ok")
+        elif kind == "chrome_state" and (job.get("payload") or {}).get("disk_clear"):
+            # LUCY'S OWN LEFTOVERS, and only when asked (Megan, 2027-01-01).
+            # Anything but the word "clear" just lists them.
+            from automations.icd_alerts import disk_clear
+            res = dict(disk_clear.run(job["payload"]["disk_clear"] == "clear",
+                                      log=log), status="ok")
         elif kind == "chrome_state":
             # WHAT THIS BOX'S CHROME IS DOING, because guessing it from here
             # cost two speculative fixes. The seed and the no-shows walk both

@@ -547,6 +547,7 @@ AGENT_FILES = [
     # Sales Today on Raf's Mac (Megan 2026-12-29). Ships everywhere, shows only there.
     "automations/icd_alerts/sales_screen.py",
     "automations/icd_alerts/disk_look.py",
+    "automations/icd_alerts/disk_clear.py",
     "automations/lucy_screens/__init__.py",
     "automations/lucy_screens/new_year.py",
     "automations/lucy_screens/viewer.js",
