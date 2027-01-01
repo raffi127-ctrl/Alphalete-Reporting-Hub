@@ -371,6 +371,15 @@ def _reload_this_process(log=print) -> bool:
     is the one outcome worse than running yesterday's code for a few hours.
     3-5am is left alone, as every batch move is.
     """
+    # NOT UNDER A TEST RUN. os._exit takes the whole process down with no
+    # traceback and no unwinding, so inside pytest it ends the SUITE: the
+    # run printed eight dots, no summary, and exit code 0 -- a green that
+    # had not run two thirds of its tests (1/1, caught in the same session
+    # that added this). A test must be able to reach this function and read
+    # what it decided without dying on the spot.
+    if "pytest" in sys.modules:
+        log("self-update: new files are in; not restarting under a test run")
+        return False
     now = dt.datetime.now()
     if 3 <= now.hour < 5:
         log("self-update: new files are in, but 3-5am is the night run -- "

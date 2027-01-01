@@ -255,3 +255,19 @@ def test_a_job_says_which_release_actually_ran():
         "the import-time stamp is not read from applied_release")
     assert "HAS NOT " in src and "on disk" in src, (
         "a job does not say when the running code is older than the disk")
+
+
+def test_the_restart_never_ends_a_test_run():
+    """os._exit takes the process down with no unwinding, so under pytest it
+    ends the SUITE. The run printed eight dots, no summary, exit code 0 -- a
+    green that had not run two thirds of its tests (1/1)."""
+    import inspect
+    from automations.icd_alerts import selfupdate as SU
+    src = inspect.getsource(SU._reload_this_process)
+    assert "if False" not in src
+    i = src.index('"pytest" in sys.modules')
+    j = src.index("os._exit(0)")
+    assert i < j, "the test guard comes after the exit, so a test still dies"
+    # and it really returns rather than falling through to the exit
+    out = SU._reload_this_process(log=lambda *a: None)
+    assert out is False, "the restart did not stand down under pytest"
