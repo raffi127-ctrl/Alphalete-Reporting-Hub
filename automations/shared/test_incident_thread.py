@@ -1558,6 +1558,15 @@ class ABiggerDropIsNamedNotJustCounted(unittest.TestCase):
         self._alert(["jamis: activation_by_rep", "atef: activation_by_rep"])
         self.assertEqual(self._status().count("atef: activation_by_rep"), 1)
 
+    def test_a_day_of_repeats_is_still_one_post(self):
+        """12/15: the org board email was re-checked every few minutes and got
+        EIGHT channel posts, one per dozen repeats."""
+        first = self._alert(["a: one"])
+        for _ in range(40):
+            again = self._alert(["a: one"])
+            self.assertFalse(again["new"])
+            self.assertEqual(again["ts"], first["ts"])
+
     def test_it_stays_one_status_line_not_a_pile_of_replies(self):
         """The whole point of the fold (Eve 2026-08-17) must survive: the line
         is EDITED, so three more runs add no messages to the thread."""

@@ -22,6 +22,7 @@ import argparse
 import datetime as dt
 import sys
 import traceback
+from pathlib import Path
 
 from automations.indeed_source_report import fetch, parse
 from automations.indeed_source_report.offices import OFFICES
@@ -98,6 +99,36 @@ def _lane(office_ids=None):
     return key, label
 
 
+# THE HALF-HOUR LANE ALERTS ON ITS THIRD MISS IN A ROW (2026-12-31). Carlos's
+# one-office pass runs every 30 minutes and the next one picks up whatever this
+# one missed. Its 5:05 PM tick queues behind raf_daily_update's 5 PM pass for the
+# one ApplicantStream profile on Lucy 2, gives up after 30 minutes and crashes:
+# an alert nearly every evening in December, each closed by the 5:35 tick. Three
+# misses is a board over an hour old, and that is worth a person. The daily
+# all-office and SCI passes still alert on the first miss: they get no second try.
+LANE_MISSES_BEFORE_ALERT = 3
+MISSES_PATH = (Path(__file__).resolve().parents[2] / "output" / "state"
+               / "ad_sales_board_misses.json")
+
+
+def _count_miss(key, clean):
+    """Misses in a row for this lane, counting this run; a clean run is 0."""
+    import json
+    try:
+        seen = json.loads(MISSES_PATH.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - no file yet
+        seen = {}
+    n = 0 if clean else int(seen.get(key) or 0) + 1
+    if n != seen.get(key):
+        seen[key] = n
+        try:
+            MISSES_PATH.parent.mkdir(parents=True, exist_ok=True)
+            MISSES_PATH.write_text(json.dumps(seen), encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            return n if clean else LANE_MISSES_BEFORE_ALERT  # can't count: alert
+    return n
+
+
 # The --office ids of this run; main() sets it, so a crash post lands on the
 # right thread too.
 RUN_OFFICES = None
@@ -118,6 +149,12 @@ def _publish_outcome(status, headline, details, *, started_at=None, dry_run=Fals
             pass
     key, label = _lane(RUN_OFFICES)
     headline = headline.replace("*Ad Sales Board", label[:-1], 1)
+    if RUN_OFFICES and NO_ACTIVITY:          # the half-hour lane's own flags
+        misses = _count_miss(key, status == "success")
+        if 0 < misses < LANE_MISSES_BEFORE_ALERT:
+            print("  miss %d in a row for %s: the next pass tries again, alert "
+                  "on %d" % (misses, key, LANE_MISSES_BEFORE_ALERT), flush=True)
+            return
     try:
         if status == "success":
             from automations.shared import incident_thread as _inc

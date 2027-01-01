@@ -147,10 +147,13 @@ STATE_PATH = REPO_ROOT / "output" / "state" / "incident_threads.json"
 # out where something stands. So a new day gets a NEW post, and yesterday's thread
 # is rolled over with one line pointing at it.
 MAX_AGE_DAYS = 0
-# More replies than this → roll over early. With the same-day repeats collapsed
-# into ONE edited status line (see _today_line) a thread can't really reach this
-# any more; it stays as the backstop.
-MAX_FOLLOWUPS = 12
+# More repeats than this → roll over early. This was 12, and it was reachable:
+# `count` goes up on every same-day repeat even though the repeat only edits the
+# one status line, so a check that runs every few minutes hit it about hourly and
+# opened a NEW channel post for the same problem. 72 posts between 9/30 and 12/31
+# were that (65 of them board-autosend-*; the org board email on 12/15 was eight
+# posts in one day). A day's problem is one post however often it is re-checked.
+MAX_FOLLOWUPS = 1000
 _HISTORY_PAGES = 3               # 3 × 200 messages of lookback for the scan
 _HISTORY_LIMIT = 200
 

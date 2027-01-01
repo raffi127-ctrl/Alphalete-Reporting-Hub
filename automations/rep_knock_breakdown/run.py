@@ -102,7 +102,7 @@ def pull(day: dt.date, only: str = "") -> List[Dict]:
     from automations.shared.tableau_patchright import ownerville_session
     with ownerville_session(headless=True, verbose=False,
                             profile_dir=GA.PROFILE_DIR,
-                            session_wait_s=GA.OWNERVILLE_SESSION_WAIT_S,
+                            session_wait_s=C.SESSION_WAIT_S,
                             priority="scheduled") as page:
         rqst = cap.capture_rqst(page)
         try:

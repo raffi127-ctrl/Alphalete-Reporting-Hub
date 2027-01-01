@@ -18,6 +18,7 @@ ours → theirs. A report with no Hub card (weather_alert) is a no-op.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import socket
 import uuid
 from pathlib import Path
@@ -841,13 +842,58 @@ def _failure_reason(report_id: str) -> str:
     (Megan: "when that's the error - it needs to say that").
 
     A report opts in by writing output/logs/.<report_id>-why on its way down.
-    Absent is normal and means the alert reads exactly as it used to."""
+    Almost none ever did: of 59 of these alerts read on 2026-12-31, 58 named no
+    cause. So without that file, the error line in the run's own log answers."""
     try:
         path = _why_path(report_id)
         line = path.read_text(encoding="utf-8").strip().splitlines()[0]
         return line[:300]
     except Exception:                                       # noqa: BLE001
-        return ""
+        return _reason_from_log(report_id)
+
+
+# A log this old belongs to some earlier run, and its error is not this one's.
+_WHY_LOG_MAX_AGE_S = 15 * 60
+# "pkg.module.SomeError: text" at the start of a line: how Python ends a traceback.
+_ERROR_LINE_RE = re.compile(
+    r"^(?:[A-Za-z_]\w*\.)*(?P<line>[A-Z]\w*(?:Error|Exception|Busy|Timeout|Problem)"
+    r"(?::\s*\S.*)?)$")
+
+# The line every deploy/ wrapper writes first: "[Wed Dec 30 ...] x START ...".
+_RUN_START_RE = re.compile(r"^\[[^\]]+\] .*\bstart(?:ing)?\b", re.I)
+
+
+def _log_is_for(name: str, report_id: str) -> bool:
+    """Is output/logs/<name> a log of THIS report? The name minus its date, time
+    and rerun-/orch- prefix has to BE the id: `raf_daily_update_day1` must not
+    answer for `raf_daily_update`."""
+    stem = re.sub(r"\.(launchd|log|out|err)", "", name.lower())
+    words = [w for w in re.split(r"[-_.\s]+", stem)
+             if w and not w.isdigit() and w not in ("rerun", "orch")]
+    return words == [w for w in re.split(r"[-_]+", report_id.lower()) if w]
+
+
+def _reason_from_log(report_id: str, now: float | None = None) -> str:
+    """The last Python error in this report's newest log, or ''. Never raises."""
+    try:
+        import time
+        now = time.time() if now is None else now
+        logs = [p for p in _why_path(report_id).parent.glob("*.log")
+                if _log_is_for(p.name, report_id)
+                and now - p.stat().st_mtime <= _WHY_LOG_MAX_AGE_S]
+        if not logs:
+            return ""
+        newest = max(logs, key=lambda p: p.stat().st_mtime)
+        lines = newest.read_text(encoding="utf-8", errors="replace").splitlines()
+        for line in reversed(lines[-200:]):
+            if _RUN_START_RE.match(line):
+                break       # a day-long log: what is above is an earlier run's
+            m = _ERROR_LINE_RE.match(line.rstrip())
+            if m:
+                return m.group("line")[:300]
+    except Exception:                                       # noqa: BLE001
+        pass
+    return ""
 
 
 def write_failure_reason(report_id: str, reason: str) -> None:
@@ -941,12 +987,12 @@ def _alert_failure(report_id: str, report_name: str) -> None:
                 and (time.time() - marker.stat().st_mtime) < _REALERT_AFTER_S):
             return
         from automations.day_orchestrator import notify
+        why = _failure_reason(report_id)
         notify.post_alert(
             f"❌ {report_name} failed",
             ([f"`{report_id}` closed a run with status **FAILED** on "
               f"{_activity_machine()}."]
-             + ([f"*Why:* {_failure_reason(report_id)}"]
-                if _failure_reason(report_id) else [])
+             + ([f"*Why:* {why}"] if why else [])
              + ["Open its Hub card for the log, then re-run it."]),
             tag=f"failalert-{report_id}",
             incident=f"failure-{report_id}", label=report_name)

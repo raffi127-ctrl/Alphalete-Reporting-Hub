@@ -30,10 +30,11 @@ Three questions, asked every 10 minutes from the read lane of each Lucy
 Each opens ONE incident per Lucy per problem (a still-open key is left alone,
 so the 10-minute cadence never spams) and closes it the moment it clears.
 
-EVERY POST SAYS WHETHER SOMEONE HAS TO ACT (Eve, 2026-10-30). A job still
-inside its own time limit gets cut by that limit anyway, so the post says
-"clears on its own by HH:MM". A job past its limit, or with no known limit, is
-probably hung, and the post says "needs someone" and how to free the box.
+IT ONLY POSTS WHEN SOMEONE HAS TO ACT. A job still inside its own time limit
+is just long, so it is left alone and looked at again in 10 minutes (until
+2026-12-31 it posted "clears on its own by HH:MM", which asked nothing of
+anybody). A job past its limit, or with no known limit, is probably hung, and
+the post says "needs someone" and how to free the box (Eve, 2026-10-30).
 Nothing here stops a job itself: cutting a report mid-write can leave a Sheet
 half-filled, and that call stays with a person.
 
@@ -61,13 +62,17 @@ from typing import Callable, Dict, List, Optional
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STATE_PATH = REPO_ROOT / "output" / "state" / "stall_watch.json"
 
-# Two missed knock ticks (they run every 15 min).
-OV_HELD_MIN = 30
+# 30 until 2026-12-31. Of the 84 alerts that line raised since 10/30, 82 were
+# free again within the hour: jobs simply taking their normal time (night
+# knocks, ICD onboarding, 2nd-round contacts). 90 keeps the two real ones
+# (11/11, 11/30) and the 10/30 hang this watch was built for.
+OV_HELD_MIN = 90
 # Local (Central) hours when a held session costs a live board. The morning
 # batch holds it for long stretches by design before this.
 OV_HOURS = (9, 21)
 # A row can legitimately wait behind one long rerun; past this it is news.
-QUEUE_WAIT_MIN = 45
+# 45 until 2026-12-31: 41 of those 56 alerts cleared inside another 45 minutes.
+QUEUE_WAIT_MIN = 90
 # Under this much free disk a Lucy is about a week from freezing: Lucy 4 ran out
 # at ~2.5 GB a day, and the fastest Lucy loses ~4 GB a day (11/12 -> 12/11).
 DISK_LOW_GB = 20
@@ -447,9 +452,9 @@ def check(machine: str, *, rows: Optional[List[dict]] = None,
         stall = ov_stall(now, ov_holders(), seen)
         _save(st)
         key = ov_key(machine)
-        if stall and key not in open_now:
-            v = ov_verdict(stall["job"], parse_etime(_ps(stall["pid"], "etime")),
-                           now, lim)
+        v = (ov_verdict(stall["job"], parse_etime(_ps(stall["pid"], "etime")),
+                        now, lim) if stall else None)
+        if stall and v["act"] and key not in open_now:
             title, body, details = ov_message(machine, stall, v)
             notify._incident_post(
                 cfg, key=key, title=title, body=body, details=details,
@@ -465,8 +470,8 @@ def check(machine: str, *, rows: Optional[List[dict]] = None,
             q = queue_stall(rows, now.astimezone(), mc._parse_ts,
                             lambda a: mc._lane_owns(a, mc.LANE_MAIN))
             key = queue_key(machine)
-            if q and key not in open_now:
-                v = queue_verdict(q, lim)
+            v = queue_verdict(q, lim) if q else None
+            if q and v["act"] and key not in open_now:
                 title, body, details = queue_message(machine, q, v)
                 notify._incident_post(
                     cfg, key=key, title=title, body=body, details=details,

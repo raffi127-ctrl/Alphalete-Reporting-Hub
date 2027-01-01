@@ -43,6 +43,12 @@ WINDOW = {
     5: (11, 18),
 }
 
+# How long a pass queues for Lucy 1's one OwnerVille session. It used gap_alerts'
+# 4 minutes, sized for a 10-minute tick; this runs once an hour. On 12/22, 12/24
+# and 12/30 the 8:05 PM pass found another report in there, gave up at 8:09 and
+# that hour's pictures never went out. 25 is well clear of the next :05.
+SESSION_WAIT_S = 25 * 60
+
 STATE_PATH = (Path.home() / ".config" / "recruiting-report"
               / "rep_knock_breakdown_state.json")
 OUT_DIR = Path(__file__).resolve().parents[2] / "output" / "rep_knock_breakdown"

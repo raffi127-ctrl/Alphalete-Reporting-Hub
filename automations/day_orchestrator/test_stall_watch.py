@@ -15,12 +15,18 @@ class OwnervilleStallTests(unittest.TestCase):
         self.assertIsNone(sw.ov_stall(now, [39519], seen, namer=str))
         self.assertIn("39519", seen)
 
-    def test_same_holder_30_min_in_selling_hours_alerts(self):
+    def test_same_holder_90_min_in_selling_hours_alerts(self):
         seen = {"39519": "2026-10-30T13:02:00"}
-        now = dt.datetime(2026, 10, 30, 13, 32)
+        now = dt.datetime(2026, 10, 30, 14, 32)
         s = sw.ov_stall(now, [39519], seen, namer=lambda p: "automations.x.run")
-        self.assertEqual(s["mins"], 30)
+        self.assertEqual(s["mins"], 90)
         self.assertEqual(s["job"], "automations.x.run")
+
+    def test_a_job_of_normal_length_is_not_an_alert(self):
+        """82 of the 84 alerts at the old 30-minute line (10/30-12/31)."""
+        seen = {"39519": "2026-12-30T20:18:00"}
+        now = dt.datetime(2026, 12, 30, 20, 48)
+        self.assertIsNone(sw.ov_stall(now, [39519], seen, namer=str))
 
     def test_morning_batch_is_not_an_alert(self):
         seen = {"1": "2026-10-30T05:00:00"}
@@ -49,10 +55,10 @@ class QueueStallTests(unittest.TestCase):
         rows = [
             {"Status": "running", "Action": "rerun", "Args": "daily_rep_breakdown", "By": "Eve"},
             {"Status": "queued", "Action": "rerun", "Args": "x", "By": "Megan",
-             "Queued At": "2026-10-30T13:10:00"},
+             "Queued At": "2026-10-30T12:20:00"},
         ]
         q = self._q(rows)
-        self.assertEqual(q["mins"], 50)
+        self.assertEqual(q["mins"], 100)
         self.assertEqual(q["running"]["Args"], "daily_rep_breakdown")
 
     def test_short_wait_is_fine(self):
@@ -125,6 +131,48 @@ class VerdictTests(unittest.TestCase):
             "act": False, "limit": 45, "by": dt.datetime(2026, 10, 30, 13, 47)})
         self.assertIn("Clears on its own", body[0])
         self.assertIn("1:47 PM", body[0])
+
+
+class OnlyPostsWhenSomeoneMustActTests(unittest.TestCase):
+    """check() end to end, with every outside call replaced."""
+
+    def _check(self, age, limit, queue_rows=None):
+        from types import SimpleNamespace
+        from unittest import mock
+        from automations.day_orchestrator import notify, registry
+        from automations.shared import incident_thread as inc
+        now = dt.datetime(2026, 12, 30, 20, 48)
+        state = {"ov_seen": {"77": (now - dt.timedelta(minutes=age)).isoformat()},
+                 "chrome_sweep": "2026-12-30", "pictures_try": "2026-12-30"}
+        cfg = SimpleNamespace(raw={"reports": {
+            "long_job": {"command": ["automations.long.run"],
+                         "timeout_minutes": limit}}})
+        with mock.patch.object(registry, "load_config", return_value=cfg), \
+                mock.patch.object(notify, "_corrections_channel", return_value="C"), \
+                mock.patch.object(notify, "_incident_post") as post, \
+                mock.patch.object(inc, "open_keys", return_value=[]), \
+                mock.patch.object(inc, "resolve_if_open") as close, \
+                mock.patch.object(sw, "_load", return_value=state), \
+                mock.patch.object(sw, "_save"), \
+                mock.patch.object(sw, "free_gb", return_value=200.0), \
+                mock.patch.object(sw, "ov_holders", return_value=[77]), \
+                mock.patch.object(sw, "_ps", side_effect=lambda pid, field: (
+                    "%d:00" % age if field == "etime"
+                    else "python -m automations.long.run")):
+            n = sw.check("Lucy 3", rows=queue_rows, now=now)
+        keys = [c.kwargs.get("key") for c in post.call_args_list]
+        closed = [c.args[0] for c in close.call_args_list]
+        return n, keys, closed
+
+    def test_long_job_inside_its_limit_says_nothing(self):
+        n, keys, closed = self._check(age=100, limit=195)
+        self.assertEqual((n, keys), (0, []))
+        # ...and it is not reported as free while the job still has it.
+        self.assertNotIn(sw.ov_key("Lucy 3"), closed)
+
+    def test_job_past_its_limit_is_posted(self):
+        n, keys, _ = self._check(age=100, limit=45)
+        self.assertEqual((n, keys), (1, [sw.ov_key("Lucy 3")]))
 
 
 class EtimeTests(unittest.TestCase):
