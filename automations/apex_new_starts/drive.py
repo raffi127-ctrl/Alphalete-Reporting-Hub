@@ -1264,21 +1264,48 @@ def _set_through_widget(page, label, value, log=print) -> bool:
     """
     try:
         got = page.evaluate(
-            r"""(a) => {
-                 const jq = window.jQuery || window.$;
-                 if (!jq) return 'no-jquery';
-                 const el = window.__ansFieldFor(a.label);
+            _PICK_JS + r"""(a) => {
+                 /* KENDO IS THE WAY IN, NOT jQuery's GLOBAL. "no widget
+                    route (no-jquery)" stopped this on 12/31 -- on a page
+                    where the list had just opened and State to be Taxed In
+                    had been picked from it. Kendo cannot run without
+                    jQuery, so jQuery was plainly there: Apex takes the
+                    globals away (jQuery.noConflict(true)) and Kendo keeps
+                    its own reference. kendo.jQuery is that reference, and
+                    kendo.widgetInstance reads a widget without any of it. */
+                 const K = window.kendo;
+                 const jq = window.jQuery || window.$ || (K && K.jQuery);
+                 if (!jq && !(K && K.widgetInstance)) return 'no-kendo';
+                 const el = _field(a.label);
                  if (!el) return 'no-field';
                  const box = el.closest('.form-group') || el.parentElement;
                  if (!box) return 'no-box';
                  const KINDS = ['kendoDropDownList', 'kendoComboBox',
                                 'kendoAutoComplete'];
+                 const widgetOn = (cand) => {
+                   if (jq) {
+                     const d = jq(cand).data() || {};
+                     const k = KINDS.find(x => d[x]);
+                     if (k) return d[k];
+                   }
+                   if (K && K.widgetInstance) {
+                     try {
+                       const w2 = K.widgetInstance(cand, K.ui);
+                       /* a spinner is never a dropdown: setting one writes
+                          a number onto a rate of pay */
+                       if (w2 && typeof w2.value === 'function'
+                           && !/NumericTextBox/i.test(
+                                (w2.options && w2.options.name) || ''))
+                         return w2;
+                     } catch (e) { /* try the next candidate */ }
+                   }
+                   return null;
+                 };
                  let w = null, host = null;
                  for (const cand of [...box.querySelectorAll('select, input')]) {
-                   const d = jq(cand).data() || {};
-                   const k = KINDS.find(x => d[x]);
+                   const found = widgetOn(cand);
                    /* never a numeric box: setting one writes a number */
-                   if (k) { w = d[k]; host = cand; break; }
+                   if (found) { w = found; host = cand; break; }
                  }
                  if (!w) return 'no-widget';
                  /* THE ID COMES FROM THE OPTION, NOT A GUESSED KEY. Measured

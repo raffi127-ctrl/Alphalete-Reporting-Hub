@@ -3241,3 +3241,23 @@ def test_a_picker_put_back_is_matched_to_its_own_value():
     src = inspect.getsource(drive.fill_tax)
     assert "next((k for n, k in TAX_PICKS if n == b), None)" in src, (
         "the retry no longer looks its value up by the field it is fixing")
+
+
+def test_the_widget_route_does_not_need_jquerys_global():
+    """12/31: "no widget route (no-jquery)" stopped the put-back on a page
+    where the list had just opened and State to be Taxed In had been picked
+    from it. Kendo cannot run without jQuery, so jQuery was there -- Apex
+    takes the globals away with noConflict(true) and Kendo keeps its own
+    reference."""
+    src = inspect.getsource(drive._set_through_widget)
+    assert "K && K.jQuery" in src, "kendo's own jQuery reference is not tried"
+    assert "K.widgetInstance(cand, K.ui)" in src, (
+        "the widget is not read through kendo itself")
+    assert "return 'no-jquery'" not in src, (
+        "the route still gives up when the global is missing")
+    assert "NumericTextBox" in src, (
+        "the spinner guard is gone from the kendo route -- setting one "
+        "writes a number onto a rate of pay")
+    assert "_field(a.label)" in src, (
+        "the route resolves by label alone again, and the tax pickers have "
+        "no label")
