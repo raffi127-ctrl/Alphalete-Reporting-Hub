@@ -3279,3 +3279,35 @@ def test_the_list_is_shut_after_a_put_back():
     assert "settle_popups(page" not in tail, (
         "settle_popups presses Escape, which reverts a combobox and undoes "
         "the pick")
+
+
+def test_save_is_pressed_more_than_one_real_way():
+    """.19: the tax tab read MaritalStatus "4" and StateToBeTaxedIn "45",
+    both ng-valid-required, the list was shut, the button was enabled and
+    nothing was thrown -- and one force=True click sent NOTHING AT ALL.
+    force skips the actionability checks, so it clicks a point whether or
+    not the button is there to be clicked, and reports nothing either way."""
+    src = inspect.getsource(drive.save_tab)
+    assert 'page.click("[data-ans-save]",\n                                               timeout=8000)' in src \
+        or 'page.click("[data-ans-save]", timeout=8000)' in src, (
+            "the ordinary click is gone -- it is the one that scrolls the "
+            "button into view and waits for it to be hittable")
+    assert "force=True" in src, "the forced click should stay as a fallback"
+    assert 'page.keyboard.press("Enter")' in src, (
+        "the keyboard route is gone")
+    # the plain click must come before the forced one
+    assert src.index('yield ("click"') < src.index('yield ("forced click"'), (
+        "the forced click runs first, so the checked one never gets a turn")
+    assert "the page answered the %s" in src, (
+        "a press that works should name which route did it")
+
+
+def test_every_save_route_is_a_real_input_event():
+    """Our JavaScript runs outside the page's context on that machine, so a
+    scripted submit reaches nothing. Every route has to be real input."""
+    src = inspect.getsource(drive.save_tab)
+    i = src.index("def _press_routes")
+    routes = src[i:src.index("for how, press in _press_routes()")]
+    for banned in ("evaluate(", "dispatchEvent", "requestSubmit", ".submit()"):
+        assert banned not in routes, (
+            "%s is not a real input event -- it cannot work here" % banned)

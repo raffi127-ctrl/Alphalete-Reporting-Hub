@@ -3397,11 +3397,52 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
     page.on("pageerror", _err)
     page.on("console", _msg)
     try:
-        page.click("[data-ans-save]", timeout=8000, force=True)
-        for _ in range(max(1, seconds * 2)):
+        # ONE PRESS IS NOT A PRESS. Every route below is a real input event,
+        # which is the only kind that works on this machine -- our JavaScript
+        # runs outside the page's context there, so nothing scripted reaches
+        # Angular. On .19 the tax tab read MaritalStatus "4" and
+        # StateToBeTaxedIn "45", both ng-valid-required, the list was shut,
+        # the button was enabled and nothing was thrown, and a single
+        # force=True click still sent NOTHING AT ALL. force skips the
+        # actionability checks, so it clicks a point whether or not the
+        # button is really there to be clicked, and says nothing either way.
+        # Megan's own press on the same record sent
+        # PUT apexapi.herbjoyent.com/employees/bankinfo/<id> at once, so the
+        # page is willing; this is about landing the press.
+        #
+        # So: the ordinary click first, which scrolls the button into view
+        # and waits for it to be hittable, then the forced click, then the
+        # keyboard on the button itself. Stops at the first one that makes
+        # the page speak, and names it, so the next failure starts from
+        # which routes were tried rather than from nothing.
+        def _press_routes():
+            yield ("click", lambda: page.click("[data-ans-save]",
+                                               timeout=8000))
+            yield ("forced click", lambda: page.click("[data-ans-save]",
+                                                     timeout=8000,
+                                                     force=True))
+
+            def _keyboard():
+                page.focus("[data-ans-save]")
+                page.keyboard.press("Enter")
+            yield ("Enter on the button", _keyboard)
+
+        for how, press in _press_routes():
             if posted:
                 break
-            page.wait_for_timeout(500)
+            try:
+                press()
+            except Exception as e:             # noqa: BLE001
+                log("    %s: %s" % (how, type(e).__name__))
+                continue
+            for _ in range(max(1, (seconds * 2) // 3)):
+                if posted:
+                    break
+                page.wait_for_timeout(500)
+            if posted:
+                log("    the page answered the %s" % how)
+                break
+            log("    the %s sent nothing -- trying the next way in" % how)
     except Exception as e:     # noqa: BLE001
         log("    NOT SAVED -- %r raised %s" % (which, type(e).__name__))
         return False
