@@ -827,6 +827,16 @@ def _days_open(opened: str, day: dt.date) -> int:
 
 # ------------------------------------------------------------------ lookup ----
 
+# Chain -> its steps that post their own alert (Megan 2026-12-31: Recruiting
+# Chain repeated the Ad Sales alert 11 times in December). A clean chain ran
+# these clean too, so closing the shared thread from either side is true.
+# Funnel Board posts nothing itself, so a chain that fails on it alone still
+# opens its own post; when it fails beside a step, the thread names it.
+_CHAIN_STEPS = {"recruiting-chain": (
+    "ad-sales-board", "ad-sales-board-sci",
+    "indeed-source-report", "indeed-source-report-sci")}
+
+
 def find(key: str, *, channel: str = CHANNEL, client=None,
          day: Optional[dt.date] = None, family: bool = True,
          trust_index: bool = True,
@@ -919,6 +929,12 @@ def find(key: str, *, channel: str = CHANNEL, client=None,
         if subj:
             for other, hit in open_by_key.items():
                 if other != key and subject(other) == subj:
+                    return _as_inc(*hit, via_family=True)
+            # A chain's failure IS its step's failure: join that post. Today's
+            # only, so an old step thread is never rolled over by the chain.
+            for other, hit in open_by_key.items():
+                if (subject(other) in _CHAIN_STEPS.get(subj, ())
+                        and hit[1].group("date") == day.isoformat()):
                     return _as_inc(*hit, via_family=True)
     return None
 
@@ -1427,7 +1443,13 @@ def open_or_followup(*, key: str, title: str, body: Sequence[str],
         _now = reactions_now(client, channel, inc["ts"])
         if _now is not None and DONE_REACTION in _now:
             _mark_resolved_in_index(key)
-            inc = None
+            # The stale entry hid whatever IS open: look at the channel before
+            # opening a post. Lucy 1 kept a thread closed elsewhere as "open",
+            # so her 4am Recruiting Chain alert became a second post beside the
+            # 2am one (12/17, 12/24, 12/29, 12/31).
+            _forget_history(channel)
+            inc = find(key, channel=channel, client=client, day=day,
+                       skip_checked=True)
 
     # A thread from a PREVIOUS day is rolled over: one line saying where it went,
     # and today opens a fresh post (see MAX_AGE_DAYS).

@@ -1484,6 +1484,77 @@ class AClosedTicketReadsGreen(unittest.TestCase):
         self.assertEqual(self.c.reactions, [("1.0000", inc.NEEDS_HUMAN_REACTION)])
 
 
+class TheChainJoinsItsStep(unittest.TestCase):
+    """Recruiting Chain repeating the Ad Sales alert (Megan 2026-12-31)."""
+    DAY = dt.date(2026, 12, 29)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.c = FakeClient()
+        self.on("lucy2")
+        inc._HISTORY_CACHE.clear()
+        self.addCleanup(inc._HISTORY_CACHE.clear)
+
+    def on(self, machine):
+        """Each machine has its own index; the channel is shared."""
+        p = mock.patch.object(inc, "STATE_PATH", self.tmp / (machine + ".json"))
+        p.start()
+        self.addCleanup(p.stop)
+        inc._HISTORY_CACHE.clear()
+
+    def post(self, key, title, day=None, **kw):
+        return inc.open_or_followup(key=key, title=title, body=["why"],
+                                    day=day or self.DAY, client=self.c,
+                                    channel="C0TEST", **kw)
+
+    def parents(self):
+        return [t for ts, t in self.c.posts if ts is None]
+
+    def test_ad_sales_then_the_chain_then_the_4am_watcher_is_one_post(self):
+        self.post("standalone-ad-sales-board-sci", "*Ad Sales Board (SCI)*")
+        self.post("drop-recruiting_chain", "*recruiting_chain*",
+                  label="*recruiting_chain*",
+                  subjects=["Funnel Board", "Ad Sales Board"])
+        self.on("lucy1")
+        self.post("standalone-recruiting-chain", "*Recruiting Chain - 1 AM*",
+                  label="*Recruiting Chain - 1 AM*")
+        self.assertEqual(len(self.parents()), 1)
+        said = "\n".join(t for ts, t in self.c.posts if ts)
+        self.assertIn("Funnel Board", said)         # nobody else says this one
+
+    def test_funnel_board_alone_still_gets_its_own_post(self):
+        self.post("drop-recruiting_chain", "*recruiting_chain*",
+                  subjects=["Funnel Board"])
+        self.assertEqual(len(self.parents()), 1)
+
+    def test_carlos_lane_and_yesterdays_thread_are_not_the_chains(self):
+        self.post("standalone-ad-sales-board-11580", "*Ad Sales (11580)*")
+        self.post("standalone-ad-sales-board", "*Ad Sales Board*",
+                  day=self.DAY - dt.timedelta(days=1))
+        self.post("drop-recruiting_chain", "*recruiting_chain*")
+        self.assertEqual(len(self.parents()), 3)
+
+    def test_a_step_never_joins_the_chain_backwards_by_mistake(self):
+        self.post("drop-recruiting_chain", "*recruiting_chain*",
+                  subjects=["Funnel Board"])
+        self.post("standalone-ad-sales-board", "*Ad Sales Board*")
+        self.assertEqual(len(self.parents()), 2)
+
+    def test_a_ticket_closed_elsewhere_does_not_hide_the_open_one(self):
+        """Lucy 1's index still says an old thread is open; it wears a check."""
+        self.on("lucy1")
+        old = self.post("standalone-x-report", "*X*", day=self.DAY)
+        self.c.reactions_add(channel="C0TEST", timestamp=old["ts"],
+                             name=inc.DONE_REACTION)
+        self.on("lucy2")
+        self.post("drop-x_report", "*x_report*")
+        self.on("lucy1")
+        self.post("standalone-x-report", "*X again*")
+        self.assertEqual(len(self.parents()), 2)    # not a third
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
 

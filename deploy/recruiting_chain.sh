@@ -230,8 +230,9 @@ if [ "$PUBLISH" -eq 1 ]; then
     done
     "$VENV_PY" -c "import sys
 from automations.shared.run_manifest import write_manifest
-f = [x for x in sys.argv[1].split(',') if x]
-ok = [x for x in sys.argv[2].split(',') if x]
+N = {'funnel_board_hourly.sh': 'Funnel Board', 'indeed_source_report.sh': 'Indeed Source Report', 'ad_sales_board.sh': 'Ad Sales Board'}
+f = [N.get(x, x) for x in sys.argv[1].split(',') if x]
+ok = [N.get(x, x) for x in sys.argv[2].split(',') if x]
 write_manifest('recruiting_chain', failed=f, succeeded=ok)" \
         "$(IFS=,; echo "${FAILED[*]:-}")" "$(IFS=,; echo "${OK_STEPS[*]:-}")" \
         >> "$LOG" 2>&1 || true
