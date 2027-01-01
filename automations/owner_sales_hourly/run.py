@@ -426,6 +426,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     sso, _ = only_org(everyone, sso_names)
     alphalete = alphalete_only(totals, sso_names)
     nds, _ = only_org(owner_totals(relay, offices, day, cfg.JAIRO_CAMPAIGN), org)
+    if not args.force and not any_sales(totals, sso):
+        print("no owner has a sale yet today — not texting a board of zeros")
+        return 0
 
     # The SSO chat's South Shore + Alphalete texts are a head-to-head: if
     # EITHER moved, both go, so the chat never compares a fresh number with a
@@ -509,6 +512,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                                org_totals=(org_lines if name in ORG_TOTAL_CHATS
                                            else ())))
     return rc
+
+
+def any_sales(*lists: Dict[str, int]) -> bool:
+    """True once any owner on any list has a sale. Before that the only names
+    are Nico (SHOW_AT_ZERO) and whoever ran a credit check, all at 0 — the
+    12:15 PM text on 2027-01-01 was just Nico 0 and Colten 0 (Megan)."""
+    return any(n for totals in lists for n in totals.values())
 
 
 def org_total_lines(alphalete: Dict[str, int],

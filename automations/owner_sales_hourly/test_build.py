@@ -311,6 +311,17 @@ class HalfHourPass(unittest.TestCase):
             self.assertTrue(run.in_window(now), now)
 
 
+class NoSalesYet(unittest.TestCase):
+    def test_all_zeros_is_not_a_text(self):
+        self.assertFalse(run.any_sales({"Nicolas Murrugarra": 0},
+                                       {"Colten Wright": 0}))
+        self.assertFalse(run.any_sales({}, {}))
+
+    def test_one_sale_in_either_org_sends(self):
+        self.assertTrue(run.any_sales({"Nicolas Murrugarra": 0},
+                                      {"Colten Wright": 1}))
+
+
 class OrgRosterCache(unittest.TestCase):
     """A Sheets blip must not silence a pass, and must not text everyone."""
 
