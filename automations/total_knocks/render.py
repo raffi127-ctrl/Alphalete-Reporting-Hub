@@ -2147,6 +2147,9 @@ def _insert_credit_column(cols: list, disp: list, table: list,
     by_key: dict = {}
     for k, v in credit.items():
         by_key[_apps_key(k)] = by_key.get(_apps_key(k), 0) + int(v or 0)
+    # None = no credit-check source for this rep (Spectrum): blank, not 0.
+    unknown = {_apps_key(k) for k, v in credit.items()
+               if v is None and not by_key[_apps_key(k)]}
     values: list = []
     for i, row in enumerate(table):
         if i in bands or i == n_extra:
@@ -2154,7 +2157,8 @@ def _insert_credit_column(cols: list, disp: list, table: list,
         elif i < n_extra:
             values.append("")
         else:
-            values.append(str(by_key.get(_apps_key(row[rep_at]), 0)))
+            rep = _apps_key(row[rep_at])
+            values.append("" if rep in unknown else str(by_key.get(rep, 0)))
     if n_extra < len(values):
         values[n_extra] = str(sum(int(v or 0) for v in credit.values()))
     for _bi, _reps in bands.items():

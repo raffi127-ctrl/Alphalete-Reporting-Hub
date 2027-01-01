@@ -669,10 +669,14 @@ def run(day: Optional[dt.date] = None, *, send: bool = False,
             credit_rows = _relay_rows(book, day, log)
         credit = credit_checks_for(office, credit_rows.get(key),
                                    rows_for_board, credit_rows.get("", {}))
-        boards, shape = _render(office, rows_for_board, day, now,
-                                credit_checks=credit)
+        # SPECTRUM ON THE SAME BOARD, and on the gap list (Raf 2027-01-01:
+        # "yes, lets add spectrum reps on the 15minute gap list").
+        drawn, title, credit = _with_spectrum(office, rows_for_board, day, credit,
+                                              log, now=now)
+        boards, shape = _render(office, drawn, day, now,
+                                credit_checks=credit, title=title)
         log("%-10s %d rep(s), %s board -> %s"
-            % (key, len(rows_for_board), shape,
+            % (key, len(drawn), shape,
                ", ".join(d.get("channel_name") or d["channel_id"] for d in due)))
 
         # THE CAPTIONS, BEFORE ANYTHING IS SENT, so a dry run can print the
@@ -697,12 +701,12 @@ def run(day: Optional[dt.date] = None, *, send: bool = False,
             if wants_gaps(d) and (
                     force or gaps_due(d, posted_at.get(_gaps_marker(cid)),
                                       posted_at.get(cid), now)):
-                listed_gaps[cid] = _gaps_text(office, rows_for_board, gap_now,
+                listed_gaps[cid] = _gaps_text(office, drawn, gap_now,
                                               dest=cid, slack=True,
                                               remember=send)
             if final_due(d, posted_at.get(cid), now, office):
                 head = _final_comment(now)
-                last_call = _last_call(office, rows_for_board, now)
+                last_call = _last_call(office, drawn, now)
                 if last_call:
                     head = head + "\n" + last_call
             else:
@@ -714,7 +718,7 @@ def run(day: Optional[dt.date] = None, *, send: bool = False,
                 cid = d["channel_id"]
                 if P.is_text_dest(cid):
                     if not board_rides(d, posted_at.get(_board_marker(cid)), now):
-                        g = _gaps_text(office, rows_for_board, gap_now, dest=cid,
+                        g = _gaps_text(office, drawn, gap_now, dest=cid,
                                        remember=False)
                         log("%-10s %s would get the gap list alone (board every %s min):\n%s\n"
                             % (key, d.get("channel_name") or cid, d.get("board_min"),
@@ -731,7 +735,7 @@ def run(day: Optional[dt.date] = None, *, send: bool = False,
                     if not board_rides(d, posted_at.get(_board_marker(cid)), now):
                         # THE LIST ALONE, no picture, on this tick. A quiet
                         # stretch sends nothing and still spends the tick.
-                        g = _gaps_text(office, rows_for_board, gap_now, dest=cid)
+                        g = _gaps_text(office, drawn, gap_now, dest=cid)
                         if g:
                             from automations.b2b_dispositions import text_post as tp
                             tp.send_text_to_group(
@@ -753,7 +757,7 @@ def run(day: Optional[dt.date] = None, *, send: bool = False,
                     # not in texts"). The texts stay the board and the gap
                     # list; the last call rides the Slack caption only.
                     body = ("" if key in NO_GAP_LIST_IN_TEXTS else
-                            _gaps_text(office, rows_for_board, gap_now,
+                            _gaps_text(office, drawn, gap_now,
                                        dest=d["channel_id"]))
                     _text(d, boards, body)
                     _text_worked(key, d.get("channel_name") or cid)
@@ -1086,8 +1090,33 @@ def credit_checks_for(office, relay_row, knock_rows: List[Dict],
     return out
 
 
+def _with_spectrum(office, rows: List[Dict], day: dt.date, credit, log=print,
+                   now: Optional[dt.datetime] = None):
+    """(rows to draw, board title, credit checks) with the office's Spectrum
+    reps added. Any other office, or Spectrum unreadable: exactly what came
+    in, under the usual title -- so the title always says what is counted."""
+    from automations.spectrum_knocks import combine as SC
+    title = _board_title(office)
+    if not SC.wanted(getattr(office, "key", "")):
+        return rows, title, credit
+    spectrum = SC.load(day, log)
+    if spectrum is None:
+        return rows, title, credit
+    for r in spectrum:
+        # When Spectrum was READ, on the office's clock: its gaps are measured
+        # to that, not to the AT&T relay's moment (see _read_moment).
+        read_at = r.pop("_read_at", None)
+        if read_at and now:
+            r["_as_of"] = now - max(dt.datetime.now() - read_at, dt.timedelta(0))
+    rows, only = SC.combine(rows, spectrum, _teams_for(office, day))
+    if credit is not None:
+        # SaraPlus is AT&T's: a Spectrum rep's cell is blank, not a 0.
+        credit = {**{n: None for n in only}, **credit}
+    return rows, "%s (%s)" % (getattr(office, "label", "") or office.key, SC.TITLE), credit
+
+
 def _render(office, rows: List[Dict], day: dt.date, now: dt.datetime,
-            credit_checks: Optional[Dict[str, int]] = None):
+            credit_checks: Optional[Dict[str, int]] = None, title: str = ""):
     """The office's board(s), through the SAME renderer every other office
     uses -- ([paths], shape).
 
@@ -1109,7 +1138,7 @@ def _render(office, rows: List[Dict], day: dt.date, now: dt.datetime,
     compare = chan.comparison_for(day, log=lambda *_: None)
     return knocks_render.render_knocks_boards(
         day, rows=rows, out_dir=out_dir,
-        title_suffix=_board_title(office),
+        title_suffix=title or _board_title(office),
         extra_totals=[compare] if compare else None,
         # First knock goes green against THIS office's start time on THIS day.
         # The flat 1:30 PM target greened every Saturday first-knock on every
@@ -1339,7 +1368,7 @@ def _gaps_text(office, rows: List[Dict], now: dt.datetime, *,
         last = str(r.get("Last Knock") or "").strip()
         if not name or not last:
             continue
-        mins = _minutes_since(last, now)
+        mins = _minutes_since(last, r.get("_as_of") or now)
         if mins is not None:
             mins = gap_clock.restarted(name, mins, sales)
         if mins is not None and mins >= gc.GAP_THRESHOLD_MIN:
