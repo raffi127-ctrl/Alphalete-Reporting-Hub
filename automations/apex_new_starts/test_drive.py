@@ -3054,3 +3054,79 @@ def test_the_record_is_opened_by_an_absolute_url():
     assert "page.goto(full" in src, "goto is being handed the bare path again"
     assert "page.goto(where" not in src, (
         "a bare path is still passed to goto somewhere in go_tab")
+
+
+def _seen(fields, form="ng-dirty ng-valid ng-valid-required"):
+    return {"fields": list(fields), "form": form}
+
+
+def test_a_filled_valid_tax_form_is_left_alone():
+    """12/31: every box read set and the form read ng-valid, then the
+    two view-model setters ran and the next read found all five empty. The
+    note in fill_tax already said writing the view model by hand is what
+    stops this tab saving -- this is the guard that finally acts on it."""
+    model = {"MaritalStatus": "4", "StateToBeTaxedIn": "45",
+             "ClaimDependants": "0"}
+    seen = _seen([
+        'MaritalStatus: "4" [ng-dirty ng-valid ng-valid-required]',
+        'StateToBeTaxedIn: "45" [ng-dirty ng-valid]',
+        'ClaimDependants: "0" [ng-dirty ng-valid]',
+        'SSN: (holds 11 characters) [ng-dirty ng-valid]',
+        'ConfirmSSN: (holds 11 characters) [ng-dirty ng-valid]'])
+    assert drive._reads_filled_and_valid(seen, model) is True
+
+
+def test_an_empty_box_still_gets_the_setters():
+    model = {"MaritalStatus": "4", "StateToBeTaxedIn": "45"}
+    seen = _seen([
+        'MaritalStatus: "" [ng-dirty ng-invalid ng-invalid-required]',
+        'StateToBeTaxedIn: "45" [ng-dirty ng-valid]',
+        'SSN: (holds 11 characters) [ng-valid]',
+        'ConfirmSSN: (holds 11 characters) [ng-valid]'])
+    assert drive._reads_filled_and_valid(seen, model) is False
+
+
+def test_an_empty_social_still_gets_the_setters():
+    model = {"MaritalStatus": "4"}
+    seen = _seen([
+        'MaritalStatus: "4" [ng-dirty ng-valid]',
+        'SSN: (empty) [ng-invalid-required]',
+        'ConfirmSSN: (empty) [ng-invalid-required]'])
+    assert drive._reads_filled_and_valid(seen, model) is False
+
+
+def test_an_invalid_form_still_gets_the_setters():
+    model = {"MaritalStatus": "4"}
+    seen = _seen([
+        'MaritalStatus: "4" [ng-dirty ng-valid]',
+        'SSN: (holds 11 characters) [ng-valid]',
+        'ConfirmSSN: (holds 11 characters) [ng-valid]'],
+        form="ng-dirty ng-invalid ng-invalid-required")
+    assert drive._reads_filled_and_valid(seen, model) is False
+
+
+def test_a_missing_control_still_gets_the_setters():
+    model = {"MaritalStatus": "4", "StateToBeTaxedIn": "45"}
+    seen = _seen([
+        'MaritalStatus: "4" [ng-valid]',
+        'StateToBeTaxedIn: no such control',
+        'SSN: (holds 11 characters) [ng-valid]',
+        'ConfirmSSN: (holds 11 characters) [ng-valid]'])
+    assert drive._reads_filled_and_valid(seen, model) is False
+
+
+def test_nothing_read_back_still_gets_the_setters():
+    assert drive._reads_filled_and_valid({}, {"MaritalStatus": "4"}) is False
+    assert drive._reads_filled_and_valid(None, {"MaritalStatus": "4"}) is False
+
+
+def test_the_guard_is_wired_into_fill_tax():
+    src = inspect.getsource(drive.fill_tax)
+    assert "        if _reads_filled_and_valid(seen, model):" in src, (
+        "the guard is gone, or something was put in front of the call")
+    i = src.index("_reads_filled_and_valid")
+    tail = src[i:]
+    for name in ("_set_through_kendo", "_set_through_angular"):
+        assert name in tail, "%s should still be the fallback" % name
+        assert tail.index(name) > tail.index("else:"), (
+            "%s must sit under the else, not run unconditionally" % name)

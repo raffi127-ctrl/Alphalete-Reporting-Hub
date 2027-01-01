@@ -2244,12 +2244,73 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         # Socials are named here too: they are typed with real keystrokes
         # and still read back empty, so whatever is happening is not about
         # how a value is written.
-        _did_angular_see_it(
+        seen = _did_angular_see_it(
             page, dict(list(model.items())
                        + [("SSN", 1), ("ConfirmSSN", 1)]), log=log)
-        _set_through_kendo(page, model, log=log)
-        _set_through_angular(page, model, log=log)
+        # DO NOT TOUCH A FORM THAT IS ALREADY RIGHT. The note above says
+        # writing the view model by hand is what stops this tab saving, and
+        # that the whole step has to go -- but these two setters still ran
+        # after it, every time. a single-name run on 12/31 caught
+        # what that costs:
+        #
+        #   MaritalStatus: "4" [... ng-valid ng-valid-required]
+        #   StateToBeTaxedIn: "45" [... ng-valid]
+        #   the form itself is [... ng-valid ng-valid-required]
+        #   no jQuery on the page, so there are no Kendo widgets to set
+        #   nothing written to the view model (reached it, wrote nothing)
+        #   (read back: 5 field(s), 5 empty, 5 invalid)
+        #
+        # Filled and valid, then empty, with only these two calls in
+        # between. Reaching the scope re-renders the inputs from a model
+        # that does not hold the typed values, which blanks them -- so the
+        # fallback that exists for a form nothing else could fill was
+        # wiping the form that was already filled.
+        if _reads_filled_and_valid(seen, model):
+            log("    every box reads set and Angular calls the form valid "
+                "-- leaving it alone (writing the view model here is what "
+                "stops this tab saving)")
+        else:
+            _set_through_kendo(page, model, log=log)
+            _set_through_angular(page, model, log=log)
     return {"set": set_, "missed": miss, "absent": gaps, "model": model}
+
+
+def _reads_filled_and_valid(seen, model) -> bool:
+    """Does every box this tab needs already read set, with a valid form?
+
+    `seen` is what _did_angular_see_it returned: one line per field, shaped
+    `Name: "value" [ng-classes]`, and the form's own classes. A field counts
+    as set when its line carries a value -- quoted text, or for a Social the
+    `(holds N characters)` note, never `(empty)` -- and nothing in it is
+    ng-invalid. The form counts as valid when it says ng-valid and not
+    ng-invalid.
+
+    Used to leave a good form alone. When anything is missing or invalid the
+    answer is False and the setters still run, so a form nothing else could
+    fill is no worse off than before.
+    """
+    if not isinstance(seen, dict):
+        return False
+    lines = list(seen.get("fields") or [])
+    if not lines or not model:
+        return False
+    form = str(seen.get("form") or "")
+    if "ng-invalid" in form or "ng-valid" not in form:
+        return False
+    for key in list(model.keys()) + ["SSN", "ConfirmSSN"]:
+        low = str(key).lower()
+        line = next((x for x in lines
+                     if str(x).lower().startswith(low + ":")), None)
+        if line is None:
+            return False
+        if "no such control" in line or "(empty)" in line:
+            return False
+        if "ng-invalid" in line:
+            return False
+        body = line.split(":", 1)[1].split("[", 1)[0].strip()
+        if not body or body in ('""', "''"):
+            return False
+    return True
 
 
 def _boxes_that_went_blank(page, names) -> list:
