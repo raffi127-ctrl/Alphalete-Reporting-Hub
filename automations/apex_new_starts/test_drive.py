@@ -809,8 +809,11 @@ def test_a_numeric_spinner_is_never_treated_as_a_dropdown():
     Measured with probe_rate, 2026-11-13: typing the box is flawless (clear,
     1, 10, 10., 10.0, 10.00, blur -> 10.00). The typing was never the bug."""
     import inspect
-    for fn in (drive._mark_by_name, drive.set_dropdown):
-        src = inspect.getsource(fn)
+    # set_dropdown keeps the guard in _PICK_JS, the resolver it shares with
+    # its own read-backs, so the source it runs is the function plus that.
+    for fn, extra in ((drive._mark_by_name, ""),
+                      (drive.set_dropdown, drive._PICK_JS)):
+        src = inspect.getsource(fn) + extra
         assert "spinbutton" in src, \
             "%s must recognise a spinner" % fn.__name__
         assert "k-numerictextbox" in src, \
@@ -3155,18 +3158,42 @@ def test_the_tax_pickers_are_clicked_not_typed():
     our typed fill left a form reading ng-valid that sent nothing at all. The
     pick is what reaches the scope vm.onSubmit() reads."""
     src = inspect.getsource(drive.fill_tax)
-    assert "        if label and set_dropdown(page, label, v, log=log):" in src, (
+    assert "        if set_dropdown(page, name, v, log=log):" in src, (
         "the pick is gone, or something was put in front of the call")
-    i = src.index("set_dropdown(page, label, v")
+    i = src.index("set_dropdown(page, name, v")
     j = src.index("_type_and_enter(page, base, v")
     assert i < j, "typing must be the fallback, not the first route"
     assert "_type_and_enter(page, base, v" in src, (
         "typing should stay for a widget with no list to open")
 
 
-def test_every_tax_picker_has_a_label_to_click():
-    for name, _key in drive.TAX_PICKS:
-        assert name in drive.TAX_LABELS, (
-            "%s has no label, so it would silently fall back to typing"
-            % name)
-        assert drive.TAX_LABELS[name].strip(), "%s label is blank" % name
+def test_a_dropdown_is_found_by_name_as_well_as_by_label():
+    """The two tax pickers carry no <label> at all, read off the live page on
+    12/31, so a label-only lookup reported "no box or no dropdown beside it"
+    for both, every run."""
+    assert "window.__ansFieldFor ? window.__ansFieldFor(L) : null" in drive._PICK_JS
+    assert "(e.name || e.id || '').toLowerCase() === want" in drive._PICK_JS, (
+        "the name fallback is gone")
+    # REACHABLE, not merely present. Returning the label lookup outright
+    # leaves the fallback below it as dead code.
+    assert "  if (el) return el;" in drive._PICK_JS, (
+        "the label lookup returns before the name fallback can run")
+    src = inspect.getsource(drive.set_dropdown)
+    # four: the already-shows read, the arrow-marking click, and the two
+    # read-backs that judge whether the pick took.
+    assert src.count("_PICK_JS") == 4, (
+        "every lookup in here must use the same resolver -- a read-back "
+        "left on the label-only route reports a good pick as a miss, and "
+        "one wrong miss fails the whole tab")
+    assert "window.__ansFieldFor(L)" not in src, (
+        "set_dropdown is back to resolving by label alone")
+
+
+def test_the_widget_the_input_sits_in_counts():
+    """Kendo wraps the input in span.k-combobox, so the widget IS the parent:
+    asking the parent for a .k-combobox inside it finds nothing. That is why
+    only the tax tab failed this way."""
+    assert "el.closest('.k-combobox, .k-dropdown')" in drive._PICK_JS, (
+        "the wrapping widget is ignored again")
+    assert "_numeric" in drive._PICK_JS, (
+        "the numeric guard is gone -- clicking a numeric arrow spins it")

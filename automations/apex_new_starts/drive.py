@@ -1067,6 +1067,51 @@ def _filter_to(page, value: str, log=print) -> bool:
             pass
 
 
+# HOW A DROPDOWN IS FOUND, shared by the read and the click below so the two
+# can never disagree about which widget they are talking about.
+#
+# BY NAME AS WELL AS BY LABEL. The two tax pickers carry NO <label> at all --
+# read off the live page on 12/31 -- so __ansFieldFor could never find them
+# and every pick reported "no box or no dropdown beside it".
+#
+# AND THE WIDGET THE INPUT SITS IN, not only the parent's descendants. Kendo
+# wraps the input in span.k-combobox, so the widget IS the parent: asking the
+# parent for a .k-combobox *inside* it finds nothing. The employment record's
+# five dropdowns are built the other way round, which is why only the tax tab
+# ever failed this way.
+_PICK_JS = """
+const _field = (L) => {
+  let el = null;
+  try { el = window.__ansFieldFor ? window.__ansFieldFor(L) : null; }
+  catch (e) { el = null; }
+  if (el) return el;
+  const want = String(L).toLowerCase();
+  return [...document.querySelectorAll('input, select')]
+    .find(e => (e.name || e.id || '').toLowerCase() === want) || null;
+};
+const _numeric = (sp) => !!sp && (sp.matches('.k-numerictextbox')
+  || !!sp.querySelector('[role=spinbutton]'));
+const _widget = (el) => {
+  /* NOT the numeric box -- see the note in _mark_by_name. Clicking a
+     numeric widget's arrow spins its value. */
+  let sp = el.parentElement
+    && el.parentElement.querySelector('.k-combobox, .k-dropdown');
+  if (!sp) sp = el.closest('.k-combobox, .k-dropdown');
+  if (!sp) {
+    const g = el.closest('.form-group');
+    if (g) sp = g.querySelector('.k-combobox, .k-dropdown');
+  }
+  if (!sp) {
+    const loose = (el.parentElement
+                   && el.parentElement.querySelector('.k-widget'))
+                  || el.closest('.k-widget');
+    sp = _numeric(loose) ? null : loose;
+  }
+  return _numeric(sp) ? null : sp;
+};
+"""
+
+
 def set_dropdown(page, label: str, value: str, log=print) -> bool:
     """Set one of Apex's dropdowns with a REAL browser click.
 
@@ -1102,10 +1147,9 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
     # Reading first costs one evaluate and skips the click entirely.
     try:
         already = page.evaluate(
-            """(L) => { const el = window.__ansFieldFor(L);
+            _PICK_JS + """(L) => { const el = _field(L);
                  if (!el) return '';
-                 const sp = el.parentElement.querySelector(
-                   '.k-combobox, .k-dropdown, .k-widget');
+                 const sp = _widget(el);
                  return sp ? (sp.innerText || '').replace(/\\s+/g, ' ').trim()
                            : ''; }""", label)
     except Exception:          # noqa: BLE001 -- a read, never fatal
@@ -1114,16 +1158,9 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
         log("    %s: already shows %r -- left as it is" % (label, already[:40]))
         return True
     box = page.evaluate(
-        """(L) => { const el = window.__ansFieldFor(L);
+        _PICK_JS + """(L) => { const el = _field(L);
              if (!el) return '';
-             /* NOT the numeric box -- see the note in _mark_by_name.
-                Clicking a numeric widget's arrow spins its value. */
-             let sp = el.parentElement.querySelector('.k-combobox, .k-dropdown');
-             if (!sp) {
-               const loose = el.parentElement.querySelector('.k-widget');
-               sp = (loose && (loose.matches('.k-numerictextbox')
-                     || loose.querySelector('[role=spinbutton]'))) ? null : loose;
-             }
+             const sp = _widget(el);
              if (!sp) return '';
              sp.setAttribute('data-ans-pick', '1');
              return el.id || el.name || 'x'; }""", label)
@@ -1167,8 +1204,8 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
     # NOT settle_popups: its Escape reverts a combobox and undoes the pick.
     close_list(page)
     shown = page.evaluate(
-        """(L) => { const el = window.__ansFieldFor(L);
-             const sp = el && el.parentElement.querySelector('.k-dropdown, .k-widget');
+        _PICK_JS + """(L) => { const el = _field(L);
+             const sp = el && _widget(el);
              return sp ? (sp.innerText || '').replace(/\\s+/g, ' ').trim() : ''; }""",
         label)
     page.evaluate("() => document.querySelectorAll('[data-ans-pick]')"
@@ -1182,9 +1219,8 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
         page.wait_for_timeout(600)
         try:
             shown = page.evaluate(
-                """(L) => { const el = window.__ansFieldFor(L);
-                     const sp = el && el.parentElement.querySelector(
-                       '.k-dropdown, .k-widget');
+                _PICK_JS + """(L) => { const el = _field(L);
+                     const sp = el && _widget(el);
                      return sp ? (sp.innerText || '').replace(/\\s+/g, ' ')
                                    .trim() : ''; }""", label)
         except Exception:      # noqa: BLE001 -- a read, never fatal
@@ -2022,13 +2058,6 @@ TAX_PICKS = (("MaritalStatus_input", "marital_status"),
 # spells it with an A, which is why filler.LABEL_FOR does too.
 TAX_BY_LABEL = (("Claim Dependants", "claim_dependents"),)
 
-# THE LABEL EACH PICKER SITS UNDER, so it can be picked from its list the
-# way a person picks it. Typing into the display half leaves Angular's scope
-# without the value and Save sends nothing (12/31); set_dropdown clicks the
-# real list item, which is what fires the PUT.
-TAX_LABELS = {"MaritalStatus_input": "Marital Status",
-              "StateToBeTaxedIn_input": "State to be Taxed In"}
-
 # Every key the three tabs can fill, so a caller can say what it is NOT
 # filling. Checked against filler.PAGE_OF by the tests -- the two maps
 # disagreeing is how a value would quietly stop being typed.
@@ -2176,8 +2205,9 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         # drives the four dropdowns on the employment record, so the tab
         # that would not save now uses what already works. Typing stays
         # underneath for a widget with no list to open.
-        label = TAX_LABELS.get(name)
-        if label and set_dropdown(page, label, v, log=log):
+        # BY NAME. These two have no label on the page, and set_dropdown
+        # now resolves a name as readily as a label.
+        if set_dropdown(page, name, v, log=log):
             set_.append(name)
             continue
         if _type_and_enter(page, base, v, log=log):
