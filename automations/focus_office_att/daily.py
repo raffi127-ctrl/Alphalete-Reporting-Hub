@@ -29,6 +29,7 @@ import datetime as dt
 import json
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -1136,6 +1137,9 @@ PHASE2_TIMEOUT_S = 90 * 60  # was 40 — a full 30-owner scrape (~1.5 min/owner 
 PHASE2_SHIFT_TIMEOUT_S = 110 * 60
 PHASE3_TIMEOUT_S = 35 * 60  # was 20 — heavy days (big fills + Tableau retries) ran over (Megan 2026-06-07)
 
+PHASE3_RETRY_PAUSE_S = 120      # let a bad Tableau load clear first
+PHASE3_RETRY_MIN_S = 10 * 60    # less than this left: not worth a second try
+
 # Daily Rep BD report pull custom view (Phase 3 Tableau source) — surfaced as
 # the "where to look" link in the Hub's failure-help callout.
 _DAILY_RB_VIEW = ("https://us-east-1.online.tableau.com/#/site/sci/views/"
@@ -1530,6 +1534,27 @@ def _run_phase(module: str, extra_args: list[str], log_fh,
     return proc.returncode
 
 
+def _run_phase3(phase3_args: list, log, say) -> int:
+    """The Tableau step, with ONE more try when the first one just failed.
+
+    A single bad Tableau load used to end the whole run and open an alert, and
+    the next run then got the same file without trouble (2026-12-01). Both tries
+    share PHASE3_TIMEOUT_S, so the run can't get longer than it was allowed to.
+    Not retried: a timeout, and a step somebody stopped (negative exit)."""
+    module = "automations.focus_office_att.step7_download_tableau"
+    t0 = time.monotonic()
+    rc = _run_phase(module, phase3_args, log, timeout_s=PHASE3_TIMEOUT_S)
+    if rc <= 0 or rc == PHASE_TIMEOUT_EXIT:
+        return rc
+    left = PHASE3_TIMEOUT_S - int(time.monotonic() - t0) - PHASE3_RETRY_PAUSE_S
+    if left < PHASE3_RETRY_MIN_S:
+        return rc
+    say(f"  Phase 3 failed (exit {rc}) - trying once more in "
+        f"{PHASE3_RETRY_PAUSE_S}s...")
+    time.sleep(PHASE3_RETRY_PAUSE_S)
+    return _run_phase(module, phase3_args, log, timeout_s=left)
+
+
 # ----------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------
@@ -1664,9 +1689,7 @@ def main() -> int:
         phase3_args = ["--format", "csv", "--fill"]
         if shift_pending:   # Monday: pull LAST week's Tableau to finish it before the freeze
             phase3_args += ["--week-ending", (last_monday + dt.timedelta(days=6)).isoformat()]
-        rc3 = _run_phase("automations.focus_office_att.step7_download_tableau",
-                         phase3_args, log,
-                         timeout_s=PHASE3_TIMEOUT_S)
+        rc3 = _run_phase3(phase3_args, log, say)
         if rc3 == PHASE_TIMEOUT_EXIT:
             say(f"  Phase 3 TIMED OUT after {PHASE3_TIMEOUT_S // 60} min.")
             _notify_failure(

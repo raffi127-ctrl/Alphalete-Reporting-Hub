@@ -99,6 +99,14 @@ def write_manifest(report_id: str, *, failed: List[str] = (),
     MANIFEST_DIR.mkdir(parents=True, exist_ok=True)
     ts = (run_ts or _dt.datetime.now()).isoformat(timespec="seconds")
     failed = list(failed)
+    if (failed and alert and run_ts is None and not dry_run
+            and alert_after is None):
+        # Expected misses (a terminated ICD, a pending access) post once, then
+        # weekly. Through alert_after so BOTH voices keep quiet: this file's and
+        # the orchestrator's.
+        from automations.shared import expected_miss as _em
+        if kind in _em.KINDS:
+            alert_after = _em.quiet_until(report_id, failed)
     if ok is None:
         ok = (not failed) and (remediation is None)
     data = {

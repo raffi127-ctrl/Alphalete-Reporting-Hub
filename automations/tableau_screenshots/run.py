@@ -687,16 +687,45 @@ def owed_holds(held: dict, still_behind: dict, *, late_only: bool,
     return {b: r for b, r in held.items() if not _fr.post_when_behind(b)}
 
 
-def holds_only_until(parts: list, late_only: bool, today: dt.date):
-    """When the morning run may report its HELD boards as missing: after the
-    first catch-up, if holds are all it is missing. The hold has already been
-    posted (_alert_held), so a second post about the same boards half an hour
-    later said nothing new (2027-01-01 4:30 and 4:58). Boards the catch-up
-    still can't send get their own post (_alert_not_sent)."""
-    if late_only or not parts or any(not p.startswith("stale:") for p in parts):
+def close_morning_holds(up_everywhere, today: dt.date) -> bool:
+    """Once later passes have put every board the morning run HELD in every
+    channel, clear the morning run's own record. True when it did.
+
+    The passes keep their own manifests, so nothing else ever cleared it: the
+    orchestrator would read "boards missing" off it when the hold ran out at
+    the last pass, hours after they posted. Left alone when the morning missed
+    anything besides holds, or any held board isn't up yet."""
+    from automations.shared import run_manifest as rm
+    m = rm.read_manifest(REPORT_ID) or {}
+    failed = [str(p) for p in m.get("failed") or []]
+    if (not failed or not str(m.get("run_ts", "")).startswith(today.isoformat())
+            or any(not p.startswith("stale:") for p in failed)):
+        return False
+    if not {p.split(":", 1)[1] for p in failed} <= set(up_everywhere):
+        return False
+    rm.write_manifest(REPORT_ID, failed=[], kind="channel",
+                      succeeded=m.get("succeeded") or [],
+                      note="held boards posted by a later pass: "
+                           + ", ".join(p.split(":", 1)[1] for p in failed))
+    return True
+
+
+def holds_only_until(parts: list, today: dt.date, *, only: bool = False):
+    """When a run may report its HELD boards as missing pieces: at the day's LAST
+    catch-up pass, if holds are all it is missing.
+
+    Nothing is hidden by the wait. The hold itself is posted the moment it
+    happens, by _alert_held or _alert_not_sent, on the tracker-freshness thread;
+    this one was a second post about the same boards minutes later. In December
+    2026 that was 11 of the 13 "didn't land" posts, from the 4:30 run and from
+    the noon and 1 PM passes alike. From the last pass on, it alerts.
+
+    `only` (an --only run) never posts the hold, so it can't lean on it."""
+    if only or not parts or any(not p.startswith("stale:") for p in parts):
         return None
-    first = next((t for t, _ in _catch_up_passes(today)), _CATCH_UP_FALLBACK_HHMM)
-    h, m = (int(x) for x in max(first, _CATCH_UP_FALLBACK_HHMM).split(":"))
+    last = max([t for t, _ in _catch_up_passes(today)]
+               + [_CATCH_UP_FALLBACK_HHMM])
+    h, m = (int(x) for x in last.split(":"))
     return dt.datetime(today.year, today.month, today.day, h, m).isoformat()
 
 
@@ -2002,8 +2031,16 @@ def _main(argv=None) -> int:
         # RECEIVED the boards, and one that was owed nothing didn't.
         succeeded=[sp.ORG_LABEL[o] for o in posted_ok if o not in noop_orgs],
         retry_args=retry_args,
-        alert_after=holds_only_until(parts, args.late_only, today),
+        alert_after=holds_only_until(parts, today, only=bool(args.only)),
         note=note, dry_run=args.dry_run)
+    # Not on a run scoped to some offices: "everywhere" there is only those.
+    if args.late_only and not args.orgs:
+        try:
+            if close_morning_holds(up_everywhere, today):
+                print("  ✓ every board held this morning is up now", flush=True)
+        except Exception as e:                        # noqa: BLE001
+            print(f"  (couldn't clear the morning hold: {type(e).__name__}: "
+                  f"{str(e)[:100]})", flush=True)
 
     # Carlos 2026-08-09: mirror the B2B AT&T / B2B Box boards to their iMessage
     # groups, right after they land in Slack. Off unless --text-trackers is passed.
