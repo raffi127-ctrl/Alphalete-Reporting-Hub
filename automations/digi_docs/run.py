@@ -636,6 +636,27 @@ def _campaign_heads_up(tab: str, office: str = "", now=None):
     return head, "Pick AT&T or Spectrum on the OBCL to send their documents."
 
 
+def _for_corrections(refused, office: str = "", now=None):
+    """The refusals that belong in the corrections channel right now.
+
+    A blank Campaign already got its one heads-up in the office's own Slack
+    channel, with the add pass as its deadline. Filing the same people here at
+    6am posted the whole Monday class a second time, as a fault, 4.5 hours
+    before anything was due (12/7, 12/14, 12/21 and 12/28: 72, 68, 37 and 61
+    names). So a blank Campaign waits for the deadline that heads-up gave. Still
+    blank after it, or blank at an office with no add pass of its own: filed as
+    before. Any other refusal is filed the moment it happens.
+    """
+    import datetime as _dt
+    add_at = config.add_pass_time(office)
+    if not add_at:
+        return list(refused)
+    h, m = (int(x) for x in add_at.split(":"))
+    if config.office_now(office, now).time() >= _dt.time(h, m):
+        return list(refused)
+    return [r for r in refused if not _is_campaign_hold(r)]
+
+
 def _transient(e: Exception) -> bool:
     """A blip worth one more try — not a decision about this person.
 
@@ -2110,11 +2131,16 @@ def _write_back(args, ws, send, added, done, refused, *, tinted_dry,
     # routine paperwork. A name that gets here has survived being created AND
     # re-added, which means the automation could not do its job — a fault, not
     # a to-do.
-    if not dry and refused and not fatal:
+    filed = _for_corrections(refused, getattr(args, "office", ""))
+    if refused and not filed and not dry and not fatal:
+        print(f"  ({len(refused)} with no Campaign: already told in the office "
+              f"channel, filed as a problem only if still blank at "
+              f"{config.add_pass_time(getattr(args, 'office', ''))})")
+    if not dry and filed and not fatal:
         try:
             from automations.shared import run_manifest as _rm
             _rm.write_manifest(
-                "digi_docs", failed=list(refused), kind="blocked_person",
+                "digi_docs", failed=filed, kind="blocked_person",
                 ok=False,
                 succeeded=[n for n, _m, _t in done] + list(added),
                 note="Per-person items needing a human; the run itself was "

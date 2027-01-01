@@ -116,12 +116,45 @@ def _parse_only(arg: str | None) -> set[str] | None:
     return {s.strip().lower() for s in arg.split(",") if s.strip()}
 
 
+# ONE MORE TRY AT THE END. Tableau was not ready for Sales Scheduled 6+ on 12/26
+# (three tries inside six minutes, every one got a page with only "Last
+# Refresh" on it); the same metric on its own later went straight through. The
+# orchestrator kills this report at 75 min, so the second try only starts with
+# room to finish inside that.
+RUN_BUDGET_S = 70 * 60
+RETRY_MIN_S = 12 * 60
+
+
+def _sent_anything(module: str, started: dt.datetime) -> bool:
+    """Did this metric put anything in front of anyone since `started`?
+
+    True also when we cannot tell, because a second try that re-posts is worse
+    than an alert. The ledger is trusted to say "nothing" only if it noted some
+    other delivery by this run today, which proves it is being written."""
+    try:
+        from automations.shared import delivery_ledger as _dl
+        parts = module.split(".")
+        ids = {"daily_metrics", _dl.current_report_id(), parts[-1],
+               parts[1] if len(parts) > 1 else ""}
+        seen = _dl.deliveries(ids, started.date())
+        if not seen or dt.date.today() != started.date():
+            return True
+        since = started.replace(microsecond=0)
+        return any(dt.datetime.fromisoformat(d["at"]) >= since for d in seen)
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _run_one(label: str, module: str, base_args: list[str],
-             env: dict | None = None) -> tuple[bool, str]:
+             env: dict | None = None,
+             max_s: float | None = None) -> tuple[bool, str]:
     """Launch one metric module as a subprocess, streaming its output.
-    Returns (ok, note). `env` overrides the subprocess environment."""
+    Returns (ok, note). `env` overrides the subprocess environment; `max_s`
+    shortens the module's own time limit."""
     cmd = [sys.executable, "-u", "-m", module] + base_args
     timeout_s = TIMEOUT_BY_MODULE.get(module, PER_METRIC_TIMEOUT_S)
+    if max_s is not None:
+        timeout_s = min(timeout_s, int(max_s))
     print(f"\n{'='*70}\n▶  {label}\n   {' '.join(cmd)}\n{'='*70}", flush=True)
     started = time.monotonic()
     try:
@@ -393,6 +426,7 @@ def main(argv=None) -> int:
 
     # --- Run each metric, continue on failure ---
     results: list[tuple[str, bool, str]] = []
+    again: list[tuple] = []          # failed with nothing sent: safe to repeat
     overall_start = time.monotonic()
     for slug, label, module, base in selected:
         # HARVEST CANARY (2026-07-22): the churn subprocess — and ONLY it —
@@ -412,13 +446,32 @@ def main(argv=None) -> int:
                "METRICS_XTAB_CACHE": str(REPO_ROOT / "output" / "metrics_xtab_cache")}
         if slug == "churn":
             env.update({"HARVEST_MODE": "on", "HARVEST_VERBOSE": "1"})
+        began = dt.datetime.now()
         ok, note = _run_one(label, module, base + module_args, env=env)
+        # A killed (timed out) metric is never repeated: what it got through is
+        # unknown.
+        if (not ok and only is None and note.startswith("exit ")
+                and not _sent_anything(module, began)):
+            again.append((slug, label, module, base, env))
         results.append((label, ok, note))
         if ok and not module_args:
             # Written NOW, not at the end: a timeout SIGKILL never reaches the
             # summary, and that is exactly the run this file exists for.
             # NOT for a --module-args repair: those post ONE image of a
             # multi-image metric, so the slug as a whole isn't done.
+            _mark_done(slug)
+
+    # --- Second try, after everything else has had its turn ---
+    for slug, label, module, base, env in again:
+        left = RUN_BUDGET_S - (time.monotonic() - overall_start)
+        if left < RETRY_MIN_S:
+            print(f"\n(no time left for a second try at {label})")
+            continue
+        print(f"\n↻  {label}: nothing was sent, trying it once more")
+        ok, note = _run_one(label, module, base, env=env, max_s=left)
+        results = [(l, ok, f"{note}, second try") if l == label else (l, o, n)
+                   for l, o, n in results]
+        if ok:
             _mark_done(slug)
 
     # --- Summary ---
