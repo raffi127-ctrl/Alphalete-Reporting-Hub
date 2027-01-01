@@ -67,6 +67,7 @@ def _window(now: dt.datetime):
         return None
     start, stop = (C.SATURDAY_START, C.SATURDAY_STOP) if wd == 5 else (C.WEEKDAY_START, C.WEEKDAY_STOP)
     start = getattr(C, "START_OVERRIDES", {}).get(now.date().isoformat(), start)
+    stop = getattr(C, "STOP_OVERRIDES", {}).get(now.date().isoformat(), stop)
     return start, stop
 
 
