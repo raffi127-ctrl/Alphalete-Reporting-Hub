@@ -145,7 +145,7 @@ def carlos_rent(lo: dt.date, hi: dt.date, payee: str = LANDLORD) -> list | None:
     return out
 
 
-NICO_FEE = 6000   # Nico's weekly management fee, from the 12/4/2026 payment on (Maud 2026-12-18; was 5,000)
+NICO_FEE = 7000   # Nico's weekly management fee, from the 12/23/2026 payment on (Maud 2027-01-01; was 6,000 from 12/4, 5,000 before)
 NICO_LEDGER_FROM = dt.date(2026, 11, 23)   # Nico security transfers from this date on = his fee, not an outside deal
 
 
