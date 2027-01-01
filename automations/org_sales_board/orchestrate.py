@@ -211,9 +211,16 @@ def _make_section_adapter(spec_key: str):
                 # A dialog listing only the OTHER sheets (Tue 2026-09-29:
                 # 5 BOX siblings) is the same wait during that window — see
                 # section_pull.is_missing_sheet_dialog.
-                if not (section_pull.empty_week_expected(spec, today)
-                        and (section_pull.is_empty_crosstab_dialog(e)
-                             or section_pull.is_missing_sheet_dialog(e))):
+                no_sheet = (section_pull.is_empty_crosstab_dialog(e)
+                            or section_pull.is_missing_sheet_dialog(e))
+                if no_sheet and section_pull.empty_week_late(spec, today):
+                    # Late, not broken: named as late Tableau, never silent.
+                    ctx.logfn(f"  ⚠ {spec.section_label}: this week is still "
+                              f"empty in Tableau. Dialog said: {str(e)[:300]}")
+                    section_pull.note_lag(spec, {}, today, logfn=ctx.logfn)
+                    return {}
+                if not (no_sheet
+                        and section_pull.empty_week_expected(spec, today)):
                     raise
                 ctx.logfn(
                     f"  ⚠ {spec.section_label} hasn't published this week yet "

@@ -461,6 +461,28 @@ def empty_week_expected(spec: ScrapeSpec, today: Optional[dt.date] = None,
     return now.strftime("%H:%M") < CATCHUP_HHMM
 
 
+def empty_week_late(spec: ScrapeSpec, today: Optional[dt.date] = None,
+                    now: Optional[dt.datetime] = None) -> bool:
+    """True on the WEDNESDAY of empty_week_expected(): two days are closed, a
+    `day_behind` source should show the first of them, and a morning its
+    extract runs late it shows none -- so the week is still empty.
+
+    Wed 2026-12-16 read exactly that (BOX two days behind) as "the view may
+    have changed": the board closed INCOMPLETE and its email was held. It is
+    late Tableau, so it goes through note_lag() like any late source: a named
+    alert, and the email waits for it until noon instead of being held.
+
+    Wednesday only. By Thursday an empty week is two days late or a renamed
+    sheet, and both should shout as a dropped section."""
+    if not spec.day_behind:
+        return False
+    from automations.org_sales_board import week as _wk
+    today = today or dt.date.today()
+    if len(_wk.completed_days(today)) != 2:
+        return False
+    return (now or dt.datetime.now()).strftime("%H:%M") < CATCHUP_HHMM
+
+
 # --------------------------------------------------- is a day-behind pull LATE?
 # WHY (2026-10-25): the Org Sales Board email for Sat 10/24 was HELD with
 # "BOX: Saturday 10/24 column blank for every owner; Friday all zeros too". The
