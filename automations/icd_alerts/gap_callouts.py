@@ -768,7 +768,10 @@ def praise_window(office, now: dt.datetime, office_key: Optional[str] = None,
     cut_at = _at(now, cut)
     if now >= cut_at:
         return False
-    end_at = _at(now, O._hm(office.sat_end if now.weekday() == SATURDAY else office.day_end))
+    end = O.field_end(office, now)          # a holiday's own hours, or a day off, included
+    if end is None:
+        return False
+    end_at = _at(now, O._hm(end))
     if end_at < cut_at - dt.timedelta(minutes=lead_min):
         return after_the_bell(office, now)
     return now >= cut_at - dt.timedelta(minutes=lead_min)
@@ -874,9 +877,9 @@ def _say(channel_id: str, text: str, now: dt.datetime, log, office: Optional[str
 def after_the_bell(office, now: dt.datetime, within_min: int = 120) -> bool:
     """Is `now` past this office's field day (today), and within `within_min`
     of it -- the window in which the day's last relay is the day's report?"""
-    if now.weekday() == 6 or (now.weekday() == 5 and not getattr(office, "saturday", True)):
+    end = O.field_end(office, now)          # a holiday's own hours, or a day off, included
+    if end is None:
         return False
-    end = office.sat_end if now.weekday() == 5 else office.day_end
     h, m = [int(x) for x in str(end).split(":")[:2]]
     end_at = now.replace(hour=h, minute=m, second=0, microsecond=0)
     return end_at < now <= end_at + dt.timedelta(minutes=within_min)

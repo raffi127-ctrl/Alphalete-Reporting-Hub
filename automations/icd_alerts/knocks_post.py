@@ -304,12 +304,12 @@ def caption_for(comment: str, gap_list: str) -> str:
 def _after_hours_slot(office, now: dt.datetime) -> bool:
     """Are we inside a fixed slot's grace window that falls after this
     office's field hours today, within RECAP_AFTER_MIN of their end?"""
-    if now.weekday() == 6 or (now.weekday() == 5 and not office.saturday):
+    end = O.field_end(office, now)          # a holiday's own hours, or a day off, included
+    if end is None:
         return False
     if _past_saturday_cap(now):
         # The 6pm Saturday cap is a stop, not a bell: no recap rides past it.
         return False
-    end = office.sat_end if now.weekday() == 5 else office.day_end
     eh, em = _hm(end)
     end_at = now.replace(hour=eh, minute=em, second=0, microsecond=0)
     if not (end_at < now <= end_at + dt.timedelta(minutes=RECAP_AFTER_MIN)):

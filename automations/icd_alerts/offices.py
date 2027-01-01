@@ -437,6 +437,22 @@ def extra_field_day(office: "AlertOffice", now):
     return tuple(told) if told and len(told) == 2 else None
 
 
+def field_end(office: "AlertOffice", now) -> Optional[str]:
+    """When this office's field day ends on `now`'s date, "HH:MM" -- a one-off
+    day's own end included. None = no field day (Sunday, a Saturday they don't
+    work, or a day the owner told Lucy they are off). Everything that asks
+    "is their day over?" asks here, so a holiday's hours move the recap and
+    the day's last line too, not only the boards."""
+    once = extra_field_day(office, now)
+    if once:
+        return once[1]
+    if closed_day(office, now) or now.weekday() == 6:
+        return None
+    if now.weekday() == 5:
+        return office.sat_end if getattr(office, "saturday", True) else None
+    return office.day_end
+
+
 def in_field_hours(office: "AlertOffice", now=None) -> bool:
     """Is this office's field actually out right now, on their own clock?
 

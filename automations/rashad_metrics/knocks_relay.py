@@ -198,11 +198,10 @@ def _window_end(office, day: dt.date) -> Optional[str]:
     shared cutoff would call one office's finished day incomplete and accept
     another's half day.
     """
-    if day.weekday() == 6:                       # Sunday: nobody is out
-        return None
-    if day.weekday() == 5:
-        return office.sat_end if getattr(office, "saturday", True) else None
-    return office.day_end
+    # offices.field_end: Sunday, a Saturday they don't work, and the hours or
+    # the day off an owner gave Lucy for a holiday.
+    from automations.icd_alerts import offices as _O
+    return _O.field_end(office, dt.datetime.combine(day, dt.time(12, 0)))
 
 
 def day_is_complete(office, day: dt.date, received: Optional[dt.datetime],

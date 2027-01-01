@@ -217,6 +217,12 @@ class ActTest(unittest.TestCase):
         self.assertEqual(self.saved, []); self.assertEqual(len(c.sent), 1)
         self.assertIn("<@%s>" % MEGAN, c.sent[0]["text"])
 
+    def test_hours_lucy_cannot_follow_are_handed_over_and_not_set(self):
+        c = FakeSlack([q(), msg("101.0", "U1", "8 to 12")])
+        self.go(c, dict(ENTRY))
+        self.assertEqual(self.saved, [])
+        self.assertIn("outside the ones I can follow", c.sent[0]["text"]); self.assertIn("<@%s>" % EVE, c.sent[0]["text"])
+
     def test_megan_sets_it_in_the_thread_after_a_handover(self):
         c = FakeSlack([q(1), msg("101.0", "U1", "maybe a half day?")], [msg("103.0", MEGAN, "12 to 5", thread_ts="100.0")])
         self.go(c, dict(ENTRY))
@@ -257,6 +263,63 @@ class ActTest(unittest.TestCase):
         self.now = dt.datetime(2027, 6, 1, 9, 0)
         self.go(c, dict(ENTRY))
         self.assertEqual((self.saved, c.sent), ([], []))
+
+
+class CanFollowTest(unittest.TestCase):
+    """Lucy only confirms hours the office's own computer reads knocks for."""
+
+    def test_inside_the_reading_day(self):
+        self.assertTrue(R.can_follow(office(), D(2027, 5, 31), "12:00", "20:00"))
+        self.assertTrue(R.can_follow(office(), D(2027, 5, 31), "10:00", "21:30"))
+        self.assertTrue(R.can_follow(office(), D(2027, 12, 25), "10:00", "16:00"))      # a Saturday
+
+    def test_off_and_usual_always(self):
+        self.assertTrue(R.can_follow(office(), D(2027, 7, 4), "off", ""))
+        self.assertTrue(R.can_follow(office(), D(2027, 7, 4), "", ""))
+
+    def test_before_ten_past_the_last_read_or_a_sunday_is_for_a_person(self):
+        self.assertFalse(R.can_follow(office(), D(2027, 5, 31), "08:00", "12:00"))
+        self.assertFalse(R.can_follow(office(), D(2027, 5, 31), "12:00", "22:00"))
+        self.assertFalse(R.can_follow(office(), D(2027, 12, 25), "10:00", "19:00"))     # Saturday past 5
+        self.assertFalse(R.can_follow(office(), D(2027, 7, 4), "12:00", "18:00"))       # a Sunday
+
+    def test_hours_an_office_already_keeps_are_followed(self):
+        late_sat = office(sat_end="20:30")
+        self.assertTrue(R.can_follow(late_sat, D(2027, 12, 25), "12:00", "20:30"))
+        self.assertTrue(R.can_follow(office("steve"), D(2027, 12, 25), "12:00", "20:30"))  # his own later end
+
+
+class FieldEndTest(unittest.TestCase):
+    """The recap, the day's last line and the day-complete check all ask
+    offices.field_end, so a holiday's hours move them too."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        p = mock.patch.object(O, "ONE_OFF_CACHE", Path(self.tmp.name) / "one_off.json"); p.start(); self.addCleanup(p.stop)
+        p = mock.patch.object(O, "_ONE_OFF_MEMO", (None, {})); p.start(); self.addCleanup(p.stop)
+        O.ONE_OFF_CACHE.write_text(json.dumps({"a": {"2027-05-31": ["12:00", "17:00"]},
+                                               "b": {"2027-05-31": ["off"]}}))
+
+    def test_field_end(self):
+        at = dt.datetime(2027, 5, 31, 18, 0)
+        self.assertEqual(O.field_end(office("a"), at), "17:00")
+        self.assertIsNone(O.field_end(office("b"), at))
+        self.assertEqual(O.field_end(office("c"), at), "20:30")
+        self.assertEqual(O.field_end(office("c"), dt.datetime(2027, 6, 5, 12, 0)), "17:00")     # Saturday
+        self.assertIsNone(O.field_end(office("c", saturday=False), dt.datetime(2027, 6, 5, 12, 0)))
+        self.assertIsNone(O.field_end(office("c"), dt.datetime(2027, 6, 6, 12, 0)))             # Sunday
+
+    def test_the_day_is_over_when_the_owner_said(self):
+        from automations.icd_alerts import gap_callouts as G
+        self.assertTrue(G.after_the_bell(office("a"), dt.datetime(2027, 5, 31, 17, 30)))
+        self.assertFalse(G.after_the_bell(office("c"), dt.datetime(2027, 5, 31, 17, 30)))
+        self.assertFalse(G.after_the_bell(office("b"), dt.datetime(2027, 5, 31, 21, 0)))        # off: no bell at all
+
+    def test_the_day_complete_check_follows_it(self):
+        from automations.rashad_metrics import knocks_relay as KR
+        self.assertEqual(KR._window_end(office("a"), D(2027, 5, 31)), "17:00")
+        self.assertIsNone(KR._window_end(office("b"), D(2027, 5, 31)))
+        self.assertEqual(KR._window_end(office("c"), D(2027, 5, 31)), "20:30")
 
 
 class HoursTabTest(unittest.TestCase):

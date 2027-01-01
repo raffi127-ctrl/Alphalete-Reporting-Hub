@@ -28,6 +28,12 @@ accordingly?" -- "build it")
   Megan and Eve in the same thread; either of them can type the hours there
   and she sets them. She never guesses (answers.py).
 
+  WHAT SHE CANNOT FOLLOW BY HERSELF (can_follow): a start before 10:00 AM, an
+  end past the office computer's last knock read, or a Sunday. The boards post
+  what the office's own computer reads, and it reads nothing then -- that
+  half lives in icd_alerts/config.py on the office's machine and is not moved
+  by the Holiday Hours tab. Those answers go to Megan and Eve too.
+
   WHERE AN ANSWER COUNTS: any reply in the question's thread; and in the DM
   itself only while the question is still the last thing Lucy said there --
   after a sign-in alert, "it was off" is about a computer, not a holiday.
@@ -57,10 +63,11 @@ HUB_CARD = "Holiday Hours Check"
 MARKER = Path.home() / ".config" / "recruiting-report" / "holiday_hours_ask.json"
 GAP_SECONDS = 1.2              # between owners: Slack's posting rate
 ASK_HOUR = 10                  # the question goes out on the first tick at or after 10:00
-# Reading answers and setting hours from them. OFF until Megan approves what
-# Lucy says back. While it is False Lucy still answers a --preview in Megan's
-# own DM (that is how the words get approved) and changes nothing for anyone.
-ANSWERS_LIVE = False
+# Reading answers and setting hours from them. ON (Megan 2026-12-31, after
+# trying it in her own DM: "seems to have worked", then "commit and push").
+# Set False and Lucy still answers a --preview in Megan's DM, and changes
+# nothing for anyone.
+ANSWERS_LIVE = True
 READ_GAP_SECONDS = 0.6         # between DMs read
 PREVIEW_DAYS = 2               # how long a preview in Megan's DM keeps being answered
 HOURS_HEADER = ["Office", "Day", "Start", "End", "Set At", "From"]
@@ -331,6 +338,43 @@ def unclear_text(who: str, approvers: List[str]) -> str:
             "reply here with the hours for me?" % (who, " ".join("<@%s>" % a for a in approvers)))
 
 
+def can_follow(office, day: dt.date, start: str, end: str) -> bool:
+    """Can Lucy deliver these hours by herself? Her boards run on what the
+    office's OWN computer reads, and that computer reads knocks Monday to
+    Saturday from 10:00 AM to its closing read, never on a Sunday
+    (icd_alerts/config: DAY_START_HHMM, DAY_END_HHMM, SATURDAY_END_HHMM and
+    the per-office later ends). Hours outside that would be a promise with a
+    silent board behind it, so they go to a person. "off" and "usual" always
+    can."""
+    if start in ("", "off"):
+        return True
+    from automations.icd_alerts import config as C
+    key = str(getattr(office, "key", "") or "").lower()
+    wd = day.weekday()
+    if wd == 6 and day.isoformat() not in (C.EXTRA_SELLING_DATES.get(key) or ()):
+        return False
+    limit = tuple(C.SATURDAY_END_HHMM if wd == 5 else C.DAY_END_HHMM)
+    later = (C.SELLING_END_OVERRIDES.get(key) or {}).get(wd)
+    if later and tuple(later) > limit:
+        limit = tuple(later)
+    usual = usual_hours(office, day)
+    if usual:
+        h, m = [int(x) for x in usual[1].split(":")]
+        limit = max(limit, (h, m))                 # the hours they already keep are followed today
+    a, b = [tuple(int(x) for x in t.split(":")) for t in (start, end)]
+    return a >= tuple(C.DAY_START_HHMM) and b <= limit
+
+
+def outside_text(who: str, approvers: List[str]) -> str:
+    """WHAT LUCY SAYS when she read the hours fine but cannot follow them by
+    herself (before 10:00 AM, past her last read, or a Sunday)."""
+    if who in approvers:
+        return ("Those hours are outside the ones I can follow by myself. "
+                "This one needs setting up by hand.")
+    return ("Thanks, <@%s>! Those hours are outside the ones I can follow by myself. %s, "
+            "this one needs setting up by hand." % (who, " ".join("<@%s>" % a for a in approvers)))
+
+
 def _is_bot(m: dict, me: str) -> bool:
     return m.get("user") == me or bool(m.get("bot_id")) or not m.get("user")
 
@@ -435,14 +479,16 @@ def read_answers(now: dt.datetime, *, send: bool, log=print, client=None, save=_
                     continue
                 rows = None if "unclear" in parsed else A.settle(parsed, offices, usual_hours)
                 text = confirm_text(m["user"], rows) if rows else None
+                by_key = {o.key: o for o in offices}
                 if text is None:
-                    if e.get("handed") and not test:
-                        e["handled"] = m["ts"]          # already handed over: once is enough
-                        continue
-                    text = unclear_text(m["user"], approvers)
-                    rows = None
+                    text, rows = unclear_text(m["user"], approvers), None
+                elif not all(can_follow(by_key[k], dt.date.fromisoformat(d), a, b) for k, d, a, b in rows):
+                    text, rows = outside_text(m["user"], approvers), None
+                if rows is None and e.get("handed") and not test:
+                    e["handled"] = m["ts"]              # already handed over: once is enough
+                    continue
                 log("  %s %s: %r -> %s" % ("preview" if test else hid, e.get("owner") or uid, m["text"][:80],
-                                          "; ".join("%s %s %s-%s" % r for r in rows) if rows else "UNCLEAR"))
+                                          "; ".join("%s %s %s-%s" % r for r in rows) if rows else "FOR A PERSON"))
                 if not real:
                     continue                            # dry, or not switched on: look, don't touch
                 if rows and not test:
@@ -519,6 +565,24 @@ def _publish(status: str, note: str) -> None:
               % (type(e).__name__, str(e)[:120]), file=sys.stderr)
 
 
+def show_hours(log=print) -> int:
+    """What THIS computer's boards are following: its own copy of the Holiday
+    Hours tab, and how old that copy is. Reads the file only -- it does not
+    fetch, so it shows what the posters here really have."""
+    from automations.icd_alerts import offices as O
+    try:
+        age = int((time.time() - O.ONE_OFF_CACHE.stat().st_mtime) // 60)
+        have = json.loads(O.ONE_OFF_CACHE.read_text())
+    except Exception:  # noqa: BLE001
+        log("holiday hours here: no copy yet (this computer has not read the list)")
+        return 0
+    rows = sorted((d, k, v) for k, days in have.items() for d, v in days.items())
+    log("holiday hours here: %d day(s), copy is %d min old" % (len(rows), age))
+    for d, k, v in rows:
+        log("  %s %s %s" % (d, k, "off" if v == ["off"] else "-".join(v)))
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--send", action="store_true", help="really ask (the daily timer uses this)")
@@ -526,8 +590,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="list who would be asked (the default)")
     ap.add_argument("--date", help="pretend today is this YYYY-MM-DD")
     ap.add_argument("--calendar", action="store_true", help="list the next year of asks and stop")
+    ap.add_argument("--hours", action="store_true",
+                    help="show the holiday hours THIS computer is following, and stop")
     a = ap.parse_args(argv)
     today = dt.date.fromisoformat(a.date) if a.date else dt.date.today()
+    if a.hours:
+        return show_hours()
     if a.calendar:
         for h in upcoming(today)[:7]:
             print("%-22s  asked %s" % (" + ".join(n for _d, n in h)[:60], _day(ask_day(h[0][0]))))
