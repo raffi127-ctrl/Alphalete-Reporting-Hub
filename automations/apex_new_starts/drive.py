@@ -1064,7 +1064,26 @@ def _filter_to(page, value: str, log=print) -> bool:
                 log("    (filtered to %r, which is not %r)" % (first[:40], value))
                 return False
             page.click("ul.k-list li", timeout=3000)
-        log("    (found %r by typing for it)" % value)
+        # AND COMMIT IT WITH THE KEYBOARD, because typing alone does not.
+        # Kendo keeps the typed words in the visible box and leaves the
+        # hidden input empty unless a ROW is taken; on blur it then throws
+        # the unmatched text away. That is why a tax tab could report every
+        # value set and still press Save into silence: at the press both
+        # MaritalStatus and MaritalStatus_input read empty, the browser
+        # refused the submit without a word, and the digest repainted the
+        # boxes (1/1, eleven people). ArrowDown highlights the filtered row
+        # and Enter takes it, which is the same commit a person's click
+        # makes -- and it is real keyboard input, so it works on a machine
+        # where scripted events reach nothing.
+        try:
+            page.keyboard.press("ArrowDown")
+            page.wait_for_timeout(120)
+            page.keyboard.press("Enter")
+            page.wait_for_timeout(250)
+        except Exception:      # noqa: BLE001 -- the click above may have done it
+            pass
+        log("    (found %r by typing for it, then took the row with the "
+            "keyboard)" % value)
         return True
     except Exception as e:     # noqa: BLE001
         log("    (typing for %r raised %s)" % (value, type(e).__name__))

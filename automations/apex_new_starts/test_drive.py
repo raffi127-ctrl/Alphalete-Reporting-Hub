@@ -3570,3 +3570,22 @@ def test_the_model_is_read_from_angular_not_from_the_input():
     save = inspect.getsource(drive.save_tab)
     assert "_model_truth(page)" in save, (
         "save_tab does not record what Angular's model held at the press")
+
+
+def test_a_typed_pick_is_committed_with_the_keyboard():
+    """Typing alone leaves Kendo's hidden input empty and the visible words
+    are thrown away on blur, so a tax tab reported every value set and then
+    pressed Save into silence -- at the press both MaritalStatus and
+    MaritalStatus_input read empty and the browser refused without a word
+    (1/1, eleven people). ArrowDown + Enter takes the row, the same commit a
+    click makes, and it is real keyboard input."""
+    import inspect
+    src = inspect.getsource(drive._filter_to)
+    assert "if False" not in src
+    assert 'page.keyboard.press("ArrowDown")' in src, (
+        "a typed pick is still never committed to a row")
+    assert 'page.keyboard.press("Enter")' in src, (
+        "the highlighted row is never taken")
+    i = src.index("page.type(")
+    j = src.index('page.keyboard.press("ArrowDown")')
+    assert i < j, "the keyboard commit runs before anything has been typed"
