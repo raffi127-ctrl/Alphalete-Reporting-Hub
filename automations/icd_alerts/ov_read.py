@@ -512,15 +512,16 @@ def _note_failure(cr: Dict[str, str], locked: bool, log=print,
     _write_hold(hold)
 
 
-def _note_unsent(cr: Dict[str, str], log=print) -> None:
-    """The form was never sent, so this is NOT a strike: wait the usual hour
-    (a window every two minutes is the alternative) and leave the count of
-    refused passwords exactly where it was."""
+def _note_unsent(cr: Dict[str, str], log=print,
+                 minutes: int = OV_RETRY_MINUTES) -> None:
+    """The form was never sent, or OwnerVille accepted it, so this is NOT a
+    strike: wait the usual hour (a window every two minutes is the
+    alternative) and leave the count of refused passwords as it was."""
     fp = _creds_fp(cr)
     prev = _read_hold()
     fails = int(prev.get("fails", 0)) if prev.get("fp") == fp else 0
     refused = int(prev.get("refused") or 0) if prev.get("fp") == fp else 0
-    until = dt.datetime.now() + dt.timedelta(minutes=OV_RETRY_MINUTES)
+    until = dt.datetime.now() + dt.timedelta(minutes=minutes)
     _write_hold({"fp": fp, "reason": "check", "fails": fails,
                  "refused": refused,
                  "until": until.isoformat(timespec="seconds")})
@@ -563,6 +564,35 @@ def _after_login_text(page) -> str:
         return " ".join(str(page.inner_text("body", timeout=5_000)).split())
     except Exception:  # noqa: BLE001
         return ""
+
+
+# After Login, OwnerVille passes through a chain of redirects. K.login gives it
+# 5 seconds; the next thing _session did was open another page, which throws an
+# unfinished sign-in away. 12/29-12/31: 13 of 24 bounces were still on a BLANK
+# page at that point, nearly all 7:40-8:30 PM when OwnerVille is slowest.
+LANDING_WAIT_S = 20
+# OwnerVille let her in and then dropped the session (Raf, 12/29 20:17: his own
+# menu on screen, the login page a moment later). Not a password problem.
+OV_DROPPED_RETRY_MINUTES = 20
+
+
+def _wait_to_land(page) -> str:
+    """The words on the page once Login has really finished. Never raises."""
+    text = ""
+    for _ in range(LANDING_WAIT_S // 2):
+        text = _after_login_text(page)
+        if _let_in(text) or _REFUSED_RE.search(text):
+            break
+        try:
+            page.wait_for_timeout(2_000)
+        except Exception:  # noqa: BLE001
+            break
+    return text
+
+
+def _let_in(text: str) -> bool:
+    """Only a signed-in OwnerVille page carries a Logout link."""
+    return bool(re.search(r"\blog\s?out\b", text or "", re.IGNORECASE))
 
 
 def _session(page, log=print) -> str:
@@ -640,14 +670,22 @@ def _session(page, log=print) -> str:
         raise
 
     # READ IT NOW: capture_rqst leaves this page, and with it any message.
-    answer = _after_login_text(page)
+    answer = _wait_to_land(page)
     rqst = K.capture_rqst(page)
     if not rqst:
+        if _let_in(answer):
+            said.append("signed in, then dropped: %s" % answer[:300])
+            _note_unsent(cr, log=log, minutes=OV_DROPPED_RETRY_MINUTES)
+            problem = KnocksProblem(
+                "OwnerVille let Lucy in and then dropped the session. Lucy "
+                "tries again in %d minutes." % OV_DROPPED_RETRY_MINUTES)
+            problem.seen = _page_evidence(page, said)
+            raise problem
         said.append("right after Login the page said: %s" % (answer[:300] or "nothing"))
         passed = any("security check: passed" in s for s in said)
         _note_failure(cr, locked=False, log=log,
                       refused=OV_REFUSED_BEFORE_BOX if _REFUSED_RE.search(answer)
-                      else int(passed))
+                      else int(passed and bool(answer)))
         # WHAT THE SIGN-IN LANDED ON. 79 of these on Jenny's laptop
         # (2026-10-12) and not one said what the page showed.
         problem = KnocksProblem(

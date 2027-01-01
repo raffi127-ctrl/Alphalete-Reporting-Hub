@@ -3694,6 +3694,7 @@ def open_faults(day: Optional[dt.date] = None, book=None) -> List[Dict]:
             "detail": (row[F_DETAIL] or "").strip(),
             "count": (row[F_COUNT] or "").strip(),
             "first": (row[F_FIRST] or "").strip(),
+            "last": (row[F_LAST] or "").strip(),
             # The office's own clock at the LATEST occurrence: the relay
             # rewrites it on every repeat (empty_read_is_a_quiet_day).
             "local": (row[F_LOCAL] or "").strip(),
@@ -3734,6 +3735,68 @@ def waits_for_a_repeat(fault: Dict) -> bool:
         return int(str(fault.get("count") or "0").strip() or 0) < 2
     except ValueError:
         return False
+
+
+# OWNERVILLE DROPS EVERYBODY IN THE EVENING (traced 2026-12-31). 15-19 offices
+# a night lose their session between about 7:15 and 8:45 PM, sign back in
+# within the hour, and each posted two to four lines on the way: the failure,
+# then "the last sign-in failed; Lucy will try once more after 8:42" on every
+# read until then. Half of all hiccup lines, and nobody could do anything.
+# So one office = one line, and only once it has gone OV_OUT_MIN without a
+# single good knocks read, which means the hourly retry failed too.
+OV_OUT_MIN = 90
+OV_STILL_FAILING_MIN = 30
+_OV_SIGNIN_WORDS = ("last OwnerVille sign-in failed",
+                    "did not open a working session",
+                    "security check did not finish",
+                    "Could not sign in to OwnerVille",
+                    "could not sign in to OwnerVille with the saved password",
+                    "let Lucy in and then dropped the session")
+
+
+def ov_signin_fault(fault: Dict) -> bool:
+    return (str(fault.get("stage") or "") == "knocks"
+            and any(w in str(fault.get("summary") or "") for w in _OV_SIGNIN_WORDS))
+
+
+def ov_out_since(office: str, faults: List[Dict], read_knocks_at,
+                 now: dt.datetime) -> Optional[dt.datetime]:
+    """When this office's OwnerVille went out, if that is long enough ago to
+    say so; None = keep holding. `read_knocks_at()` -> {office: last good read}
+    or None when the tab will not load, and is only called when the answer
+    depends on it. Times nobody can read post: a broken clock hides nothing."""
+    from automations.icd_alerts import knocks_post as _KP
+    mine = [f for f in faults if f.get("office") == office and ov_signin_fault(f)]
+    first = [_KP._received_at(str(f.get("first") or "")) for f in mine]
+    last = [_KP._received_at(str(f.get("last") or "")) for f in mine]
+    if not mine or None in first or None in last:
+        return now
+    if now - min(first) < dt.timedelta(minutes=OV_OUT_MIN):
+        return None
+    if now - max(last) > dt.timedelta(minutes=OV_STILL_FAILING_MIN):
+        return None                       # it stopped failing
+    good = [w for k, w in (read_knocks_at() or {}).items()
+            if k.startswith(office) or office.startswith(k)]
+    since = max([min(first)] + good)
+    return since if now - since >= dt.timedelta(minutes=OV_OUT_MIN) else None
+
+
+def _knocks_read_at(day: dt.date, book) -> Optional[Dict[str, dt.datetime]]:
+    """{office: when its newest knocks landed today}; None = could not read."""
+    from automations.icd_alerts import knocks_post as _KP
+    try:
+        rows = book.worksheet(KNOCKS_TAB).get_all_values()
+    except Exception:  # noqa: BLE001
+        return None
+    best: Dict[str, dt.datetime] = {}
+    for r in rows[1:]:
+        if len(r) <= _KP.KN_RECEIVED or _day_key(r[1]) != day.isoformat():
+            continue
+        key = (r[0] or "").strip().lower()
+        when = _KP._received_at(r[_KP.KN_RECEIVED])
+        if key and when and (key not in best or when > best[key]):
+            best[key] = when
+    return best
 
 
 def knock_sales_today(day: dt.date, *, book=None, rows=None) -> Optional[Dict[str, int]]:
@@ -4326,6 +4389,12 @@ def notify_faults(day: Optional[dt.date] = None, *, send: bool = False,
     # Read once, and only when an empty credit-check read needs it.
     sales_today = _UNREAD
     apex_sent = None   # apex-setup DMs already sent today, read on first need
+    knocks_at = []     # [newest good knocks read per office], on first need
+
+    def _knocks_at():
+        if not knocks_at:
+            knocks_at.append(_knocks_read_at(day, book))
+        return knocks_at[0]
 
     for f in faults:
         # A LOST SESSION IS NOT A LAPTOP FAULT. It is the one failure here
@@ -4444,7 +4513,18 @@ def notify_faults(day: Optional[dt.date] = None, *, send: bool = False,
             if dm_only:
                 continue
 
-        if waits_for_a_repeat(f):
+        if ov_signin_fault(f):
+            okey = "%s|%s|ov-out" % (day.isoformat(), f["office"])
+            since = ov_out_since(f["office"], faults, _knocks_at,
+                                 dt.datetime.now())
+            # One line per outage: the retries after it add nothing.
+            if since is None or (threads.get(okey) or "") >= since.isoformat():
+                if (f.get("office"), f.get("stage"), f.get("count")) in fresh:
+                    log("HOLDING %s OwnerVille sign-in -- posting only past "
+                        "%d minutes without a read" % (f["office"], OV_OUT_MIN))
+                continue
+            threads[okey] = dt.datetime.now().isoformat(timespec="seconds")
+        elif waits_for_a_repeat(f):
             # Left UNPOSTED on purpose, so the next tick that hits it again
             # picks it up with a count of two. Said ONCE, for the same reason
             # the FAULT line above is: a held fault never closes, so this

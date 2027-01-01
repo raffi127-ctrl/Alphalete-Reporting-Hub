@@ -54,7 +54,7 @@ class OvLoginHoldTest(unittest.TestCase):
         with mock.patch.object(K, "capture_rqst", return_value=rqst), \
                 mock.patch.object(K, "login", side_effect=login) as lg:
             try:
-                OV._session(page or object(), log=quiet)
+                OV._session(page or _Page("Ownerville Login"), log=quiet)
                 return lg.call_count, None
             except OV.KnocksProblem as e:
                 return lg.call_count, str(e)
@@ -82,6 +82,32 @@ class OvLoginHoldTest(unittest.TestCase):
             self._expire_hold()
         self._session(login_exc=K.SecurityCheckPending("no"))
         self.assertFalse(OV.needs_password_box())
+
+    def test_let_in_then_dropped_is_no_strike_and_tries_again_soon(self):
+        """Raf 12/29 20:17: his own menu on screen, then the login page."""
+        _n, msg = self._session(page=_Page("Rafael Hidalgo - Owner Logout / Welcome"))
+        self.assertIn("dropped the session", msg)
+        hold = json.loads(C.OV_HOLD_PATH.read_text())
+        self.assertEqual((hold["fails"], hold["refused"]), (0, 0))
+        wait = dt.datetime.fromisoformat(hold["until"]) - dt.datetime.now()
+        self.assertLessEqual(wait, dt.timedelta(minutes=OV.OV_DROPPED_RETRY_MINUTES))
+
+    def test_a_blank_page_says_nothing_about_the_password(self):
+        for _ in range(3):
+            self._session(page=_Page(""))
+            self._expire_hold()
+        self.assertFalse(OV.needs_password_box())
+
+    def test_a_slow_sign_in_is_waited_for_not_cut_off(self):
+        page = mock.Mock()
+        page.inner_text.side_effect = ["", "", "Owner Logout / Welcome"]
+        self.assertIn("Logout", OV._wait_to_land(page))
+        self.assertEqual(page.wait_for_timeout.call_count, 2)
+        page.inner_text.side_effect = None
+        page.inner_text.return_value = ""
+        page.wait_for_timeout.reset_mock()
+        OV._wait_to_land(page)
+        self.assertLessEqual(page.wait_for_timeout.call_count * 2, OV.LANDING_WAIT_S)
 
     def test_no_internet_is_not_a_strike(self):
         for _ in range(6):

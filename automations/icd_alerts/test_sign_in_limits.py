@@ -134,7 +134,9 @@ class OwnerVille(unittest.TestCase):
         with mock.patch.object(K, "capture_rqst", side_effect=tokens), \
                 mock.patch.object(K, "login", side_effect=login) as lg:
             try:
-                OV._session(object(), log=quiet)
+                # The login page again: OwnerVille's only way of saying no.
+                OV._session(mock.Mock(**{"inner_text.return_value": "Ownerville Login"}),
+                            log=quiet)
             except OV.KnocksProblem:
                 pass
         return lg.call_count
