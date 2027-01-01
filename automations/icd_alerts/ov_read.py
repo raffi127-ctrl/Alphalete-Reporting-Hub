@@ -620,6 +620,7 @@ def _session(page, log=print) -> str:
 
     log("OwnerVille session has lapsed — signing in")
     said: List[str] = []            # goes home with a failure: did the check pass?
+    said += ["asked for the session: " + a for a in K.LAST_ASK]
 
     def _say(line) -> None:
         said.append(str(line))
@@ -633,11 +634,20 @@ def _session(page, log=print) -> str:
         K.login(page, cr["username"], cr["password"], log=_say,
                 wait_for_pass=True)
     except K.SecurityCheckPending:
+        # THE SESSION MAY HAVE BEEN THERE ALL ALONG (capture_rqst). Nothing
+        # was sent, so asking again costs a page load and can save the hour.
+        # THE HOLD FIRST: a run cut off while asking must still be holding.
         _note_unsent(cr, log=log)
+        seen = _page_evidence(page, said)        # before asking leaves the page
+        rqst = K.capture_rqst(page)
+        if rqst:
+            log("OwnerVille session is good after all -- no sign-in needed")
+            clear_ov_hold()
+            return rqst
         problem = KnocksProblem(
             "OwnerVille's security check did not finish, so Lucy did not "
             "press Login. She waits an hour before trying again.")
-        problem.seen = _page_evidence(page, said)
+        problem.seen = seen
         raise problem
     except K.AccountLocked:
         _note_failure(cr, locked=True, log=log)
@@ -697,11 +707,23 @@ def _session(page, log=print) -> str:
     return rqst
 
 
+SESSION_RECHECK_MS = 15_000
+
+
 def _has_session(p, log=print) -> bool:
-    """Cheap headless probe: is the profile's OwnerVille session still live?"""
+    """Cheap headless probe: is the profile's OwnerVille session still live?
+
+    A "no" is asked twice before it opens a sign-in window: OwnerVille's slow
+    spells pass, and a window nobody needed is a security check that can
+    stall. Once only while signing in is on hold -- no window would open."""
     ctx = _context(p, True)
     try:
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        if K.capture_rqst(page):
+            return True
+        if ov_hold_message():
+            return False
+        page.wait_for_timeout(SESSION_RECHECK_MS)
         return bool(K.capture_rqst(page))
     except Exception:  # noqa: BLE001
         return False

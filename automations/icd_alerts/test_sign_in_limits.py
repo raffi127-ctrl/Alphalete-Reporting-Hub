@@ -162,7 +162,7 @@ class OwnerVille(unittest.TestCase):
         self.assertEqual(self._session([None, "tok"]), 1)
 
     def test_a_check_that_did_not_pass_does_not_stop_it(self):
-        self._session([None], state="waiting")
+        self._session([None, None], state="waiting")   # asked again after
         self.assertFalse(OV.stop_if_refused(log=quiet))
         self.assertFalse(C.ov_refused_path().exists())
 

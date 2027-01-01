@@ -191,26 +191,85 @@ def login(page, username: str, password: str, *, log=print,
         raise AccountLocked("the sign-in page says this account is locked")
 
 
+_RQST_RE = re.compile(r"rqst=([A-Za-z0-9_\-]+)")
+# How long a page that has answered gets to finish its bounce to Welcome.
+RQST_BOUNCE_MS = 6_000
+_RQST_STEP_MS = 500
+
+
+# What the last capture_rqst saw at each address, for a failure report: "no
+# session" alone never said whether OwnerVille answered, or with which page.
+LAST_ASK: List[str] = []
+
+
+def _asked(url: str, page, how: str) -> None:
+    where = str(getattr(page, "url", "") or "").split("?")[0]
+    LAST_ASK.append("%s -> %s (%s)" % (url, where[:90], how))
+
+
+def _rqst_on(page) -> str:
+    """The token on this page right now -- its address, or a link -- or ""."""
+    m = _RQST_RE.search(str(page.url or ""))
+    if m:
+        return m.group(1)
+    try:
+        href = page.evaluate(
+            "() => { const a = document.querySelector('a[href*=\"rqst=\"]');"
+            " return a ? a.getAttribute('href') : ''; }")
+    except Exception:  # noqa: BLE001 -- mid-bounce there is no page to ask
+        return ""
+    m = _RQST_RE.search(str(href or ""))
+    return m.group(1) if m else ""
+
+
+def _shows_login_form(page) -> bool:
+    try:
+        return bool(page.evaluate(
+            "() => !!document.querySelector("
+            "'input[type=\"password\"], input[name=\"username\"], "
+            "input[type=\"email\"]')"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def capture_rqst(page) -> Optional[str]:
     """The SSO token every p=89 url needs. Its absence means NOT SIGNED IN --
-    a page that rendered is not a session."""
+    a page that rendered is not a session.
+
+    NOT YET IS NOT NO. The v2 root answers, then bounces to a Welcome page
+    that carries the token. This looked once, the moment the first page
+    answered, so on a slow spell a live session read as signed out: on
+    2027-01-01 (8:44-9:33) 26 offices went to sign in, the security box never
+    passed, and 6 of them went to sign in again inside the hour that only a
+    good read clears -- the session had been there. So the bounce gets six
+    seconds (b2b_dispositions.capture has waited for it since 12/2), and a page
+    that timed out is still read: it may have landed. A page showing the
+    login form is an answer, and is not waited on."""
+    del LAST_ASK[:]
     for url in (V2_URL, LOGIN_URL):
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=25_000)
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            got = _rqst_on(page)
+            if got:
+                return got
+            _asked(url, page, type(e).__name__)
             continue
-        m = re.search(r"rqst=([A-Za-z0-9_\-]+)", page.url)
-        if m:
-            return m.group(1)
-        try:
-            href = page.evaluate(
-                "() => { const a = document.querySelector('a[href*=\"rqst=\"]');"
-                " return a ? a.getAttribute('href') : ''; }")
-        except Exception:  # noqa: BLE001
-            href = ""
-        m = re.search(r"rqst=([A-Za-z0-9_\-]+)", href or "")
-        if m:
-            return m.group(1)
+        waited = 0
+        while True:
+            got = _rqst_on(page)
+            if got:
+                return got
+            # Only the v2 root bounces; the login site answers at once.
+            if (url != V2_URL or waited >= RQST_BOUNCE_MS
+                    or _shows_login_form(page)):
+                _asked(url, page, "no session after %ds" % (waited // 1000))
+                break
+            try:
+                page.wait_for_timeout(_RQST_STEP_MS)
+            except Exception:  # noqa: BLE001 -- the page is gone
+                break
+            waited += _RQST_STEP_MS
     return None
 
 
