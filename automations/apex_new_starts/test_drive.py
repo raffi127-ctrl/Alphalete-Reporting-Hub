@@ -3582,10 +3582,12 @@ def test_a_typed_pick_is_committed_with_the_keyboard():
     import inspect
     src = inspect.getsource(drive._filter_to)
     assert "if False" not in src
-    assert 'page.keyboard.press("ArrowDown")' in src, (
-        "a typed pick is still never committed to a row")
     assert 'page.keyboard.press("Enter")' in src, (
-        "the highlighted row is never taken")
+        "a typed pick is still never committed to a row")
+    assert 'keyboard.press(\"ArrowDown\")' not in src, (
+        "ArrowDown moves OFF the filtered row onto the next one: it took "
+        "'Married filing jointly' where 'Single or Married filing "
+        "separately' was asked for")
     i = src.index("page.type(")
-    j = src.index('page.keyboard.press("ArrowDown")')
+    j = src.index('page.keyboard.press("Enter")')
     assert i < j, "the keyboard commit runs before anything has been typed"

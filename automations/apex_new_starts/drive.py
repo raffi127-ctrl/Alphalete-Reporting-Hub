@@ -1075,15 +1075,19 @@ def _filter_to(page, value: str, log=print) -> bool:
         # and Enter takes it, which is the same commit a person's click
         # makes -- and it is real keyboard input, so it works on a machine
         # where scripted events reach nothing.
+        # ENTER ALONE. Kendo already highlights the row the typing filtered
+        # to, so ArrowDown moves OFF it onto the next one: asked for
+        # 'Single or Married filing separately', it committed 'Married
+        # filing jointly' -- value 5 where 4 was wanted, silently, on a tab
+        # that then reported itself set (1/1). Enter takes what is already
+        # highlighted, which is the row the words chose.
         try:
-            page.keyboard.press("ArrowDown")
-            page.wait_for_timeout(120)
             page.keyboard.press("Enter")
             page.wait_for_timeout(250)
         except Exception:      # noqa: BLE001 -- the click above may have done it
             pass
-        log("    (found %r by typing for it, then took the row with the "
-            "keyboard)" % value)
+        log("    (found %r by typing for it, then took the highlighted row "
+            "with Enter)" % value)
         return True
     except Exception as e:     # noqa: BLE001
         log("    (typing for %r raised %s)" % (value, type(e).__name__))
