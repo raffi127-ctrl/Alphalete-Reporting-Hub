@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import re
 import sys
 from pathlib import Path
 from typing import List, Optional
@@ -607,6 +608,115 @@ def record_delivery(slot, results, *, logfn=print) -> None:
         logfn(f"[knocks] ⚠ delivery manifest not written: {type(e).__name__}: {e}")
 
 
+# --- a first miss waits for the next pass ------------------------------------
+#
+# WHY (2027-01-01). Intraday Knocks opened 17 red tickets in December. Nearly
+# all were the 8 PM Central pass meeting a slow OwnerVille, and the next pass,
+# minutes later, posted the same boards. The alert was out before the retry ran.
+#
+# So a board missed ONLY because OwnerVille did not load waits for one more
+# pass before it goes red. Never silently:
+#   * the SECOND miss goes red,
+#   * so does a first miss with no time left for another pass,
+#   * so does a wait whose window shut without a second pass (overdue_holds),
+#   * anything else (a failed Slack post, no access, a wrong name) is red at once.
+_SLOW_OV = re.compile(
+    r"timeout|timed out|never finished loading|couldn't reach the ownerville "
+    r"office access|held the ownerville session|session expired or missing|"
+    r"failed to fetch|net::err_", re.I)
+# One launchd tick (5 min after the last pass ended) plus room to start.
+HOLD_MIN_LEFT = 7
+
+
+def _holds_path() -> Path:
+    return _ran_path().with_name("knocks-intraday-holds.json")
+
+
+def load_holds() -> dict:
+    """{marker: "waiting" | "told"}"""
+    import json
+    try:
+        return dict(json.loads(_holds_path().read_text(encoding="utf-8")))
+    except Exception:  # noqa: BLE001 — no file = nothing waiting
+        return {}
+
+
+def save_holds(holds: dict) -> bool:
+    import json
+    try:
+        p = _holds_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(holds, sort_keys=True), encoding="utf-8")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def slow_ownerville(rec: dict) -> bool:
+    err = rec.get("error")
+    return (err is not None and not access_pending(rec)
+            and bool(_SLOW_OV.search(f"{type(err).__name__}: {err}")))
+
+
+def may_hold(slot, jobs_in, results, *, now=None, logfn=print) -> bool:
+    """True when everything this pass missed gets one more try before the red."""
+    from automations.knocks_intraday import schedule as S
+    now = now or dt.datetime.now(dt.timezone.utc)
+    missed = [r for r in results if not r.get("posted")
+              and not verified_empty(r) and not access_pending(r)]
+    holds = load_holds()
+    offices = {o.key: o for o, _d in jobs_in}
+    keys = [f"{r['key']}:{slot.key}:{r['day'].isoformat()}" for r in missed]
+    ok = bool(missed)
+    for r, key in zip(missed, keys):
+        left = (S.slot_window(offices[r["key"]], slot, now)[1]
+                - S.local_now(offices[r["key"]], now))
+        if (key in holds or not slow_ownerville(r)
+                or left < dt.timedelta(minutes=HOLD_MIN_LEFT)):
+            ok = False
+    for key in keys:
+        holds[key] = "waiting" if ok else "told"
+    # A wait nobody wrote down could never be followed up, so it isn't taken.
+    ok = save_holds(holds) and ok
+    if ok:
+        logfn(f"[knocks] {slot.key} HELD: OwnerVille was slow for "
+              + ", ".join(r["key"] for r in missed)
+              + " — trying again next pass; red if that misses too")
+    return ok
+
+
+def overdue_holds(now, markers, *, logfn=print) -> int:
+    """A board that waited and never got its second pass goes red now. Returns
+    1 when there was one. Also forgets boards that landed and old days."""
+    from automations.knocks_intraday import schedule as S
+    holds = load_holds()
+    if not holds:
+        return 0
+    offices = {o.key: o for o in roster.everyone()}
+    late: dict = {}
+    keep = {}
+    for key, state in holds.items():
+        if key in markers:
+            continue
+        okey, skey, day = key.split(":")
+        office, slot = offices.get(okey), S.SLOTS_BY_KEY.get(skey)
+        if office and slot and S.is_due(office, slot, now, markers):
+            keep[key] = state                  # still has a pass coming
+        elif state == "waiting":
+            late.setdefault(skey, []).append(okey)
+            keep[key] = "told"
+        elif day >= (now.date() - dt.timedelta(days=1)).isoformat():
+            keep[key] = state
+    if keep != holds:
+        save_holds(keep)
+    for skey, keys in late.items():
+        logfn(f"[knocks] ❌ no second try before the window shut: "
+              f"{', '.join(keys)}")
+        # The line knocks_intraday.sh reads to publish a failed slot.
+        logfn(f"[knocks] {skey}: posted=0 skipped=0 failed={len(keys)}")
+    return 1 if late else 0
+
+
 # The slots that read a FINISHED day. An office that read clean with no knocks
 # here is done, the same as one whose board posted.
 #
@@ -628,7 +738,8 @@ def verified_empty(rec: dict) -> bool:
             and not rec.get("rows"))
 
 
-def run_slot(slot, jobs_in, *, dry_run: bool, logfn=print) -> int:
+def run_slot(slot, jobs_in, *, dry_run: bool, logfn=print,
+             hold: bool = False) -> int:
     """One slot, the offices due for it. Markers are recorded per office, so a
     single office failing is retried next tick without re-posting the ten that
     already landed.
@@ -644,7 +755,11 @@ def run_slot(slot, jobs_in, *, dry_run: bool, logfn=print) -> int:
         return 0
     results = build(slot, jobs_in, logfn=logfn)
     rc = post(results, slot, dry_run=dry_run, logfn=logfn)
-    rc |= post_guests(results, slot, dry_run=dry_run, logfn=logfn)
+    guests_rc = post_guests(results, slot, dry_run=dry_run, logfn=logfn)
+    if rc and hold and not dry_run and may_hold(slot, jobs_in, results,
+                                                logfn=logfn):
+        rc = 0
+    rc |= guests_rc
     if not dry_run:
         for rec in results:
             if rec.get("posted") or (slot.key in FINAL_SLOTS
@@ -705,7 +820,9 @@ def main() -> int:
             did += 1
             print(f"[knocks] {slot.key} due: "
                   f"{', '.join(o.key for o, _ in jobs)}", flush=True)
-            rc |= run_slot(slot, jobs, dry_run=dry)
+            rc |= run_slot(slot, jobs, dry_run=dry, hold=True)
+        if not dry:
+            rc |= overdue_holds(now, load_markers())
         if not did:
             def _slots_for(office):
                 return [s for s in S.ALL_SLOTS

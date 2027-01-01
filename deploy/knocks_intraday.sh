@@ -77,6 +77,15 @@ elif [ "$rc" -ne 0 ]; then
         | sed -E 's/^\[knocks\] ([a-z0-9]+) due:$/\1/')
 fi
 
+# A FIRST MISS THAT GETS ANOTHER PASS ISN'T RED YET (2027-01-01). run.py prints
+# "HELD" and exits 0 only when every board it missed will be tried again on the
+# next pass; that pass publishes the answer, red or green. Any other failure
+# exits non-zero and publishes as before.
+if [ "$rc" -eq 0 ] && tail -n +"$((START + 1))" "$LOG" 2>/dev/null \
+    | grep -qE '^\[knocks\] [a-z0-9]+ HELD:'; then
+    WORKED=0
+fi
+
 # EACH SLOT IS ITS OWN PHASE ON THE HUB CARD (Megan 2026-08-25: "this should
 # also be a phase card - changing color on each pass"). The card counts DISTINCT
 # REPORT NAMES (phase_runs), so the name has to say WHICH slot this was — the

@@ -179,6 +179,29 @@ class Run(unittest.TestCase):
         self.assertFalse(ok("2026-10-22T21", t(12, 0)))    # nothing today by noon
         self.assertFalse(ok(None, t(13, 0)))
 
+    def test_first_slow_pull_waits_and_the_second_fails(self):
+        from unittest import mock
+        slow = TimeoutError("Page.goto: Timeout 30000ms exceeded.")
+        at = lambda h, m=0: dt.datetime(2026, 12, 21, h, m)
+
+        def waits(state, start, end, err=slow):
+            with mock.patch.object(RUN, "now_local", lambda: end):
+                return RUN._wait_for_next_tick(state, start, err)
+        st = {"last_hour": "2026-12-21T19"}
+        self.assertTrue(waits(st, at(20, 1), at(20, 5)))
+        self.assertFalse(waits(st, at(20, 15), at(20, 20)))        # second miss
+        fresh = lambda: {"last_hour": "2026-12-21T19"}
+        self.assertFalse(waits(fresh(), at(21, 45), at(21, 55)))   # no tick left
+        self.assertFalse(waits(fresh(), at(21, 45), at(22, 5)))
+        self.assertFalse(waits({"last_hour": "2026-12-21T16"},
+                               at(20, 1), at(20, 5)))              # hours behind
+        # Yesterday's miss doesn't use up today's retry.
+        st = dict(fresh(), pull_missed="2026-12-20T20:01")
+        self.assertTrue(waits(st, at(20, 1), at(20, 5)))
+        # Another office's rows is a real problem, never a wait.
+        self.assertFalse(waits(fresh(), at(20, 1), at(20, 5), RUN.P.PullError(
+            "rows came back for ['X'], not Raf — the session is on another office")))
+
     def test_hours_window(self):
         at = lambda h: dt.datetime(2026, 10, 14, h, 0)
         self.assertFalse(RUN.in_window(at(9)))

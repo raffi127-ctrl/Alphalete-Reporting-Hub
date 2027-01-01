@@ -35,7 +35,7 @@ class CampaignPinOrder(unittest.TestCase):
         self._saved = {}
         # Impersonation succeeds; everything else records that it ran.
         self._patch("_exit_impersonation", lambda page: False)
-        self._patch("_navigate_to_office_access", lambda page: True)
+        self._patch("_navigate_to_office_access", lambda page, *a: True)
         self._patch("_find_owner_and_impersonate",
                     lambda page, name, aliases: ("RQST123", "ok"))
         self._patch("page_rqst", lambda page: "RQST123")

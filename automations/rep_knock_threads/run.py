@@ -229,6 +229,30 @@ def _can_wait_a_tick(state: dict, as_of: dt.datetime) -> bool:
     return as_of.replace(minute=0, second=0, microsecond=0) - landed <= dt.timedelta(hours=2)
 
 
+# What a slow or busy OwnerVille looks like. Anything else (rows from another
+# office, a changed table) is a real problem and fails at once.
+_SLOW_OV = re.compile(
+    r"timeout|timed out|no rqst token|held the ownerville session|"
+    r"session expired or missing|failed to fetch|net::err_|"
+    r"knock report failed 3x", re.I)
+
+
+def _wait_for_next_tick(state: dict, as_of: dt.datetime, err: Exception) -> bool:
+    """One missed pull an hour-run can still catch up on is not a failure
+    (December 2026: 15 red tickets, nearly all fixed by the next tick). The
+    SECOND miss in a row is, and so is one with no tick left to catch it."""
+    missed_today = (state.get("pull_missed") or "").startswith(
+        as_of.date().isoformat())
+    if missed_today or not _SLOW_OV.search(f"{type(err).__name__}: {err}"):
+        return False
+    # The pull itself can take 10+ minutes, so ask the clock again.
+    now = now_local()
+    if not in_window(now) or not _can_wait_a_tick(state, now):
+        return False
+    state["pull_missed"] = as_of.isoformat(timespec="minutes")
+    return True
+
+
 def _slug(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_")
 
@@ -287,7 +311,17 @@ def main(argv=None) -> int:
     week = [d for d in S.week_days(today) if d <= today]
     back = [today - dt.timedelta(days=i) for i in range(C.STREAK_LOOKBACK_DAYS)]
     days = sorted(set(week) | set(back))
-    by_day = P.pull_days(days, today, headless=a.headless)
+    try:
+        by_day = P.pull_days(days, today, headless=a.headless)
+    except Exception as e:  # noqa: BLE001 — a slow OwnerVille gets one more tick
+        if not (a.tick and a.send and _wait_for_next_tick(state, as_of, e)):
+            raise
+        save_state(state)
+        print(f"[rep_knocks] {as_of:%H:%M} CT: OwnerVille didn't answer "
+              f"({type(e).__name__}: {str(e)[:160]}) — nothing posted; the next "
+              "tick (10 min) tries again, and a second miss is a failure")
+        return 0
+    state.pop("pull_missed", None)
     week_knocks = [r for d in week for r in by_day.get(d, [])]
     today_reps = {r["rep_id"] for r in by_day.get(today, [])}
 

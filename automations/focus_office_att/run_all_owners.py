@@ -230,7 +230,7 @@ def _capture_master_rqst(page) -> str | None:
     return m.group(1) if m else None
 
 
-def _navigate_to_office_access(page) -> bool:
+def _navigate_to_office_access(page, timeout_ms: int = 25000) -> bool:
     """Get the ownerville tab onto the Office Access (?p=901) page.
 
     Each call re-establishes the master session by navigating to root, then
@@ -243,7 +243,7 @@ def _navigate_to_office_access(page) -> bool:
     """
     # 1. Reset to master Welcome to get a fresh rqst.
     try:
-        page.goto("https://v2.ownerville.com/", wait_until="domcontentloaded", timeout=25000)
+        page.goto("https://v2.ownerville.com/", wait_until="domcontentloaded", timeout=timeout_ms)
     except Exception as e:
         print(f"  ⚠ Root nav errored: {type(e).__name__}: {str(e)[:120]}")
         return False
@@ -256,7 +256,8 @@ def _navigate_to_office_access(page) -> bool:
     # 2. Navigate to Office Access using the fresh rqst.
     url = f"https://v2.ownerville.com/index.cfm?p=901&rqst={fresh_rqst}"
     try:
-        page.goto(url, wait_until="domcontentloaded", timeout=20000)
+        page.goto(url, wait_until="domcontentloaded",
+                  timeout=max(20000, timeout_ms - 5000))
     except Exception as e:
         print(f"  ⚠ Direct ?p=901 nav errored: {type(e).__name__}: {str(e)[:120]}")
         return False
@@ -343,18 +344,23 @@ def _wait_office_table_loaded(page, attempts: int = 3,
     """Wait for the Office-Access offices table to finish its AJAX load, retrying
     (with a page reload between tries) so a transient stall self-heals instead of
     crashing impersonation. Raises RuntimeError with an actionable message only if
-    every attempt times out — never the raw patchright TimeoutError."""
+    every attempt times out — never the raw patchright TimeoutError.
+
+    EACH TRY WAITS LONGER (2027-01-01). A reload throws away a request that was
+    still on its way and starts it again, so three equal 30s waits can never
+    read a list that takes 40s, which is what OwnerVille gives us at 8 PM CT."""
     last_err = None
     for attempt in range(1, attempts + 1):
+        wait_ms = timeout_ms * (attempt + 1) // 2        # 30s, 45s, 60s
         try:
             page.locator("table#promotingOffices").wait_for(
                 state="visible", timeout=10000)
-            page.wait_for_function(_OFFICE_TABLE_READY_JS, timeout=timeout_ms)
+            page.wait_for_function(_OFFICE_TABLE_READY_JS, timeout=wait_ms)
             return
         except Exception as e:  # noqa: BLE001 — patchright TimeoutError et al.
             last_err = e
             print(f"  ⚠ Office-Access table not loaded (attempt "
-                  f"{attempt}/{attempts}, {timeout_ms}ms): {type(e).__name__}",
+                  f"{attempt}/{attempts}, {wait_ms}ms): {type(e).__name__}",
                   flush=True)
             if attempt < attempts:
                 try:
@@ -364,7 +370,7 @@ def _wait_office_table_loaded(page, attempts: int = 3,
                 time.sleep(2)
     raise RuntimeError(
         "ownerville Office-Access offices table never finished loading after "
-        f"{attempts} attempts ({timeout_ms}ms each) — the DataTables AJAX "
+        f"{attempts} attempts (up to {wait_ms}ms each) — the DataTables AJAX "
         f"stalled (last: {type(last_err).__name__ if last_err else 'unknown'})")
 
 

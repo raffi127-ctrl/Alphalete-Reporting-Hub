@@ -1121,7 +1121,9 @@ def pull_office_days_on_page(page, canonical: str, aliases_raw,
     # root/?p=901 hop killed Trang's 6 PM hourly board and opened a red ticket;
     # the very next tick loaded fine and posted. One blip is not a dead office.
     for attempt in range(3):
-        if _navigate_to_office_access(page):
+        # Longer each time (25s, 40s, 55s): at 8 PM CT OwnerVille's own home
+        # page takes more than 25s, and asking again just as briefly fails again.
+        if _navigate_to_office_access(page, 25000 + 15000 * attempt):
             break
         if attempt < 2:
             if verbose:
