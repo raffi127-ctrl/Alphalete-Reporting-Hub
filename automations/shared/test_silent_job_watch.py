@@ -166,6 +166,14 @@ class DeploymentAndRecovery(unittest.TestCase):
         late = _beats(**{walk: _at("2026-12-29", "23:10")})
         self.assertIn(walk, sjw.healthy(_at("2026-12-29", "23:20"), late))
 
+    def test_the_walk_may_wait_for_the_board_run_without_an_alert(self):
+        walk = "icd_onboarding_no_shows"
+        beats = _beats(**{walk: _at("2026-12-29", "21:25")})
+        late = lambda hhmm: [o["job_id"] for o in sjw.overdue(
+            _at("2026-12-30", hhmm), beats)]
+        self.assertNotIn(walk, late("22:20"))
+        self.assertIn(walk, late("23:35"))
+
     def test_a_missed_weekly_job_is_not_healthy_the_next_day(self):
         weekly = "icd_onboarding_not_completed"     # Mondays
         missed = _beats(**{weekly: _at("2026-12-21", "07:40")})

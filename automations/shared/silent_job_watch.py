@@ -178,7 +178,9 @@ JOBS: Dict[str, dict] = {
     "icd_onboarding_no_shows": {
         "name": "OBCL no-show walk (daily 21:15)",
         "machine": "Lucy 3",
-        "first_by": "22:15",       # the one pass 21:15 + 60 min grace
+        # 21:15 + up to 90 min waiting for the board run (the wrapper's
+        # WAIT_MAX_S since 2026-12-30) + its own 45 min limit.
+        "first_by": "23:30",
         "max_gap_min": None,       # one opportunity a day; first_by covers it
         "active_until": None,
         "weekdays": None,
