@@ -25,6 +25,8 @@ run where a server-side idle disconnect lands in the middle.
 """
 from __future__ import annotations
 
+import hashlib
+import imaplib
 import smtplib
 import ssl
 from email.message import Message
@@ -32,6 +34,13 @@ from email.message import Message
 from automations.scheduled_6_days_out.email_send import (
     FROM_ADDR, SMTP_HOST, SMTP_PORT, app_password,
 )
+
+
+# 2027-01-01: Lucy 3's Wi-Fi dropped while Starr's report was uploading. With no
+# limit the send waited forever, and every later 15-minute check skipped because
+# "the last check is still going". Long enough for a 10 MB report on a slow line.
+TIMEOUT_S = 300
+IMAP_HOST = "imap.gmail.com"
 
 
 def _ssl_context():
@@ -43,6 +52,38 @@ def _ssl_context():
         return ssl.create_default_context(cafile=certifi.where())
     except ImportError:
         return ssl.create_default_context()
+
+
+def _stamp_id(msg: Message) -> str:
+    """The message's own ID, added from its content when it has none, so a send
+    whose answer got lost can be looked up afterwards."""
+    got = str(msg.get("Message-ID") or "").strip()
+    if not got:
+        got = f"<{hashlib.sha256(msg.as_bytes()).hexdigest()[:40]}@alphalete>"
+        msg["Message-ID"] = got
+    return got
+
+
+def _in_sent(message_id: str) -> bool:
+    """Did Gmail already take this message? A connection can die AFTER Gmail
+    accepted it, and sending again would mail the captain twice. Raises when it
+    can't tell: then the send fails and is reported, never guessed."""
+    box = imaplib.IMAP4_SSL(IMAP_HOST, ssl_context=_ssl_context())
+    try:
+        box.sock.settimeout(60)
+        box.login(FROM_ADDR, app_password())
+        ok, _ = box.select('"[Gmail]/Sent Mail"', readonly=True)
+        if ok != "OK":
+            raise RuntimeError("could not open the Sent folder")
+        ok, hits = box.search(None, "HEADER", "Message-ID", f'"{message_id}"')
+        if ok != "OK":
+            raise RuntimeError("could not search the Sent folder")
+        return bool(hits and hits[0] and hits[0].split())
+    finally:
+        try:
+            box.logout()
+        except Exception:       # noqa: BLE001
+            pass
 
 
 class Mailer:
@@ -60,7 +101,8 @@ class Mailer:
         self.close()
 
     def _connect(self):
-        conn = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=_ssl_context())
+        conn = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=_ssl_context(),
+                                timeout=TIMEOUT_S)
         conn.login(FROM_ADDR, app_password())
         self._conn = conn
         return conn
@@ -83,6 +125,7 @@ class Mailer:
         reviewed .eml always carries FROM_ADDR already."""
         if not (msg["From"] or "").strip():
             msg["From"] = FROM_ADDR
+        mid = _stamp_id(msg)
         conn = self._conn or self._connect()
         try:
             conn.send_message(msg)
@@ -91,13 +134,26 @@ class Mailer:
                 _dl.record("email", str(msg.get("To", "")), detail=str(msg.get("Subject", "")))
             except Exception:  # noqa: BLE001 — never break a send
                 pass
-        except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError):
+        except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError,
+                OSError) as e:
+            if (isinstance(e, smtplib.SMTPException) and not isinstance(
+                    e, (smtplib.SMTPServerDisconnected,
+                        smtplib.SMTPConnectError))):
+                raise       # SMTPException IS an OSError: refusals stay refusals
             # Reconnect once. Anything else (a refused recipient, an auth
             # failure) is the caller's to report per captain — retrying it would
             # only produce the same answer more slowly.
             self._logfn("  … SMTP connection dropped — reconnecting")
-            self.close()
-            self._connect().send_message(msg)
+            # Not close(): quit() on a dead line would wait out the limit again.
+            try:
+                conn.close()
+            except Exception:   # noqa: BLE001
+                pass
+            self._conn = None
+            if _in_sent(mid):
+                self._logfn("  … Gmail already had it — not sending twice")
+            else:
+                self._connect().send_message(msg)
             try:  # delivery ledger: lets a clean send close its own ticket (2026-10-20)
                 from automations.shared import delivery_ledger as _dl
                 _dl.record("email", str(msg.get("To", "")), detail=str(msg.get("Subject", "")))
