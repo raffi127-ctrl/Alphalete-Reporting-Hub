@@ -12,7 +12,8 @@ This one does not care WHY. Every hour, with the push report (Lucy 2), for each
 office computer that pushes:
   * no finished run in STALE_MIN while that computer says it is in its push
     hours and wants to run (or a run has held the lock for half an hour), or
-  * WAITING_FLOOR+ applicants left and nothing sent since the last check.
+  * WAITING_FLOOR+ applicants left that COULD be sent (not the ones with no
+    phone number anywhere) and nothing sent since the last check.
 One message when an office stalls, one when it moves again, in the
 office's own group DM -- owner, helpers, Megan, Eve, the same chat the Indeed
 alert uses (Megan: "it should DM in the group for Raf right"). Never in the
@@ -78,7 +79,8 @@ def collect(rows: List[list], today: str) -> Tuple[dict, dict]:
             office = str(d.get("office") or "")
             stats[(key, office)] = {
                 "last": _when(r[7]), "sent": int(d.get("sent_today") or 0),
-                "end": d.get("end"), "walled": bool(d.get("walled"))}
+                "end": d.get("end"), "walled": bool(d.get("walled")),
+                "why": d.get("why_left") if isinstance(d.get("why_left"), dict) else {}}
         elif r[2] == HEALTH_STAGE:
             health[key] = {"at": _when(r[7]), "due": bool(d.get("due")),
                            "in_window": bool(d.get("in_window")),
@@ -95,6 +97,10 @@ def collect(rows: List[list], today: str) -> Tuple[dict, dict]:
 # and Carlos does not start until 3pm on Sundays. Each office gets GRACE_MIN
 # after its own start before "nothing finished" can be said.
 GRACE_MIN = 60
+# Sunday's first walk carries the whole weekend: Atef's finished between 2 and
+# 3 pm on five Sundays running (11/29-12/27), and each one was called a stall
+# at 2:00 and "pushing again" an hour or so later.
+SUNDAY_GRACE_MIN = 120
 DAY_START = dt.time(5, 30)
 SUNDAY_START = dt.time(13, 0)
 
@@ -113,6 +119,51 @@ def push_start(now: dt.datetime, office: str) -> dt.datetime:
         except Exception:  # noqa: BLE001
             pass
     return dt.datetime.combine(now.date(), start)
+
+
+def grace_end(now: dt.datetime, office: str) -> dt.datetime:
+    """Before this, "nothing has finished / nothing was sent" says nothing."""
+    mins = SUNDAY_GRACE_MIN if now.weekday() == 6 else GRACE_MIN
+    return push_start(now, office) + dt.timedelta(minutes=mins)
+
+
+# PEOPLE LUCY CANNOT TEXT ARE NOT "WAITING" (Megan 2027-01-01: "atef is still
+# alerting frequently"). His queue holds ~32 applicants with no phone number on
+# any resume. They sit there for days, so every quiet hour read as "32 waiting,
+# nothing sent" -- with nobody left that could be sent.
+NO_NUMBER_KEEP_DAYS = 3
+
+
+def can_be_pushed(s: dict, st: dict, now: dt.datetime) -> Optional[int]:
+    """How many in the queue could actually go out, or None if unknown.
+
+    A walk that got through the queue says how many have no number. One that
+    Indeed's check or the clock cut short files those same people under
+    "indeed"/"time" instead (1/1 9:00: 30 on Indeed's check, 33 with no number
+    an hour later), so then the last full walk's count is used. Anyone NEW
+    still counts, so a real block is called as soon as WAITING_FLOOR of them
+    pile up. Updates st["no_number"]."""
+    end = s.get("end")
+    if not isinstance(end, int):
+        return None
+    why = s.get("why") or {}
+
+    def n(k):
+        try:
+            return int(why.get(k) or 0)
+        except (TypeError, ValueError):
+            return 0
+    none = n("no_number")
+    if n("indeed") or n("time") or n("unread") or s.get("walled") or not why:
+        try:
+            age = (now.date() - dt.date.fromisoformat(st.get("no_number_day") or "")).days
+        except ValueError:
+            age = NO_NUMBER_KEEP_DAYS + 1
+        if 0 <= age <= NO_NUMBER_KEEP_DAYS:
+            none = max(none, int(st.get("no_number") or 0))
+    else:
+        st["no_number"], st["no_number_day"] = none, now.date().isoformat()
+    return max(0, end - none)
 
 
 def office_day_off(now: dt.datetime, office: str) -> bool:
@@ -155,6 +206,7 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
             # problem, never an alarm to the owner.
             continue
         why = ""
+        left = can_be_pushed(s, st, now) if s else None
         done_all = (not h.get("due")) and not (h.get("lock_min") or 0)
         if office in (h.get("past_stop") or []) or (
                 done_all and "past_stop" not in (h.get("_raw_keys") or ())):
@@ -163,7 +215,7 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
             if s:
                 st["sent"], st["day"] = s["sent"], now.date().isoformat()
             continue
-        if now < push_start(now, office) + dt.timedelta(minutes=GRACE_MIN):
+        if now < grace_end(now, office):
             if s:
                 st["sent"], st["day"] = s["sent"], now.date().isoformat()
             continue
@@ -176,11 +228,11 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
                    % ((now - last).total_seconds() // 60))
             if h.get("last_result") and h["last_result"] != "ok":
                 why += " (last result: %s)" % h["last_result"]
-        elif s and isinstance(s.get("end"), int) and s["end"] >= WAITING_FLOOR:
+        elif left is not None and left >= WAITING_FLOOR:
             prev = st.get("sent")
             if prev is not None and s["sent"] <= prev and st.get("day") == now.date().isoformat():
                 why = "%d waiting, nothing sent in the last hour%s" % (
-                    s["end"], " -- Indeed's check is up" if s.get("walled") else "")
+                    left, " -- Indeed's check is up" if s.get("walled") else "")
         if s:
             st["sent"], st["day"] = s["sent"], now.date().isoformat()
         if why and not st.get("alerted"):
@@ -192,6 +244,11 @@ def check(now: dt.datetime, offices: List[Tuple[str, str, str]],
             # push is not "due" and its lock is young, so nothing above calls
             # it stuck -- but no walk has finished either. The all-clear waits
             # for a walk that actually finished inside the hour.
+            pass
+        elif (not why and st.get("alerted") and not (s and s["sent"])
+              and (left is None or left >= WAITING_FLOOR)):
+            # "pushing again (0 sent today)" is not a recovery (Atef 12/21,
+            # 12/24, 12/27 -- the last one stalled again an hour later).
             pass
         elif not why and st.get("alerted"):
             out.append((key, ":white_check_mark: *%s* -- pushing again (%d sent today)."

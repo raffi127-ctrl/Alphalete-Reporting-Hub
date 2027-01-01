@@ -128,7 +128,7 @@ class Grace(unittest.TestCase):
         hc = {"carlos": {"in_window": True, "due": True, "lock_min": None,
                          "last_result": "ok"}}
         self.assertEqual(SA.check(dt.datetime(2026, 11, 29, 15, 30), c, {}, hc, {}), [])
-        self.assertEqual(len(SA.check(dt.datetime(2026, 11, 29, 16, 5), c, {}, hc, {})), 1)
+        self.assertEqual(len(SA.check(dt.datetime(2026, 11, 29, 17, 5), c, {}, hc, {})), 1)
 
     def test_weekday_grace_after_530(self):
         self.assertEqual(SA.check(dt.datetime(2026, 11, 30, 6, 0), OFF, {}, H(), {}), [])
@@ -151,6 +151,67 @@ class PastStop(unittest.TestCase):
         SA.check(NOW, o, stats, H(), st)
         self.assertEqual(SA.check(NOW + dt.timedelta(hours=1), o, stats,
                                   H(due=False), st), [])
+
+
+class NobodyLeftToPush(unittest.TestCase):
+    """Megan 1/1: "atef is still alerting frequently"."""
+    O = [("atef", "23467", "Atef 23467")]
+    HA = {"atef": H()["raf"]}
+
+    def _s(self, sent, end, why, at=NOW, walled=False):
+        return {("atef", "23467"): {"last": at, "sent": sent, "end": end,
+                                    "walled": walled, "why": why}}
+
+    def _run(self, steps):
+        st, out = {}, []
+        for i, (sent, end, why) in enumerate(steps):
+            now = NOW + dt.timedelta(hours=i)
+            out += SA.check(now, self.O, self._s(sent, end, why, now), self.HA, st)
+        return [m for _k, m in out]
+
+    def test_everyone_left_has_no_number(self):
+        self.assertEqual(self._run([(29, 32, {"no_number": 32}),
+                                    (29, 32, {"no_number": 31})]), [])
+
+    def test_the_same_people_behind_indeeds_check(self):
+        self.assertEqual(self._run([(8, 35, {"no_number": 33}),
+                                    (8, 35, {"indeed": 33}),
+                                    (8, 35, {"indeed": 30, "no_number": 2})]), [])
+
+    def test_last_nights_count_covers_the_first_morning_walks(self):
+        st = {}
+        eve, am = dt.datetime(2026, 12, 30, 21), dt.datetime(2026, 12, 31, 8)
+        SA.check(eve, self.O, self._s(30, 32, {"no_number": 31}, eve), self.HA, st)
+        for h in (0, 1):
+            t = am + dt.timedelta(hours=h)
+            self.assertEqual(SA.check(t, self.O, self._s(8, 35, {"indeed": 33}, t),
+                                      self.HA, st), [])
+
+    def test_new_people_piling_up_still_alerts(self):
+        m = self._run([(8, 35, {"no_number": 33}), (8, 41, {"indeed": 41}),
+                       (12, 34, {"no_number": 33})])
+        self.assertEqual(len(m), 2)
+        self.assertIn("8 waiting", m[0]); self.assertIn("pushing again", m[1])
+
+    def test_an_old_count_is_not_trusted(self):
+        st = {"23467": {"no_number": 33, "no_number_day": "2026-11-20",
+                        "sent": 0, "day": NOW.date().isoformat()}}
+        self.assertEqual(len(SA.check(NOW, self.O, self._s(0, 35, {"indeed": 35}),
+                                      self.HA, st)), 1)
+
+    def test_no_reasons_sent_still_alerts(self):
+        self.assertEqual(len(self._run([(4, 35, {}), (4, 35, {})])), 1)
+
+    def test_zero_sent_is_not_pushing_again(self):
+        st = {"23467": {"alerted": True, "sent": 24, "day": "2026-11-24"}}
+        self.assertEqual(SA.check(NOW, self.O, self._s(0, 49, {"indeed": 49}),
+                                  self.HA, st), [])
+        self.assertTrue(st["23467"]["alerted"])
+
+    def test_sunday_gets_two_hours(self):
+        for h, n in ((14, 0), (15, 1)):
+            t = dt.datetime(2026, 12, 27, h, 0, 19)
+            self.assertEqual(len(SA.check(t, self.O, {}, self.HA, {})), n)
 
 
 if __name__ == "__main__":
