@@ -151,7 +151,7 @@ NICO_LEDGER_FROM = dt.date(2026, 11, 23)   # Nico security transfers from this d
 
 def carlos_red_rows(week: dt.date) -> tuple[dict, list]:
     """Carlos rows 30-36 for the column AFTER `week`, from that week in his month tab ('September 2026', …).
-    Same math as output/carlos_pnl/finances.py: Investment = -(Carlos-only weekly - travel - indeed - 850 - rent).
+    Same math as output/carlos_pnl/finances.py: Investment = -(Carlos-only weekly - travel - indeed - ARS - rent).
     Rent = a Carlos-only 'Online ACH Payment' >= $5,000 dated in the week (flagged for Maud to confirm)."""
     s, sid = bank.sheets(), PEOPLE["carlos"]["sheet"]
     want, notes = hdr(week), []
@@ -233,10 +233,15 @@ def carlos_red_rows(week: dt.date) -> tuple[dict, list]:
         if week >= NICO_LEDGER_FROM + dt.timedelta(days=6) and round(-fee, 2) != NICO_FEE:
             notes.append(f"Carlos Nico's Management Fee {hdr(week + dt.timedelta(days=7))}: {-fee:,.2f}, expected {NICO_FEE:,}"
                          f" — the regular transfer may be labelled differently; check the month tab for {want}")
-        out = {"Indeed Charges": round(indeed, 2), "Outside Deals": -round(outside, 2), "ARS - interviewers": -850,
+        # ARS - interviewers = what he really paid ARS that week ("Online ACH Payment To ARS", x-marked), 0 if nothing
+        # (Maud 2027-01-01; was a fixed 850, but his last payment was 11/25/2026)
+        ars_paid = sum(r[3] for r in v if isinstance(r[2], (int, float)) and r[2] > 40000 and str(r[4]).strip().lower() == "x"
+                       and isinstance(r[3], (int, float)) and re.search(r"payment.* to ars\b", _n(r[1]))
+                       and lo <= EPOCH + dt.timedelta(days=int(r[2])) <= week)
+        out = {"Indeed Charges": round(indeed, 2), "Outside Deals": -round(outside, 2), "ARS - interviewers": -round(ars_paid, 2) if ars_paid else 0,
                "Rent/Utilities": -round(rent, 2) if rent else 0, "Food/Team Nights": round(food, 2), "Travel/Entertainment": round(travel, 2),
                "Nico's Management Fee": round(-fee, 2), "Maud's Bonus": -round(sum(a for _, a in maud), 2),
-               "Investment into local office": round(-(co - fee + travel + indeed - 850 - in_tab - in_maud - raf_loan - sec_in), 2)}
+               "Investment into local office": round(-(co - fee + travel + indeed - ars_paid - in_tab - in_maud - raf_loan - sec_in), 2)}
         if raf_loan:
             notes.append(f"Carlos: {-raf_loan:,.2f} came in from Raf's company in {want} — kept OUT of Investment; "
                          f"not shown as debt (Maud 2026-12-04)")
