@@ -3502,3 +3502,21 @@ def test_the_social_is_typed_before_the_tax_pickers():
         "the Social is still typed after the pickers, which is what wipes "
         "them")
     assert "if False" not in src, "dead code in fill_tax"
+
+
+def test_a_list_row_is_scrolled_clear_before_it_is_clicked():
+    """Apex draws this list OVERLAPPING its own input, so the first option
+    sits under the combobox and cannot be clicked. Measured on the live page
+    on 1/1: clicked properly the same form answered with
+    PUT /employees/bankinfo/<id> and the person went Active, while the
+    covered row left the run filling the box by typing -- which sets the
+    hidden input, never commits the selection, and saves nothing."""
+    import inspect
+    from automations.apex_new_starts import drive
+    for fn in (drive.set_dropdown, drive._filter_to):
+        src = inspect.getsource(fn)
+        i = src.index("scroll_into_view_if_needed")
+        j = src.index('page.click("ul.k-list li:text-is(%r)" % value')
+        assert i < j, (
+            "%s clicks the row before scrolling it clear" % fn.__name__)
+        assert "if False" not in src, "dead code in %s" % fn.__name__

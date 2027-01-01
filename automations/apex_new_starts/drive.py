@@ -1041,6 +1041,16 @@ def _filter_to(page, value: str, log=print) -> bool:
         page.fill("[data-ans-filter='1']", "")
         page.type("[data-ans-filter='1']", value, delay=40)
         page.wait_for_timeout(900)
+        # SAME OVERLAP AS set_dropdown. Apex draws the list over its own
+        # input, so a row sitting under the box cannot be clicked and this
+        # falls through to the one-row branch below -- or, where the words
+        # do not match exactly, to nothing at all.
+        try:
+            page.locator("ul.k-list li:text-is(%r)" % value).first \
+                .scroll_into_view_if_needed(timeout=2500)
+            page.wait_for_timeout(150)
+        except Exception:      # noqa: BLE001
+            pass
         try:
             page.click("ul.k-list li:text-is(%r)" % value, timeout=4000)
         except Exception:      # noqa: BLE001
@@ -1183,6 +1193,26 @@ def set_dropdown(page, label: str, value: str, log=print) -> bool:
     try:
         page.click("[data-ans-pick='1']", timeout=5000, force=True)
         page.wait_for_timeout(700)
+        # SCROLL THE ROW CLEAR OF THE BOX BEFORE CLICKING IT. Apex draws
+        # this list OVERLAPPING its own input: the first option sits under
+        # the combobox, measured on the live page on 1/1. A covered element
+        # is not clickable, so the click below times out and the run falls
+        # through to typing -- which fills the box, sets the hidden input,
+        # and never commits the selection. That is the whole reason a tax
+        # tab reported every value set and valid and then saved nothing:
+        # "(found 'Single or Married filing separately' by typing for it)"
+        # is a FAILURE message wearing a success's clothes, and Marital
+        # Status's first option is exactly the one Apex covers.
+        #
+        # Scrolled into view and clicked properly, the same page answered
+        # at once with PUT /employees/bankinfo/<id> and the person went
+        # Active.
+        try:
+            row = page.locator("ul.k-list li:text-is(%r)" % value).first
+            row.scroll_into_view_if_needed(timeout=2500)
+            page.wait_for_timeout(150)
+        except Exception:      # noqa: BLE001
+            pass               # a list with no such row is handled below
         # the row, by its exact words
         try:
             page.click("ul.k-list li:text-is(%r)" % value, timeout=4000)
