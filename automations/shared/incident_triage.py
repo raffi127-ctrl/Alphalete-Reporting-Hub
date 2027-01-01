@@ -280,6 +280,8 @@ _WAITING_ON: Sequence[Tuple[str, str]] = (
 #                        someone has to decide whether to re-send it.
 # The 2026-08-26 intent is preserved exactly where it applies: a stale feed
 # nothing has consumed still never goes red and never sits in NEEDS_YOU.
+_TABLEAU_DOWN_LINE = ("*Nothing to do.* Tableau isn't loading. This closes when "
+                      "it does, and any report still missing is listed then.")
 _NO_ACTION_PREFIXES = ("drop-tableau-stale-",)
 _NO_ACTION_LINE = ("*Nothing to do.* An upstream Tableau feed is serving older "
                    "data than it should, and nothing has been built on it yet. "
@@ -813,6 +815,12 @@ def classify(key: str, *, day: Optional[dt.date] = None,
         return Verdict(key, NEEDS_YOU,
                        "It needs a person at the machine; no re-run does it.",
                        line=_NEEDS_HUMAN_LINE)
+
+    # 0) The one "Tableau is down" post (shared/tableau_outage). It closes
+    #     itself; no log, no age and no noon cut-off says more than that.
+    if key == "tableau-outage":
+        return Verdict(key, WAITING, "Tableau is down.",
+                       line=_TABLEAU_DOWN_LINE)
 
     # 0a) Notices, not work. Must precede the age rule — these stay open for days
     #    by their nature, and nothing on our side can close them.

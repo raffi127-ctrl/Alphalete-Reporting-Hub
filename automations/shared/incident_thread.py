@@ -1292,6 +1292,11 @@ def alerts_paused(key: str, day: Optional[dt.date] = None) -> str:
     return ""
 
 
+def _under_test() -> bool:
+    from automations.shared import live_effects
+    return live_effects.driven_by_a_test()
+
+
 def open_or_followup(*, key: str, title: str, body: Sequence[str],
                      channel_line: Optional[str] = None,
                      reaction: Optional[str] = None,
@@ -1349,6 +1354,13 @@ def open_or_followup(*, key: str, title: str, body: Sequence[str],
         print(f"[incident] {key}: alerts paused, not posted ({why})", flush=True)
         return {"ts": "", "new": False, "key": key, "text": "", "count": 0,
                 "paused": True}
+    # TABLEAU IS DOWN -> one post, not one per report (Megan 2026-12-31). A
+    # report that failed on it is named in that post's thread. None = not that.
+    if not dry_run and channel == CHANNEL and not _under_test():
+        from automations.shared import tableau_outage
+        named = tableau_outage.fold(key, label=label, needs_human=needs_human)
+        if named:
+            return named
     body = list(body or [])
     details = list(details or [])
 

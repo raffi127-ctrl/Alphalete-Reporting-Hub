@@ -276,7 +276,22 @@ def summarize(days: int = 1, end: Optional[_dt.date] = None) -> str:
                      + ", ".join(f"{r} {n}" for r, n in worst_f))
     lines.append(f"TL;DR — LOGINS {len(logins)} over {days}d "
                  f"= {len(logins) / max(days, 1):.0f}/day{top}{fail_note}")
+    lines += _outages(days, end)
     return "\n".join(lines)
+
+
+def _outages(days: int, end: Optional[_dt.date]) -> list:
+    """When the "Tableau is down" alert would have spoken over these days."""
+    try:
+        from automations.shared import tableau_outage as to
+        last = _dt.datetime.combine(end or _dt.date.today(), _dt.time.max)
+        hits = to.replay(to._pulls(last, days=days))
+        return ["DOWN ALERTS: %d%s" % (len(hits), "".join(
+            " | called %s, down since %s, back %s" % (
+                c.strftime("%m/%d %H:%M"), s.strftime("%H:%M"),
+                b.strftime("%H:%M") if b else "-") for c, s, b in hits))]
+    except Exception as e:  # noqa: BLE001
+        return ["DOWN ALERTS: couldn't check (%s)" % type(e).__name__]
 
 
 def main(argv=None):

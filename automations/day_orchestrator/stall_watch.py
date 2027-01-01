@@ -416,6 +416,17 @@ def tableau_recheck(now: dt.datetime) -> bool:
         return False
 
 
+def tableau_outage(now: dt.datetime) -> None:
+    """Open or close the one "Tableau is down" post from this Lucy's own pulls."""
+    try:
+        from automations.shared import live_effects, tableau_outage as to
+        if not live_effects.driven_by_a_test():
+            to.tick(now)
+    except Exception as e:  # noqa: BLE001 -- the poller must keep polling
+        print("stall_watch: Tableau outage check failed: %s: %s"
+              % (type(e).__name__, str(e)[:160]))
+
+
 def check(machine: str, *, rows: Optional[List[dict]] = None,
           now: Optional[dt.datetime] = None, dry_run: bool = False) -> int:
     """Run the checks for THIS machine; open/close incidents. `rows` = the
@@ -424,6 +435,7 @@ def check(machine: str, *, rows: Optional[List[dict]] = None,
     poller calling it must keep polling."""
     if not dry_run:
         tableau_recheck(now or dt.datetime.now())
+        tableau_outage(now or dt.datetime.now())
     try:
         from automations.day_orchestrator import notify, registry as _reg
         from automations.day_orchestrator import mini_control as mc
