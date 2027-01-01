@@ -64,6 +64,16 @@ HOURS = (7, 22)
 
 _STATE = C.APP_DIR / "office-jobs.json"
 
+# THE RELEASE THIS PROCESS LOADED, read once as the module is imported. Later
+# reads answer for the disk, which a self-update changes under a process that
+# goes on running the old code; this is the only value that answers for the
+# code actually executing.
+try:
+    from automations.icd_alerts import selfupdate as _SU_AT_IMPORT
+    _RELEASE_AT_IMPORT = _SU_AT_IMPORT.applied_release() or ""
+except Exception:          # noqa: BLE001 -- never worth failing an import over
+    _RELEASE_AT_IMPORT = ""
+
 # A whole six-step pass on an office Mac: the OwnerVille read alone has
 # taken 275 s there. Generous, because killing a pass half way through a
 # live write is worse than waiting.
@@ -695,7 +705,21 @@ def _stamp(res: Dict, live: bool) -> Dict:
     res.setdefault("mode", "live" if live else "dry")
     try:
         from automations.icd_alerts import selfupdate as SU
-        res["release"] = SU.applied_release() or "unknown"
+        on_disk = SU.applied_release() or "unknown"
+        res["release"] = on_disk
+        # AND WHICH RELEASE ACTUALLY RAN, which is not the same question.
+        # applied_release() reads a FILE. This process imported its modules
+        # once, at start, and a self-update since then rewrote that file
+        # without reloading a line of code -- so a job answers with the
+        # release on disk while running whatever it loaded hours ago. On
+        # 1/1 that cost most of a day: five pushes, each answered "release
+        # .16" by a box whose log still showed .13's behaviour, and every
+        # reading of "the fix did not work" was really "the fix is not in
+        # this process". Same trap as 2026-12-02, one level deeper.
+        if _RELEASE_AT_IMPORT and _RELEASE_AT_IMPORT != on_disk:
+            res["release"] = "%s RUNNING, %s on disk -- THIS PROCESS HAS NOT " \
+                             "RELOADED, so a new fix is not in it yet" % (
+                                 _RELEASE_AT_IMPORT, on_disk)
     except Exception:       # noqa: BLE001 -- never worth failing a job over
         pass
     return res

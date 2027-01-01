@@ -1389,12 +1389,20 @@ def fill_week(page, ready, hires, week_start: dt.date, *, genders=None,
         # All Employees, on neither Pending nor Active. "saved, but the
         # status is ... not Active" read as our bug and cost live runs. Say
         # what it is, so nobody goes looking for a fault in the filling.
+        # AND THAT READING OF IT WAS BACKWARDS. Apex says so on the record
+        # itself: "Status is locked as Terminated until you have completed
+        # this employee's registration. Please enter all remaining required
+        # fields on the next pages." Terminated is this form's placeholder
+        # for an UNFINISHED registration, with a termination date stamped
+        # two days after the hire date and no reason -- not a firing, and
+        # not a refusal to save. Finishing the pages is what clears it, so
+        # skipping here guaranteed it never cleared: two people who turned
+        # up on 12/28 sat held all day behind a termination nobody made
+        # (Megan, 1/1: "if they were marked as showed- we add them").
         if "terminated" in status_now:
-            stuck.append({"name": name,
-                          "why": "terminated in Apex -- Apex will not save a "
-                                 "terminated record, so nothing here can make "
-                                 "this one Active"})
-            continue
+            log("  %s: Apex still reads Terminated -- that is its lock on an "
+                "unfinished registration, so carrying on with the tabs, "
+                "which is what lifts it" % name)
         # THE TABS FIRST, THEN THE STATUS. This status was read while the
         # employment record was being walked -- BEFORE the profile and the
         # tax tab saved. Apex flips a record to Active once all three pages

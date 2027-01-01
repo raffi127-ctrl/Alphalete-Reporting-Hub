@@ -1616,29 +1616,30 @@ def test_the_create_form_says_what_angular_refuses():
     assert "ng-invalid" in inspect.getsource(D._invalid_now)
 
 
-def test_a_terminated_record_is_named_not_reported_as_a_failed_save():
-    """Apex refuses to save a terminated record at all. On 1/1 a person
-    filled correctly, the form read ng-valid, the right Save was pressed,
-    all three real input routes sent nothing -- and she was Terminated in
-    Apex, visible only under All Employees. Reporting that as "saved, but
-    the status is ... not Active" read as our own bug and cost live runs."""
+def test_apex_s_terminated_lock_does_not_hold_anybody_back():
+    """TERMINATED HERE IS NOT A FIRING, and reading it as one cost 1/1.
+    Apex says it on the record itself: "Status is locked as Terminated until
+    you have completed this employee's registration. Please enter all
+    remaining required fields on the next pages." The date is stamped two
+    days after the hire date, with no reason. Finishing the pages is what
+    lifts it, so skipping on it guaranteed it never lifted -- two people who
+    turned up on 12/28 sat held all day behind a termination nobody made
+    (Megan: "if they were marked as showed- we add them")."""
     import inspect
     from automations.apex_new_starts import eco_run
     src = inspect.getsource(eco_run)
-    # THE EXACT LINE, not the text somewhere in the file: `if False and
-    # "terminated" in status_now:` satisfied a looser check and the branch
-    # was dead. Three tests passed over disabled code today before this.
-    assert '\n        if "terminated" in status_now:\n' in src, (
-        "a terminated record is not told apart from a failed save, or the "
-        "branch has been disabled")
     assert "if False" not in src, "dead code in eco_run"
-    i = src.index('"terminated" in status_now')
-    j = src.index('if status_now and "active" not in status_now:')
-    assert i < j, (
-        "the generic not-Active branch runs first and swallows the "
-        "terminated case")
-    assert "Apex will not save a" in src, (
-        "the reason does not say that Apex is refusing, not us")
+    assert '\n        if "terminated" in status_now:\n' in src, (
+        "the terminated status is no longer looked at at all")
+    after = src.split('if "terminated" in status_now:', 1)[1][:600]
+    assert "continue" not in after.split("\n\n", 1)[0], (
+        "a record Apex has locked as Terminated is still skipped, so its "
+        "pages never get finished and the lock never lifts")
+    assert "Apex will not save a" not in src, (
+        "eco_run still claims Apex refuses to save a terminated record")
+    assert "lock" in after.lower(), (
+        "the log line does not say this is a lock on an unfinished "
+        "registration")
 
 
 def test_a_stale_status_does_not_hold_back_a_record_whose_pages_all_saved():

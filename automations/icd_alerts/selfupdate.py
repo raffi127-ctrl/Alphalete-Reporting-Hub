@@ -32,6 +32,7 @@ So:
 from __future__ import annotations
 
 import datetime as dt
+import os
 import shutil
 import subprocess
 import sys
@@ -340,9 +341,49 @@ def run(log=print, today: Optional[dt.date] = None) -> bool:
             keepalive.ensure(log=log)
         except Exception as e:  # noqa: BLE001 — an update is not worth losing
             log("self-update: keepalive check skipped (%s)" % type(e).__name__)
+        _reload_this_process(log=log)
         return True
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+
+
+def _reload_this_process(log=print) -> bool:
+    """End this process after an update so the NEW CODE ACTUALLY RUNS.
+
+    NEW FILES ARE NOT NEW CODE. Python imported this process's modules once,
+    at start; replacing the files on disk changes nothing a long-running
+    agent executes. "The next run uses them" above is true of the sweep,
+    which launchd starts fresh, and false of the job poller, which stays up
+    for hours -- and that difference cost 1/1. Five fixes were pushed, the
+    box answered "release 2027.01.01.16" to every job, and its own log kept
+    showing the behaviour of code from midday: each reading of "the fix did
+    not work" was really "the fix is not in this process". Nobody was at the
+    machine to restart it, and the fleet has no remote restart for an ICD
+    box, so the day ended with 23 people unfilled behind stale code.
+    keepalive only restarts a sweep that STOPPED; nothing restarted one
+    whose code had changed under it.
+
+    Exiting is the restart: the LaunchAgent's KeepAlive starts it again
+    within seconds, and it comes up on the files just written.
+
+    NOT DURING THE NIGHT RUN. The 4am reports publish from this same
+    machine, and a process that exits mid-report publishes nothing, which
+    is the one outcome worse than running yesterday's code for a few hours.
+    3-5am is left alone, as every batch move is.
+    """
+    now = dt.datetime.now()
+    if 3 <= now.hour < 5:
+        log("self-update: new files are in, but 3-5am is the night run -- "
+            "leaving this process alone; it reloads at its next update")
+        return False
+    log("self-update: restarting so the new code is the code that runs "
+        "(KeepAlive brings it straight back)")
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:          # noqa: BLE001
+        pass
+    os._exit(0)
 
 
 def _report(summary: str) -> None:

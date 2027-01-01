@@ -237,3 +237,21 @@ class TheTwoReleaseMarkersAgree(unittest.TestCase):
             "says %r. Every office machine compares the two and installs "
             "nothing while they disagree -- bump both together."
             % (release, U.list_release(listing)))
+
+
+def test_a_job_says_which_release_actually_ran():
+    """applied_release() reads a file a self-update rewrites under a process
+    that keeps running its old code, so a job answered "release .16" while
+    its log showed .13's behaviour. A reading of "the fix did not work" was
+    really "the fix is not in this process" (1/1)."""
+    import inspect
+    from automations.icd_alerts import office_jobs as OJ
+    src = inspect.getsource(OJ)
+    assert "_RELEASE_AT_IMPORT" in src, (
+        "office_jobs does not record the release its own code came from")
+    stamp = [ln for ln in src.splitlines()
+             if ln.strip().startswith("_RELEASE_AT_IMPORT =")]
+    assert any("applied_release()" in ln for ln in stamp), (
+        "the import-time stamp is not read from applied_release")
+    assert "HAS NOT " in src and "on disk" in src, (
+        "a job does not say when the running code is older than the disk")
