@@ -88,7 +88,7 @@ class SalesGridOnlyTest(unittest.TestCase):
 
     def test_still_empty_in_the_evening_posts(self):
         """Omar 2026-10-28: sales at the door, the grid never filled."""
-        self.assertFalse(_sold("2026-11-18T17:05:00"))
+        self.assertFalse(_sold("2026-11-18T18:05:00"))
 
     def test_both_grids_empty_after_a_sale_posts_as_before(self):
         self.assertFalse(_sold("2026-11-18T11:00:00", detail=BOTH_EMPTY))
@@ -100,7 +100,7 @@ class SalesGridOnlyTest(unittest.TestCase):
     def test_sheets_display_formats(self):
         self.assertTrue(_sold("11/18/2026 14:53:02"))
         self.assertTrue(_sold("11/18/2026 2:53:02 PM"))
-        self.assertFalse(_sold("11/18/2026 5:53:02 PM"))
+        self.assertFalse(_sold("11/18/2026 6:53:02 PM"))
         self.assertTrue(_sold("11/18/2026 12:10:00 AM"))
 
     def test_unreadable_knocks_still_posts(self):

@@ -3857,8 +3857,11 @@ def empty_read_is_a_quiet_day(fault: Dict, sales: Optional[Dict[str, int]]) -> b
         return False
     office = str(fault.get("office") or "").strip().lower()
     # khalil / khalil-nds: the knocks key and the SaraPlus key can differ.
-    sold = [n for k, n in sales.items()
-            if k == office or k.startswith(office) or office.startswith(k)]
+    # ITS OWN ROW WINS. ryan and ryan-att are two businesses: ryan's door sale
+    # posted ryan-att's empty list on 12/31, a day ryan-att sold nothing.
+    sold = ([sales[office]] if office in sales else
+            [n for k, n in sales.items()
+             if k.startswith(office) or office.startswith(k)])
     if not any(sold):
         return True
     if _sales_grid_only(fault):
@@ -3869,7 +3872,104 @@ def empty_read_is_a_quiet_day(fault: Dict, sales: Optional[Dict[str, int]]) -> b
 
 # Office-local hour from which an empty SALES grid (credit checks fine, a door
 # sale logged) is reported. Before it, the order usually just isn't in yet.
-SALES_ONLY_EMPTY_FROM_HOUR = 17
+# 17 until 2027-01-01: Omar twice and Miguel once posted off a single read
+# between 17:05 and 17:35, and the next hourly read had their orders. A list
+# that is still empty at 18:00 posts.
+SALES_ONLY_EMPTY_FROM_HOUR = 18
+
+# DOOR SALES, AND SARAPLUS HAS SHOWN NOTHING FOR DAYS: not a hiccup, and it
+# will not fix itself. Sahil posted "a hiccup reading SaraPlus" every selling
+# day 12/21-12/31 with 8-41 door sales a day and a SaraPlus login that shows
+# none of them; Aya the same from 12/29, when her reps' sales stopped being
+# AT&T. After this many selling days in a row it is said ONCE, as what it is,
+# and again only if it is still true a week later.
+MISSING_SALES_DAYS = 3
+MISSING_SALES_LOOKBACK = 21
+MISSING_SALES_REPEAT_DAYS = 7
+
+
+def missing_sales_days(office: str, day: dt.date, knock_rows,
+                       relay_rows) -> List[tuple]:
+    """[(day, door sales)] for the latest selling days SaraPlus showed none of.
+
+    Walks back from YESTERDAY (today is not over) and stops at the first
+    selling day SaraPlus had any check or sale for. [] = no such run, or
+    SaraPlus was not being read: a day with no relay row at all is a sign-in
+    or a dead laptop, which has its own alert, so it ends the run too.
+    """
+    seen: Dict[str, bool] = {}
+    for r in (relay_rows or [])[1:]:
+        if len(r) <= COL_RECORDS or (r[COL_OFFICE] or "").strip().lower() != office:
+            continue
+        got = False
+        for col in (COL_RECORDS, COL_SALES):
+            try:
+                got = got or bool(json.loads((r[col] if len(r) > col else "") or "{}"))
+            except ValueError:
+                got = True      # unreadable is not proof of nothing
+        k = _day_key(r[COL_DAY])
+        seen[k] = seen.get(k, False) or got
+    out = []
+    for back in range(1, MISSING_SALES_LOOKBACK + 1):
+        d = day - dt.timedelta(days=back)
+        sold = (knock_sales_today(d, rows=knock_rows) or {}).get(office, 0)
+        if not sold:
+            continue
+        if seen.get(d.isoformat(), True):
+            break
+        out.append((d, sold))
+    return out
+
+
+def missing_sales_text(label: str, days: List[tuple]) -> str:
+    """The one post for it: what is wrong, and who can fix it."""
+    first, last = days[-1][0], days[0][0]
+    return "\n".join([
+        ":large_yellow_circle: *%s — SaraPlus isn't showing this office's "
+        "sales.*" % label,
+        "> Their reps logged %d sales at the door on %d selling days "
+        "(%d/%d to %d/%d), and the SaraPlus login Lucy uses showed none."
+        % (sum(n for _, n in days), len(days), first.month, first.day,
+           last.month, last.day),
+        "Lucy is signing in fine, so this won't fix itself. Either the login "
+        "only sees one person's orders (the owner re-enters the login that "
+        "sees the whole office), or they no longer sell through SaraPlus "
+        "(tell Claude to stop reading it).",
+        "_Credit-check and sale alerts are blank for them until then. Said "
+        "again in a week if it's still true._"])
+
+
+def _missing_sales_key(office: str) -> str:
+    # Two parts, so close_recovered_faults never mistakes it for a day's post.
+    return "_missing-sales|%s" % office
+
+
+def _say_missing_sales(day: dt.date, f: Dict, label: str, threads: Dict,
+                       book, *, log=print) -> bool:
+    """True when this empty read was handled here: said now, or already said
+    this week. False = an ordinary one, the caller posts it as before."""
+    try:
+        days = missing_sales_days(
+            f["office"], day, book.worksheet(KNOCKS_TAB).get_all_values(),
+            book.worksheet(RELAY_TAB).get_all_values())
+    except Exception as e:  # noqa: BLE001 — cannot tell = post it as before
+        log("could not check %s's past days: %s" % (f["office"], type(e).__name__))
+        return False
+    if len(days) < MISSING_SALES_DAYS:
+        return False
+    key = _missing_sales_key(f["office"])
+    try:
+        told = dt.date.fromisoformat(str(threads.get(key) or ""))
+    except ValueError:
+        told = None
+    if told and (day - told).days < MISSING_SALES_REPEAT_DAYS:
+        log("HOLDING %s sweep-empty -- said on %s that SaraPlus isn't showing "
+            "their sales" % (f["office"], told.isoformat()))
+        return True
+    if not _slack(O.OPS_CHANNEL, missing_sales_text(label, days)):
+        raise RuntimeError("the missing-sales post did not go out")
+    threads[key] = day.isoformat()
+    return True
 
 
 def _sales_grid_only(fault: Dict) -> bool:
@@ -4541,6 +4641,18 @@ def notify_faults(day: Optional[dt.date] = None, *, send: bool = False,
                 if (f.get("office"), f.get("stage"), f.get("count")) in fresh:
                     log("HOLDING %s sweep-empty -- no sale at the door today, "
                         "an empty list is a slow day" % f["office"])
+                continue
+            try:
+                handled = _say_missing_sales(day, f, label, threads, book, log=log)
+            except Exception as e:  # noqa: BLE001 — one fault must not stop the rest
+                log("could not post missing sales for %s: %s: %s"
+                    % (f["office"], type(e).__name__, str(e)[:100]))
+                continue
+            if handled:
+                try:
+                    tab.update_cell(f["rownum"], F_POSTED + 1, stamp)
+                except Exception as e:  # noqa: BLE001
+                    log("could not mark the empty read: %s" % type(e).__name__)
                 continue
 
         if fixes_itself(label, f["summary"]):
