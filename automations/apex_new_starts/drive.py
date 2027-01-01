@@ -3423,6 +3423,40 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         # keyboard on the button itself. Stops at the first one that makes
         # the page speak, and names it, so the next failure starts from
         # which routes were tried rather than from nothing.
+        # WHAT THE BROWSER ITSELF THINKS OF THE FORM, before we press. The
+        # tax tab's Save is a real submit button inside a form; the other two
+        # tabs' buttons are click handlers, and both of those now save on the
+        # ordinary click ("the page answered the click"). A submit button is
+        # refused by the browser's own constraint validation without a word:
+        # no request, no console error, nothing thrown -- exactly what the
+        # tax tab does while every box we fill reads ng-valid. The field at
+        # fault can be one we never touch and cannot see, so ask the form.
+        try:
+            bad = page.evaluate(
+                """() => {
+                     const b = document.querySelector('[data-ans-save]');
+                     const f = b && (b.form || b.closest('form'));
+                     if (!f) return null;
+                     const ok = f.checkValidity();
+                     const out = [...f.elements]
+                       .filter(e => e.willValidate && !e.checkValidity())
+                       .slice(0, 8)
+                       .map(e => ((e.name || e.id || e.type) + ': '
+                                  + (e.validationMessage || 'invalid')
+                                  + (e.offsetParent ? '' : ' [not shown]')));
+                     return {ok: ok, novalidate: f.noValidate, bad: out}; }""")
+        except Exception:          # noqa: BLE001 -- a look never stops a save
+            bad = None
+        if bad and not bad.get("ok"):
+            log("    the browser refuses this form: %s%s"
+                % (", ".join(bad.get("bad") or ["(nothing named)"]),
+                   "" if bad.get("novalidate") else
+                   " -- and the form is not novalidate, so a submit button "
+                   "is blocked silently"))
+        elif bad:
+            log("    the browser is happy with the form (novalidate=%s)"
+                % bad.get("novalidate"))
+
         def _press_routes():
             yield ("click", lambda: page.click("[data-ans-save]",
                                                timeout=8000))

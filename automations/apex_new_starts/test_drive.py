@@ -3337,3 +3337,24 @@ def test_every_save_route_is_a_real_input_event():
     for banned in ("evaluate(", "dispatchEvent", "requestSubmit", ".submit()"):
         assert banned not in routes, (
             "%s is not a real input event -- it cannot work here" % banned)
+
+
+def test_the_form_is_asked_before_save_is_pressed():
+    """The tax tab's Save is a real submit button; the other two tabs' are
+    click handlers and both save on the ordinary click. The browser refuses
+    a submit silently when any field in the form fails its own validation --
+    no request, no error, nothing thrown -- which is the tax tab's exact
+    behaviour while every box we fill reads ng-valid."""
+    src = inspect.getsource(drive.save_tab)
+    i = src.index("def _press_routes")
+    before = src[:i]
+    assert "checkValidity()" in before, (
+        "the form is not asked whether the browser will accept it")
+    assert "willValidate" in before, (
+        "the offending fields are not named")
+    assert "noValidate" in before, (
+        "novalidate decides whether a submit is blocked at all")
+    assert "not shown" in before, (
+        "a hidden invalid field is the likeliest cause and must be marked")
+    assert "except Exception" in before, (
+        "a diagnostic that can stop a save is worse than no diagnostic")
