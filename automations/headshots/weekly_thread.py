@@ -157,6 +157,33 @@ def _post_with_retry(client, channel: str, text: str, *, sleep=None) -> dict:
     raise RuntimeError("unreachable")
 
 
+def _offline(e) -> bool:
+    """The machine had no internet: the request never left it."""
+    from automations.shared import slack_metrics_post as smp
+    return smp._never_reached_slack(e)
+
+
+def _post_when_online(*, sleep=None, **kw) -> Optional[str]:
+    """post_prompt, waiting out a dropped connection.
+
+    2027-01-01: Lucy 3 lost its internet for about a minute at 11:00, so the
+    second look of the morning could not see that the thread was already up
+    (the 8:30 look had) and reported the whole job failed. Starting over is
+    safe: post_prompt looks for the week's thread before it posts.
+    """
+    import time as _time
+    sleep = sleep or _time.sleep
+    for wait in POST_RETRY_WAITS:
+        try:
+            return post_prompt(**kw)
+        except Exception as e:  # noqa: BLE001
+            if not _offline(e):
+                raise
+            print("no internet ({}) -- trying again in {}s".format(e, wait))
+            sleep(wait)
+    return post_prompt(**kw)
+
+
 def post_prompt(*, dry_run: bool = True, channel: str = CHANNEL_ID,
                 force: bool = False, office_key: str = "") -> Optional[str]:
     """Post this week's thread-starter. Returns its ts (existing or new).
@@ -266,8 +293,8 @@ def main(argv=None) -> int:
         failed = []
         for ch, key in targets:
             try:
-                got = post_prompt(dry_run=args.dry_run, channel=ch,
-                                  force=args.force, office_key=key)
+                got = _post_when_online(dry_run=args.dry_run, channel=ch,
+                                        force=args.force, office_key=key)
                 ts = ts or got
             except Exception as e:  # noqa: BLE001
                 print("could not post in {}: {}: {}".format(
