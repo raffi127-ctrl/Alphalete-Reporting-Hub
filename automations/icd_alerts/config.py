@@ -450,7 +450,9 @@ PAUSED_KEYS = frozenset({"jamis10", "carlos"})
 # is never read, signed into, kept alive overnight or probed on SaraPlus; its
 # OwnerVille knocks board and texts carry on. Not PAUSED_KEYS: that would stop
 # his TeleMapper board too, which he asked to keep.
-SARA_PAUSED_KEYS = frozenset({"tre"})
+# Aya (Megan, 2027-01-01): the office moved to T-Mobile, which SaraPlus does not
+# carry. Her knocks (T-Mobile + AT&T) and texts stay on.
+SARA_PAUSED_KEYS = frozenset({"tre", "aya"})
 
 # WAITING FOR SARAPLUS, not opted out: offices enrolled before their SaraPlus
 # account existed (Nigel 2026-11-06: "we're still waiting on Sara to activate

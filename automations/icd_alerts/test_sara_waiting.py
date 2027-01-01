@@ -20,6 +20,12 @@ class SaraWaiting(unittest.TestCase):
         with mock.patch.object(C, "sara_activated_here", return_value=True):
             self.assertTrue(C.sara_paused("tre"))
 
+    def test_aya_moved_to_t_mobile_knocks_stay_on(self):
+        with mock.patch.object(C, "sara_activated_here", return_value=True):
+            self.assertTrue(C.sara_paused("aya"))
+        self.assertNotIn("aya", C.PAUSED_KEYS)
+        self.assertEqual(C.also_knocks({"office_key": "aya"}), ("tmobile",))
+
     def test_other_offices_untouched(self):
         with mock.patch.object(C, "sara_activated_here", return_value=False):
             self.assertFalse(C.sara_paused("sahil"))
