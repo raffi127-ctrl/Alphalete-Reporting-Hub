@@ -2022,6 +2022,13 @@ TAX_PICKS = (("MaritalStatus_input", "marital_status"),
 # spells it with an A, which is why filler.LABEL_FOR does too.
 TAX_BY_LABEL = (("Claim Dependants", "claim_dependents"),)
 
+# THE LABEL EACH PICKER SITS UNDER, so it can be picked from its list the
+# way a person picks it. Typing into the display half leaves Angular's scope
+# without the value and Save sends nothing (12/31); set_dropdown clicks the
+# real list item, which is what fires the PUT.
+TAX_LABELS = {"MaritalStatus_input": "Marital Status",
+              "StateToBeTaxedIn_input": "State to be Taxed In"}
+
 # Every key the three tabs can fill, so a caller can say what it is NOT
 # filling. Checked against filler.PAGE_OF by the tests -- the two maps
 # disagreeing is how a value would quietly stop being typed.
@@ -2154,6 +2161,25 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         # keystrokes are what reach the scope -- the same rule that made the
         # dropdowns need real clicks and Rate of Pay real typing.
         base = name[:-6] if name.lower().endswith("_input") else name
+        # PICKED FROM THE LIST FIRST, BECAUSE TYPING NEVER SAVES. Megan
+        # filled this tab by hand on 12/31 while the page was watched, and
+        # the save went out at once:
+        #
+        #   PUT https://apexapi.herbjoyent.com/employees/bankinfo/<id>
+        #   errors: (none)
+        #
+        # Our own press, on a form reading ng-valid with the hidden
+        # MaritalStatus holding "4", sent NOTHING AT ALL. The difference is
+        # the pick: a real click on the list item is what puts the value in
+        # the scope vm.onSubmit() reads, and typing the display half only
+        # looks like it did. set_dropdown is the same real-click route that
+        # drives the four dropdowns on the employment record, so the tab
+        # that would not save now uses what already works. Typing stays
+        # underneath for a widget with no list to open.
+        label = TAX_LABELS.get(name)
+        if label and set_dropdown(page, label, v, log=log):
+            set_.append(name)
+            continue
         if _type_and_enter(page, base, v, log=log):
             set_.append(name)
         elif set_dropdown_by_name(page, name, v, log=log):
@@ -3235,7 +3261,36 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         except Exception:      # noqa: BLE001 -- mid-navigation
             pass
 
+    # AND WHAT THE PAGE ITSELF SAYS WHILE IT IS PRESSED. "nothing posted"
+    # has now ended the trail five times. A valid form whose model holds the
+    # right values and still sends nothing means vm.onSubmit() did not finish
+    # -- and a JS error there is silent: no dialog, no network, no trace in
+    # the DOM. The 12/31 runs had the tax tab reading
+    # MaritalStatus="4" [ng-valid] bound to vm.employeeBankInfo
+    # .MaritalStatusID, the form [ng-valid], and Save sending NOTHING AT ALL.
+    # Nothing in the page's own state can explain that; an exception can, so
+    # this listens for one instead of guessing again.
+    errs: list = []
+
+    def _err(exc):
+        try:
+            if len(errs) < 6:
+                errs.append(str(exc).replace("\n", " ")[:200])
+        except Exception:      # noqa: BLE001 -- a listener never raises
+            pass
+
+    def _msg(m):
+        try:
+            if getattr(m, "type", "") in ("error", "warning") \
+                    and len(errs) < 6:
+                errs.append("console.%s: %s"
+                            % (m.type, str(getattr(m, "text", ""))[:160]))
+        except Exception:      # noqa: BLE001 -- a listener never raises
+            pass
+
     page.on("response", _on)
+    page.on("pageerror", _err)
+    page.on("console", _msg)
     try:
         page.click("[data-ans-save]", timeout=8000, force=True)
         for _ in range(max(1, seconds * 2)):
@@ -3246,10 +3301,15 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         log("    NOT SAVED -- %r raised %s" % (which, type(e).__name__))
         return False
     finally:
-        try:
-            page.remove_listener("response", _on)
-        except Exception:      # noqa: BLE001
-            pass
+        for what, fn in (("response", _on), ("pageerror", _err),
+                         ("console", _msg)):
+            try:
+                page.remove_listener(what, fn)
+            except Exception:  # noqa: BLE001
+                pass
+        if errs and not posted:
+            log("    the page threw while Save was pressed: %s"
+                % " | ".join(errs))
 
     if not posted:
         # NO REQUEST AT ALL MEANS ANGULAR BLOCKED THE SUBMIT. Save is a

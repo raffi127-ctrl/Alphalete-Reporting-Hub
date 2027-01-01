@@ -3130,3 +3130,43 @@ def test_the_guard_is_wired_into_fill_tax():
         assert name in tail, "%s should still be the fallback" % name
         assert tail.index(name) > tail.index("else:"), (
             "%s must sit under the else, not run unconditionally" % name)
+
+
+def test_save_listens_for_a_thrown_error():
+    """"nothing posted" has ended the trail five times. A valid form whose
+    model holds the right values and still sends nothing means onSubmit threw
+    -- silently. The press now listens for that, and says so on failure."""
+    src = inspect.getsource(drive.save_tab)
+    assert 'page.on("pageerror", _err)' in src, "page errors are not watched"
+    assert 'page.on("console", _msg)' in src, "console errors are not watched"
+    assert "the page threw while Save was pressed" in src, (
+        "a thrown error would be captured and never reported")
+    i = src.index("the page threw while Save was pressed")
+    assert "if errs and not posted:" in src[:i], (
+        "the throw should be reported only on a press that sent nothing")
+    for what in ('"response", _on', '"pageerror", _err', '"console", _msg'):
+        assert what in src.split("finally:")[-1], (
+            "%s is never removed, so listeners pile up run after run" % what)
+
+
+def test_the_tax_pickers_are_clicked_not_typed():
+    """12/31, watched live: filling this tab by hand fired
+    PUT apexapi.herbjoyent.com/employees/bankinfo/<id> with no errors, while
+    our typed fill left a form reading ng-valid that sent nothing at all. The
+    pick is what reaches the scope vm.onSubmit() reads."""
+    src = inspect.getsource(drive.fill_tax)
+    assert "        if label and set_dropdown(page, label, v, log=log):" in src, (
+        "the pick is gone, or something was put in front of the call")
+    i = src.index("set_dropdown(page, label, v")
+    j = src.index("_type_and_enter(page, base, v")
+    assert i < j, "typing must be the fallback, not the first route"
+    assert "_type_and_enter(page, base, v" in src, (
+        "typing should stay for a widget with no list to open")
+
+
+def test_every_tax_picker_has_a_label_to_click():
+    for name, _key in drive.TAX_PICKS:
+        assert name in drive.TAX_LABELS, (
+            "%s has no label, so it would silently fall back to typing"
+            % name)
+        assert drive.TAX_LABELS[name].strip(), "%s label is blank" % name
