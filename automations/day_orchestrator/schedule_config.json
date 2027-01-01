@@ -779,6 +779,7 @@
   "carlos_security_ledger": {
    "on_scheduler": true,
    "machine": "Lucy 2",
+   "timeout_minutes": 75,
    "display_name": "Carlos P&L - Security ledger + captain bonus (Tableau)",
    "source_type": "tableau",
    "data_sources": [],

@@ -45,6 +45,11 @@ NOTIFY_USERS = [RAF, EVE]
 NOTIFY_ENABLED = True
 
 
+# Fills a day that may ask for another one because of the Office Level row
+# alone. Past it, it settles: a quiet day could look "behind" until night.
+OFFICE_TRIES = 6
+
+
 def _day(d: dt.date) -> str:
     """'Thu 12/3' -- no %-d (not on Windows)."""
     return "%s %d/%d" % (d.strftime("%a"), d.month, d.day)
@@ -114,12 +119,16 @@ def waiting(today: dt.date, path: Path = STATE_PATH) -> bool:
 
 def after_fill(verdict: dict, filled_ok: bool, today: dt.date, *,
                dry_run: bool = False, send: Optional[Callable[[str], bool]] = None,
-               path: Path = STATE_PATH, log=print) -> Optional[str]:
+               path: Path = STATE_PATH, log=print,
+               office_behind: bool = False) -> Optional[str]:
     """Called once per live full run, after the fill. Returns which DM went
     out ('stale' / 'fresh') or None. Pure apart from `send` and the state file.
 
       stale feed               -> 'waiting'; the stale DM once a day
       fresh feed while waiting -> the fresh DM once, only if the fill landed
+      only the Office Level row behind -> 'waiting', no DM: the second pull
+                                  of the view can lag the first (1/1/2027:
+                                  12/30 beside 12/31) and nothing refreshed it
       anything else            -> nothing
     """
     try:
@@ -142,6 +151,13 @@ def after_fill(verdict: dict, filled_ok: bool, today: dt.date, *,
                 st["stale_sent"] = True
             save(st, today, path)
             return "stale" if st.get("stale_sent") else None
+        tries = int(st.get("office_tries") or 0)
+        if office_behind and tries < OFFICE_TRIES:
+            log("  [feed] Office Level row is behind -- refreshing it later")
+            if not dry_run:
+                st.update(waiting=True, office_tries=tries + 1)
+                save(st, today, path)
+            return None
         if st.get("waiting") and verdict.get("newest") and filled_ok:
             text = fresh_text(verdict["newest"])
             if dry_run:

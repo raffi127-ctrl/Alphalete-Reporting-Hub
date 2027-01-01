@@ -44,11 +44,20 @@ ST=$?
 # The Hub card ("LucyECO Social"): told about a FAILURE every time, about a
 # clean pass once an hour (the first pass of each hour) -- 84 rows a day of
 # "fine" would bury the activity sheet. Never on --dry-run.
+# One missed pass is not an alert (icd_alerts/tick_fails.py): on 12/31 a single
+# dropped connection posted, and the pass ten minutes later ran clean.
+STREAK="$LOG_DIR/.icd-tick-fails-lucyeco-social"
+if [ -n "$LIVE" ] && [ $ST -ne 0 ]; then
+  "$VENV_PY" -m automations.icd_alerts.tick_fails "$LOG_DIR" lucyeco-social >> "$LOG_FILE" 2>&1
+  [ $? -eq 10 ] && exit $ST
+elif [ -n "$LIVE" ]; then
+  rm -f "$STREAK"
+fi
 if [ -n "$LIVE" ]; then
   MIN=$((10#$(date +%M)))
   if [ $ST -ne 0 ] || [ "$MIN" -lt 10 ]; then
     if [ $ST -eq 0 ]; then _PUB=success; else _PUB=failed; fi
-    "$VENV_PY" -c "from automations.day_orchestrator import hub_publish; hub_publish.publish_done('lucyeco_social','LucyECO Social','$_PUB')" >> "$LOG_FILE" 2>&1 || true
+    "$VENV_PY" -c "from automations.shared import run_manifest; '$_PUB' == 'success' and run_manifest.mark_clean('lucyeco_social'); from automations.day_orchestrator import hub_publish; hub_publish.publish_done('lucyeco_social','LucyECO Social','$_PUB')" >> "$LOG_FILE" 2>&1 || true
   fi
 fi
 exit $ST

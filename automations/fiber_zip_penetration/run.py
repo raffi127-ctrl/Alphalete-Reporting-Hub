@@ -341,7 +341,7 @@ def _fill(args, today: dt.date) -> int:
         return 1
 
     trackers = [o for o in config.TRACKERS if not args.owner or o["owner"] == args.owner]
-    office = {}
+    office, office_behind = {}, False
     if trackers and args.office_csv:
         office = core.parse_zips(core.decode(Path(args.office_csv)))
     elif trackers and not args.csv:
@@ -351,7 +351,10 @@ def _fill(args, today: dt.date) -> int:
                 p = download_crosstab_patchright(config.OFFICE_VIEW_URL, pull.WORKSHEET,
                                                  Path(tmp) / "fiber_by_zip_office.csv")
                 office = core.parse_zips(core.decode(p))
-            print("  office-level crosstab: %d owners" % len(office))
+                office_behind = bool(feed.judge(p, config.OFFICE_VIEW_URL,
+                                                pull.WORKSHEET, today)["stale"])
+            print("  office-level crosstab: %d owners%s" % (
+                len(office), " -- BEHIND, will refresh" if office_behind else ""))
         except Exception as e:  # noqa: BLE001 -- the SCI numbers still go in
             print("  !! office-level crosstab failed (%s) -- 'Office Level' row left blank" % e)
 
@@ -410,7 +413,8 @@ def _fill(args, today: dt.date) -> int:
         # Raf's own fill (Line Up + tracker) is what the DM is about.
         raf = {o["owner"] for o in list(config.OWNERS) + list(config.TRACKERS)}
         raf_ok = not any(b.split(" (")[0] in raf for b in bad)
-        feed.after_fill(verdict, raf_ok, today, dry_run=args.dry_run)
+        feed.after_fill(verdict, raf_ok, today, dry_run=args.dry_run,
+                        office_behind=office_behind)
 
     if bad:
         print("\nNOT filled: %s" % ", ".join(bad))

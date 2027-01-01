@@ -48,6 +48,14 @@ def dates_views(year: int) -> list[str]:
     return [base + v for v in (f"DATESTOREMEMBER-{year}", f"DATESTOREMEMBER{year}", f"DatestoRemember{year}")]
 
 
+def year_may_exist(year: int, names) -> bool:
+    """False when Tableau's own list of the workbook names a dates page for
+    other years and none for this one. Each guess at a missing page waits 2
+    minutes. No list, or a list naming no year: guess as before."""
+    years = {int(y) for n in names if "date" in n.lower() for y in re.findall(r"20\d\d", n)}
+    return not years or year in years
+
+
 def dates_years(today: dt.date | None = None) -> list[int]:
     """Years to pull, newest first. Jan-Feb also pull last year: December closes in January
     (WE 1/3/2027 still counts as 2026, Maud 2026-12-16), and the new year's view may not exist yet."""
@@ -106,6 +114,27 @@ def _period_file(p) -> str:
     """File-name tag: (2026, 13) -> '2026-13', 7 -> '7' (as before)."""
     return "%d-%d" % tuple(p) if isinstance(p, (tuple, list)) else str(p)
 HEADER = ["Date", "Explanation", "Kind", "Campaign", "Amount", "Running balance", "Document", "Week ending (Sat)", "Month", "Pulled"]
+
+
+# A PERIOD SCI HAS NOT OPENED YET shows an empty dashboard, and each ask waits
+# about 8 minutes for it. 1/1/2027 asked for 2027-1 and 2027-2, twice each, and
+# the run was cut off at its limit three times over. Once one is seen empty it
+# and everything after it are skipped for the rest of the run. Never a period
+# already on the tab: that one exists, so an empty page is Tableau's hiccup.
+_EMPTY: set = set()
+
+
+def _period_key(p) -> tuple:
+    return tuple(p) if isinstance(p, (tuple, list)) else (dt.date.today().year, p)
+
+
+def note_if_empty(p, err) -> None:
+    if "saw 0 thumb" in str(err):
+        _EMPTY.add(_period_key(p))
+
+
+def not_open_yet(p, on_tab) -> bool:
+    return period_label(p) not in on_tab and any(_period_key(p) >= e for e in _EMPTY)
 
 
 def log(msg: str) -> None:
@@ -439,6 +468,7 @@ def pull_overrides_hub(periods: list, page=None) -> list[list]:
             got = override_weeks(read_crosstab(path))
         except Exception as e:  # noqa: BLE001
             log(f"override summary {label}: no crosstab ({str(e)[:90]})")
+            note_if_empty(n, e)
             continue
         log(f"override summary {label}: {len(got)} weeks" + (f", newest {dt.date.fromordinal(EPOCH.toordinal() + max(got))} = {got[max(got)]:,.2f}" if got else ""))
         out += [[wk, label, amt] for wk, amt in got.items()]
@@ -461,6 +491,9 @@ def write_overrides(svc, via_hub: bool, only_periods=None) -> str:
     def _run(page=None):
         nonlocal got
         for n in periods:
+            if not_open_yet(n, {k[1] for k in keep}):
+                log(f"override summary {period_label(n)}: not open yet -- skipped")
+                continue
             fresh = pull_overrides_hub([n], page=page)
             if not fresh:
                 continue
@@ -496,7 +529,7 @@ def pull_dates_hub() -> tuple[str, str, list]:
     path = OUT_DIR / "Dates_to_Remember.csv"
     with tableau_session(headless=True, verbose=False) as pg:
         # 1) walk the workbook's own "Views" page (plain links, no API): view page -> workbook link -> /views list
-        found = []
+        found, names = [], []
         try:
             pg.goto(VIEW, wait_until="domcontentloaded")
             pg.wait_for_timeout(12_000)
@@ -563,7 +596,11 @@ def pull_dates_hub() -> tuple[str, str, list]:
             # Tableau-listed views naming this year first, then year-less 'dates' views, then guessed URLs
             named = [h for n, h in found if str(year) in n or str(year) in h]
             plain = [h for n, h in found if not re.search(r"20\d\d", n + h)] if year == dt.date.today().year else []
-            for view in named + plain + dates_views(year):
+            guesses = dates_views(year)
+            if not year_may_exist(year, names):
+                log(f"dates: Tableau has no {year} dates page yet -- not guessing at one")
+                guesses = []
+            for view in named + plain + guesses:
                 if not view or view in seen:
                     continue
                 seen.add(view)
@@ -687,12 +724,16 @@ def write_override_by_icd(svc, periods: list, sheet_id: str = PNL_SHEET_ID, out_
     with tableau_session(headless=True, verbose=False) as pg:
         for n in periods:
             label = period_label(n)
+            if not_open_yet(n, {k[1] for k in keep}):
+                log(f"override by icd {label}: not open yet -- skipped")
+                continue
             path = out_dir / f"Override_by_ICD_P{_period_file(n)}.csv"
             try:
                 download_crosstab_patchright(_with_filter(ICD_VIEW, "Period", label), "My Override Summary", path, verbose=False, page=pg)
                 rows = icd_weeks(read_crosstab(path))
             except Exception as e:  # noqa: BLE001
                 log(f"override by icd {label}: no crosstab ({str(e)[:80]})")
+                note_if_empty(n, e)
                 continue
             for k in [k for k in keep if k[1] == label]:   # a re-pulled period replaces its old rows (SCI adjusts prior weeks)
                 del keep[k]

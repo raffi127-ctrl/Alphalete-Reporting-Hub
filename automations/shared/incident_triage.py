@@ -791,6 +791,13 @@ def _expected_miss_text(client, channel: str, key: str, ts: str,
         return ""
 
 
+def _comes_round_again(key: str, rid: str) -> bool:
+    """A report with its own all-day agent. Three misses in a day is rule 3's."""
+    r = _reports().get(schedule_key(rid) or rid)
+    return (key.startswith("failure-") and isinstance(r, dict)
+            and bool(r.get("own_agent")))
+
+
 def classify(key: str, *, day: Optional[dt.date] = None,
              opened: str = "", repeats: int = 0,
              now_hour: Optional[int] = None,
@@ -929,7 +936,10 @@ def classify(key: str, *, day: Optional[dt.date] = None,
 
     # 4) Past the backstop the loop has stopped trying, so nothing is "pending"
     #    any more — whatever is still open is a person's.
-    if now_hour >= BACKSTOP_HOUR:
+    #    Except a report on its own agent, which comes round again all day: on
+    #    12/31 the 30-minute thread replies missed one pass at 4:39 PM, were told
+    #    "Needs one of you" 8 seconds later, and ran clean on the next pass.
+    if now_hour >= BACKSTOP_HOUR and not _comes_round_again(key, rid):
         reason = (_match(tail, _TRANSIENT) or _match(tail, _WAITING_ON)
                   or "It did not finish.")
         return Verdict(key, NEEDS_YOU,

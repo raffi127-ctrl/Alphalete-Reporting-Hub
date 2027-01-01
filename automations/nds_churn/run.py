@@ -493,6 +493,11 @@ def main(argv=None) -> int:
             comment="🐺 *NDS Customer Churn* — preview of the NDS CHURN tab on the "
                     "Vantura board (not posted anywhere).")
         log(f"  ✓ DM'd {png}")
+    try:      # proof it landed, so a re-run closes its own alert (12/31: by hand)
+        from automations.shared.run_manifest import mark_clean
+        mark_clean("nds_churn_redo" if a.refresh else "nds_churn", kind="step")
+    except Exception as e:  # noqa: BLE001 -- bookkeeping never fails the fill
+        log(f"  ⚠ delivery note skipped: {e}")
     print("=== done ===", flush=True)
     return 0
 

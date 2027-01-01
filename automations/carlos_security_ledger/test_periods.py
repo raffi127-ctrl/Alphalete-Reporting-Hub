@@ -25,5 +25,33 @@ class PeriodsAround(unittest.TestCase):
         self.assertEqual(L.period_label(7), "Period %d-7" % dt.date.today().year)
 
 
+class NotOpenYet(unittest.TestCase):
+    """1/1/2027: two periods and a dates page SCI had not made yet took the
+    whole 45 minutes."""
+
+    def setUp(self):
+        L._EMPTY.clear()
+        self.addCleanup(L._EMPTY.clear)
+
+    def test_an_empty_period_is_asked_for_once(self):
+        L.note_if_empty((2027, 1), "Couldn't find the sheet -- saw 0 thumb(s): []")
+        self.assertTrue(L.not_open_yet((2027, 1), set()))
+        self.assertTrue(L.not_open_yet((2027, 2), set()))
+        self.assertFalse(L.not_open_yet((2026, 13), set()))
+
+    def test_a_period_already_on_the_tab_is_always_asked_for(self):
+        L.note_if_empty((2027, 1), "saw 0 thumb(s): []")
+        self.assertFalse(L.not_open_yet((2027, 1), {"Period 2027-1"}))
+
+    def test_any_other_error_skips_nothing(self):
+        L.note_if_empty((2027, 1), "net::ERR_TIMED_OUT")
+        self.assertFalse(L.not_open_yet((2027, 1), set()))
+
+    def test_no_guessing_when_tableau_lists_only_last_year(self):
+        names = ["DATES TO REMEMBER-2026", "MY OVERRIDE SUMMARY"]
+        self.assertFalse(L.year_may_exist(2027, names))
+        self.assertTrue(L.year_may_exist(2026, names))
+        self.assertTrue(L.year_may_exist(2027, []))
+
 if __name__ == "__main__":
     unittest.main()

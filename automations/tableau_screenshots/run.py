@@ -687,6 +687,19 @@ def owed_holds(held: dict, still_behind: dict, *, late_only: bool,
     return {b: r for b, r in held.items() if not _fr.post_when_behind(b)}
 
 
+def holds_only_until(parts: list, late_only: bool, today: dt.date):
+    """When the morning run may report its HELD boards as missing: after the
+    first catch-up, if holds are all it is missing. The hold has already been
+    posted (_alert_held), so a second post about the same boards half an hour
+    later said nothing new (2027-01-01 4:30 and 4:58). Boards the catch-up
+    still can't send get their own post (_alert_not_sent)."""
+    if late_only or not parts or any(not p.startswith("stale:") for p in parts):
+        return None
+    first = next((t for t, _ in _catch_up_passes(today)), _CATCH_UP_FALLBACK_HHMM)
+    h, m = (int(x) for x in max(first, _CATCH_UP_FALLBACK_HHMM).split(":"))
+    return dt.datetime(today.year, today.month, today.day, h, m).isoformat()
+
+
 def delivered_boards(channel_boards: list, missed_orgs: list) -> set:
     """Boards up in EVERY channel that is owed them. `channel_boards` is
     [(org, board ids in its thread)]; `missed_orgs` could not be posted or read.
@@ -1989,6 +2002,7 @@ def _main(argv=None) -> int:
         # RECEIVED the boards, and one that was owed nothing didn't.
         succeeded=[sp.ORG_LABEL[o] for o in posted_ok if o not in noop_orgs],
         retry_args=retry_args,
+        alert_after=holds_only_until(parts, args.late_only, today),
         note=note, dry_run=args.dry_run)
 
     # Carlos 2026-08-09: mirror the B2B AT&T / B2B Box boards to their iMessage

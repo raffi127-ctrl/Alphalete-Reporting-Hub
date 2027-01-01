@@ -186,6 +186,13 @@ class NobodyIsComingBackForIt(unittest.TestCase):
         self.assertEqual(v.bucket, tri.NEEDS_YOU)
         self.assertIn("lucy rerun recruiter_retention_daily", tri.line_for(v))
 
+    def test_one_missed_pass_after_noon_is_not_a_persons(self):
+        """12/31 4:39 PM: told "Needs one of you" 8 seconds after one miss."""
+        v = self._with({"new_start_thread_replies": {
+            "own_agent": "com.alphalete.new-start-thread-replies"}},
+                       key="failure-new_start_thread_replies", tail="", hour=16)
+        self.assertNotEqual(v.bucket, tri.NEEDS_YOU)
+
     def test_a_report_on_its_own_launchagent_is_not_a_persons_job(self):
         """2026-09-20: the thread told the room "Nothing re-runs it on its own
         — `lucy rerun new_start_thread_replies`" while

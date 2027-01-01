@@ -36,6 +36,24 @@ class Feed(unittest.TestCase):
         return feed.after_fill(v, ok, today, send=send or self.send,
                                path=self.state, log=lambda *_: None)
 
+    def fill_office(self, behind):
+        v = {"stale": False, "newest": FRI - dt.timedelta(days=1),
+             "needs": FRI - dt.timedelta(days=1)}
+        return feed.after_fill(v, True, FRI, send=self.send, path=self.state,
+                               log=lambda *_: None, office_behind=behind)
+
+    def test_office_level_row_behind_is_refreshed_without_a_dm(self):
+        self.fill_office(True)
+        self.assertTrue(feed.waiting(FRI, self.state))
+        self.fill_office(False)
+        self.assertFalse(feed.waiting(FRI, self.state))
+        self.assertEqual(self.sent, [])
+
+    def test_office_level_row_does_not_refill_all_day(self):
+        for _ in range(feed.OFFICE_TRIES + 1):
+            self.fill_office(True)
+        self.assertFalse(feed.waiting(FRI, self.state))
+
     def test_the_12_04_case_warns_then_clears(self):
         """4am: newest Wed 12/2 on Fri 12/4 -> one heads-up. Later the feed
         catches up and the refill lands -> one all-clear."""
