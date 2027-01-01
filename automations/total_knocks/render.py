@@ -16,6 +16,7 @@ Standalone:
 from __future__ import annotations
 
 import argparse
+import re
 import datetime as dt
 from pathlib import Path
 
@@ -1322,7 +1323,8 @@ def render_total_knocks(target: dt.date, *, tab: str = TAB_PROD,
                         extra_label_suffix: str = " TOTAL",
                         summary_tail: int = 0,
                         summary_compare: int = 0,
-                        summary_groups: "list[tuple] | None" = None) -> Path:
+                        summary_groups: "list[tuple] | None" = None,
+                        average_row: bool = False) -> Path:
     """THE fiber knocks board — combined per Raf's Loom (2026-08-22): every
     disposition count PLUS Gaps + Total Gaps (in front of Last Knock), no ID
     column, alphabetical by rep, wrapped headers so the boxes hug the numbers.
@@ -1670,6 +1672,14 @@ def render_total_knocks(target: dt.date, *, tab: str = TAB_PROD,
         # index shifts one right. Done here rather than at record time so the
         # rule above reads against the columns it actually tested.
         _cell_bgs = {(r, c + 1): v for (r, c), v in _cell_bgs.items()}
+    _avg_row = bool(average_row and not summary_only)
+    if _avg_row:
+        # AVERAGE line at the BOTTOM (Carlos 2026-12-31, his NDS board: "at
+        # the bottom can we add averages wherever it makes sense"). Over the
+        # rep rows that knocked; no KPI colours, drawn like a totals row.
+        table.append(averages_row(cols, [
+            r for i, r in enumerate(table)
+            if i >= _n_summary and i not in bands]))
     _summary_bands: dict = {}
     if summary_only:
         # LAST, once nothing below indexes the table by owner: everything
@@ -1723,7 +1733,8 @@ def render_total_knocks(target: dt.date, *, tab: str = TAB_PROD,
                  # summary_only: the owner lines are plain alternating rows,
                  # only the ORG TOTAL (last) is a band.
                  highlight_first_row=0 if summary_only else _n_summary,
-                 highlight_last_row=1 + summary_tail if summary_only else False,
+                 highlight_last_row=(1 + summary_tail if summary_only
+                                     else (1 if _avg_row else False)),
                  total_row_bgs=([THEME_BURGUNDY["subtotal_bg"]] * summary_tail
                                 + [THEME_BURGUNDY["total_bg"]])
                  if summary_only and summary_tail else None,
@@ -1748,6 +1759,72 @@ def render_total_knocks(target: dt.date, *, tab: str = TAB_PROD,
 # people know where that number is coming from?"). Wrapped headers put it on
 # three short lines, so it costs the column almost no width.
 COL_NUM_HEADER = "# Reps (TeleMapper)"
+
+
+AVERAGE_LABEL = "AVERAGE"
+
+
+def _avg_parse(v):
+    """A board cell -> (kind, number) for averaging, or None. Kinds: 'pct'
+    (18.2%), 'clock' (10:57 AM), 'hm' (1h 39m), 'num' (156 / 22.8)."""
+    v = str(v or "").strip().replace(",", "")
+    if not v:
+        return None
+    if v.endswith("%"):
+        try:
+            return "pct", float(v[:-1])
+        except ValueError:
+            return None
+    m = _hhmm_to_min(v)
+    if m is not None:
+        return "clock", m
+    hm = re.fullmatch(r"(\d+)h (\d+)m", v)
+    if hm:
+        return "hm", int(hm.group(1)) * 60 + int(hm.group(2))
+    try:
+        return "num", float(v)
+    except ValueError:
+        return None
+
+
+def _avg_fmt(kind: str, x: float) -> str:
+    if kind == "pct":
+        return f"{x:.1f}%"
+    if kind == "clock":
+        m = int(round(x))
+        h, mm = divmod(m, 60)
+        return f"{h % 12 or 12}:{mm:02d} {'AM' if h < 12 else 'PM'}"
+    if kind == "hm":
+        return _fmt_hm(str(int(round(x))))
+    return f"{x:.1f}"
+
+
+def averages_row(cols: list, rep_rows: list) -> list:
+    """One AVERAGE line for the bottom of a board whose "#" column is in
+    place (cols[0]) and Rep is cols[1]: each column's mean over the reps who
+    knocked (Total Knocks > 0), blanks skipped, in the column's own format.
+    A column a rep row leaves blank (Avg Doors / Rep, Talk To's per Rep)
+    stays blank -- only the office line has those."""
+    ki = cols.index(COL_TOTAL_KNOCKS) if COL_TOTAL_KNOCKS in cols else None
+
+    def _knocked(r):
+        if ki is None:
+            return True
+        p = _avg_parse(r[ki])
+        return bool(p and p[1] > 0)
+
+    reps = [r for r in rep_rows if _knocked(r)]
+    out = [""] * len(cols)
+    out[1] = AVERAGE_LABEL
+    for ci in range(2, len(cols)):
+        vals = [p for p in (_avg_parse(r[ci]) for r in reps if ci < len(r))
+                if p]
+        if not vals:
+            continue
+        kind = vals[0][0]
+        nums = [x for k, x in vals if k == kind]
+        out[ci] = _avg_fmt(kind, sum(nums) / len(nums))
+    return out
 
 
 def number_rows(cols: list, disp: list, table: list, *,
@@ -2761,7 +2838,8 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
                          kpis: "dict | None" = None,
                          extra_columns: "dict | None" = None,
                          end_columns: "dict | None" = None,
-                         doors_columns: "dict | None" = None
+                         doors_columns: "dict | None" = None,
+                         average_row: bool = False
                          ) -> "tuple[list[Path], str]":
     """Every board this row shape deserves, in post order: ([paths], shape).
 
@@ -2814,7 +2892,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
             extra_totals=extra_totals,
             base_cols=ENERGYWELL_KNOCKS_COLUMNS,
             out_cols=ENERGYWELL_KNOCKS_HEADERS, teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns)], shape)
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns, average_row=average_row)], shape)
     elif shape in (SHAPE_B2B_ATT, SHAPE_B2B_BOX):
         # Through the SAME renderer as every other shape, for the reason the
         # Energy Wells and wireless shapes were moved here: the shape decides
@@ -2846,7 +2924,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
             first_knock_green_at=first_knock_green_at, sort_by=sort_by,
             title_suffix=title_suffix, end=end, date_text=date_text,
             base_cols=base, out_cols=out, teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns,
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns, average_row=average_row,
             end_columns=end_columns, display_names=names or None,
             shade_columns=shade,
             hide_columns=B2B_HIDDEN_COLUMNS)], shape)
@@ -2860,7 +2938,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
             title_suffix=title_suffix, end=end, date_text=date_text,
             base_cols=VERIZON_KNOCKS_COLUMNS,
             out_cols=VERIZON_KNOCKS_HEADERS, teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns,
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns, average_row=average_row,
             # NO GAPS ON VERIZON (Megan 2026-11-07: "We should remove gaps &
             # total gaps"). Optix records no knock times; the Lucy Optix
             # extension times First/Last Knock itself off its 10-minute reads,
@@ -2890,7 +2968,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
             extra_totals=extra_totals,
             base_cols=WIRELESS_KNOCKS_COLUMNS,
             out_cols=WIRELESS_KNOCKS_HEADERS, teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns)], shape)
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns, average_row=average_row)], shape)
     else:
         return ([render_total_knocks(target, rows=rows, out_dir=out_dir,
                                      rate_columns=rate_columns,
@@ -2901,7 +2979,7 @@ def render_knocks_boards(target: dt.date, *, rows: "list[dict]",
                                      date_text=date_text,
                                      extra_totals=extra_totals,
                                      teams=teams, kpis=kpis,
-            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns)], shape)
+            credit_checks=credit_checks, extra_columns=extra_columns, doors_columns=doors_columns, average_row=average_row)], shape)
     if not needs_time_gaps(shape):
         return ([first], shape)
     gaps = render_time_gaps(target, rows=rows, out_dir=out_dir,

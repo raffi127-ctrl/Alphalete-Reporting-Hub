@@ -820,7 +820,8 @@ def render_board(rows: List[Dict], today: dt.date, now: dt.datetime, out_dir: Pa
         title_suffix="%s — Carlos" % C.TEAM,
         date_text="%s — %s" % (today.strftime("%a %m/%d"), _clock(now)),
         rate_columns=True, sort_by="knocks", kpis=board_kpis(),
-        extra_columns=extra_columns, doors_columns=doors_columns, teams=teams)
+        extra_columns=extra_columns, doors_columns=doors_columns, teams=teams,
+        average_row=True)   # Carlos 12/31: averages at the bottom
     _log("board: %s (%s)" % (", ".join(p.name for p in pngs), shape))
     return list(pngs)
 
