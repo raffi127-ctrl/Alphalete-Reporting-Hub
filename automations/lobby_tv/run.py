@@ -19,6 +19,9 @@ there are links to the daytime ones, so a new week's promotions show up in both.
 there = black. After 4:00pm someone who picks up the remote keeps the TV until 11:00pm.
 A new roll comes from roll.py and waits in evening_next until this one isn't on the screen.
 
+Each folder is played as one long joined video, so one thing sweeps into the next with no
+gap (joined.py). Whenever a folder changes, its separate files play until it's joined again.
+
 When Lucy 6 lands on the office's other Wi-Fi router she can't see the TV; wifi.py puts her
 back (Megan 2027-01-02).
 
@@ -36,13 +39,14 @@ import datetime as dt
 import json
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
-from automations.lobby_tv import server, tv
+from automations.lobby_tv import joined, server, tv
 from automations.lobby_tv.wifi import Wifi
 
 HOME = Path(__file__).resolve().parents[2] / "output" / "lobby_tv"
@@ -56,6 +60,8 @@ WAKE_EVERY = 60
 FROZEN = 60         # the same second of the same video for this long = the TV's player froze
 LEAVE_AFTER, RESTART_AFTER = 45, 120     # seconds of refusals before leaving the player / restarting
 RESTART_EVERY = 1800
+SETTLED = 60        # a folder that hasn't changed for this long is ready to be joined
+JOIN_AGAIN = 1800   # after a join that failed
 
 
 def _read(name: str) -> dict:
@@ -72,14 +78,20 @@ def _write(name: str, data: dict) -> None:
     tmp.replace(HOME / name)
 
 
-def videos(reel: str = "videos") -> List[Path]:
-    """reel = "videos" (daytime), "evening" (the roll after 4pm) or "black". is_file: the
+def loose(reel: str = "videos") -> List[Path]:
+    """The separate files. reel = "videos" (daytime), "evening" (the roll after 4pm) or "black". is_file: the
     evening's promotions link leads nowhere in a week without promotions, so it's skipped."""
     if reel == "black":
         return [HOME / "black.mp4"]
     d = HOME / reel
     return sorted((p for p in d.glob("*.mp4") if not p.name.startswith(".") and p.is_file()),
                   key=lambda p: p.name.lower()) if d.is_dir() else []
+
+
+def videos(reel: str = "videos") -> List[Path]:
+    """What plays: the joined video of that folder when there's an up-to-date one."""
+    files = loose(reel)
+    return (joined.ready(HOME, reel, files) if reel != "black" else []) or files
 
 
 def wanted(when: dt.datetime, choice: dict) -> bool:
@@ -102,6 +114,7 @@ class Lobby:
     def __init__(self, port: int = server.PORT):
         self.port, self.screen = port, None          # screen = the TV, once found
         self.n = int(time.time())                    # play number; never reused after a restart
+        self.up = self.n + 1                         # play number of the one lined up after it
         self.files = {}                              # play number -> video
         self.lined_up = False
         self.started = False                         # this video has really been on the screen
@@ -114,6 +127,7 @@ class Lobby:
         self.left_player = False
         self.reel = "videos"                         # which of videos() is on the TV
         self.said = ""
+        self.joining, self.join_at, self.folders = None, 0.0, {}     # the joiner, when to look again, what it saw
         self.wifi = Wifi(_read, _write)
         self.srv = server.start(self.files.get, lambda: (self.screen or {}).get("ip", ""), port)
         self.port = self.srv.server_address[1]
@@ -157,6 +171,14 @@ class Lobby:
     def _url(self, n: int) -> str:
         return f"http://{tv.my_ip(self.screen['ip'])}:{self.port}/play/{n}.mp4"
 
+    @staticmethod
+    def _title(video: Path) -> str:
+        """What the TV may show on its own bar."""
+        return "Alphalete" if joined.is_joined(video) else video.stem
+
+    def _name(self, at: str = "0:00:00") -> str:
+        return joined.showing(self.files[self.n], at)
+
     def _number(self, url: str) -> Optional[int]:
         hit = re.search(rf":{self.port}/play/(\d+)\.mp4", url or "")
         return int(hit.group(1)) if hit else None
@@ -172,7 +194,8 @@ class Lobby:
         lined up on the TV, so whatever it's on now counts as old and gets replaced."""
         if self.reel != reel:
             self.reel = reel
-            self.n += 2
+            self.n = self.up + 1
+            self.up = self.n + 1
             self.files[self.n] = None
             self.lined_up = self.started = False
             self.tries, self.quiet_until = 0, 0.0
@@ -180,7 +203,7 @@ class Lobby:
     def _moved_on(self, n: int) -> None:
         """The TV went on by itself to the one lined up."""
         self.files.pop(self.n, None)
-        self.n, self.lined_up, self.tries = n, False, 0
+        self.n, self.up, self.lined_up, self.tries = n, n + 1, False, 0
 
     def _frozen(self, at: dict) -> bool:
         """12/30, 9:53pm: the TV said PLAYING for an hour with the picture stuck, then refused
@@ -215,24 +238,29 @@ class Lobby:
         self.refused_since, self.left_player = 0.0, False
         if not self.started:
             self.started, self.tries = True, 0
+        if self.lined_up and self.files.get(self.up) not in (None, self._after(self.files.get(self.n))):
+            # The folder changed. A joined video runs 20 minutes: don't play the old one again.
+            self.files.pop(self.up)
+            self.up, self.lined_up, self.tries = self.up + 1, False, 0
         if not self.lined_up:
             self._line_up()
 
     def play_next(self, again: bool = False) -> None:
         last = self.files.get(self.n)
         nxt = last if again and last in videos(self.reel) else self._after(last)
-        self.n += 1
+        self.n = self.up
+        self.up = self.n + 1
         self.files[self.n] = nxt
         self.lined_up = self.started = False
-        tv.play(self.screen, self._url(self.n), nxt.stem, nxt.stat().st_size)
+        tv.play(self.screen, self._url(self.n), self._title(nxt), nxt.stat().st_size)
         self.playing = True
 
     def _line_up(self) -> None:
         nxt = self._after(self.files.get(self.n))
-        self.files[self.n + 1] = nxt
+        self.files[self.up] = nxt
         self.tries += 1
         try:
-            tv.line_up(self.screen, self._url(self.n + 1), nxt.stem, nxt.stat().st_size)
+            tv.line_up(self.screen, self._url(self.up), self._title(nxt), nxt.stat().st_size)
             self.lined_up = True
         except OSError as e:
             self.lined_up = self.tries >= 3      # give up on this one; it still loops below
@@ -254,11 +282,11 @@ class Lobby:
             if n is None:
                 self.playing = False
                 return self.say("someone else is playing something on the TV; leaving it alone")
-            if n == self.n + 1:                       # it moved on to the one lined up
+            if n == self.up and n in self.files:      # it moved on to the one lined up
                 self._moved_on(n)
             elif n != self.n:                         # black, or from before a restart
                 self.play_next()
-                return self.say(f"sent {self.files[self.n].stem} to the TV")
+                return self.say(f"sent {self._name()} to the TV")
             self.playing, self.quiet_until = True, 0.0
             if at["state"] == "TRANSITIONING":
                 return self.say("the TV is loading it; if it asks, press Allow with the remote")
@@ -267,7 +295,7 @@ class Lobby:
                 self.spot = None
                 return self.play_next()
             self._on_screen()
-            return self.say(f"playing {self.files[self.n].stem}")
+            return self.say(f"playing {self._name(at.get('at', ''))}")
         if at["state"] == "PAUSED_PLAYBACK" and n == self.n:
             tv.call(self.screen, "Play", Speed="1")
             return
@@ -281,7 +309,7 @@ class Lobby:
         again = n == self.n and not self.started and self.tries < 5
         self.tries = self.tries + 1 if again else 0
         self.play_next(again)
-        self.say(f"sent {self.files[self.n].stem} to the TV")
+        self.say(f"sent {self._name()} to the TV")
 
     def finish(self) -> None:
         """Once, at the end of the day: stop our video. If someone is watching something
@@ -337,7 +365,7 @@ class Lobby:
         at = tv.now(self.screen)
         busy = at["state"] in ("PLAYING", "TRANSITIONING")
         n = None if at["state"] == "NO_MEDIA_PRESENT" else self._number(at["url"])
-        if busy and n is not None and n == self.n + 1:
+        if busy and n == self.up and n in self.files:
             self._moved_on(n)
         if busy and n == self.n:
             if at["state"] == "PLAYING" and self._frozen(at):
@@ -352,7 +380,7 @@ class Lobby:
                     _write("black.json", {"stretch": now})
                 self._on_screen()
             return self.say("black until the next start time" if reel == "black"
-                            else f"playing {self.files[self.n].stem}")
+                            else f"playing {self._name(at.get('at', ''))}")
         if n is None:                                      # not one of ours: a person, or just turned on
             if _read("black.json").get("stretch") == now:
                 return self.say("someone is using the TV; leaving it alone")
@@ -367,7 +395,7 @@ class Lobby:
         self.play_next(again)
         self.playing = False
         _write("black.json", {"stretch": now})
-        self.say(f"sent {self.files[self.n].stem} to the TV")
+        self.say(f"sent {self._name()} to the TV")
 
     def change_roll(self) -> None:
         """A new after-hours roll waits until the old one is off the screen: a file taken away
@@ -384,6 +412,33 @@ class Lobby:
                   f"{len(videos('evening'))} in it", flush=True)
         except OSError as e:
             self.say(f"couldn't change the after-hours roll: {e}")
+
+    def join(self) -> None:
+        """Keeps the joined videos up to date, one folder at a time, next to the playing."""
+        if self.joining is not None:
+            if self.joining.poll() is None:
+                return
+            if self.joining.returncode:
+                print("joining the videos didn't work; the separate ones keep playing", flush=True)
+                self.join_at = time.time() + JOIN_AGAIN
+            self.joining = None
+        if time.time() < self.join_at:
+            return
+        for reel in ("videos", "evening"):
+            files = loose(reel)
+            try:
+                if len(files) < 2 or joined.ready(HOME, reel, files):
+                    continue
+                now = joined.made_from(files)
+            except OSError:
+                continue
+            if self.folders.get(reel) != now:          # still being copied in, maybe
+                self.folders[reel], self.join_at = now, time.time() + SETTLED
+                return
+            print(f"{dt.datetime.now(CENTRAL):%a %H:%M:%S} joining the {len(files)} in {reel}", flush=True)
+            self.joining = subprocess.Popen([sys.executable, "-m", "automations.lobby_tv.joined", reel],
+                                            cwd=HOME.parents[1])
+            return
 
     def look(self, when: dt.datetime) -> None:
         choice = _read("choice.json")
@@ -404,6 +459,7 @@ class Lobby:
     def loop(self) -> None:
         while True:
             self.change_roll()
+            self.join()
             self.look(dt.datetime.now(CENTRAL))
             time.sleep(TICK if self.reel != "black" or not self.started else 20)
 
@@ -452,8 +508,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if a.set or a.status:
         s = _read("status.json")
         print(json.dumps({"now": s.get("now"), "seconds_ago": int(time.time() - s.get("at", 0)),
-                          "tv": _read("tv.json").get("name"), "videos": [v.name for v in videos()],
-                          "evening": [v.name for v in videos("evening")],
+                          "tv": _read("tv.json").get("name"), "videos": [v.name for v in loose()],
+                          "evening": [v.name for v in loose("evening")],
+                          "joined": [r for r in ("videos", "evening") if videos(r) != loose(r)],
                           "choice": _read("choice.json")}, indent=1))
         return 0
     Lobby().loop()

@@ -131,7 +131,7 @@ class Setup(unittest.TestCase):
     def test_songs_and_their_credit(self):
         for name in draw.SONG:
             self.assertTrue((draw.ART / f"{name}.m4a").is_file())
-            self.assertIn("credit(t,G.song)", (draw.ART / f"{name}.js").read_text(encoding="utf-8"))
+            self.assertNotIn("Music", (draw.ART / f"{name}.js").read_text(encoding="utf-8"))
 
     def test_timer_is_tuesday_before_the_videos_start(self):
         d = plistlib.loads((REPO / "deploy/com.alphalete.lobby-tv-promotions.plist").read_bytes())

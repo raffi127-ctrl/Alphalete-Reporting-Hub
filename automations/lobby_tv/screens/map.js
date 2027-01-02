@@ -1,4 +1,4 @@
-const DUR=28,MOVE=[2.6,3.8],T0=4.0,STEP=.3,FLY=.9;
+const DUR=29.6,MOVE=[2.6,3.8],T0=4.0,STEP=.3,FLY=.9;
 const HQ=G.city['Plano'],by={};G.offices.forEach(([o,c,s])=>{(by[c]=by[c]||{c,s,n:0,p:G.city[c]}).n++});
 const near=['Plano','Dallas','Grand Prairie','Fort Worth','McKinney'],C=Object.values(by),dist=c=>Math.hypot(c.p[0]-HQ[0],c.p[1]-HQ[1]);
 C.sort((a,b)=>dist(a)-dist(b));let k=0;C.forEach(c=>{c.near=near.includes(c.c);c.go=c.near?T0-.5:T0+.2+STEP*(k++);c.at=c.near?T0+.1+near.indexOf(c.c)*.12:c.go+FLY});
@@ -35,4 +35,4 @@ function draw(t){x.globalAlpha=1;x.fillStyle=BG;x.fillRect(0,0,W,H);const v=cam(
  for(const [s,a,b] of [['TX',T[1]-.5,T[2]+.35],['FL',T[3]-.5,T[4]+.35]]){let i=0;for(const c in Z[s]){const l=Z[s][c],[X,Y]=P(G.city[c]);txt(l[3]||c,X+l[0],Y+l[1],sans(38),c==='Plano'?GOLD:INK,l[2],seen(t,a+.05*i++,b),10)}}
  // keeps the map off the logo and numbers
  const g=x.createLinearGradient(450,0,600,0);g.addColorStop(0,BG);g.addColorStop(1,'rgba(14,13,11,0)');if(t>3){x.fillStyle=g;x.fillRect(0,0,600,H)}
- side(t);logo(t,104,70,262,...MOVE);credit(t,G.song);fade(t,DUR)}
+ side(t);logo(t,104,70,262,...MOVE);opening(t);ending(t,DUR)}

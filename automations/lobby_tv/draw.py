@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 FPS, PARTS = 30, 3
 # Young music, not old-school (Megan, 2026-12-30). Each is cut to start where the drums come
 # in, as loud as Smart circle; Momentum is its fast parts only. Both are CC BY 4.0, which
-# covers playing them in a business as long as the credit line stays on screen.
+# covers playing them in a business as long as the artists are credited. Not on screen (Megan,
+# 2027-01-02): the credit is in each video's own details and on a card to keep by the TV.
 SONG = {"map": "\u201cCopa\u201d by 1000 Handz", "promotions": "\u201cMomentum\u201d by JMHBM"}
 FONTS = ("https://fonts.googleapis.com/css2?family=DM+Serif+Display"
          "&family=Outfit:wght@400;500;600&display=block")
@@ -40,10 +41,10 @@ def offices() -> list:
 
 def _data(name: str, promotions: list) -> dict:
     if name != "map":
-        return {"song": SONG[name], "promotions": promotions}
+        return {"promotions": promotions}
     from automations.lobby_tv.screens import geo
     o = offices()
-    return {"song": SONG[name], "offices": o, "dots": geo.dots(),
+    return {"offices": o, "dots": geo.dots(),
             "city": {c: [round(v, 2) for v in geo.XY(*geo.CITY[c])] for _, c, _ in o},
             "view": {"TX": geo.XY(-99.6, 31.15), "FL": geo.XY(-81.9, 27.6)}}
 
@@ -137,6 +138,7 @@ def video(name: str, out: Path, promotions: list = ()) -> float:
                         "-bufsize", "3000k", "-x265-params", "log-level=error:keyint=60:open-gop=0", "-tag:v", "hvc1",
                         "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                         "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000", "-shortest", "-movflags", "+faststart",
+                        "-metadata", f"comment=Music: {SONG[name]} (freemusicarchive.org), CC BY 4.0, shortened",
                         str(tmp / "whole.mp4")], check=True, timeout=900, stdin=subprocess.DEVNULL)
         (tmp / "whole.mp4").replace(out)
         return secs

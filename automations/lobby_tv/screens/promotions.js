@@ -1,6 +1,6 @@
 // "This week's promotions": the big ones get a moment each, Level 1 comes in six at a time.
 const rows=G.promotions,heroes=rows.filter(r=>r.big),one=rows.filter(r=>!r.big),pages=[];for(let i=0;i<one.length;i+=6)pages.push(one.slice(i,i+6));
-const MOVE=[2.6,3.8],HERO=3.6,PAGE=6.4,S0=4.0,S1=S0+heroes.length*HERO,DUR=S1+pages.length*PAGE+.6;
+const MOVE=[2.6,3.8],HERO=3.6,PAGE=6.4,S0=4.0,S1=S0+heroes.length*HERO,DUR=S1+pages.length*PAGE+2;
 const LX=690;
 function fit(s,max,size){x.font=serif(size);const w=x.measureText(s).width;return w>max?Math.floor(size*max/w):size}
 function fitS(s,max,size){x.font=sans(size);const w=x.measureText(s).width;return sans(w>max?Math.floor(size*max/w):size)}
@@ -18,4 +18,4 @@ function draw(t){x.globalAlpha=1;x.fillStyle=BG;x.fillRect(0,0,W,H);glow(1300,56
  sparks(t,pr(t,1,3));const ta=pr(t,3.7,4.3);txt('This week\u2019s',88,684,serif(84),INK,'left',ta);txt('promotions',88,772,serif(84),INK,'left',ta);x.fillStyle=RED;x.fillRect(88,808,out(pr(t,4,4.9))*150,8);
  txt(`${rows.length} promotion${rows.length>1?'s':''}`,88,884,sans(40),SOFT,'left',pr(t,4.2,4.8));
  if(t>=S0&&t<S1){const i=Math.floor((t-S0)/HERO);hero(heroes[i],t-S0-i*HERO,i)}else if(t>=S1&&pages.length){const i=Math.min(pages.length-1,Math.floor((t-S1)/PAGE));grid(pages[i],t-S1-i*PAGE,i===pages.length-1)}
- logo(t,104,70,330,...MOVE);credit(t,G.song);fade(t,DUR)}
+ logo(t,104,70,330,...MOVE);opening(t);ending(t,DUR)}
