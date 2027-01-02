@@ -95,6 +95,53 @@ class AllPaidWithoutOwner(unittest.TestCase):
         self.assertIn("owner NOT found", W.summary_line(w))
 
 
+class NearNames(unittest.TestCase):
+    """Colten 2027-01-02: Apex keeps a shorter name than the DD."""
+    DD = {"Ana Mora Diaz": 500.0, "Eva Paz-Rios": 400.0, "Leo Admin": 300.0,
+          "Nobody Here Known": 200.0, "Jo Kim Lee": 100.0, "Jo Kim Park": 100.0}
+    APEX = {"Owner": {"Jairo Ruiz": 1000.0},
+            "Office Admins": {"Leo Admin": 50.0, "Other Admin": 70.0},
+            "Sales Reps": {"Ana Mora": 200.0, "Eva Paz": 100.0, "Jo Kim": 90.0,
+                           "Jairo Ruiz (D2D)": 250.0},
+            "Contractors": {}}
+
+    def rows(self, **k):
+        w = W.build(WE, None, self.DD, self.APEX, "Jairo Ruiz", **k)
+        return w, {r[0]: r for r in w.rows}
+
+    def test_shorter_name_is_paired_and_said(self):
+        _, r = self.rows(near=True)
+        self.assertEqual(r["Ana Mora Diaz"][2:], (200.0, 276.0, "in Apex as Ana Mora"))
+        self.assertEqual(r["Eva Paz-Rios"][2], 100.0)
+
+    def test_two_people_it_could_be_means_neither(self):
+        w, r = self.rows(near=True)
+        self.assertEqual(r["Jo Kim Lee"][2], 0.0)
+        self.assertEqual(w.not_in_apex,
+                         ["Jo Kim Lee", "Jo Kim Park", "Nobody Here Known"])
+
+    def test_a_name_another_rep_already_has_is_not_reused(self):
+        dd = {"Ana Mora": 10.0, "Ana Mora Diaz": 20.0}
+        w = W.build(WE, None, dd, self.APEX, "Jairo Ruiz", near=True)
+        self.assertEqual(w.not_in_apex, ["Ana Mora Diaz"])
+
+    def test_dd_rep_paid_as_admin(self):
+        _, r = self.rows(near=True)
+        self.assertEqual(r["Leo Admin"][2], 50.0)
+        self.assertNotIn("Other Admin", r)
+
+    def test_owner_second_line_counts_and_is_said(self):
+        _, r = self.rows(near=True)
+        self.assertEqual(r["Jairo Ruiz (owner)"][2], 1250.0)
+        self.assertIn("(D2D)", r["Jairo Ruiz (owner)"][4])
+
+    def test_off_by_default(self):
+        w, r = self.rows()
+        self.assertEqual(r["Ana Mora Diaz"][2], 0.0)
+        self.assertEqual(r["Jairo Ruiz (owner)"][2], 1000.0)
+        self.assertEqual(len(w.not_in_apex), 6)
+
+
 class When(unittest.TestCase):
     ok = {"apex_ok_v2": "2026-12-02"}
 
@@ -117,6 +164,7 @@ class When(unittest.TestCase):
 
     def test_jairo_is_on(self):
         self.assertIn("jairo15", P.PNL_SHEET_KEYS)
+        self.assertIn("colten", P.PNL_SHEET_KEYS)
 
 
 class Run(unittest.TestCase):

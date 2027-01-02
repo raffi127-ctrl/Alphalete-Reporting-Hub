@@ -90,6 +90,29 @@ def _find(name: str, pay: Dict[str, float]) -> Optional[str]:
     return full.get(_norm(name)) or fl.get(_first_last(name))
 
 
+def _parts(name: str) -> List[str]:
+    return _norm(name).replace("-", " ").split()
+
+
+def _shorter(reps: List[str], names: List[str]) -> Dict[str, str]:
+    """{DD rep: Apex name} when Apex only has a shorter form of the same name:
+    same first name, every Apex part inside the DD name ("Ana Mora" for "Ana
+    Mora Diaz", "Ana Mora-Diaz"). Only when it is the one candidate on BOTH
+    sides -- two people it could be means neither."""
+    could = {r: [n for n in names
+                 if len(_parts(n)) > 1 and _parts(n)[0] == _parts(r)[0]
+                 and set(_parts(n)) <= set(_parts(r))] for r in reps if _parts(r)}
+    picks = [n for c in could.values() for n in c]
+    return {r: c[0] for r, c in could.items()
+            if len(c) == 1 and picks.count(c[0]) == 1}
+
+
+def _owner_extras(owner: str, main: Optional[str], names) -> List[str]:
+    """The owner's other Apex lines: his name plus a tag, "Name (D2D)"."""
+    return [n for n in names if n != main and "(" in n
+            and _norm(n.split("(")[0]) == _norm(owner)]
+
+
 class Week:
     """The rows, the totals, and who could not be found."""
 
@@ -119,8 +142,13 @@ class Week:
 
 
 def build(we: dt.date, period, dd: Dict[str, float],
-          apex: Dict[str, Dict[str, float]], owner: str) -> Week:
-    """One week. `dd` = {rep: DD $} for week `we`; `apex` = apex_sections()."""
+          apex: Dict[str, Dict[str, float]], owner: str,
+          near: bool = False) -> Week:
+    """One week. `dd` = {rep: DD $} for week `we`; `apex` = apex_sections().
+
+    `near` (Colten, 2027-01-02) also pairs a DD rep with a shorter form of
+    the name in Apex, with an Office Admins line under the same name, and
+    counts the owner's tagged lines. Each one is said in the Note."""
     reps_pay: Dict[str, float] = {}
     for s in REP_SECTIONS:
         for n, v in apex.get(s, {}).items():
@@ -130,8 +158,18 @@ def build(we: dt.date, period, dd: Dict[str, float],
         for n, v in apex.get(s, {}).items():
             everyone[n] = everyone.get(n, 0.0) + v
 
-    rows, missing, used = [], [], set()
+    rows, missing = [], []
     owner_key = _norm(owner)
+    admins = apex.get("Office Admins", {})
+    short: Dict[str, str] = {}
+    if near:
+        reps = [r for r in dd if r != NO_REP and _norm(r) != owner_key
+                and _first_last(r) != _first_last(owner)]
+        exact = {r: _find(r, reps_pay) for r in reps}
+        taken = set(exact.values())
+        short = _shorter([r for r in reps if not exact[r]
+                          and not _find(r, admins)],
+                         [n for n in reps_pay if n not in taken])
     for rep in sorted(dd):
         if rep == NO_REP:
             continue
@@ -140,26 +178,38 @@ def build(we: dt.date, period, dd: Dict[str, float],
             continue                          # the owner gets his own row below
         a = _find(rep, reps_pay)
         paid = reps_pay.get(a, 0.0) if a else 0.0
-        if a:
-            used.add(a)
-        else:
+        note = ""
+        if not a and near:
+            adm = _find(rep, admins)
+            if adm:
+                a, paid, note = adm, admins[adm], "paid as Office Admin in Apex"
+            elif rep in short:
+                a = short[rep]
+                paid, note = reps_pay[a], "in Apex as %s" % a
+        if not a:
             missing.append(rep)
+            note = "not in Apex this week"
         brought = dd.get(rep, 0.0)
         if not brought and not paid:
             continue
         rows.append((rep, round(brought, 2), round(paid, 2),
                      round(brought - paid * TAX, 2),
-                     "" if a else "not in Apex this week"))
+                     note))
     owner_found = False
     if owner:
         a = _find(owner, everyone)
         o_dd = next((v for r, v in dd.items() if r != NO_REP and (
             _norm(r) == owner_key or _first_last(r) == _first_last(owner))), 0.0)
         o_paid = everyone.get(a, 0.0) if a else 0.0
-        owner_found = bool(a)
+        extras = [n for n in (_owner_extras(owner, a, everyone) if near else [])
+                  if everyone[n]]
+        o_paid += sum(everyone[n] for n in extras)
+        owner_found = bool(a or extras)
         if o_dd or o_paid:
             rows.append(("%s (owner)" % owner, round(o_dd, 2), round(o_paid, 2),
-                         round(o_dd - o_paid * TAX, 2), ""))
+                         round(o_dd - o_paid * TAX, 2),
+                         "includes Apex line %s" % ", ".join(extras)
+                         if extras else ""))
     return Week(we, period, rows, round(dd.get(NO_REP, 0.0), 2), missing,
                 owner_found)
 

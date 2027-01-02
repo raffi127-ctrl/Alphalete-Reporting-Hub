@@ -75,7 +75,8 @@ FINISH_SIGN = "TwoFactorAuthentication"
 # Google (pnl_week + pnl_sheet). Jairo first: the check against his
 # hand-made weeks matched (2026-12-04), and Raf said the owner's pay goes on
 # it (via Maud, 2026-12-07).
-PNL_SHEET_KEYS = frozenset({"jairo15"})
+# Colten since 2027-01-02 (Eve): his names were checked against Apex first.
+PNL_SHEET_KEYS = frozenset({"jairo15", "colten"})
 # Payroll goes out on Thursday (Carlos's Loom): from Thursday afternoon to
 # Sunday, the newest finished Apex period is final.
 WEEK_DAYS = (3, 4, 5, 6)          # Mon=0: Thu, Fri, Sat, Sun
@@ -1034,7 +1035,8 @@ def _one_week(rec, W, S, state, now, log) -> str:
     if we is None:
         return "PNL not written: no DD week for Apex period %s (%s)" % (
             "-".join(d.isoformat() for d in per) if per else "?", dd_line[:120])
-    w = W.build(we, per, weeks[we], apex, _owner_name(rec))
+    w = W.build(we, per, weeks[we], apex, _owner_name(rec),
+                near=str(rec.get("office_key") or "").lower() in NAMES_KEYS)
     if not w.rows:
         return "PNL not written: WE %s has nobody on it" % we.isoformat()
     try:
