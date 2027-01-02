@@ -27,6 +27,7 @@ from __future__ import annotations
 import re
 
 import json
+import json as _json
 from typing import Dict, List, Optional
 
 from automations.apex_new_starts import filler as F
@@ -87,6 +88,125 @@ def load(page, people: Optional[List[Dict]] = None, week: str = "",
         log("  Apex script loaded (%d entry points)" % len(got))
     return list(got)
 
+
+
+def in_page_world(page, body_js, arg=None):
+    """Run `body_js` in the PAGE's own world and return what it gives back.
+
+    WHY THIS EXISTS. The machine drives Chrome with patchright, the stealth
+    fork, and its `evaluate` runs in an ISOLATED world on purpose. The DOM is
+    shared, so typing and clicking work and a plain text box fills -- which is
+    why the first two tabs of a record save perfectly. But `window.angular`,
+    jQuery and Kendo all belong to the page, and from the isolated world they
+    are simply undefined. The tax tab's two pickers are Kendo comboboxes and
+    its Social is a custom `apex-masked-secret` directive, so every one of
+    them needs the page's own objects to commit a value to Angular's model.
+    That is the whole reason this tab filled, read back correct, reported
+    valid, fired its submit and still never posted: the boxes had the text,
+    Angular's model never did, and its handler had nothing to send.
+
+    A <script> element appended to the document always executes in the page's
+    world, whatever world created it, and the DOM is the shared channel back.
+    So the body runs there and leaves JSON on an attribute this side reads.
+    """
+    wrapped = (
+        "(src) => { const d = document.documentElement;"
+        " d.removeAttribute('data-ans-out');"
+        " const s = document.createElement('script');"
+        " s.textContent = 'try{ const r = (function(){' + src + '})();"
+        " document.documentElement.setAttribute(\'data-ans-out\',"
+        " JSON.stringify(r === undefined ? null : r)); }"
+        " catch(e){ document.documentElement.setAttribute(\'data-ans-out\',"
+        " JSON.stringify(\'threw: \' + e.message)); }';"
+        " d.appendChild(s); s.remove();"
+        " const out = d.getAttribute('data-ans-out');"
+        " d.removeAttribute('data-ans-out');"
+        " return out; }")
+    src = "const arg = %s;\n%s" % (_json.dumps(arg), body_js)
+    try:
+        raw = page.evaluate(wrapped, src)
+    except Exception as exc:       # noqa: BLE001 -- never fatal
+        return {"error": "could not reach the page's world: %s" % exc}
+    if raw is None:
+        return {"error": "the page's world returned nothing"}
+    try:
+        return _json.loads(raw)
+    except Exception:              # noqa: BLE001
+        return {"error": "unreadable answer: %s" % str(raw)[:120]}
+
+
+# The body that commits one field the way the page's own code would: a Kendo
+# combobox through its widget, anything else through Angular's own model
+# controller. Both are reached with jQuery's data, which only the page has.
+_COMMIT_JS = """
+const g = (n) => [...document.querySelectorAll('input,select')]
+  .find(e => (e.getAttribute('name') || e.id) === n);
+const el = g(arg.name);
+if (!el) return {name: arg.name, did: 'absent'};
+// When fromBox is set the value is already in the box -- typed by the
+// keyboard, which is the only thing that ever holds a Social. Read it from
+// there so nothing secret has to travel.
+const val = arg.fromBox ? String(el.value || '') : String(arg.value);
+if (arg.fromBox && !val) return {name: arg.name, did: 'the box is empty'};
+const $ = window.jQuery;
+if (!$) return {name: arg.name, did: 'no jQuery even here'};
+const data = $(el).data() || {};
+let did = 'nothing';
+if (data.kendoComboBox) {
+  data.kendoComboBox.value(val);
+  data.kendoComboBox.trigger('change');
+  did = 'through its Kendo widget';
+} else if (data.kendoDropDownList) {
+  data.kendoDropDownList.value(val);
+  data.kendoDropDownList.trigger('change');
+  did = 'through its Kendo list';
+}
+const ctl = data.$ngModelController;
+if (ctl) {
+  ctl.$setViewValue(val);
+  ctl.$render();
+  ctl.$setDirty();
+  ctl.$setTouched();
+  did = did === 'nothing' ? "through Angular's own model"
+                          : did + " and Angular's model";
+  const sc = ctl.$$scope || (ctl.$$parentForm && ctl.$$parentForm.$$scope);
+  try { if (sc && sc.$applyAsync) sc.$applyAsync(); } catch (e) {}
+}
+return {name: arg.name, did: did,
+        nowShows: arg.secret ? (String(el.value || '').length + ' characters')
+                             : String(el.value || ''),
+        valid: !/ng-invalid/.test(el.className)};
+"""
+
+
+def commit_in_page(page, name, value, log=print, secret=False):
+    """Put `value` into the field called `name` the way the page itself would.
+
+    `secret` is for the Social: the value is never logged and never returned,
+    only how many characters landed. It goes into Apex's own field in the
+    page's own world and nowhere else -- not into this log, not into the run's
+    output, not into the relay's result.
+    """
+    # A SECRET IS NEVER HANDED ACROSS. `Secret.reveal` has exactly one call
+    # site in this report -- the keyboard -- and a second one here would put
+    # a Social into an argument, a JSON string and a crash message. It is not
+    # needed: the Social is already IN the box by the time this runs, so the
+    # page's own code reads it out of the box and pushes that into the model.
+    # Nothing secret crosses the boundary, in either direction.
+    got = in_page_world(
+        page, _COMMIT_JS,
+        {"name": name,
+         "value": None if value is None else str(value),
+         "fromBox": value is None, "secret": bool(secret)})
+    if isinstance(got, dict) and got.get("error"):
+        log("    %s: %s" % (name, got["error"]))
+        return False
+    if isinstance(got, dict):
+        log("    %s: committed %s (the box now reads %r, %s)"
+            % (name, got.get("did"), got.get("nowShows"),
+               "valid" if got.get("valid") else "still marked invalid"))
+        return got.get("did") not in (None, "nothing", "absent")
+    return False
 
 def ready(page) -> bool:
     """Every entry point is there."""
@@ -2461,6 +2581,31 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     gaps = absent(values, TAX_REQUIRED)
     if gaps:
         log("    NO VALUE FOR (Apex requires these): %s" % ", ".join(gaps))
+    # NOW COMMIT THE SAME VALUES IN THE PAGE'S OWN WORLD. Everything above
+    # typed and clicked from patchright's ISOLATED world: the DOM is shared
+    # so the boxes take the text, but jQuery, Kendo and Angular belong to
+    # the page and are undefined over there. That is why this tab read back
+    # correct, reported valid, fired its submit and still posted nothing --
+    # the boxes had the values and Angular's model never did, so its own
+    # handler had nothing to send. The other two tabs are plain inputs,
+    # which is exactly why they have been saving all along.
+    #
+    # This does not replace the typing: the typing is what a person does,
+    # and it stays. This puts the same value through the widget's own API
+    # afterwards, so the model agrees with the box.
+    for _name, _key in TAX_PICKS:
+        _want = values.get(_key)
+        if _want:
+            commit_in_page(page, _name.replace('_input', ''), _want, log=log)
+    # AND THE SOCIAL, THE SAME WAY. It is not a plain box either: it carries
+    # Apex's own `apex-masked-secret` directive, so what sits in `.value` is
+    # the mask and the real digits reach the model through the page's own
+    # code. Committed here with secret=True, which logs a count and never a
+    # digit -- the Social goes into Apex's field and nowhere else.
+    if social:
+        for _box in ("SSN", "ConfirmSSN"):
+            commit_in_page(page, _box, None, log=log, secret=True)
+
     # LOOK AT THE FORM BEFORE ANYONE PRESSES SAVE. If the boxes have gone
     # blank between filling them and now, the page has re-rendered and a Save
     # would post an empty record -- or post nothing at all and leave the

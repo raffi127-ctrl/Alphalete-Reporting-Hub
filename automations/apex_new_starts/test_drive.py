@@ -3609,3 +3609,69 @@ def test_the_tab_is_let_settle_and_the_save_re_marked_before_the_press():
     assert "find_save(page, belongs_to=mine" in between, (
         "the Save is not re-marked after the tab settles, so the routes can "
         "still click a node the re-render replaced")
+
+
+def test_the_page_world_bridge_uses_a_script_element_not_evaluate():
+    """patchright evaluates in an ISOLATED world, where jQuery, Kendo and
+    Angular are undefined. A <script> element appended to the document runs
+    in the page's own world whatever world made it, and the DOM carries the
+    answer back. Going through evaluate alone would put us right back in the
+    world that cannot see the widgets."""
+    import inspect
+    src = inspect.getsource(drive.in_page_world)
+    assert "createElement('script')" in src, (
+        "the bridge must inject a script element; evaluate alone stays in "
+        "the isolated world")
+    assert "data-ans-out" in src, "no shared-DOM channel for the answer"
+
+
+def test_the_tax_picks_are_committed_in_the_page_world():
+    """The boxes held the right values and Angular's model never did, so the
+    submit fired and nothing was posted. The same values now go through the
+    widget's own API as well as being typed."""
+    import inspect
+    src = inspect.getsource(drive.fill_tax)
+    assert "commit_in_page(page" in src, (
+        "fill_tax no longer commits the picks in the page's own world")
+    i, j = src.index("for _name, _key in TAX_PICKS"), src.index(
+        "_boxes_that_went_blank")
+    assert i < j, "the commit must happen before the blank check and the Save"
+
+
+def test_a_commit_goes_through_kendo_or_angular_own_controller():
+    import inspect
+    src = inspect.getsource(drive) 
+    assert "kendoComboBox" in src and "$ngModelController" in src, (
+        "a value must reach the model the way the page's own code sets it")
+
+
+def test_a_committed_social_is_counted_never_shown():
+    """The Social goes into Apex's own field and nowhere else. A commit that
+    echoed the box back would put it in the run's log, the relay's result and
+    anyone's screen."""
+    import inspect
+    src = inspect.getsource(drive.commit_in_page)
+    assert "secret" in src, "no secret mode on the commit"
+    js = drive._COMMIT_JS
+    assert "arg.secret ?" in js and "characters" in js, (
+        "the page-world commit must report a count, not the value, when the "
+        "field is the Social")
+    fill = inspect.getsource(drive.fill_tax)
+    assert "secret=True" in fill, "the Social is committed without secret=True"
+    i = fill.index('for _box in ("SSN", "ConfirmSSN")')
+    assert "log=log, secret=True" in fill[i:i + 260]
+
+
+def test_no_secret_is_handed_to_the_page_world():
+    """Secret.reveal keeps its single call site: the keyboard. The page-world
+    commit reads the Social out of the box it is already in, so it never
+    becomes an argument, a JSON string or part of a crash message."""
+    import inspect
+    src = inspect.getsource(drive.commit_in_page)
+    assert ".reveal()" not in src, (
+        "a Social must not be revealed to cross into the page's world")
+    fill = inspect.getsource(drive.fill_tax)
+    i = fill.index('for _box in ("SSN", "ConfirmSSN")')
+    assert "commit_in_page(page, _box, None" in fill[i:i + 200], (
+        "the Social must be committed from the box, never passed in")
+    assert "fromBox" in drive._COMMIT_JS
