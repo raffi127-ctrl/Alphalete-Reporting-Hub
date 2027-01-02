@@ -518,7 +518,7 @@ class LobbyTV(unittest.TestCase):
         jobs = json.loads((REPO / "automations/day_orchestrator/schedule_config.json").read_text(encoding="utf-8"))
         mine = {k: v for k, v in jobs["reports"].items() if "lobby_tv" in k}
         self.assertEqual(set(mine), {"install_lobby_tv_lucy6", "lobby_tv_on", "lobby_tv_off", "lobby_tv_auto", "lobby_tv_status",
-                                     "lobby_tv_promotions", "lobby_tv_roll", "install_lobby_tv_promotions_lucy6"})
+                                     "lobby_tv_promotions", "lobby_tv_roll", "lobby_tv_day", "install_lobby_tv_promotions_lucy6"})
         for job in mine.values():
             self.assertEqual((job["machine"], job["cadence"]), ("Lucy 6", {"weekdays": []}))
         self.assertEqual(mine["install_lobby_tv_lucy6"]["base_args"], ["lobby-tv"])

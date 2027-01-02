@@ -6352,6 +6352,27 @@
    "depends_on": [],
    "verify": null
   },
+  "lobby_tv_day": {
+   "on_scheduler": true,
+   "machine": "Lucy 6",
+   "_note": "MANUAL: `lucy rerun lobby_tv_day` copies the daytime videos and their order down from Drive, and after hours follows (automations/lobby_tv/roll.py).",
+   "display_name": "Lobby TV: new daytime videos (Lucy 6)",
+   "source_type": "local",
+   "data_sources": [],
+   "command": [
+    "automations.lobby_tv.roll"
+   ],
+   "base_args": [
+    "--day"
+   ],
+   "cadence": {
+    "weekdays": []
+   },
+   "priority": "P3",
+   "freshness_target": null,
+   "depends_on": [],
+   "verify": null
+  },
   "lobby_tv_promotions": {
    "on_scheduler": true,
    "machine": "Lucy 6",

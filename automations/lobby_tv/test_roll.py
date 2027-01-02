@@ -95,6 +95,49 @@ class Roll(unittest.TestCase):
             self.send("A", "A")
         self.assertEqual(self.drive.sent, [])
 
+    def day(self, *items):
+        (self.mac / "Promo").write_bytes(b"new promo")
+        order = self.mac / "day.json"
+        order.write_text(json.dumps([dict(i, file=str(self.mac / i["file"])) if "file" in i else i for i in items]),
+                         encoding="utf-8")
+        return roll.send(order, self.drive, as_=roll.DAY)
+
+    def names(self, folder):
+        return {p.name: p.read_bytes() for p in (self.home / folder).iterdir()}
+
+    def test_the_day_is_renamed_and_after_hours_follows(self):
+        for n in ("1c Promo", "1d Talk"):
+            (self.home / "videos" / f"{n}.mp4").write_bytes(n.encode())
+        try:
+            (self.home / "evening" / "02 Talk.mp4").symlink_to(Path("..") / "videos" / "1d Talk.mp4")
+            (self.home / "evening" / "03 Promo.mp4").symlink_to(Path("..") / "videos" / "1c Promo.mp4")
+        except OSError:
+            self.skipTest("this computer doesn't allow links")
+        self.day({"title": "1-2 Talk", "link": "1d Talk.mp4"}, {"title": "1a Locations map", "link": "1a Locations map.mp4"},
+                 {"title": "1c Promo", "file": "Promo"})
+        self.assertEqual(len(self.drive.sent), 2)              # only the new one and the order
+        for _ in range(2):                                     # a second go changes nothing
+            self.assertEqual(roll.fetch_day(self.drive, self.home), 0)
+            self.assertEqual(self.names("videos"), {"1-2 Talk.mp4": b"1d Talk", "1a Locations map.mp4": b"map",
+                                                    "1c Promo.mp4": b"new promo"})
+            self.assertEqual(self.names("evening"), {"01 Old.mp4": b"old", "02 Talk.mp4": b"1d Talk",
+                                                     "03 Promo.mp4": b"new promo"})
+
+    def test_a_video_after_hours_needs_is_not_dropped(self):
+        try:
+            (self.home / "evening" / "02 Map.mp4").symlink_to(Path("..") / "videos" / "1a Locations map.mp4")
+        except OSError:
+            self.skipTest("this computer doesn't allow links")
+        self.day({"title": "1c Promo", "file": "Promo"})
+        with self.assertRaises(SystemExit):
+            roll.fetch_day(self.drive, self.home)
+        self.assertEqual(self.names("videos"), {"1a Locations map.mp4": b"map"})
+
+    def test_the_day_and_after_hours_are_sent_apart(self):
+        self.day({"title": "1c Promo", "file": "Promo"})
+        self.assertEqual(roll.fetch(self.drive, self.home), 1)
+        self.assertIsNone(self.waiting())
+
 
 if __name__ == "__main__":
     unittest.main()

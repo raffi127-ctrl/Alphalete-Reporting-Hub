@@ -9,6 +9,10 @@ pulled out from under the TV and nothing that just played comes round again.
     python -m automations.lobby_tv.roll --send order.json   the Mac with the clips
     python -m automations.lobby_tv.roll                     Lucy 6 (`lucy rerun lobby_tv_roll`)
 
+The daytime videos go the same way, with --day on both ends (`lucy rerun lobby_tv_day`).
+There each title is the file's whole name, since the day plays in name order, and a "link" is
+a video Lucy 6 already has, so renaming or reordering them sends nothing.
+
 order.json is a list, in playing order. Each one has a "title" and either "file" (a clip on
 that Mac) or "link" (a daytime video by name, so the map and promotions stay this week's).
 """
@@ -27,7 +31,7 @@ from automations.lobby_tv.run import HOME
 
 TAG = {"key": "lobby_tv", "value": "roll"}      # finds the folder without its id in the code
 FOLDER = "application/vnd.google-apps.folder"
-ORDER = "order.json"
+ORDER, DAY = "order.json", "day.json"
 API = "https://www.googleapis.com/drive/v3/files"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 
@@ -83,7 +87,7 @@ class Drive:
         return _ok(self.s.get(f"{API}/{file_id}", params={"alt": "media"}, timeout=300)).content
 
 
-def send(order: Path, drive: Optional[Drive] = None) -> int:
+def send(order: Path, drive: Optional[Drive] = None, as_: str = ORDER) -> int:
     drive = drive or Drive()
     items, clips = json.loads(order.read_text(encoding="utf-8")), {}
     for it in items:
@@ -99,8 +103,66 @@ def send(order: Path, drive: Optional[Drive] = None) -> int:
     for name, path in clips.items():
         if name not in there:
             drive.put(folder, name, path.read_bytes())
-    drive.put(folder, ORDER, json.dumps(items).encode("utf-8"), there.get(ORDER))    # last: only now is it complete
+    drive.put(folder, as_, json.dumps(items).encode("utf-8"), there.get(as_))    # last: only now is it complete
     print(f"{len(items)} in the roll, {len([c for c in clips if c not in there])} new clips sent")
+    return 0
+
+
+def _clip(it: dict, drive: Drive, there: Dict[str, str], clips: Path) -> bool:
+    """Has the clip in `clips`, whole. True if it had to come down."""
+    src = clips / f"{it['md5']}.mp4"
+    if src.is_file():
+        return False
+    if src.name not in there:
+        raise SystemExit(f"{it['title']} isn't on Drive; nothing changed")
+    clips.mkdir(parents=True, exist_ok=True)
+    part = src.with_suffix(".part")
+    part.write_bytes(drive.get(there[src.name]))
+    if _md5(part) != it["md5"]:
+        part.unlink()
+        raise SystemExit(f"{it['title']} came down damaged; nothing changed")
+    part.replace(src)
+    return True
+
+
+def fetch_day(drive: Optional[Drive] = None, home: Path = HOME) -> int:
+    """The daytime folder, as day.json has it. The after-hours links follow a renamed video."""
+    drive = drive or Drive()
+    folder = drive.folder()
+    there = drive.files(folder) if folder else {}
+    if DAY not in there:
+        print("no daytime videos waiting on Drive; nothing changed")
+        return 1
+    items = json.loads(drive.get(there[DAY]))
+    videos, new, before = home / "videos", home / "videos_making", home / "videos_before"
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir()
+    moved, came = {}, 0
+    for it in items:
+        name = f"{it['title']}.mp4"
+        if it.get("link"):
+            # Sent twice by accident: it already has its new name.
+            old = next((n for n in (it["link"], name) if (videos / n).is_file()), None)
+            if old is None:
+                raise SystemExit(f"no daytime video called {it['link']}; nothing changed")
+            os.link(videos / old, new / name)
+            moved[old] = name
+        else:
+            came += _clip(it, drive, there, home / "clips")
+            os.link(home / "clips" / f"{it['md5']}.mp4", new / name)
+            moved[name] = name
+    links = {p: Path(os.readlink(p)).name for p in (home / "evening").glob("*.mp4") if p.is_symlink()}
+    gone = sorted({n for n in links.values() if (videos / n).is_file() and n not in moved})
+    if gone:
+        raise SystemExit(f"after hours still plays {', '.join(gone)}; nothing changed")
+    shutil.rmtree(before, ignore_errors=True)
+    videos.rename(before)
+    new.rename(videos)
+    for p, n in links.items():
+        if moved.get(n, n) != n:
+            p.unlink()
+            p.symlink_to(Path("..") / "videos" / moved[n])
+    print(f"{len(items)} daytime videos, {came} new: {', '.join(Path(n).stem for n in sorted(p.name for p in videos.iterdir()))}")
     return 0
 
 
@@ -113,7 +175,6 @@ def fetch(drive: Optional[Drive] = None, home: Path = HOME) -> int:
         return 1
     items = json.loads(drive.get(there[ORDER]))
     clips, new = home / "clips", home / "evening_making"
-    clips.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir()
     came = 0
@@ -124,18 +185,8 @@ def fetch(drive: Optional[Drive] = None, home: Path = HOME) -> int:
                 raise SystemExit(f"no daytime video called {it['link']}; nothing changed")
             put.symlink_to(Path("..") / "videos" / it["link"])
             continue
-        src = clips / f"{it['md5']}.mp4"
-        if not src.is_file():
-            if src.name not in there:
-                raise SystemExit(f"{it['title']} isn't on Drive; nothing changed")
-            part = src.with_suffix(".part")
-            part.write_bytes(drive.get(there[src.name]))
-            if _md5(part) != it["md5"]:
-                part.unlink()
-                raise SystemExit(f"{it['title']} came down damaged; nothing changed")
-            part.replace(src)
-            came += 1
-        os.link(src, put)
+        came += _clip(it, drive, there, clips)
+        os.link(clips / f"{it['md5']}.mp4", put)
     waiting = home / "evening_next"
     shutil.rmtree(waiting, ignore_errors=True)
     new.rename(waiting)
@@ -147,8 +198,11 @@ def fetch(drive: Optional[Drive] = None, home: Path = HOME) -> int:
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--send", metavar="order.json", type=Path)
+    ap.add_argument("--day", action="store_true", help="the daytime videos instead of after hours")
     a = ap.parse_args(argv)
-    return send(a.send) if a.send else fetch()
+    if a.send:
+        return send(a.send, as_=DAY if a.day else ORDER)
+    return fetch_day() if a.day else fetch()
 
 
 if __name__ == "__main__":
