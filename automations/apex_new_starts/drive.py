@@ -212,6 +212,61 @@ return {name: arg.name, did: did,
 """
 
 
+
+# WHAT APEX'S OWN MODEL HOLDS, read from inside the page. Every
+# "(no ng-model)" line in this report's logs came from the isolated world
+# and meant only that Angular was unreachable, never that the model was
+# empty -- a whole night was spent reasoning from it. Debug info is off on
+# this build so `.scope()` gives nothing, but an ngModelController carries
+# `$$scope`, and from the page's world that is a real way in.
+#
+# NO SOCIAL IS EVER REPORTED, not the typed one and not the one already on
+# the record: a Social in a log is a Social in the relay's result and on
+# anyone's screen. Both are reported as presence or a count, never a value,
+# masked or otherwise.
+_MODEL_JS = """
+const g = (n) => [...document.querySelectorAll('input,select')]
+  .find(e => (e.getAttribute('name') || e.id) === n);
+const $ = window.jQuery;
+if (!$) return 'no jQuery even in the page';
+let vm = null;
+for (const n of ['MaritalStatus', 'StateToBeTaxedIn', 'SSN']) {
+  const el = g(n);
+  if (!el) continue;
+  const ctl = ($(el).data() || {}).$ngModelController;
+  const sc = ctl && ctl.$$scope;
+  if (sc && sc.vm) { vm = sc.vm; break; }
+}
+if (!vm) return 'no controller reachable from any of the three';
+const b = vm.employeeBankInfo;
+if (!b) return 'the controller has no employeeBankInfo';
+const shown = {};
+for (const k of ['MaritalStatusID', 'MaritalStatus', 'StateToBeTaxedIn',
+                 'ClaimDependants', 'CountryID', 'StateWorkingIn',
+                 'StateAbbrevation', 'EmployeeID']) {
+  if (k in b) shown[k] = (b[k] === null || b[k] === undefined) ? null
+                                                              : String(b[k]);
+}
+shown.CurrentSSN = b.CurrentSSN ? 'one on file' : 'none on file';
+shown.SSN = b.SSN ? (String(b.SSN).length + ' characters') : 'EMPTY';
+shown.ConfirmSSN = b.ConfirmSSN ? (String(b.ConfirmSSN).length + ' characters')
+                                : 'EMPTY';
+return shown;
+"""
+
+
+def model_in_page(page, log=print):
+    """Say what Apex's own view model holds, from inside the page."""
+    got = in_page_world(page, _MODEL_JS)
+    if isinstance(got, dict) and got.get("error"):
+        log("    could not read Apex's model: %s" % got["error"])
+    elif isinstance(got, str):
+        log("    Apex's own model: %s" % got)
+    elif isinstance(got, dict):
+        log("    Apex's own model holds: %s"
+            % ", ".join("%s=%s" % (k, v) for k, v in sorted(got.items())))
+    return got
+
 def commit_in_page(page, name, value, log=print, secret=False):
     """Put `value` into the field called `name` the way the page itself would.
 
@@ -2645,6 +2700,7 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     # person Pending, which is what happened thirteen times on 12/18. Saying
     # so here names the state while it is still readable, instead of leaving
     # the Save to fail silently.
+    model_in_page(page, log=log)
     blank = _boxes_that_went_blank(page, [n for n, _k in TAX_PICKS
                                           if values.get(_k)])
     if blank:

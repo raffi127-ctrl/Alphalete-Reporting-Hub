@@ -3721,3 +3721,19 @@ def test_a_kendo_field_is_not_also_written_by_hand():
         "the Kendo route must return before the ngModel route, or a picker's "
         "id gets overwritten with its label")
     assert "w.select(i)" in js, "the row is never picked by its text"
+
+
+def test_the_model_probe_never_reports_a_social():
+    """Not the typed one, not the one already on the record. A Social in a
+    log is a Social in the relay's result and on anyone's screen."""
+    js = drive._MODEL_JS
+    assert "String(b.CurrentSSN)" not in js, (
+        "the stored Social must be reported as presence, never a value")
+    assert "'one on file'" in js and "'none on file'" in js
+    for field in ("b.SSN", "b.ConfirmSSN"):
+        i = js.index(field)
+        assert "length" in js[i:i + 120], (
+            "%s must be reported as a count, never a value" % field)
+    # and it is not in the list that gets printed verbatim
+    listed = js[js.index("for (const k of ["):js.index("]) {")]
+    assert "SSN" not in listed
