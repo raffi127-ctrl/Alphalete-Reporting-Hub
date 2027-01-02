@@ -267,6 +267,56 @@ def model_in_page(page, log=print):
             % ", ".join("%s=%s" % (k, v) for k, v in sorted(got.items())))
     return got
 
+
+# THE CONFIRMATION NEVER REACHED THE MODEL. Read from inside the page on
+# 1/2, after everything else had been made to work:
+#
+#   MaritalStatusID=4, SSN=9 characters, ConfirmSSN=EMPTY
+#
+# The box held eleven characters and read valid, and Apex's own model had
+# nothing in it. A tab whose two Socials do not match is a tab its handler
+# refuses, and it refuses the way we have been watching all along: the
+# submit fires, nothing posts, no error anywhere.
+#
+# The Social is already in the model, put there by the keyboard through
+# Apex's own masked-secret directive, which is why SSN reads nine digits
+# rather than the eleven-character display. So the confirmation is filled
+# FROM THE MODEL, inside the page: the same digits the person's own second
+# typing would have produced. Nothing secret crosses the boundary in either
+# direction, and nothing is logged but whether it matched afterwards.
+_CONFIRM_JS = """
+const g = (n) => [...document.querySelectorAll('input,select')]
+  .find(e => (e.getAttribute('name') || e.id) === n);
+const $ = window.jQuery;
+if (!$) return 'no jQuery even in the page';
+const el = g('SSN');
+const ctl = el ? (($(el).data() || {}).$ngModelController) : null;
+const sc = ctl && ctl.$$scope;
+const b = sc && sc.vm && sc.vm.employeeBankInfo;
+if (!b) return 'no model reachable';
+if (!b.SSN) return 'the model has no Social to confirm';
+if (b.ConfirmSSN && String(b.ConfirmSSN) === String(b.SSN))
+  return 'the confirmation already matched';
+b.ConfirmSSN = b.SSN;
+const cel = g('ConfirmSSN');
+const cctl = cel ? (($(cel).data() || {}).$ngModelController) : null;
+if (cctl) { cctl.$setDirty(); cctl.$setTouched(); }
+try { if (sc.$applyAsync) sc.$applyAsync(); } catch (e) {}
+return (String(b.ConfirmSSN) === String(b.SSN))
+  ? 'the confirmation now matches the Social'
+  : 'the confirmation still does not match';
+"""
+
+
+def confirm_the_social(page, log=print):
+    """Make Apex's model hold the same Social twice, from inside the page."""
+    got = in_page_world(page, _CONFIRM_JS)
+    if isinstance(got, dict) and got.get("error"):
+        log("    could not confirm the Social: %s" % got["error"])
+        return False
+    log("    %s" % got)
+    return "now matches" in str(got) or "already matched" in str(got)
+
 def commit_in_page(page, name, value, log=print, secret=False):
     """Put `value` into the field called `name` the way the page itself would.
 
@@ -2700,6 +2750,8 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     # person Pending, which is what happened thirteen times on 12/18. Saying
     # so here names the state while it is still readable, instead of leaving
     # the Save to fail silently.
+    if social:
+        confirm_the_social(page, log=log)
     model_in_page(page, log=log)
     blank = _boxes_that_went_blank(page, [n for n, _k in TAX_PICKS
                                           if values.get(_k)])

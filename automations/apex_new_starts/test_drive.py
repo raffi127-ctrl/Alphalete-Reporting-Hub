@@ -3737,3 +3737,27 @@ def test_the_model_probe_never_reports_a_social():
     # and it is not in the list that gets printed verbatim
     listed = js[js.index("for (const k of ["):js.index("]) {")]
     assert "SSN" not in listed
+
+
+def test_the_confirmation_is_filled_from_the_model_not_handed_in():
+    """The Social is already in Apex's model, put there by the keyboard. The
+    confirmation is copied from it inside the page, so no Social crosses the
+    boundary and none is ever logged."""
+    import inspect
+    js = drive._CONFIRM_JS
+    assert "b.ConfirmSSN = b.SSN" in js, "the confirmation is not mirrored"
+    # comparing the two is fine; carrying either into the answer is not.
+    for bad in ("+ b.SSN", "+ String(b.SSN)", "${b.SSN}", "+ b.ConfirmSSN",
+                "${b.ConfirmSSN}"):
+        assert bad not in js, "a Social must never be put into a message"
+    import re
+    for answer in re.findall(r"return ([^;]+);", js):
+        if "b.SSN" in answer or "b.ConfirmSSN" in answer:
+            assert "===" in answer, (
+                "an answer mentioning the Social must only compare it: %s"
+                % answer.strip()[:80])
+    src = inspect.getsource(drive.confirm_the_social)
+    assert ".reveal()" not in src
+    fill = inspect.getsource(drive.fill_tax)
+    i, j = fill.index("confirm_the_social"), fill.index("_boxes_that_went_blank")
+    assert i < j, "the confirmation must be fixed before the Save"
