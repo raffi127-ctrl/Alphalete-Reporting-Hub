@@ -3840,3 +3840,38 @@ def test_the_forms_own_verdict_is_read_before_the_save():
     fill = inspect.getsource(drive.fill_tax)
     a, b = fill.index("form_is_valid"), fill.index("_boxes_that_went_blank")
     assert a < b, "the verdict must be read before the Save"
+
+
+def test_the_hire_date_goes_back_after_the_status_is_pressed():
+    """Pressing Active blanks the Hire Date; the save dies on it unless the
+    date is put back. Through the Kendo widget, never the display box."""
+    js = drive._HIREDATE_JS
+    assert "kendoDatePicker" in js, "the date must go in through its widget"
+    assert "w.value(d)" in js and "w.trigger('change')" in js, (
+        "setting the widget's value is what reaches Angular's model")
+    # and it must never step on a date that is already there
+    guard = js.index("if (shown && held) return {left: shown};")
+    assert guard < js.index("w.value(d)"), (
+        "an existing hire date must be left alone -- it is payroll")
+
+
+def test_the_hire_date_is_put_back_right_after_the_status_click():
+    """Order matters: the blanking happens at the click, so the repair has to
+    follow it and precede the Save."""
+    src = inspect.getsource(drive.fill_employment)
+    at_status = src.index("set_status_active(")
+    at_hire = src.index("put_hire_date_back(")
+    assert at_status < at_hire, "the date is put back after the status click"
+    assert "who.get(\"hire\")" in src, "the date comes from the board, not a guess"
+
+
+def test_a_failed_hire_date_read_is_not_read_as_success():
+    """A probe that cannot reach the page must not report a date in place."""
+    class _Mute:
+        def evaluate(self, *a, **k):
+            return None
+
+    said = []
+    ok = drive.put_hire_date_back(_Mute(), "12/31/2026", log=said.append)
+    assert ok is False
+    assert any("could not" in s for s in said), said

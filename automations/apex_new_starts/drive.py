@@ -3594,6 +3594,68 @@ def why_read_only(page, log=print) -> dict:
     return out
 
 
+# PRESSING ACTIVE WIPES THE HIRE DATE. Apex clears the box the moment the
+# status changes and writes "Please enter a new Hire Date" under it, so the
+# save that follows dies on HireDate_93 -- with every other field correct and
+# no sign of what is wrong. Megan saw it on the screen on 1/2 and said what
+# the run had never been told: "If the profile is marked as terminated, you
+# just need to click active, and then all 3 pages need to be filled out and
+# then saved, and it'll remain active." Clicking Active is step one; putting
+# the date back is the step nobody had written.
+#
+# THROUGH THE WIDGET, NOT THE BOX. The visible box is a Kendo date picker
+# over a hidden input Angular actually binds. Typing into the display leaves
+# the hidden one empty, which is exactly the shape that cost this report
+# three days on the tax tab: the page shows the value, Angular's model does
+# not have it, and onSubmit refuses without a word.
+_HIREDATE_JS = r"""
+  const $ = window.jQuery;
+  if (!$) return {error: "jQuery is not on this page"};
+  const box = [...document.querySelectorAll('input')]
+    .find(e => /HireDatePicker/i.test(e.getAttribute('name') || e.id || ''));
+  if (!box) return {error: "no hire date box on this page"};
+  const hidden = [...document.querySelectorAll('input')]
+    .find(e => /^HireDate_/i.test(e.getAttribute('name') || e.id || ''));
+  const shown = String(box.value || '').trim();
+  const held = hidden ? String(hidden.value || '').trim() : '';
+  // NEVER OVERWRITE A DATE THAT IS ALREADY THERE. A person's real hire date
+  // is payroll, not a field to correct on the way past.
+  if (shown && held) return {left: shown};
+  const w = ($(box).data() || {}).kendoDatePicker;
+  if (!w) return {error: "the hire date has no Kendo widget"};
+  const parts = String(arg || '').split('/');
+  if (parts.length !== 3) return {error: "no usable hire date was handed in"};
+  const d = new Date(Number(parts[2]), Number(parts[0]) - 1, Number(parts[1]));
+  if (isNaN(d.getTime())) return {error: "the hire date handed in is not a date"};
+  w.value(d);
+  w.trigger('change');
+  const ctl = hidden ? (($(hidden).data() || {}).$ngModelController) : null;
+  if (ctl) { ctl.$setDirty(); ctl.$setTouched(); }
+  return {wasEmpty: true, nowShown: String(box.value || ''),
+          nowHeld: hidden ? String(hidden.value || '') : '(no hidden box)'};
+"""
+
+
+def put_hire_date_back(page, shown, log=print) -> bool:
+    """Re-fill the Hire Date if pressing Active blanked it.
+
+    Returns True when a date is in place afterwards, either because one was
+    already there or because this put it back.
+    """
+    got = in_page_world(page, _HIREDATE_JS, shown)
+    if not isinstance(got, dict):
+        log("    could not read the hire date back: %r" % (got,))
+        return False
+    if got.get("error"):
+        log("    could not put the hire date back: %s" % got["error"])
+        return False
+    if got.get("left"):
+        return True
+    log("    the status change blanked the Hire Date -- put %s back "
+        "(Apex now holds %s)" % (got.get("nowShown"), got.get("nowHeld")))
+    return bool(got.get("nowHeld"))
+
+
 def set_status_active(page, log=print) -> str:
     """Press Active in the Employment Record's Status group. Returns what it
     now reads, or "" if the group was never found.
@@ -3731,6 +3793,10 @@ def fill_employment(page, who, log=print) -> dict:
     labels = pages.get("employment") or {}
     # FIRST, so this tab's own Save carries it out with everything else.
     status = set_status_active(page, log=log)
+    # AND PUT THE HIRE DATE BACK, because pressing Active wipes it.
+    hire = str(who.get("hire") or "").strip()
+    if hire:
+        put_hire_date_back(page, hire, log=log)
     picks = {k: v for k, v in labels.items()
              if k in ("Position", "Basis of Pay", "Pay Frequency",
                       "State Working In", "Department")}
