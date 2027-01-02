@@ -3779,3 +3779,42 @@ def test_the_tax_state_is_only_filled_when_it_is_unset():
     fill = inspect.getsource(drive.fill_tax)
     a, b_ = fill.index("set_tax_state"), fill.index("_boxes_that_went_blank")
     assert a < b_, "the tax state must be fixed before the Save"
+
+
+class _LockedPage:
+    """A record Apex has locked at Terminated until its registration is done.
+    Both banners are on the page, as they are on the real record."""
+
+    text = ("Status Terminated. Status is locked as Terminated until you "
+            "have completed this employee's registration. Please enter all "
+            "remaining required fields on the next pages. The employment "
+            "record for this employee is being temporarily maintained "
+            "through TeleMapper.")
+
+    def evaluate(self, js, *a):
+        import re
+        if "locked as Terminated" in js:
+            m = re.search(r"[^.]*locked as Terminated[^.]*\.", self.text,
+                          re.I)
+            return m.group(0).strip() if m else ""
+        if "TeleMapper" in js:
+            m = re.search(r"[^.]*TeleMapper[^.]*\.", self.text)
+            return m.group(0).strip() if m else ""
+        return ""
+
+    def wait_for_timeout(self, _ms):
+        pass
+
+
+def test_a_locked_status_is_not_read_as_a_refusal():
+    """Apex locks the status at Terminated until the registration is done and
+    says so on the record. Reading only the TeleMapper banner produced "Apex
+    is refusing, as it should" and held four of the first seven people in a
+    week behind a termination nobody made."""
+    said = []
+    got = drive.set_status_active(_LockedPage(), log=said.append)
+    assert got == "locked pending registration", got
+    blob = " ".join(said).lower()
+    assert "locked, not terminated" in blob
+    assert "refus" not in blob, "it still reads the lock as a refusal"
+    assert "not apex's to set" not in blob

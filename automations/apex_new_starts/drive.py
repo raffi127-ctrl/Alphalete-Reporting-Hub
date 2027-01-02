@@ -3564,6 +3564,31 @@ def set_status_active(page, log=print) -> str:
     # TeleMapper ... change must be performed using your TeleMapper account".
     # Waiting ten seconds and reporting "never appeared" sends somebody
     # looking for a bug on a page that is working as Apex intends.
+    # TERMINATED HERE IS USUALLY A LOCK, NOT A FIRING. Apex spells it out on
+    # the record, in its own yellow box: "Status is locked as Terminated
+    # until you have completed this employee's registration. Please enter
+    # all remaining required fields on the next pages." The record carries a
+    # termination date two days after the hire date and no reason, because
+    # nobody terminated anybody -- the registration is simply unfinished,
+    # and FINISHING THE THREE PAGES is what lifts it (Megan, 1/2: "they're
+    # not terminated. We just need to complete all 3 pages and then they'll
+    # go to active").
+    #
+    # This is checked BEFORE the TeleMapper banner because both appear on the
+    # same page, and reading only the second one produced the verdict that
+    # cost this report its worst day: "Apex is refusing, as it should". It
+    # was not refusing. Four of the first seven people in a week's run sat
+    # behind that sentence.
+    locked = page.evaluate(r"""() => {
+      const t = String(document.body.innerText || '').replace(/\s+/g, ' ');
+      const m = t.match(/[^.]*locked as Terminated[^.]*\./i);
+      return m ? m[0].trim().slice(0, 200) : '';
+    }""") or ""
+    if locked:
+        log("    Status is LOCKED, not terminated -- Apex says: %s" % locked)
+        log("    nobody terminated them: finishing the three pages is what "
+            "lifts it, so the walk carries on")
+        return "locked pending registration"
     held = page.evaluate(r"""() => {
       const t = String(document.body.innerText || '');
       const m = t.match(/[^.]*TeleMapper[^.]*\./);
