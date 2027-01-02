@@ -152,20 +152,41 @@ def unrecognised_thread(cl, day: dt.date) -> str:
     return f"{title[:70]} ({best['reply_count']} replies)"
 
 
+# Hasan 12/31: a half day, 16 replies (each slot's screenshot with "no show" or
+# "no bookings", plus chat) and "EOD - No candidates showed up". Nobody to read
+# is right there, not a source that changed.
+_SLOT = re.compile(r"^\W*\d{1,2}:\d{2}\b")
+_EMPTY_SLOT = re.compile(r"\bno[\s-]*(?:shows?|bookings?|candidates?)\b|\bcancell?ed\b", re.I)
+_A_PERSON = re.compile(
+    r":(?:white_check_mark|heavy_check_mark|x|star\d?|question|grey_question):|[✅✔❌⭐❔❓]|^\s*•", re.M)
+
+
+def nobody_came(msgs: List[dict]) -> bool:
+    """Every time slot in the thread says it was empty, and no reply has a
+    person in it (a check, an x, stars, a name bullet). Any doubt = False."""
+    texts = [m.get("text") or "" for m in msgs]
+    slots = [t for t in texts if _SLOT.search(t)]
+    return (bool(slots) and all(_EMPTY_SLOT.search(t) for t in slots)
+            and not any(_A_PERSON.search(t) for t in texts))
+
+
 def _thread_counts(cl, day: dt.date) -> Dict[str, object]:
     """The recruiting room's 1st-rounds thread for `day`, read on its own (not
     through the sheet): found?, replies, photos; when not found, a thread
     under another name (`other`)."""
-    out = {"found": False, "replies": 0, "images": 0, "other": ""}
+    out = {"found": False, "replies": 0, "images": 0, "other": "", "nobody": False}
+    read: List[dict] = []
     for src in config.SOURCES:
         parent = collect.find_thread(cl, src["thread_re"], day)
         if not parent:
             continue
         msgs = collect.day_replies(cl, parent)
         msgs = [m for m in msgs if m.get("ts") != parent["ts"]]
+        read += msgs
         out["found"] = True
         out["replies"] += len(msgs)
         out["images"] += sum(len(collect._images(m)) for m in msgs)
+    out["nobody"] = nobody_came(read)
     if not out["found"]:
         out["other"] = unrecognised_thread(cl, day)
         out["room_msgs"] = room_messages(cl, day)
@@ -239,6 +260,8 @@ def judge(today: Dict[str, object], before: Optional[Dict[str, object]],
             and before is not None and before["thread"].get("room_msgs") == 0:
         return RED, (f"nobody wrote in the recruiting room {_day(before['day'])} or {_day(day)} "
                      f"-- did the office move to a new Slack channel? Give Lucy the new one")
+    if n == 0 and th["found"] and th.get("nobody"):
+        return QUIET, "nobody showed up to 1st rounds that day"
     if n == 0 and th["found"] and th["replies"] >= MIN_THREAD_REPLIES:
         return RED, (f"1st rounds thread had {th['replies']} replies ({th['images']} photos) "
                      f"but Lucy read 0 candidates -- source changed?")

@@ -150,6 +150,31 @@ class TalkIsNotAThread(unittest.TestCase):
         self.assertTrue(self.look("1st rounds", shots=5))
 
 
+class NobodyCame(unittest.TestCase):
+    """Hasan 12/31: every slot empty, and he went RED as "source changed?"."""
+    EMPTY = ["*8:15*\n*no show*", "*8:45*\n*no bookings*", "*9:15*\n*the candidate cancelled* ",
+             "Hey, our last slot today is at 11:15", "*EOD*\n*No candidates showed up*"]
+
+    def came(self, *extra):
+        return ca.nobody_came([{"text": t} for t in self.EMPTY + list(extra)])
+
+    def test_empty_day(self):
+        self.assertTrue(self.came())
+        d = day(found=True, replies=16, images=9)
+        d["thread"]["nobody"] = True
+        self.assertEqual(ca.judge(d, None, EVENING)[0], ca.QUIET)
+
+    def test_one_person_and_it_still_counts(self):
+        for t in ("*10:45*\n• Sam Doe\ngood fit:white_check_mark: / 3:star:",
+                  "*12:45*\n*no bookings*\n\n*1:15*\n• Sam Doe\nnot a good fit:x:",
+                  "*1:15*\nSam Doe, full-time", "Sam Doe - notes ❌"):
+            self.assertFalse(self.came(t), t)
+
+    def test_no_slots_is_not_proof(self):
+        self.assertFalse(ca.nobody_came([{"text": "Sam Doe - late"}, {"text": "no show"}]))
+        self.assertFalse(ca.nobody_came([]))
+
+
 class RateLimit(unittest.TestCase):
     def test_waits_once(self):
         class Cl:
