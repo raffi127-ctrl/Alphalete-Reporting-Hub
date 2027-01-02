@@ -19,6 +19,9 @@ there are links to the daytime ones, so a new week's promotions show up in both.
 there = black. After 4:00pm someone who picks up the remote keeps the TV until 11:00pm.
 A new roll comes from roll.py and waits in evening_next until this one isn't on the screen.
 
+When Lucy 6 lands on the office's other Wi-Fi router she can't see the TV; wifi.py puts her
+back (Megan 2027-01-02).
+
     python -m automations.lobby_tv.run                 the job (always on)
     python -m automations.lobby_tv.run --find          list the TVs, plays nothing
     python -m automations.lobby_tv.run --pair "Lobby"  choose the TV, once
@@ -40,6 +43,7 @@ from typing import List, Optional
 from zoneinfo import ZoneInfo
 
 from automations.lobby_tv import server, tv
+from automations.lobby_tv.wifi import Wifi
 
 HOME = Path(__file__).resolve().parents[2] / "output" / "lobby_tv"
 CENTRAL = ZoneInfo("America/Chicago")
@@ -110,6 +114,7 @@ class Lobby:
         self.left_player = False
         self.reel = "videos"                         # which of videos() is on the TV
         self.said = ""
+        self.wifi = Wifi(_read, _write)
         self.srv = server.start(self.files.get, lambda: (self.screen or {}).get("ip", ""), port)
         self.port = self.srv.server_address[1]
 
@@ -380,20 +385,26 @@ class Lobby:
         except OSError as e:
             self.say(f"couldn't change the after-hours roll: {e}")
 
+    def look(self, when: dt.datetime) -> None:
+        choice = _read("choice.json")
+        on = wanted(when, choice)
+        off = choice.get("mode") == "off" and choice.get("day") == when.date().isoformat()
+        try:
+            self.keep_playing() if on else self.keep_on(when, clips=not off)
+            if self.screen:
+                self.wifi.seen()
+            elif self.wifi.missing(allowed=not stretch(when).endswith("night")):
+                self.say("on the wrong Wi-Fi router for the TV; turned the Wi-Fi off and on")
+        except tv.Refused as e:
+            self.say(f"the TV refused: {str(e)[:120]}")
+            self.unstick()
+        except OSError as e:
+            self.say(f"the TV didn't answer: {str(e)[:120]}")
+
     def loop(self) -> None:
         while True:
-            when = dt.datetime.now(CENTRAL)
             self.change_roll()
-            choice = _read("choice.json")
-            on = wanted(when, choice)
-            off = choice.get("mode") == "off" and choice.get("day") == when.date().isoformat()
-            try:
-                self.keep_playing() if on else self.keep_on(when, clips=not off)
-            except tv.Refused as e:
-                self.say(f"the TV refused: {str(e)[:120]}")
-                self.unstick()
-            except OSError as e:
-                self.say(f"the TV didn't answer: {str(e)[:120]}")
+            self.look(dt.datetime.now(CENTRAL))
             time.sleep(TICK if self.reel != "black" or not self.started else 20)
 
 

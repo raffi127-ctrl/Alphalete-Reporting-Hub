@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 from xml.sax.saxutils import escape, unescape
 
-from automations.lobby_tv import run, server, tv
+from automations.lobby_tv import run, server, tv, wifi
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -112,7 +112,11 @@ class LobbyTV(unittest.TestCase):
         self.lobby_tv, self.office = PretendTV("uuid:lobby", "Lobby"), PretendTV("uuid:office", "Office 2")
         self.power = {"PowerState": "on"}
         self.keys, self.woken, self.holds = [], [], []
-        for p in (mock.patch.object(run, "HOME", self.home),
+        self.router, self.reports, self.cycled = "aa:aa", False, []
+        for p in (mock.patch.object(wifi, "router", lambda: self.router),
+                  mock.patch.object(wifi, "busy", lambda: self.reports),
+                  mock.patch.object(wifi, "off_and_on", lambda: self.cycled.append(1)),
+                  mock.patch.object(run, "HOME", self.home),
                   mock.patch.object(tv, "search", lambda *a: [self.office.page, self.lobby_tv.page]),
                   mock.patch.object(tv, "info", lambda ip: self.power),
                   mock.patch.object(tv, "wake", self.woken.append),
