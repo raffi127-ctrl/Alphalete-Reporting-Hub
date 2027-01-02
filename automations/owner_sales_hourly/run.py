@@ -410,6 +410,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     everyone = add_spectrum(everyone, offices,
                             spectrum_units(day, save=args.send))
+    everyone = with_sales(everyone)
 
     # No board = no way to tell who is ours; texting everyone is exactly
     # what Raf asked us to stop, so fail loud and try again next hour.
@@ -424,7 +425,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     sso_names = south_shore_owners(_load_aliases())
     sso, _ = only_org(everyone, sso_names)
     alphalete = alphalete_only(totals, sso_names)
-    nds, _ = only_org(owner_totals(relay, offices, day, cfg.JAIRO_CAMPAIGN), org)
+    nds, _ = only_org(with_sales(
+        owner_totals(relay, offices, day, cfg.JAIRO_CAMPAIGN)), org)
     if not args.force and not any_sales(totals, sso):
         print("no owner has a sale yet today — not texting a board of zeros")
         return 0
@@ -511,6 +513,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                                org_totals=(org_lines if name in ORG_TOTAL_CHATS
                                            else ())))
     return rc
+
+
+def with_sales(totals: Dict[str, int]) -> Dict[str, int]:
+    """Only owners with a sale today. An owner at 0 (credit checks, nothing
+    sold) is never listed, in any chat (Megan 2027-01-02), and so isn't in
+    the Avg / ICD either: that is per owner on the list."""
+    return {n: v for n, v in totals.items() if v > 0}
 
 
 def any_sales(*lists: Dict[str, int]) -> bool:

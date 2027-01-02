@@ -332,6 +332,48 @@ class NoSalesYet(unittest.TestCase):
                                       {"Colten Wright": 1}))
 
 
+class ZeroOwnersNotListed(unittest.TestCase):
+    """The 12:15 PM South Shore text on 2027-01-02 ended with two owners at 0."""
+
+    def test_every_chat_lists_only_owners_with_a_sale(self):
+        relay = {k: {DAY: {"A": {"Int": n, "Credit Checked": 1}}}
+                 for k, n in (("frank", 4), ("colten", 0), ("kash", 1),
+                              ("steve", 0), ("atef", 0), ("jairo", 2))}
+        offices = {"frank": _office("Frank Matos"),
+                   "colten": _office("Colten Wright"),
+                   "kash": _office("Kash Rai"),
+                   "steve": _office("Steve McElwee"),
+                   "atef": _office("Atef Choudhury", "nds"),
+                   "jairo": _office("Jairo Ruiz", "nds")}
+        org = {run._norm(o.owner) for o in offices.values()}
+        sent = {}
+
+        def send(group, key, totals, now, day, args, title, *a, **kw):
+            sent[key] = (totals, list(kw["org_totals"]))
+            return 0
+
+        with mock.patch("automations.icd_sales_board.relay_read.read_all",
+                        return_value=relay), \
+                mock.patch("automations.icd_alerts.offices.all_offices",
+                           return_value=offices), \
+                mock.patch.multiple(
+                    run, _now=lambda: dt.datetime(2026, 10, 24, 12, 15),
+                    spectrum_units=lambda *a, **k: 0,
+                    read_org_owners=lambda: org, _load_aliases=dict,
+                    pinned_dest_for=lambda k: {"group": "Frank"},
+                    head_to_head_moved=lambda *a, **k: True,
+                    _send_one=send):
+            self.assertEqual(run.main(["--force"]), 0)
+        self.assertEqual(len(sent), 11)
+        for key, (totals, _) in sent.items():
+            self.assertTrue(all(totals.values()), key)
+        self.assertEqual(sent["last_sent_owners_sso"][0],
+                         {"Frank Matos": 4, "Jairo Ruiz": 2})
+        self.assertEqual(sent["last_sent_jairo"][0], {"Jairo Ruiz": 2})
+        self.assertIn(("Southshore Avg / ICD", "3.0"),
+                      sent["last_sent_owners_sso"][1])
+
+
 class OrgRosterCache(unittest.TestCase):
     """A Sheets blip must not silence a pass, and must not text everyone."""
 
