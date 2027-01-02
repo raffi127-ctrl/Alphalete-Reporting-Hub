@@ -3866,7 +3866,26 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
                      if (!b) return;
                      const f = b.form || b.closest('form');
                      window.__ansSeen = {click: 0, submit: 0, stopped: '',
-                                         onTop: ''};
+                                         onTop: '', threw: ''};
+                     // WHAT THE PAGE'S OWN SAVE THROWS. The click lands on
+                     // the real Save and the form's submit fires, every
+                     // route, every time -- so the page's handler runs and
+                     // returns without posting. An error thrown inside it
+                     // would do exactly that, and nothing else reports it.
+                     window.addEventListener('error', (ev) => {
+                       if (!window.__ansSeen.threw)
+                         window.__ansSeen.threw = String(
+                           (ev && ev.message) || 'an error with no message')
+                           + ' @ ' + String((ev && ev.filename) || '?')
+                             .split('/').pop() + ':' + String(
+                               (ev && ev.lineno) || '?');
+                     });
+                     window.addEventListener('unhandledrejection', (ev) => {
+                       if (!window.__ansSeen.threw)
+                         window.__ansSeen.threw = 'a rejected promise: '
+                           + String((ev && ev.reason && ev.reason.message)
+                                    || (ev && ev.reason) || '?').slice(0, 120);
+                     });
                      b.addEventListener('click', (e) => {
                        window.__ansSeen.click++;
                        const r = b.getBoundingClientRect();
@@ -3917,7 +3936,10 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
                 % (how, seen.get("click", "?"), seen.get("submit", "?"),
                    (", on top of it: %s" % seen["onTop"])
                    if seen.get("onTop") else "",
-                   (", %s" % seen["stopped"]) if seen.get("stopped") else ""))
+                   (", %s" % seen["stopped"]) if seen.get("stopped") else "",
+                   ))
+            if seen.get("threw"):
+                log("    the page's own Save threw: %s" % seen["threw"])
     except Exception as e:     # noqa: BLE001
         log("    NOT SAVED -- %r raised %s" % (which, type(e).__name__))
         return False
