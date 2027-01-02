@@ -316,7 +316,7 @@ def run_job(payload, log=print):
     if payload.get("what") == "report":
         from carlos_sterling import report
         return report.run_job(payload, log=log)
-    if payload.get("what") in ("blueink", "apex"):
+    if payload.get("what") in ("blueink", "apex", "payroll"):
         from carlos_sterling import paperwork
         return paperwork.run_job(payload, log=log)
     people = [(str(p.get("first") or "").strip(), str(p.get("last") or "").strip())

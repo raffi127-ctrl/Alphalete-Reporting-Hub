@@ -941,13 +941,13 @@
    "on_scheduler": true,
    "machine": "Lucy 2",
    "display_name": "Carlos P&L - Apex payroll pull (Payroll (Apex) tab)",
-   "source_type": "apex",
+   "source_type": "sheets",
    "data_sources": [],
    "command": [
-    "automations.carlos_payroll_pull.run"
+    "automations.carlos_finance.apex_relay_pull"
    ],
    "base_args": [
-    "--backfill",
+    "--periods",
     "3"
    ],
    "cadence": {
@@ -960,9 +960,9 @@
    "priority": "P3",
    "freshness_target": null,
    "depends_on": [],
-   "timeout_minutes": 20,
+   "timeout_minutes": 45,
    "verify": null,
-   "_note": "ADDED 2027-01-01 (Carlos: 'nothing in admin. Is stuff being updated?'). The deploy/carlos_payroll_pull_thu.sh timer never had a plist, so nothing ran it after the Dec 6 payroll and Admin pay on the Weekly Summary went to $0. READ-ONLY on Apex: exports the newest 3 completed pay periods from Carlos's warm Apex window on Lucy 2 and upserts 'Payroll (Apex)' + 'Apex Net Pay Detail' by period end (re-running is harmless). Thu + Fri after 13:00 so a late payroll is still caught. Never Save & Recalculate / Submit Payroll. Must be Lucy 2: Carlos's Apex session lives there."
+   "_note": "2027-01-02: reads Apex on CARLOS'S RELAY MACHINE (carlos_sterling/paperwork.payroll over the office-jobs relay, his own saved Apex login, hidden, reads only) instead of the Lucy 2 Chrome window, whose sign-in expired (Carlos: 'Through Lucy eco and my relay machine you have access to my apex'). ADDED 2027-01-01 (Carlos: 'nothing in admin. Is stuff being updated?'). The deploy/carlos_payroll_pull_thu.sh timer never had a plist, so nothing ran it after the Dec 6 payroll and Admin pay on the Weekly Summary went to $0. READ-ONLY on Apex: exports the newest 3 completed pay periods from Carlos's warm Apex window on Lucy 2 and upserts 'Payroll (Apex)' + 'Apex Net Pay Detail' by period end (re-running is harmless). Thu + Fri after 13:00 so a late payroll is still caught. Never Save & Recalculate / Submit Payroll. Must be Lucy 2: Carlos's Apex session lives there."
   },
   "carlos_org_revenue": {
    "on_scheduler": true,

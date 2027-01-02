@@ -6,6 +6,10 @@ request that could change something is stopped (apex.allowed).
 
 Asked for through the private Office Jobs list (status.run_job):
   {"what": "blueink"|"apex", "people": [{"first","last","email"}]}
+  {"what": "payroll", "periods": N}  -- exports his newest N finished pay
+  periods from Apex (Payroll Entry -> Export, reads only) and sends back the
+  section totals + the net-pay addition/deduction lines that his own P&L's
+  'Payroll (Apex)' tabs hold. The CSVs are deleted here (2027-01-02).
 Names come from that job, never from this file: this repo is public.
 """
 import difflib
@@ -241,10 +245,77 @@ def each(people, look, page, out, end):
             out[name] = "could not look: %s" % (e if isinstance(e, S.Stop) else type(e).__name__)
 
 
+def _gate(stopped):
+    def gate(r):
+        if apex.allowed(r.request.method, r.request.url):
+            return r.continue_()
+        u = urlsplit(r.request.url)
+        said = "%s %s%s" % (r.request.method, u.hostname, u.path[:60])
+        if said not in stopped and len(stopped) < 12:
+            stopped.append(said)
+        return r.abort("blockedbyclient")
+    return gate
+
+
+def payroll(payload, log=print):
+    """Newest N finished pay periods -> {'status', 'periods': [{'per', 'tot',
+    'people', 'file'}]}. Hidden browser, reads only, CSVs deleted. Never raises."""
+    import datetime as dt
+    import tempfile
+    from pathlib import Path
+    want = max(1, min(int(payload.get("periods") or 3), 8))
+    out = {"look": LOOK, "periods": [], "stopped": []}
+    tmp = Path(tempfile.mkdtemp(prefix="carlos-apex-"))
+    try:
+        from automations.carlos_payroll_pull import run as AP
+        from automations.icd_alerts import pnl
+        AP.OUT_DIR = tmp
+        d = S.load_creds(apex.CREDS)
+        if not d:
+            raise S.Stop("no Apex login is saved on this computer")
+        from patchright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                ctx = browser.new_context(service_workers="block", accept_downloads=True)
+                ctx.route("**/*", _gate(out["stopped"]))
+                page = ctx.new_page()
+                apex.sign_in(page, d)
+                try:
+                    pnl.to_payroll(page)
+                except SystemExit:
+                    raise S.Stop("Apex showed its sign-in page again")
+                today = dt.date.today()
+                done = [pp for pp in AP.list_periods(page) if pp[2] < today][:want]
+                if not done:
+                    raise S.Stop("no finished pay period in the list")
+                for idx, _, end in done:
+                    path = AP.export_period(page, idx, end)
+                    per, tot = AP.parse_apex(path)
+                    out["periods"].append({"per": [per[0].isoformat(), per[1].isoformat()],
+                                           "tot": tot, "people": AP.parse_apex_people(path),
+                                           "file": path.name})
+            finally:
+                browser.close()
+    except (Exception, SystemExit) as e:  # noqa: BLE001 -- a browser error can quote what was typed
+        why = str(e) if isinstance(e, S.Stop) else "unexpected %s" % type(e).__name__
+        out.update(status="error", error="payroll: %s" % why)
+    else:
+        out["status"] = "done"
+    finally:
+        for f in tmp.glob("*"):
+            f.unlink()
+        tmp.rmdir()
+    log("carlos payroll: %s, %d period(s)" % (out["status"], len(out["periods"])))
+    return out
+
+
 def run_job(payload, log=print):
     """Never raises. An empty answer for somebody = searched, nothing there;
     words instead of a list = could NOT look, which is not the same thing."""
     what = payload.get("what")
+    if what == "payroll":
+        return payroll(payload, log)
     people = [{k: str(p.get(k) or "").strip() for k in ("first", "last", "email")}
               for p in payload.get("people") or []]
     people = [p for p in people if words(p["first"]) and words(p["last"])]
