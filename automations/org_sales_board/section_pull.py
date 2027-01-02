@@ -200,10 +200,16 @@ def _day_for_header(h: str, monday: dt.date) -> Optional[dt.date]:
         return monday + dt.timedelta(days=_WEEKDAY_INDEX[hl])
     m = re.search(r"(\d{1,2})[-/](\d{1,2})", hl)
     if m:
-        try:
-            return dt.date(monday.year, int(m.group(1)), int(m.group(2)))
-        except ValueError:
-            return None
+        # The header carries no year. Take the one that lands nearest the
+        # week's Monday: in the week of 12/28/2026, "1/1" is 2027. Using
+        # monday.year dropped Fri-Sun of that week as "another week" (2027-01-02).
+        near = []
+        for yr in (monday.year - 1, monday.year, monday.year + 1):
+            try:
+                near.append(dt.date(yr, int(m.group(1)), int(m.group(2))))
+            except ValueError:
+                continue
+        return min(near, key=lambda d: abs((d - monday).days)) if near else None
     tok = re.split(r"[ (]", hl, 1)[0]
     if tok in _WEEKDAY_INDEX:
         return monday + dt.timedelta(days=_WEEKDAY_INDEX[tok])
