@@ -854,6 +854,66 @@ def _strip_lead_emoji(text: str) -> str:
     return s
 
 
+def header_without(header_text: str, name: str):
+    """The header with the checklist line for `name` taken out, or None when it
+    has no such line. Whole-name match after the emoji ('Order Log' never
+    touches 'Spectrum Order Log'); the dated first line is never touched."""
+    lines = (header_text or "").split("\n")
+    want = " ".join((name or "").lower().split())
+
+    def _name(line: str) -> str:
+        return " ".join(_strip_lead_emoji(line.strip().strip("*_")).lower().split())
+
+    keep = lines[:1] + [l for l in lines[1:] if not (want and _name(l) == want)]
+    return None if len(keep) == len(lines) else "\n".join(keep)
+
+
+def unlist_from_header(name: str, today: dt.date | None = None, *,
+                       channel_id: str | None = None, log=print) -> bool:
+    """Take `name` off today's Metrics header list, here and in the mirrors.
+
+    Megan 2027-01-02, on Jean Bueno's first day (the Order Log sat as its own
+    post right under a Metrics list that still said "Order Log"): "for any
+    office - if the order log is posted below this group then the group
+    shouldn't say it's in that thread". The header is written before anyone
+    knows where the Order Log will land, so the line comes off once the
+    channel post is up. Same rule Pending Orders already follows.
+
+    Never raises and never stops a post: returns True when a header changed."""
+    if _email_capture() is not None:
+        return False                      # an emailed office has no Slack header
+    today = today or dt.date.today()
+    channel_id = channel_id or CHANNEL_ID
+    changed = False
+    try:
+        client = _client()
+        chan = _postable_channel(client, channel_id)
+        ts = find_metrics_thread_ts(client, today, channel_id)
+        targets = [(chan, ts)]
+        for dst in mirror_channels(channel_id):
+            try:
+                mts = _mirror_thread_ts(client, chan, ts, dst, today, create=False)
+                if mts:
+                    targets.append((dst, mts))
+            except Exception as e:        # noqa: BLE001 -- a mirror never matters more
+                log(f"  (header list: mirror {dst} not read: {type(e).__name__}: {str(e)[:100]})")
+        for ch, t in targets:
+            try:
+                msg = (client.conversations_replies(channel=ch, ts=t, limit=1)
+                       .get("messages") or [{}])[0]
+                new = header_without(msg.get("text") or "", name)
+                if new is None:
+                    continue
+                client.chat_update(channel=ch, ts=t, text=new)
+                changed = True
+                log(f"  ✓ Metrics header in {ch}: '{name}' line removed (it is its own post)")
+            except Exception as e:        # noqa: BLE001
+                log(f"  (header list in {ch} not changed: {type(e).__name__}: {str(e)[:100]})")
+    except Exception as e:                # noqa: BLE001
+        log(f"  (header list not changed: {type(e).__name__}: {str(e)[:100]})")
+    return changed
+
+
 def pin_message(client, channel: str, ts, log=print) -> None:
     """Best-effort pin (Carlos 2026-10-22: the morning NDS / Box / Weather /
     Country Trackers / Verizon parents get pinned). Pinning works with the

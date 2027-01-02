@@ -2405,13 +2405,17 @@ def _post_letter_threads(xlsx_path: Path, today, failures: "list[str]",
     one-file log cut off at J in Slack's phone preview, and scrolling 69 tabs
     to find yourself was "too much friction").
 
-    A line in the Metrics thread points to the posts, so its 📋 checklist row
-    still gets a reply. Mirrors (#alphalete-lvl1-chat) get the same posts.
+    The posts sit under the Metrics group, not in its thread, so the group's
+    list drops its 📋 Order Log line and the thread gets no pointer reply
+    (Megan 2027-01-02: "if the order log is posted below this group then the
+    group shouldn't say it's in that thread"). Until then a pointer line kept
+    the checklist row answered (Raf + Eve 2026-10-31).
+    Mirrors (#alphalete-lvl1-chat) get the same posts.
     Returns False if the split itself failed -> caller posts the single file
     the old way, so the log never goes missing."""
     from automations.uploaded import order_log_split as ols
     from automations.shared.slack_metrics_post import (
-        _client, post_reply_text_only, mirror_channels, SlackPostError)
+        _client, mirror_channels, unlist_from_header)
     try:
         # One folder per channel: several offices can split on the same day.
         out_dir = REPO_ROOT / "output" / "order_log_split" / f"{today:%Y-%m-%d}" / channel
@@ -2423,22 +2427,20 @@ def _post_letter_threads(xlsx_path: Path, today, failures: "list[str]",
         print(f"  ⚠ Order Log letter split failed ({e}) — posting the single file")
         return False
     stamp = f"{today:%m-%d-%Y}"
-    labels = " / ".join(lab.replace("-", "–") for lab, _ in parts)
-    pointer = (f"📋 Order Log — posted in the channel as {labels} 👇 "
-               f"(open yours and tap your name)" if split else
-               "📋 Order Log — posted in the channel 👇 (open it and tap your name)")
-    try:
-        post_reply_text_only(pointer, react_emoji="clipboard")
-    except SlackPostError as e:
-        failures.append(f"📋 Order Log pointer in the Metrics thread ({e})")
     client = _client()
+    landed = False
     for ch in [channel] + mirror_channels(channel):
         try:
             ols.post_threads(client, ch, parts, out_dir, stamp)
             print(f"  ✓ Slack: Order Log letter posts in {ch}")
+            landed = landed or ch == channel
         except Exception as e:  # noqa: BLE001
             print(f"  ⚠ Order Log letter posts failed in {ch}: {e}")
             failures.append(f"📋 Order Log letter posts in {ch} ({e})")
+    if landed:
+        # Only once it IS below the group: a failed post keeps its line, so the
+        # list still shows what the office is owed.
+        unlist_from_header("Order Log", today, channel_id=channel)
     return True
 
 
@@ -2490,7 +2492,7 @@ def _post_order_log(xlsx_path: Path, rep_png: "Optional[Path]", *,
                 failures.append(f"Order Log 'No data' note ({e})")
     elif metrics_channel == DEFAULT_METRICS_CHANNEL and dry:
         print("  --dry-run — would post Order Log as A-F / G-M / N-Z channel "
-              "posts (one reply per rep + name index) + a pointer in the thread")
+              "posts (one reply per rep + name index); its line leaves the Metrics list")
     elif metrics_channel == DEFAULT_METRICS_CHANNEL and \
             _post_letter_threads(xlsx_path, today, failures):
         pass   # Raf's channel: A-F / G-M / N-Z posts with a name index
