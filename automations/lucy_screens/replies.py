@@ -25,6 +25,9 @@ SENT = REPO / "output" / "lucy_screens" / "replies_sent.json"
 PEOPLE = REPO / "output" / "lucy_screens" / "replies_people.json"
 MENTIONS = Path.home() / ".config" / "recruiting-report" / "lucy_mentions.json"
 CLEARED = Path.home() / ".config" / "recruiting-report" / "lucy_replies_cleared.json"
+# Megan went through every complaint up to here ("we can mark all of these as
+# good", 2027-01-02): Cy's 6:54 PM one was the last. Anything later still shows.
+REVIEWED = dt.datetime(2027, 1, 1, 18, 55).timestamp()
 TAB = "Lucy Replies"
 DAYS = 7
 MAX_TEXT = 300      # longer is somebody's essay that mentions her, not a reply to her
@@ -44,7 +47,7 @@ _BULLETIN = re.compile(r"TEAM KNOCKS|\b(TRACKER|BONUS) (JAN|FEB|MAR|APR|MAY|JUN|
 FIX = re.compile(
     r"updat|\bdown\b|glitch|wrong|slow|where|off today|wake|not true|drunk|lazy|catch up|hurry|"
     r"choke|\bno (put|working)|not working|broken|incorrect|missing|only (tracking|showing)|ahead|"
-    r"sleep|picks and|fix this|shut your|\bis off\b|:\(|not rn|poos|trippin|misspell|get off", re.I)
+    r"(?:ain|did|has|does)n?.?t (?:post|count|show)|sleep|picks and|fix this|shut your|\bis off\b|:\(|not rn|poos|trippin|misspell|get off", re.I)
 LOVE = re.compile(
     r"thank|finally|tell them|accountable|cookin|agree|animal|killer|top 5|juicy|\bhi lucy|hey lucy|love|"
     r"just fine|🔥|day off|loca|good job|great", re.I)
@@ -368,41 +371,49 @@ def _needs_look(r: dict) -> bool:
 
 # --- the page ------------------------------------------------------------------
 _CSS = """#stage>h1{font-size:58px;top:10px}#stage>h1 .hny{font-size:18px}
-.w{position:absolute;left:24px;right:24px;top:122px;bottom:40px;display:flex;gap:12px}
-.p{background:#fffdfa;border-radius:22px;padding:10px 12px 6px;box-sizing:border-box;display:flex;flex-direction:column;color:#4a372d;min-width:0;flex:1 1 0}
-.p h2{margin:0 4px 8px;font:400 38px/1.1 Didot,"Bodoni 72",Georgia,serif;white-space:nowrap}
-.l{flex:1;min-height:0;column-gap:10px;column-fill:auto;overflow:hidden}
-.c{break-inside:avoid;border-radius:12px;padding:.24em .55em .26em;margin-bottom:7px}
-.c p{margin:0;line-height:1.14;font-weight:700;overflow-wrap:anywhere}
-.c small{display:block;font-size:.72em;line-height:1.22;margin-top:.1em;font-weight:500}
-.fix h2{color:#c4122f}.fix .c{background:#fbdcdf;color:#6d0c1c}
-.love h2{color:#2f7a3d}.love .c{background:#d8eed8;color:#1f4a2f}
-.talk h2{color:#8a6a2a}.talk .c{background:#f6ead0;color:#4f3c17}
+.w{position:absolute;left:24px;right:24px;top:122px;bottom:40px;display:flex;gap:16px}
+.p{background:#fffdfa;border-radius:22px;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:column;color:#4a372d;min-width:0;flex:none}
+.p h2{margin:0;padding:0 20px 0 24px;height:78px;flex:none;display:flex;align-items:center;justify-content:space-between;gap:20px;color:#fffdfa;font:400 40px/1 Didot,"Bodoni 72",Georgia,serif;white-space:nowrap}
+.p h2 b{font:700 30px/48px "Avenir Next",Avenir,Helvetica,sans-serif;min-width:48px;padding:0 12px;box-sizing:border-box;border-radius:24px;background:#fffdfa;text-align:center}
+.l{flex:1;min-height:0;margin:14px 14px 8px;column-gap:12px;column-fill:auto;overflow:hidden}
+.c{break-inside:avoid;border-radius:12px;padding:.36em .65em .4em;margin-bottom:10px}
+.c p{margin:0;line-height:1.16;font-weight:700;overflow-wrap:anywhere}
+.c small{display:block;font-size:.72em;line-height:1.25;margin-top:.16em;font-weight:500}
+.fix h2{background:#c4122f}.fix h2 b{color:#c4122f}.fix .c{background:#fbdcdf;color:#6d0c1c}
+.love h2{background:#2f7a3d}.love h2 b{color:#2f7a3d}.love .c{background:#d8eed8;color:#1f4a2f}
+.talk h2{background:#8a6a2a}.talk h2 b{color:#8a6a2a}.talk .c{background:#f6ead0;color:#4f3c17}
 .none{font-size:26px;margin:8px 6px}.note{bottom:6px;font-size:20px}"""
 
-# The biggest text, and the split of columns, that shows every reply in full.
-_FIT = """<script>(function(){var P=[].slice.call(document.querySelectorAll(".p"));
-function fits(f,c){return P.map(function(p,i){p.style.flex=c[i]+" 1 0";var l=p.querySelector(".l");
-l.style.columnCount=c[i];l.style.fontSize=f+"px";return l}).every(function(l){
-return l.scrollHeight<=l.clientHeight+1&&l.scrollWidth<=l.clientWidth+1})}
-function best(lo){for(var f=28;f>=lo;f-=.5)for(var n=4;n<=8;n++)for(var a=1;a<=n-2;a++)
-for(var b=1;b<=n-a-1;b++)if(fits(f,[a,b,n-a-b]))return true;return false}
-if(best(13))return;var n=0,t=document.querySelector(".note");
-while(!fits(13,[3,2,3])){var c=document.querySelectorAll(".talk .c");if(!c.length)c=document.querySelectorAll(".love .c");
+# Needs a Look is always the widest single column with the biggest words, and
+# its title always has room (Megan 2027-01-02: "too mushed"). It grows to two
+# columns on a bad week; the other two share what is left, in smaller type.
+_FIT = """<script>(function(){var P=[].slice.call(document.querySelectorAll(".p")),W=1872,G=16;
+function size(i,w,c,hi,lo){var p=P[i],l=p.querySelector(".l");p.style.width=w+"px";l.style.columnCount=c;
+for(var f=hi;f>=lo;f-=.5){l.style.fontSize=f+"px";
+if(l.scrollHeight<=l.clientHeight+1&&l.scrollWidth<=l.clientWidth+1)return f}return 0}
+function most(i,w,cs,hi,lo){var b=0,n=cs[0];cs.forEach(function(c){var f=size(i,w,c,hi,lo);if(f>b){b=f;n=c}});
+if(b)size(i,w,n,b,b);return b}
+var a=450;if(!size(0,a,1,28,20)){a=800;if(!size(0,a,2,26,13))size(0,a,2,13,13)}
+function rest(){var best=0,at=0;[340,600].forEach(function(b){var t=W-a-b-2*G;
+var f=Math.min(most(1,b,b>400?[2]:[1],22,13),most(2,t,[1,2,3,4,5],22,13));if(f>best){best=f;at=b}});
+if(!best)return false;most(1,at,at>400?[2]:[1],22,13);most(2,W-a-at-2*G,[1,2,3,4,5],22,13);return true}
+var n=0,t=document.querySelector(".note");
+while(!rest()){var c=document.querySelectorAll(".talk .c");if(!c.length)c=document.querySelectorAll(".love .c");
 if(!c.length)break;c[c.length-1].remove();n++}
-if(n)t.textContent+=" \\u00b7 "+n+" older ones don't fit"})()</script>"""
+if(n)t.append(" \\u00b7 "+n+" older ones don't fit")})()</script>"""
 
 
 def _card(r: dict) -> str:
     d = dt.datetime.fromtimestamp(r["ts"])
     e = html.escape
+    text = re.sub(r"[*](\S[^*]*)[*]", r"\1", r["text"])     # Slack's bold marks
     who = re.sub(r" \(\w+\)", "", r["who"]).strip(" .")
     who = who.title() if who.islower() else who
     said = f"<b>{e(who)}</b> &middot; " if who else ""
     office = "" if _plain(who) == _plain(r["icd"]) else f"{e(r['icd'])}\u2019s office &middot; "
     where = " ".join(re.sub(r"[^\w#\-\s&]", "", r["where"]).split())
     when = f"{d:%a}&nbsp;{d.hour % 12 or 12}:{d:%M}"
-    return (f'<div class="c"><p>{e(r["text"])}</p><small>{said}{office}{r["kind"]} {e(where)} '
+    return (f'<div class="c"><p>{e(text)}</p><small>{said}{office}{r["kind"]} {e(where)} '
             f'&middot; {when}</small></div>')
 
 
@@ -415,7 +426,7 @@ def page(have: Optional[dict], now: float) -> str:
     sorted_ = {"fix": [], "love": [], "talk": []}
     done = _cleared()
     for r in rows:
-        if _needs_look(r) and _id(r) in done:
+        if _needs_look(r) and (_id(r) in done or r["ts"] < REVIEWED):
             continue
         kind = group_of(r["text"])
         sorted_["talk" if kind == "fix" and not _needs_look(r) else kind].append(_card(r))
@@ -424,8 +435,8 @@ def page(have: Optional[dict], now: float) -> str:
     body = f'<h1>{ny.hny(now)}What They Tell Lucy</h1><div class="w">'
     for key, title in (("fix", "Needs a Look"), ("love", "Lucy Love"), ("talk", "Just Talking")):
         cards = sorted_[key]
-        count = f" &middot; {len(cards)}" if read else ""
-        body += (f'<div class="p {key}"><h2>{title}{count}</h2><div class="l">'
+        count = f"<b>{len(cards)}</b>" if read else ""
+        body += (f'<div class="p {key}"><h2><span>{title}</span>{count}</h2><div class="l">'
                  + ("".join(cards) or f'<p class="none">{"All clear" if key == "fix" and read else none}</p>') + "</div></div>")
     late = [f"{n} not read since {ny.clock_text(s['at'])}" if s["at"] else f"{n} can\u2019t be read"
             for n, s in have.items() if now - s["at"] > 3600]

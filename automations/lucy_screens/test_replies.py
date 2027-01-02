@@ -20,9 +20,16 @@ def have(*rows, at=NOW):
     return {"texts": {"at": at, "tried": at, "rows": list(rows)}}
 
 
+def setUpModule():
+    p = mock.patch.object(R, "REVIEWED", 0)      # these tests live before it
+    p.start()
+    unittest.addModuleCleanup(p.stop)
+
+
 class Sorting(unittest.TestCase):
     def test_complaints_and_thanks(self):
-        for t in ("Lucy hasn't updated", "Is Lucy down", "That's not true Lucy", "lucy so slow thank god", "Lucy trippin"):
+        for t in ("Lucy hasn't updated", "Is Lucy down", "That's not true Lucy", "lucy so slow thank god", "Lucy trippin",
+                  "Lucy ain\u2019t post my line", "lucy didn't post it"):
             self.assertEqual(R.group_of(t), "fix", t)
         for t in ("Thank you Lucy", "Tell them Lucy", "Lucy is working just fine"):
             self.assertEqual(R.group_of(t), "love", t)
@@ -85,7 +92,7 @@ class Page(unittest.TestCase):
     def test_an_answered_complaint_needs_no_look(self):
         for answered, spot in ((True, "Just Talking"), (False, "Needs a Look")):
             h = R.page(have(row("the name is wrong", kind="email", answered=answered)), NOW)
-            self.assertIn(spot + " &middot; 1", h)
+            self.assertIn(spot + "</span><b>1</b>", h)
 
     def test_essays_and_old_ones_stay_off(self):
         h = R.page(have(row("lucy " + "x" * 400), row("old lucy", ts=NOW - 8 * 86400)), NOW)
@@ -132,6 +139,12 @@ class Slack(unittest.TestCase):
 
 
 class Clearing(unittest.TestCase):
+    def test_reviewed_complaints_are_gone_and_later_ones_show(self):
+        with mock.patch.object(R, "REVIEWED", NOW - 100), mock.patch.object(R, "_cleared", set):
+            page = R.page(have(row("Is Lucy down", ts=NOW - 200), row("Lucy so slow")), NOW)
+        self.assertNotIn("Is Lucy down", page)
+        self.assertIn("Lucy so slow", page)
+
     def test_clears_what_was_there_and_nothing_newer(self):
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(R, "CACHE", pathlib.Path(d) / "c.json"), \
