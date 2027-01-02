@@ -63,24 +63,22 @@ class Rep:
         return self.status_by_week.get(sunday, "").strip().lower() == WEEK2
 
 
-def week_tabs(spreadsheet, year: int = 2026) -> List[tuple]:
+def week_tabs(spreadsheet, today: Optional[dt.date] = None) -> List[tuple]:
     """[(week-ending Sunday, tab title)] for every 'Sales Board WE m.d' tab.
 
-    The titles carry no year. Every one of these boards is from the current
-    season, so `year` stamps them; a January tab sitting next to a December one
-    would need the same month-rollback trick pnl._week_columns uses, and this
-    raises rather than guessing if that day ever comes.
+    The titles carry no year, so each is the last such date up to two weeks
+    from `today` ('WE 1.3' beside 'WE 12.27' is the NEWER one).
     """
+    from automations.shared.near_year import near_date
+    today = today or dt.date.today()
     out = []
     for ws in spreadsheet.worksheets():
         m = TAB_RE.match(ws.title)
         if not m:
             continue
-        month, day = int(m.group(1)), int(m.group(2))
-        try:
-            out.append((dt.date(year, month, day), ws.title))
-        except ValueError:
-            continue
+        d = near_date(int(m.group(1)), int(m.group(2)), today, ahead=13)
+        if d:
+            out.append((d, ws.title))
     return sorted(out)
 
 
@@ -109,10 +107,10 @@ READ_ROWS = 400
 
 
 def load(spreadsheet, sundays: List[dt.date] = None,
-         year: int = 2026) -> Dict[str, Rep]:
+         today: Optional[dt.date] = None) -> Dict[str, Rep]:
     """{join key: Rep} merged across the requested week tabs (default: all)."""
     from automations.recruiting_report.fill import _retry
-    tabs = week_tabs(spreadsheet, year)
+    tabs = week_tabs(spreadsheet, today)
     if sundays is not None:
         wanted = set(sundays)
         tabs = [(d, t) for d, t in tabs if d in wanted]

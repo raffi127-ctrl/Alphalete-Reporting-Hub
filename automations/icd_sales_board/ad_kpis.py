@@ -105,7 +105,10 @@ def _day(text: str):
             d = dt.datetime.strptime((text or "").strip(), f).date()
         except ValueError:
             continue
-        return d.replace(year=dt.date.today().year) if f == "%m/%d" else d
+        if f == "%m/%d":                 # '12/30' read in January is last year's
+            from automations.shared.near_year import near_date
+            return near_date(d.month, d.day, dt.date.today(), ahead=10)
+        return d
     return None
 
 

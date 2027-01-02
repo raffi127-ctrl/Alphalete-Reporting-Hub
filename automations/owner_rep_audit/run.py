@@ -363,14 +363,15 @@ def summary(st: dict, out: Out, today: Optional[dt.date] = None) -> None:
     st["announced"] = announced + fresh
 
 
-def last_change(rows: List[dict], year: int):
+def last_change(rows: List[dict], today: dt.date):
     """(day, office ids) of the most recent answers, from each finished owner's
     confirmed_on "M/D". (None, set()) when nobody finished. Pure."""
+    from automations.shared.near_year import near_date
     days = {}
     for o in rows:
         if o.get("status") == "done" and o.get("confirmed_on"):
             m, d = (int(x) for x in o["confirmed_on"].split("/"))
-            days.setdefault(dt.date(year, m, d), set()).add(o["office"])
+            days.setdefault(near_date(m, d, today, ahead=1), set()).add(o["office"])
     if not days:
         return None, set()
     day = max(days)
@@ -388,7 +389,7 @@ def refresh_summary(today: dt.date, out) -> int:
         print("no summary post this month yet, nothing to refresh")
         return 0
     rows = _summary_rows(st)
-    day, flagged = last_change(rows, today.year)
+    day, flagged = last_change(rows, today)
     text = M.summary(rows, flagged=flagged, changed_on=day)
     if out is None:
         print(text)

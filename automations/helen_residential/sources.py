@@ -239,6 +239,7 @@ _MONTHS = {m.lower(): n for n, m in enumerate(
 
 
 def subject_date(subj: str, sent: dt.date) -> Optional[dt.date]:
+    from automations.shared.near_year import near_date
     for rx, kind in _SUBJ:
         m = rx.search(subj)
         if not m:
@@ -249,11 +250,12 @@ def subject_date(subj: str, sent: dt.date) -> Optional[dt.date]:
             if kind == "mdy2":
                 return dt.date(2000 + int(m.group(3)), int(m.group(1)), int(m.group(2)))
             if kind == "md":
-                return dt.date(sent.year, int(m.group(1)), int(m.group(2)))
+                return near_date(int(m.group(1)), int(m.group(2)), sent, ahead=10)
             mo = _MONTHS.get(m.group(1).lower())
             if mo:
-                return dt.date(int(m.group(3)) if m.group(3) else sent.year,
-                               mo, int(m.group(2)))
+                if not m.group(3):           # '12/31' mailed on 1/1 is last year's
+                    return near_date(mo, int(m.group(2)), sent, ahead=10)
+                return dt.date(int(m.group(3)), mo, int(m.group(2)))
         except ValueError:
             continue
     return None

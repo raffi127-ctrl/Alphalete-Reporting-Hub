@@ -260,7 +260,7 @@ class Updates(unittest.TestCase):
         st = self.state()
         st["offices"]["2"].update(status="done", removed=["Ann Rep"],
                                   confirmed_on="12/8")
-        day, flagged = run.last_change(run._summary_rows(st), 2026)
+        day, flagged = run.last_change(run._summary_rows(st), dt.date(2026, 12, 9))
         self.assertEqual((day, flagged), (dt.date(2026, 12, 8), {"2"}))
         text = M.summary(run._summary_rows(st), flagged=flagged, changed_on=day)
         self.assertIn(f"{M.NEW} 🏢 *Ann Owner (2)*", text)

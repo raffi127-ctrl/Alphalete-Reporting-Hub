@@ -58,13 +58,33 @@ def read_header(row: List[str], *, year: int, first_col: int = 3) -> List[Week]:
 
     `first_col` is 1-indexed: col A is the section label, col B the metric
     label, so the weeks start at col C.
+
+    The cells carry no year and a row can cross New Year ('12/27', '01/03').
+    The year steps up where December turns into January, and the row starts in
+    whichever year makes the most of its dates Sundays (`year` wins a tie).
+    Reading every cell as `year` called all of December suspect from 1/4/2027
+    on, and ensure_week_columns would have added those weeks a second time.
     """
     out: List[Week] = []
+    steps, step, prev = {}, 0, None
+    for j in range(first_col, len(row) + 1):
+        m = _DATE.match((row[j - 1] or "").strip())
+        if m:
+            mo = int(m.group(1))
+            if prev is not None and prev - mo > 6:
+                step += 1
+            prev = mo
+            steps[j] = step
+
+    def sundays(base: int) -> int:
+        got = (_parse(row[j - 1], base + s) for j, s in steps.items())
+        return sum(1 for d in got if d is not None and d.weekday() == 6)
+    year = max((year, year - 1, year + 1), key=sundays)
     for j in range(first_col, len(row) + 1):
         raw = (row[j - 1] or "").strip()
         if not raw:
             continue
-        d = _parse(raw, year)
+        d = _parse(raw, year + steps.get(j, 0))
         if d is None:
             out.append(Week(j, raw, None, "not a date"))
             continue

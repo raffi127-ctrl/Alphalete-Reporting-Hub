@@ -196,7 +196,7 @@ def has_truncated_dates(text: str) -> bool:
     return bool(_TRUNCATED_DATE_RE.search(text or ""))
 
 
-def parse_rendered_dates(text: str, year: int) -> list:
+def parse_rendered_dates(text: str, year: int, today=None) -> list:
     """Every day-level date the dashboard displays, as date objects, sorted.
 
     Three shapes these boards actually render (verified against the 8/26 PNGs):
@@ -217,6 +217,7 @@ def parse_rendered_dates(text: str, year: int) -> list:
     unreadable rather than old."""
     import datetime as _dt
     import re
+    from automations.shared.near_year import near_date
     text = _TRUNCATED_DATE_RE.sub(" ", text or "")
     out = set()
     for mth, day, yr in re.findall(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})", text or ""):
@@ -227,7 +228,8 @@ def parse_rendered_dates(text: str, year: int) -> list:
     for mth, day in re.findall(r"(?<!\d)(\d{1,2})[/-](\d{1,2})(?![/-]?\d)",
                                text or ""):
         try:
-            out.add(_dt.date(year, int(mth), int(day)))
+            out.add((near_date(int(mth), int(day), today, ahead=10) if today
+                     else None) or _dt.date(year, int(mth), int(day)))
         except ValueError:
             pass                            # 13/45 and friends are not dates
     return sorted(out)
@@ -243,7 +245,8 @@ def probe_rendered_dates(page, spec: dict, year: int | None = None,
     we have watched it agree with reality (a false hold suppresses a real board
     from 15 channels, which is worse than the miss it would prevent)."""
     import datetime as _dt
-    year = year or _dt.date.today().year
+    today = None if year else _dt.date.today()   # '12/31' read on 1/2 is last year's
+    year = year or today.year
     try:
         el = page.query_selector(_IFRAME)
         frame = el.content_frame() if el else None
@@ -255,7 +258,7 @@ def probe_rendered_dates(page, spec: dict, year: int | None = None,
             print(f"   date probe failed ({type(e).__name__}) — not recorded",
                   flush=True)
         return []
-    dates = parse_rendered_dates(text, year)
+    dates = parse_rendered_dates(text, year, today)
     cut = has_truncated_dates(text)
     RENDERED_DATES[spec.get("id", "")] = dates
     RENDERED_TRUNCATED[spec.get("id", "")] = cut

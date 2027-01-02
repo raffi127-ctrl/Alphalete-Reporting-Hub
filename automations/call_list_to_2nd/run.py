@@ -910,12 +910,14 @@ def lay_out_picture(order: List[str], blocks: List[Tuple[str, str, List[List[dic
 _BAND_RE = re.compile(r"^(MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY)\s+(\d{1,2})/(\d{1,2})")
 
 
-def read_back(values: List[List], order: List[str], year: int
+def read_back(values: List[List], order: List[str], near: dt.date
               ) -> Dict[Tuple[str, dt.date], List[dict]]:
     """{(owner, date): [rows]} off the board as it stands, so a --due pass that
     pulls only some offices keeps everybody else's numbers. A merged owner cell
     reads blank below its first row: a row with no owner but an interviewer
-    belongs to the office above it."""
+    belongs to the office above it. `near`: a day of the board's weeks (the bands
+    carry no year, and the two weeks can straddle New Year)."""
+    from automations.shared.near_year import near_date
     width = len(order)
     oi = order.index("owner")
     ii = order.index("interviewer")
@@ -929,7 +931,7 @@ def read_back(values: List[List], order: List[str], year: int
             first = str(cells[0] or "").strip()
             m = _BAND_RE.match(first)
             if m:
-                cur, owner = dt.date(year, int(m.group(2)), int(m.group(3))), ""
+                cur, owner = near_date(int(m.group(2)), int(m.group(3)), near), ""
                 continue
             name = str(cells[oi] or "").strip()
             if cur is None or not (name or (owner and str(cells[ii] or "").strip())):
@@ -1262,7 +1264,7 @@ def run(*, tab: str = SANDBOX_TAB, dry_run: bool = False, use_appstream: bool = 
     board = ws if ws is not None else next(
         (w for w in sh.worksheets() if w.title.strip().lower() == tab.strip().lower()), None)
     before = board.get_all_values(value_render_option="UNFORMATTED_VALUE") if board else []
-    prev = read_back(before, order, start.year) if before else {}
+    prev = read_back(before, order, start) if before else {}
     prev_stamp = prior_stamp(before)
     kept = prev if set(to_pull) != set(owners) else {}
 

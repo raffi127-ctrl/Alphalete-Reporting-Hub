@@ -217,7 +217,7 @@ def chart_date(chart: Dict, tab_name: str = ""):
 
     The date row is written "8/24/2026" or, often, just "8/24" — so when the
     year is missing it comes from the tab name ("D2D OBCL 8.24"), and failing
-    that from today. Getting the year wrong by inference is harmless here: the
+    that the nearest one to today. Getting the year wrong by inference is harmless here: the
     only question asked of this is "is that date today", and a wrong year
     answers no, which withholds a send rather than mistiming one.
     """
@@ -242,7 +242,19 @@ def chart_date(chart: Dict, tab_name: str = ""):
             year = None
     if year is None:
         m = re.search(r"(\d{4})", tab_name or "")
-        year = int(m.group(1)) if m else _dt.date.today().year
+        if not m:
+            # the last such date up to 60 days out: '1/4' read on 12/31 is next
+            # year's, '12/28' read on 1/2 is last year's
+            limit = _dt.date.today() + _dt.timedelta(days=60)
+            for y in (limit.year, limit.year - 1):
+                try:
+                    d = _dt.date(y, month, day)
+                except ValueError:
+                    continue
+                if d <= limit:
+                    return d
+            return None
+        year = int(m.group(1))
     try:
         return _dt.date(year, month, day)
     except ValueError:

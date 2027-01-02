@@ -177,12 +177,16 @@ def week_tabs(titles: List[str], year: int) -> Dict[dt.date, str]:
         m = WEEK_TAB.match(t.strip())
         if not m:
             continue
-        try:
-            d = dt.date(year, int(m.group(1)), int(m.group(2)))
-        except ValueError:
-            continue
-        if d.weekday() == 6:                     # only real Sundays
-            out[d] = t
+        # Only real Sundays, and only one year makes it one: 'WE 12.27' read in
+        # January is last year's, 'WE 1.3' beside a 12/29 start is next year's.
+        for y in (year, year - 1, year + 1):
+            try:
+                d = dt.date(y, int(m.group(1)), int(m.group(2)))
+            except ValueError:
+                continue
+            if d.weekday() == 6:
+                out[d] = t
+                break
     return out
 
 

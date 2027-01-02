@@ -108,7 +108,7 @@ class Layout(unittest.TestCase):
     def test_read_back_rebuilds_the_groups(self):
         order, _, lay = self._board()
         top = [[""] * (2 * len(order) + r.GAP_COLS)] * (r.FIRST_BODY_ROW - 1)
-        back = r.read_back(top + lay.values, order, 2026)
+        back = r.read_back(top + lay.values, order, dt.date(2026, 9, 21))
         kash = back[("Kash Rai", MON)]
         self.assertEqual([x["interviewer"] for x in kash], ["Daniela", "Maria"])
         self.assertEqual(kash[0]["sent"], 20)

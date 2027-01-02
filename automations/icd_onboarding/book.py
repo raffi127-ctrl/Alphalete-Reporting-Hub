@@ -237,7 +237,7 @@ def open_week(book, week_start: dt.date, *, create: bool = True):
     # The previous week IS the template here, so there is no separate asset
     # to keep in step with `board.COLUMNS`. The very first week has nothing
     # to copy and is laid from the columns themselves.
-    newest = _newest_week(tabs, week_start.year)
+    newest = _newest_week(tabs, week_start)
     if newest is not None:
         ws = book.duplicate_sheet(newest.id, new_sheet_name=want)
         _clear_rows(ws)
@@ -251,11 +251,14 @@ def open_week(book, week_start: dt.date, *, create: bool = True):
     return ws
 
 
-def _newest_week(tabs, year: int):
-    """The latest week tab in the book, or None if it has none yet."""
+def _newest_week(tabs, week_start: dt.date):
+    """The latest week tab in the book up to `week_start`, or None if it has
+    none yet. 'OBCL 12.28' seen from 'OBCL 1.11' is last year's."""
     best, best_when = None, None
     for ws in tabs:
-        when = week_of(ws.title, year)
+        when = week_of(ws.title, week_start.year)
+        if when and when > week_start:
+            when = week_of(ws.title, week_start.year - 1)
         if when and (best_when is None or when > best_when):
             best, best_when = ws, when
     return best

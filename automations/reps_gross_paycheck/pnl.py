@@ -33,6 +33,7 @@ TWO TRAPS live in this tab:
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
@@ -205,7 +206,9 @@ def _load_one(spreadsheet, tab: str, start_year: int) -> Pnl:
     width = max(len(r) for r in grid)
     grid = [r + [""] * (width - len(r)) for r in grid]
 
-    weeks = _week_columns(grid[0], grid[1], start_year)
+    titled = re.search(r"\b(20\d{2})\b", tab)        # 'Bas-PNL 2027' starts in 2027
+    weeks = _week_columns(grid[0], grid[1],
+                          int(titled.group(1)) if titled else start_year)
     if not weeks:
         raise RuntimeError(
             f"no 'WE m/d' + 'Got Paid' header pair found on '{tab}' rows 1-2 — "

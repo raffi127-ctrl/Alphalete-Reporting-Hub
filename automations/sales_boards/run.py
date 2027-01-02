@@ -613,13 +613,15 @@ def shown_sunday(shown: str, want_sunday):
         m, d = (int(x) for x in str(shown).strip().split("."))
     except (ValueError, TypeError):
         return None
-    for day in (d, d * 10):
-        try:
-            cand = dt.date(want_sunday.year, m, day)
-        except ValueError:
-            continue
-        if cand.weekday() == 6:
-            return cand
+    # '1.3' on the board while 12.27 is wanted is NEXT year's Sunday.
+    for year in (want_sunday.year, want_sunday.year + 1, want_sunday.year - 1):
+        for day in (d, d * 10):
+            try:
+                cand = dt.date(year, m, day)
+            except ValueError:
+                continue
+            if cand.weekday() == 6 and abs((cand - want_sunday).days) < 183:
+                return cand
     return None
 
 
