@@ -24,6 +24,20 @@ Lucy 2's ad ranking reads. Never in the repo: the repo is public.
     python -m automations.ad_ledger.cards --accounts "Raw Sales Group Marketing,Peak Sales Strategies"
         # read now (opens those accounts -- only when Carlos asks), write file + tab
     python -m automations.ad_ledger.cards --sheet-only    # rewrite the tab from the file
+
+PAYPAL -> THE CARD PAYPAL CHARGED (Carlos 2027-01-02): "For the PayPal charges
+you have access the see the invoice number and then you can cross reference
+with all of my charges that way you can include the card next to where it says
+PayPal." The same page lists each payment ("Payment of Invoice #USI26-...",
+date, amount); his bank feed (Tiller's Transactions tab) has every charge and
+the card it hit. A card paid straight carries the invoice number in the bank
+line ("Indeed USI26-..."); PayPal's line does not ("PAYPAL *INDEED INC ..."),
+so a PayPal payment is matched to the PayPal-to-Indeed charge with the SAME
+AMOUNT to the cent, posted PAY_LAG_DAYS around the payment date, each charge
+used once. The newest matched payment names the card: "PayPal 4242". The bank
+feed runs a day or two behind, so a payment made today shows its card after
+that; until then the last matched card stays (older than VIA_MAX_AGE_DAYS:
+plain "PayPal").
 """
 from __future__ import annotations  # the office machines run Python 3.9
 
@@ -47,6 +61,17 @@ _CARD = re.compile(r"\b(%s)\b[^\d\n]{0,24}?(\d{4})\b" % _BRANDS, re.I)
 _ENDING = re.compile(r"(?:ending(?: in)?|[•*·x]{2,}\s*)\s*(\d{4})\b", re.I)
 _PAYPAL = re.compile(r"\bpaypal\b", re.I)
 _METHOD_HEAD = re.compile(r"payment method|payment information|billing method|pay with", re.I)
+
+# The billing page's transaction history: a payment is three lines --
+# "1/2/2027" / "Payment of Invoice #USI26-10000000" / "535.16" (an invoice's
+# own row has its amount in brackets and is skipped).
+_TX_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
+_TX_PAYMENT = re.compile(r"^payment of invoice\s*#\s*([A-Z]{2,4}\d{2}-\d{5,})$", re.I)
+_TX_AMOUNT = re.compile(r"^\$?([\d,]+\.\d{2})$")
+KEEP_PAYMENTS = 12
+PAY_LAG_DAYS = (-1, 5)        # bank posting date minus Indeed's payment date
+VIA_MAX_AGE_DAYS = 21
+TILLER_TAB = "Transactions"
 
 
 def _out_dir() -> Path:
@@ -96,6 +121,121 @@ def parse_card(text: str) -> Optional[str]:
     if _PAYPAL.search(t):
         return "PayPal"
     return None
+
+
+def parse_payments(text: str) -> List[Dict]:
+    """The payments in the page's transaction history, newest first:
+    [{'date': 'YYYY-MM-DD', 'invoice': 'USI26-...', 'amount': 535.16}]."""
+    lines = [x.strip() for x in str(text or "").splitlines() if x.strip()]
+    out: List[Dict] = []
+    for i in range(len(lines) - 2):
+        d, p, a = _TX_DATE.match(lines[i]), _TX_PAYMENT.match(lines[i + 1]), _TX_AMOUNT.match(lines[i + 2])
+        if d and p and a:
+            try:
+                day = dt.date(int(d.group(3)), int(d.group(1)), int(d.group(2)))
+            except ValueError:
+                continue
+            out.append({"date": day.isoformat(), "invoice": p.group(1).upper(),
+                        "amount": round(float(a.group(1).replace(",", "")), 2)})
+    return out
+
+
+def bank_charges(rows: List[List[str]]) -> List[Dict]:
+    """Indeed charges from Tiller's Transactions tab (header row first):
+    [{'date': date, 'amount': 535.16, 'card': '4242', 'text': 'PAYPAL *INDEED ...'}].
+    Refunds and the $1 card checks are left out."""
+    if not rows:
+        return []
+    h = [str(c).strip() for c in rows[0]]
+    need = ("Date", "Amount", "Account #", "Full Description")
+    if any(n not in h for n in need):
+        return []
+    ix = {n: h.index(n) for n in need}
+    out = []
+    for r in rows[1:]:
+        g = lambda n: str(r[ix[n]]).strip() if ix[n] < len(r) else ""  # noqa: E731
+        text = g("Full Description").upper()
+        if "INDEED" not in text:
+            continue
+        d = _TX_DATE.match(g("Date"))
+        try:
+            amount = -float(g("Amount").replace("$", "").replace(",", ""))
+            day = dt.date(int(d.group(3)), int(d.group(1)), int(d.group(2))) if d else None
+        except ValueError:
+            continue
+        if day is None or amount <= 1.0 or not re.fullmatch(r"\d{4}", g("Account #")):
+            continue
+        out.append({"date": day, "amount": round(amount, 2), "card": g("Account #"), "text": text})
+    return out
+
+
+def match_paypal(cards: Dict[str, Dict], charges: List[Dict]) -> Dict[str, Dict]:
+    """For every account that pays with PayPal: the card of its newest PayPal
+    payment found in the bank feed -> {account: {'card', 'paid', 'invoice'}}.
+    A payment whose invoice number is on a bank line was paid straight by a
+    card (not PayPal) and is not used; every other payment takes the closest
+    unused PAYPAL *INDEED charge of the same amount. Oldest payments first, so
+    two accounts paying the same amount split the two charges."""
+    todo = []
+    for acct, rec in cards.items():
+        if (rec or {}).get("card") != "PayPal":
+            continue
+        for p in rec.get("payments") or []:
+            try:
+                todo.append((dt.date.fromisoformat(p["date"]), acct, p["invoice"], float(p["amount"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+    todo.sort()
+    used, found = set(), {}
+    lo, hi = PAY_LAG_DAYS
+    for day, acct, inv, amount in todo:
+        if any(inv in c["text"] for c in charges):
+            continue                                     # a card paid it straight
+        cand = [i for i, c in enumerate(charges) if i not in used and "PAYPAL" in c["text"]
+                and abs(c["amount"] - amount) < 0.005 and lo <= (c["date"] - day).days <= hi]
+        if not cand:
+            continue
+        cand.sort(key=lambda i: (abs((charges[i]["date"] - day).days), i))
+        used.add(cand[0])
+        prev = found.get(acct)
+        if not prev or day.isoformat() >= prev["paid"]:
+            found[acct] = {"card": charges[cand[0]]["card"], "paid": day.isoformat(), "invoice": inv}
+    return found
+
+
+def tab_card(rec: Optional[Dict], today: Optional[dt.date] = None) -> str:
+    """What the 'Ad Cards' tab shows: '4242', 'PayPal 4242' (PayPal and the card
+    it charged last), or 'PayPal' when that card is unknown or old."""
+    rec = rec or {}
+    card = str(rec.get("card") or "")
+    via = rec.get("via") or {}
+    if card == "PayPal" and via.get("card"):
+        try:
+            age = ((today or dt.date.today()) - dt.date.fromisoformat(via["paid"])).days
+        except (KeyError, TypeError, ValueError):
+            age = VIA_MAX_AGE_DAYS + 1
+        if age <= VIA_MAX_AGE_DAYS:
+            return "PayPal %s" % via["card"]
+    return card
+
+
+def add_paypal_cards(cards: Dict[str, Dict], log=print) -> None:
+    """Match the PayPal accounts' payments to the bank feed and keep the card
+    on each record ('via'). A feed that cannot be read changes nothing."""
+    if not any((r or {}).get("card") == "PayPal" and r.get("payments") for r in cards.values()):
+        return
+    try:
+        from automations.carlos_finance.tiller_sync import TILLER
+        from automations.recruiting_report.fill import open_by_key, _retry
+        rows = _retry(open_by_key(TILLER).worksheet(TILLER_TAB).get_all_values)
+    except Exception as e:  # noqa: BLE001 -- the last matched card stays
+        log("cards: bank feed not read (%s) -- PayPal cards unchanged" % str(e).split("\n")[0][:100])
+        return
+    found = match_paypal(cards, bank_charges(rows))
+    for acct, via in found.items():
+        cards[acct]["via"] = via
+    log("cards: PayPal card found for %d of %d PayPal account(s)" % (
+        len(found), sum(1 for r in cards.values() if (r or {}).get("card") == "PayPal")))
 
 
 def load(office_id: str) -> Dict[str, Dict]:
@@ -158,6 +298,7 @@ def read_card(ctx, title: str, log=print) -> Dict:
             rec["status"] = "walled"
         else:
             rec["card"] = parse_card(t)
+            rec["payments"] = parse_payments(t)[:KEEP_PAYMENTS]
             rec["status"] = "ok" if rec["card"] else "not shown"
     except Exception as e:  # noqa: BLE001 -- the card is extra; the sweep goes on
         rec["error"] = "%s: %s" % (type(e).__name__, str(e).split("\n")[0][:100])
@@ -175,13 +316,19 @@ def remember(cards: Dict[str, Dict], account: str, rec: Dict, now: Optional[dt.d
     """Keep a good read; a failed read leaves the last good card in place."""
     if not rec.get("card"):
         return False
-    cards.setdefault(account, {}).update(
-        card=rec["card"], read=(now or dt.datetime.now()).strftime("%Y-%m-%d %H:%M"))
+    cur = cards.setdefault(account, {})
+    if cur.get("card") and cur.get("card") != rec["card"]:
+        cur.pop("via", None)                             # a new way to pay: the old card no longer says
+    cur.update(card=rec["card"], read=(now or dt.datetime.now()).strftime("%Y-%m-%d %H:%M"))
+    if rec.get("payments"):
+        cur["payments"] = rec["payments"]
     return True
 
 
 def to_sheet(cards: Dict[str, Dict], log=print) -> None:
-    """Rewrite the hidden 'Ad Cards' tab of the Vantura workbook."""
+    """Rewrite the hidden 'Ad Cards' tab of the Vantura workbook (PayPal
+    accounts matched to the bank feed first)."""
+    add_paypal_cards(cards, log)
     from automations.ad_ledger import store
     from automations.recruiting_report.fill import open_by_key, _retry
     book = open_by_key(store.BOOK_ID)
@@ -195,7 +342,7 @@ def to_sheet(cards: Dict[str, Dict], log=print) -> None:
         except Exception:  # noqa: BLE001
             pass
     rows = [["Account", "Card", "Read at"]] + [
-        [a, cards[a]["card"], cards[a].get("read", "")] for a in sorted(cards) if cards[a].get("card")]
+        [a, tab_card(cards[a]), cards[a].get("read", "")] for a in sorted(cards) if cards[a].get("card")]
     _retry(ws.clear)
     _retry(ws.update, "A1", rows, value_input_option="RAW")
     log("cards: %d account(s) on '%s'" % (len(rows) - 1, TAB))
@@ -212,9 +359,9 @@ def read_sheet(book) -> Dict[str, str]:
 
 
 def label(card: Optional[str]) -> str:
-    """'4242' -> '4242'; 'PayPal' -> 'PayPal'; anything else -> ''."""
+    """'4242' -> '4242'; 'PayPal' / 'PayPal 4242' -> itself; anything else -> ''."""
     c = str(card or "").strip()
-    if re.fullmatch(r"\d{4}", c) or c == "PayPal":
+    if re.fullmatch(r"\d{4}", c) or re.fullmatch(r"PayPal( \d{4})?", c):
         return c
     return ""
 

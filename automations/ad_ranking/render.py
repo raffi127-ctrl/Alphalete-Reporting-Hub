@@ -75,7 +75,8 @@ col.w-n{width:22px}col.w-c2{width:63px}col.w-s2{width:43px}col.w-ch{width:73px}c
 
 e = html.escape
 CARD_LEGEND = ('<div class=lg><u>( ) after the account</u>The card the Indeed account pays with, last four '
-               '(from its billing page). On your Slack copy only.</div>')
+               '(from its billing page). "PayPal 4242" = paid through PayPal, and the card PayPal charged last '
+               '(its invoice matched to your bank charges). On your Slack copy only.</div>')
 MULTI_ZIP_CITIES = {"Dallas", "Fort Worth"}
 
 

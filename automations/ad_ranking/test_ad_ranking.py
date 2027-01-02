@@ -420,6 +420,46 @@ class Cards(unittest.TestCase):
         self.assertEqual(CD.label("4242"), "4242")
         self.assertEqual(CD.label("4111111111114242"), "")            # never more than the last four
 
+    def test_paypal_payments_matched_to_the_bank_feed(self):
+        # Carlos 2027-01-02: "cross reference with all of my charges that way you
+        # can include the card next to where it says PayPal"
+        from automations.ad_ledger import cards as CD
+        page = ("Transaction history\nDate\nActivity\n1/2/2027\nPayment of Invoice #USI27-00000002\n501.79\n"
+                "12/31/2026\nDecember advertising: Invoice #USI27-00000002\nSponsored Jobs\n(501.79)\nDownload\n"
+                "12/25/2026\nPayment of Invoice #USI26-00000001\n551.33\n"
+                "12/14/2026\nPayment of Invoice #USI26-00000000\n1,533.11\nPayment method\nPayment method\nPayPal")
+        pays = CD.parse_payments(page)
+        self.assertEqual([p["invoice"] for p in pays], ["USI27-00000002", "USI26-00000001", "USI26-00000000"])
+        self.assertEqual(pays[2]["amount"], 1533.11)
+        self.assertEqual(CD.parse_card(page), "PayPal")
+        feed = [["", "Date", "Description", "Category", "Amount", "Account", "Account #", "Institution",
+                 "Full Description"],
+                ["", "12/27/2026", "x", "", "-$551.33", "Biz card", "4242", "Bank", "PAYPAL *INDEED INC I800 TX"],
+                ["", "12/28/2026", "x", "", "-$533.35", "Biz card", "4242", "Bank", "PAYPAL *INDEED INC I800 TX"],
+                ["", "12/28/2026", "x", "", "-$533.35", "Checking", "1111", "Bank", "PAYPAL *INDEED INC I800 TX"],
+                ["", "12/16/2026", "x", "", "-$1,533.11", "Other", "9999", "Bank", "Indeed USI26-00000000"],
+                ["", "12/29/2026", "x", "", "-$1.00", "Other", "9999", "Bank", "ONLINE JOB ADS INDEED"]]
+        ch = CD.bank_charges(feed)
+        self.assertEqual(len(ch), 4)                                   # the $1 card check is left out
+        cards = {"A": {"card": "PayPal", "payments": pays},
+                 "B": {"card": "PayPal", "payments": [{"date": "2026-12-27", "invoice": "USI26-00000003", "amount": 533.35}]},
+                 "C": {"card": "PayPal", "payments": [{"date": "2026-12-27", "invoice": "USI26-00000004", "amount": 533.35}]},
+                 "D": {"card": "4242", "payments": [{"date": "2026-12-25", "invoice": "USI26-00000005", "amount": 551.33}]}}
+        got = CD.match_paypal(cards, ch)
+        self.assertEqual(got["A"], {"card": "4242", "paid": "2026-12-25", "invoice": "USI26-00000001"})
+        self.assertEqual(sorted([got["B"]["card"], got["C"]["card"]]), ["1111", "4242"])   # one charge each
+        self.assertNotIn("D", got)                                     # not a PayPal account
+        cards["A"]["via"] = got["A"]
+        self.assertEqual(CD.tab_card(cards["A"], dt.date(2027, 1, 2)), "PayPal 4242")
+        self.assertEqual(CD.tab_card(cards["A"], dt.date(2027, 2, 2)), "PayPal")     # too old to say
+        self.assertEqual(CD.tab_card(cards["D"]), "4242")
+        self.assertEqual(CD.label("PayPal 4242"), "PayPal 4242")
+        self.assertEqual(CD.label("PayPal 4111111111114242"), "")
+        # switching from PayPal to a card drops the old PayPal card
+        CD.remember(cards, "A", {"card": "4242", "payments": []})
+        self.assertNotIn("via", cards["A"])
+        self.assertEqual(len(cards["A"]["payments"]), 3)              # a read with none keeps the last ones
+
     def test_when_the_sweep_reads_a_card(self):
         from automations.ad_ledger import cards as CD
         now = dt.datetime(2026, 12, 29, 4, 10)
