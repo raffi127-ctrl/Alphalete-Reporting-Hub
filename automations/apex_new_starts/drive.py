@@ -3830,6 +3830,28 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
 
         log("    at the press, Angular's model holds: %s"
             % _model_truth(page))
+        # LET THE TAB STOP MOVING FIRST. Two people reached this point in
+        # states identical to the character -- same classes, same single
+        # Save holding MaritalStatus, the browser happy with the form -- and
+        # one saved on the opening click while the other's three routes all
+        # sent nothing (two people, 1/1, same release, same code).
+        # Identical state, different outcome, so the difference is not in
+        # the state but in the timing: Angular re-renders this tab as its
+        # fields change, and a click that lands mid-render hits a node on
+        # its way out of the document, which does nothing at all and says
+        # nothing. Waiting for the page to go quiet costs a second and
+        # removes the race.
+        try:
+            page.wait_for_load_state("networkidle", timeout=4000)
+        except Exception:      # noqa: BLE001 -- a quiet page is a bonus
+            pass
+        page.wait_for_timeout(1200)
+        # AND MARK THE SAVE AGAIN, NOW. The mark was put on a node before
+        # the fields were filled; if the re-render replaced it, the routes
+        # below click a node that is no longer the page's Save.
+        again = find_save(page, belongs_to=mine, log=log)
+        if not again:
+            log("    the Save is not on the tab after it settled")
         for how, press in _press_routes():
             if posted:
                 break

@@ -3591,3 +3591,21 @@ def test_a_typed_pick_is_committed_with_the_keyboard():
     i = src.index("page.type(")
     j = src.index('page.keyboard.press("Enter")')
     assert i < j, "the keyboard commit runs before anything has been typed"
+
+
+def test_the_tab_is_let_settle_and_the_save_re_marked_before_the_press():
+    """Two people reached the press in identical states -- same classes, the
+    browser happy with the form, one Save holding MaritalStatus -- and one
+    saved on the opening click while the other's three routes sent nothing
+    (1/1, same release, same code). The difference is timing: a click landing
+    mid-render hits a node on its way out of the document."""
+    import inspect
+    src = inspect.getsource(drive.save_tab)
+    assert "if False" not in src
+    i = src.index("at the press, Angular's model holds")
+    j = src.index("for how, press in _press_routes():")
+    between = src[i:j]
+    assert "networkidle" in between, "the tab is not let go quiet first"
+    assert "find_save(page, belongs_to=mine" in between, (
+        "the Save is not re-marked after the tab settles, so the routes can "
+        "still click a node the re-render replaced")
