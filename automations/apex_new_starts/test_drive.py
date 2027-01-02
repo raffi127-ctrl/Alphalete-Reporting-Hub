@@ -3745,7 +3745,13 @@ def test_the_confirmation_is_filled_from_the_model_not_handed_in():
     boundary and none is ever logged."""
     import inspect
     js = drive._CONFIRM_JS
-    assert "b.ConfirmSSN = b.SSN" in js, "the confirmation is not mirrored"
+    # THROUGH THE CONTROL. A model write leaves the control in the form's
+    # $error.required, so Apex's onSubmit sees an invalid form and sends
+    # nothing -- which is what held 22 people on 1/2.
+    assert "cctl.$setViewValue(String(b.SSN))" in js, (
+        "the confirmation must go through its control, not the model")
+    assert "b.ConfirmSSN = b.SSN" not in js, (
+        "writing the model object does not make the form valid")
     # comparing the two is fine; carrying either into the answer is not.
     for bad in ("+ b.SSN", "+ String(b.SSN)", "${b.SSN}", "+ b.ConfirmSSN",
                 "${b.ConfirmSSN}"):
@@ -3769,8 +3775,11 @@ def test_the_tax_state_is_only_filled_when_it_is_unset():
     unset half is filled from the set one -- but never over a value that is
     already there, and never when neither half is set."""
     js = drive._TAXSTATE_JS
-    assert "b.StateToBeTaxedIn = b.StateWorkingIn" in js
-    i = js.index("b.StateToBeTaxedIn = b.StateWorkingIn")
+    assert "ctl.$setViewValue(String(working))" in js, (
+        "the tax state must go through its control, not the model")
+    assert "b.StateToBeTaxedIn = b.StateWorkingIn" not in js, (
+        "writing the model object does not make the form valid")
+    i = js.index("ctl.$setViewValue(String(working))")
     before = js[:i]
     assert "already" in before, "it would overwrite a tax state already set"
     assert "neither half" in before, (
@@ -3818,3 +3827,16 @@ def test_a_locked_status_is_not_read_as_a_refusal():
     assert "locked, not terminated" in blob
     assert "refus" not in blob, "it still reads the lock as a refusal"
     assert "not apex's to set" not in blob
+
+
+def test_the_forms_own_verdict_is_read_before_the_save():
+    """Angular's verdict is on the form controller, not in the CSS classes.
+    Reading the classes said valid while Apex's onSubmit saw $error.required
+    and sent nothing."""
+    js = drive._FORMVALID_JS
+    assert "$formController" in js and "fc.$valid" in js
+    assert "$error" in js, "it must name the controls that are failing"
+    import inspect
+    fill = inspect.getsource(drive.fill_tax)
+    a, b = fill.index("form_is_valid"), fill.index("_boxes_that_went_blank")
+    assert a < b, "the verdict must be read before the Save"

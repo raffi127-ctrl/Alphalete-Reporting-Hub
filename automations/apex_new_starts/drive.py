@@ -297,10 +297,19 @@ if (!b) return 'no model reachable';
 if (!b.SSN) return 'the model has no Social to confirm';
 if (b.ConfirmSSN && String(b.ConfirmSSN) === String(b.SSN))
   return 'the confirmation already matched';
-b.ConfirmSSN = b.SSN;
+// THROUGH THE CONTROL, NOT THE MODEL OBJECT. Writing b.ConfirmSSN
+// directly leaves the control in the form's $error.required: the value is
+// in the model, the form still counts the box as empty, and Apex's
+// onSubmit checks vm.editForm.$valid and returns without sending. Proved
+// on a live record 1/2: a model write left the control in $error.required,
+// $setViewValue cleared it.
 const cel = g('ConfirmSSN');
 const cctl = cel ? (($(cel).data() || {}).$ngModelController) : null;
-if (cctl) { cctl.$setDirty(); cctl.$setTouched(); }
+if (!cctl) return 'the confirmation box has no controller';
+cctl.$setViewValue(String(b.SSN));
+cctl.$render();
+try { cctl.$validate(); } catch (e) {}
+cctl.$setDirty(); cctl.$setTouched();
 try { if (sc.$applyAsync) sc.$applyAsync(); } catch (e) {}
 return (String(b.ConfirmSSN) === String(b.SSN))
   ? 'the confirmation now matches the Social'
@@ -351,12 +360,18 @@ const working = String(b.StateWorkingIn === null ||
                        b.StateWorkingIn === undefined ? '' : b.StateWorkingIn);
 if (taxed && taxed !== '0') return 'the tax state was already ' + taxed;
 if (!working || working === '0') return 'neither half of the tax state is set';
-b.StateToBeTaxedIn = b.StateWorkingIn;
+// THROUGH THE CONTROL (see the confirmation above): a model write does
+// not clear the form's $error.required, and an invalid form is a save
+// Apex never sends.
 const el = g('StateToBeTaxedIn');
 const ctl = el ? (($(el).data() || {}).$ngModelController) : null;
-if (ctl) { ctl.$setDirty(); ctl.$setTouched(); }
+if (!ctl) return 'the tax state box has no controller';
+ctl.$setViewValue(String(working));
+ctl.$render();
+try { ctl.$validate(); } catch (e) {}
+ctl.$setDirty(); ctl.$setTouched();
 try {
-  const sc2 = ctl && ctl.$$scope;
+  const sc2 = ctl.$$scope;
   if (sc2 && sc2.$applyAsync) sc2.$applyAsync();
 } catch (e) {}
 return 'the tax state was 0 and is now ' + String(b.StateToBeTaxedIn);
@@ -371,6 +386,45 @@ def set_tax_state(page, log=print):
         return False
     log("    %s" % got)
     return "now" in str(got) or "already" in str(got)
+
+
+# WHAT APEX ITSELF THINKS OF THE FORM, before the Save is pressed. Angular's
+# verdict lives on the form CONTROLLER ($valid, $error), not in the CSS
+# classes this report has been reading: the classes said ng-valid on a form
+# whose controller said $error.required, because a value written onto the
+# model object never updates the control. Apex's onSubmit checks the
+# controller, finds it invalid and returns WITHOUT SENDING -- the exact
+# silence that cost days: the click lands, the submit fires, nothing posts,
+# no error anywhere.
+#
+# It names the controls that are failing, so the answer to "why did it not
+# save" is in the log instead of in the next theory.
+_FORMVALID_JS = """
+const $ = window.jQuery;
+if (!$) return 'no jQuery even in the page';
+const fo = [...document.querySelectorAll('form')]
+  .find(f => (f.getAttribute('name') || '') === 'vm.editForm');
+if (!fo) return 'no vm.editForm on this page';
+const fc = $(fo).data('$formController');
+if (!fc) return 'vm.editForm has no controller';
+if (fc.$valid) return 'Apex calls the form valid';
+const out = [];
+for (const key of Object.keys(fc.$error || {})) {
+  const who = (fc.$error[key] || []).map(c => c.$name || '(unnamed)');
+  out.push(key + ': ' + who.join(', '));
+}
+return 'APEX CALLS THE FORM INVALID -- ' + (out.join(' | ') || 'no detail');
+"""
+
+
+def form_is_valid(page, log=print) -> bool:
+    """Say whether Apex will send this form, and why not when it will not."""
+    got = in_page_world(page, _FORMVALID_JS)
+    if isinstance(got, dict) and got.get("error"):
+        log("    could not read the form's verdict: %s" % got["error"])
+        return True  # never block a save on a failed read
+    log("    %s" % got)
+    return "invalid" not in str(got).lower()
 
 def commit_in_page(page, name, value, log=print, secret=False):
     """Put `value` into the field called `name` the way the page itself would.
@@ -2809,6 +2863,7 @@ def fill_tax(page, values, social=None, log=print) -> dict:
         confirm_the_social(page, log=log)
     set_tax_state(page, log=log)
     model_in_page(page, log=log)
+    form_is_valid(page, log=log)
     blank = _boxes_that_went_blank(page, [n for n, _k in TAX_PICKS
                                           if values.get(_k)])
     if blank:
