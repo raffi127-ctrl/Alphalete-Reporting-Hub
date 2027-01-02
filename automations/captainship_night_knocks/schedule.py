@@ -66,7 +66,7 @@ RETRY_GRACE_MIN = 150
 # that sent it: with the agent loaded on both boxes, exactly one of them acts,
 # so a switch can neither skip a night nor mail an owner twice.
 OLD_MACHINE, MACHINE = "Lucy 3", "Lucy 5"
-MOVED_ON = dt.date(2099, 1, 1)        # not yet: set once a test on Lucy 5 passes
+MOVED_ON = dt.date(2027, 1, 2)        # Lucy 5 read all 8 offices in the 1/1 no-send test
 
 
 def machine_for(night: dt.date) -> str:
