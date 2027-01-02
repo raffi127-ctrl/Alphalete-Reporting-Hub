@@ -3675,3 +3675,34 @@ def test_no_secret_is_handed_to_the_page_world():
     assert "commit_in_page(page, _box, None" in fill[i:i + 200], (
         "the Social must be committed from the box, never passed in")
     assert "fromBox" in drive._COMMIT_JS
+
+
+def test_the_injected_script_is_valid_javascript():
+    """It shipped once with a syntax error. Every field came back "could not
+    reach the page's world", the tab did not save, and a live run on a real
+    new start was spent finding out. Python assembles this text, so Python
+    can check it parses before it ever reaches a browser."""
+    import os
+    import subprocess
+    jsc = ("/System/Library/Frameworks/JavaScriptCore.framework/"
+           "Versions/A/Helpers/jsc")
+    seen = {}
+
+    class _Page:
+        def evaluate(self, wrapped, src=None):
+            seen["wrapped"], seen["src"] = wrapped, src
+            return None
+
+    drive.in_page_world(_Page(), drive._COMMIT_JS,
+                        {"name": "MaritalStatus", "value": "4"})
+    assert seen.get("src") and seen.get("wrapped")
+    if not os.path.exists(jsc):            # not a Mac: the shape check still runs
+        assert "createElement('script')" in seen["wrapped"]
+        return
+    for label, text in (("the injected source", seen["src"]),
+                        ("the wrapper", "(" + seen["wrapped"] + ")")):
+        r = subprocess.run([jsc, "-e", "(function(){ return; })(); " + text],
+                           capture_output=True, text=True, timeout=30)
+        assert "SyntaxError" not in (r.stderr + r.stdout), (
+            "%s is not valid JavaScript: %s"
+            % (label, (r.stderr or r.stdout).strip()[:200]))

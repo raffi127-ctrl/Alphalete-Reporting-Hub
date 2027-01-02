@@ -109,20 +109,34 @@ def in_page_world(page, body_js, arg=None):
     world, whatever world created it, and the DOM is the shared channel back.
     So the body runs there and leaves JSON on an attribute this side reads.
     """
+    # BUILT ENTIRELY HERE, NOT INSIDE ANOTHER JS STRING. The first version
+    # of this assembled the injected source inside the evaluate, nesting
+    # quotes three deep, and shipped a script with a syntax error: every
+    # field came back "could not reach the page's world" and a whole run was
+    # spent on it. Python does the quoting now, and the evaluate only hands
+    # the finished text to a script element.
+    src = (
+        "try{"
+        " const arg = %s;"
+        " const r = (function(){ %s })();"
+        " document.documentElement.setAttribute('data-ans-out',"
+        "   JSON.stringify(r === undefined ? null : r));"
+        "}catch(e){"
+        " document.documentElement.setAttribute('data-ans-out',"
+        "   JSON.stringify('threw: ' + e.message));"
+        "}" % (_json.dumps(arg), body_js))
     wrapped = (
-        "(src) => { const d = document.documentElement;"
+        "(text) => {"
+        " const d = document.documentElement;"
         " d.removeAttribute('data-ans-out');"
         " const s = document.createElement('script');"
-        " s.textContent = 'try{ const r = (function(){' + src + '})();"
-        " document.documentElement.setAttribute(\'data-ans-out\',"
-        " JSON.stringify(r === undefined ? null : r)); }"
-        " catch(e){ document.documentElement.setAttribute(\'data-ans-out\',"
-        " JSON.stringify(\'threw: \' + e.message)); }';"
-        " d.appendChild(s); s.remove();"
+        " s.textContent = text;"
+        " d.appendChild(s);"
+        " s.remove();"
         " const out = d.getAttribute('data-ans-out');"
         " d.removeAttribute('data-ans-out');"
-        " return out; }")
-    src = "const arg = %s;\n%s" % (_json.dumps(arg), body_js)
+        " return out;"
+        "}")
     try:
         raw = page.evaluate(wrapped, src)
     except Exception as exc:       # noqa: BLE001 -- never fatal
