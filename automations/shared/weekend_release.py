@@ -216,8 +216,19 @@ def _healed(rid: str, reports: dict) -> bool:
     stops the mail. `lucy rerun` never touches day_state, so FAILED stays written
     all day (2026-11-01: org_sales_board re-ran clean at 09:40 and the gate kept
     reading FAILED). Only FAILED/INCOMPLETE: a person's stop or a dead session
-    stays a hold. Any read problem = not healed = still holds."""
+    stays a hold. Any read problem = not healed = still holds.
+
+    DONE counts too, for the ALERT check: an alert only fires on a terminal
+    failure, so a DONE written since then means it recovered
+    (2027-01-02: country_sales_board failed 07:31, clean 07:49, and the email was
+    still held by the 07:31 alert). Not when that DONE was never verified
+    ("ran; ...") or carries no reason at all.
+
+    A report whose verify is not a manifest can name one in `heal_manifest`."""
     rs = reports.get(rid) or {}
+    if rs.get("status") == DONE:
+        why = str(rs.get("last_reason") or "").strip()
+        return bool(why) and not why.startswith("ran;")
     if rs.get("status") not in ("FAILED", "INCOMPLETE"):
         return False
     try:
@@ -225,10 +236,13 @@ def _healed(rid: str, reports: dict) -> bool:
         from automations.shared import run_manifest as rm
         r = reg.resolve_report(reg.load_config(), rid)
         verify = (getattr(r, "verify", None) or {}) if r else {}
-        if verify.get("type") != "manifest":
+        if verify.get("type") == "manifest":
+            mid = verify.get("report_id") or rid
+        else:
+            mid = verify.get("heal_manifest")
+        if not mid:
             return False
-        return rm.healed_since(verify.get("report_id") or rid,
-                               rs.get("last_attempt_ts"))
+        return rm.healed_since(mid, rs.get("last_attempt_ts"))
     except Exception:  # noqa: BLE001 -- cannot tell: the hold stands
         return False
 

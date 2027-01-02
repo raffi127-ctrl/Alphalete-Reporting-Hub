@@ -9453,6 +9453,7 @@
     "type": "cells_nonblank",
     "sheet": "1w_KWAmlLfMR4kceaJmz_kyahnVslStTquVkVydysXTE",
     "tab": "Country Sales Board",
+    "heal_manifest": "country_sales_board",
     "checks": [
      {
       "row_label": "Sales - This Week",

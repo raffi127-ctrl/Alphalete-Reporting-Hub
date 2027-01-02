@@ -144,6 +144,36 @@ class ACleanRerunClearsTheFailure(Base):
             "last_attempt_ts": "2026-11-01T06:00:00"}})[0])
 
 
+class ARecoveredReportDropsItsOldAlert(Base):
+    """Sat 2027-01-02: country_sales_board failed 07:31, was clean at 07:49,
+    and the email stayed held by the 07:31 alert."""
+
+    def held(self, **row):
+        ok, _ = self.clean({"country_sales_board": row},
+                           alerts=["country_sales_board"])
+        return not ok
+
+    def test_verified_done_releases(self):
+        self.assertFalse(self.held(status="DONE", last_reason="1 check ok"))
+
+    def test_unverified_done_still_holds(self):
+        self.assertTrue(self.held(status="DONE",
+                                  last_reason="ran; verify not configured"))
+
+    def test_done_with_no_reason_still_holds(self):
+        self.assertTrue(self.held(status="DONE"))
+
+    def test_hand_rerun_releases_through_heal_manifest(self):
+        row = dict(status="FAILED", last_attempt_ts="2027-01-02T07:25:00")
+        m = {"ok": True, "failed": [], "run_ts": "2027-01-02T07:49:00"}
+        # The REAL schedule entry: proves the config names the manifest.
+        with mock.patch.object(rm, "read_manifest", side_effect=lambda rid:
+                               m if rid == "country_sales_board" else None):
+            self.assertFalse(self.held(**row))
+            m.update(ok=False, failed=["country board fill"])
+            self.assertTrue(self.held(**row))
+
+
 class HoldsOnMissingContent(Base):
     def test_upstream_that_never_arrived_holds(self):
         """Not a failure, but the email is missing that section."""

@@ -75,6 +75,19 @@ def _verify(ws, today, dry_run: bool, skip: bool) -> int:
     return 1
 
 
+def _record(ok: bool, note: str) -> None:
+    """Leave this run's outcome where the email gate can read it, so a hand
+    re-run that finishes clean releases an email the morning failure held
+    (`heal_manifest` in schedule_config). Silent: the orchestrator alerts."""
+    try:
+        from automations.shared import run_manifest as rm
+        rm.write_manifest("country_sales_board",
+                          failed=[] if ok else ["country board fill"],
+                          note=note, alert=False)
+    except Exception as e:  # noqa: BLE001 -- the fill is the job
+        print(f"  (run record not written: {type(e).__name__}: {str(e)[:90]})")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Country Sales Board daily fill")
     ap.add_argument("--dry-run", action="store_true",
@@ -107,6 +120,19 @@ def main() -> int:
         print(f"refusing to write {PROD_TAB!r} without --i-mean-it. "
               f"Build against the sandbox first.")
         return 2
+    # Only a normal live run counts as proof. Seeded not-ok first, so a crash
+    # midway can't leave an earlier clean record standing.
+    counts = (args.real and not args.dry_run and not args.no_verify
+              and not args.today and not args.from_csv)
+    if not counts:
+        return _run(args)
+    _record(False, "started, not finished")
+    rc = _run(args)
+    _record(rc == 0, "finished clean" if rc == 0 else f"exit {rc}")
+    return rc
+
+
+def _run(args) -> int:
     today = (dt.date.fromisoformat(args.today) if args.today
              else dt.datetime.now(CENTRAL).date())
     tab = PROD_TAB if args.real else SANDBOX_TAB
