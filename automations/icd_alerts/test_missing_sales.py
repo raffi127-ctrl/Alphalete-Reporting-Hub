@@ -62,12 +62,12 @@ class Days(unittest.TestCase):
 
 
 class Saying(unittest.TestCase):
-    F = {"office": "sahil", "stage": "sweep-empty"}
+    F = {"office": "omar", "stage": "sweep-empty"}
 
     def _say(self, threads, relay=NONE, day=DAY):
         with mock.patch.object(P, "_slack", return_value="1.1") as s:
-            got = P._say_missing_sales(day, self.F, "Sahil's Local Office", threads,
-                                       Book(_knocks("sahil", K), _relay("sahil", relay)),
+            got = P._say_missing_sales(day, self.F, "Omar's Local Office", threads,
+                                       Book(_knocks("omar", K), _relay("omar", relay)),
                                        log=lambda *_: None)
         return got, s
 
@@ -82,7 +82,7 @@ class Saying(unittest.TestCase):
         s.assert_not_called()
 
     def test_said_again_after_a_week(self):
-        got, s = self._say({"_missing-sales|sahil": "2026-12-25"})
+        got, s = self._say({"_missing-sales|omar": "2026-12-25"})
         self.assertTrue(got)
         s.assert_called_once()
 
@@ -101,9 +101,21 @@ class Saying(unittest.TestCase):
         with mock.patch.object(P, "_slack", return_value=None):
             with self.assertRaises(RuntimeError):
                 P._say_missing_sales(DAY, self.F, "S", th,
-                                     Book(_knocks("sahil", K), _relay("sahil", NONE)),
+                                     Book(_knocks("omar", K), _relay("omar", NONE)),
                                      log=lambda *_: None)
         self.assertEqual(th, {})
+
+    def test_sahil_is_never_flagged(self):
+        """Megan, 2027-01-02: he does not answer. Not the post, and not the
+        ordinary hiccup line either, even when the tabs cannot be read."""
+        bad = mock.Mock()
+        bad.worksheet.side_effect = RuntimeError("quota")
+        for book in (Book(_knocks("sahil", K), _relay("sahil", NONE)), bad):
+            with mock.patch.object(P, "_slack") as s:
+                self.assertTrue(P._say_missing_sales(
+                    DAY, {"office": "sahil", "stage": "sweep-empty"}, "S", {},
+                    book, log=lambda *_: None))
+            s.assert_not_called()
 
 
 class OwnRowWins(unittest.TestCase):

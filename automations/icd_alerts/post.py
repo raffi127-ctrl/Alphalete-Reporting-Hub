@@ -3886,6 +3886,11 @@ SALES_ONLY_EMPTY_FROM_HOUR = 18
 MISSING_SALES_DAYS = 3
 MISSING_SALES_LOOKBACK = 21
 MISSING_SALES_REPEAT_DAYS = 7
+# NEVER SAID for these offices. Sahil (Megan, 2027-01-02): he does not answer,
+# so "mark sahil as done and not flag him again". Only the post is off: his
+# SaraPlus is still read, so his alerts come back by themselves if it ever
+# shows the office's sales.
+MISSING_SALES_QUIET = frozenset({"sahil"})
 
 
 def missing_sales_days(office: str, day: dt.date, knock_rows,
@@ -3948,6 +3953,10 @@ def _say_missing_sales(day: dt.date, f: Dict, label: str, threads: Dict,
                        book, *, log=print) -> bool:
     """True when this empty read was handled here: said now, or already said
     this week. False = an ordinary one, the caller posts it as before."""
+    if f["office"] in MISSING_SALES_QUIET:
+        log("HOLDING %s sweep-empty -- this office is not flagged for it"
+            % f["office"])
+        return True
     try:
         days = missing_sales_days(
             f["office"], day, book.worksheet(KNOCKS_TAB).get_all_values(),
