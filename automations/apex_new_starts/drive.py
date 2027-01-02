@@ -166,14 +166,33 @@ const $ = window.jQuery;
 if (!$) return {name: arg.name, did: 'no jQuery even here'};
 const data = $(el).data() || {};
 let did = 'nothing';
-if (data.kendoComboBox) {
-  data.kendoComboBox.value(val);
-  data.kendoComboBox.trigger('change');
-  did = 'through its Kendo widget';
-} else if (data.kendoDropDownList) {
-  data.kendoDropDownList.value(val);
-  data.kendoDropDownList.trigger('change');
-  did = 'through its Kendo list';
+// A KENDO WIDGET OWNS ITS OWN MODEL. Select the row whose text matches and
+// the widget writes its value field -- MaritalStatusID, the "4" Apex wants
+// -- and raises the change its ngModel listens for. Writing the model by
+// hand afterwards put the DISPLAY TEXT where that id belongs: the first
+// version of this left MaritalStatus reading "Single or Married filing"
+// instead of "4", which is the wrong value in a payroll field. So the two
+// routes are exclusive: the widget's, or Angular's, never both.
+const w = data.kendoComboBox || data.kendoDropDownList;
+if (w) {
+  let took = false;
+  try {
+    const items = (w.dataSource && w.dataSource.view) ? w.dataSource.view() : [];
+    for (let i = 0; i < items.length; i++) {
+      const t = String(w.options.dataTextField ? items[i][w.options.dataTextField]
+                                               : items[i]);
+      if (t && t.toLowerCase() === String(val).toLowerCase()) {
+        w.select(i); took = true; break;
+      }
+    }
+  } catch (e) {}
+  if (!took) { w.value(val); }
+  w.trigger('change');
+  did = took ? "by picking its own row" : "through its Kendo widget";
+  return {name: arg.name, did: did,
+          nowShows: arg.secret ? (String(el.value || '').length + ' characters')
+                               : String(el.value || ''),
+          valid: !/ng-invalid/.test(el.className)};
 }
 const ctl = data.$ngModelController;
 if (ctl) {

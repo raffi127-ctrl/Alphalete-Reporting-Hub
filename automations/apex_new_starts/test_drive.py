@@ -3706,3 +3706,18 @@ def test_the_injected_script_is_valid_javascript():
         assert "SyntaxError" not in (r.stderr + r.stdout), (
             "%s is not valid JavaScript: %s"
             % (label, (r.stderr or r.stdout).strip()[:200]))
+
+
+def test_a_kendo_field_is_not_also_written_by_hand():
+    """A Kendo widget owns its own model: selecting its row writes the value
+    field (MaritalStatusID, the "4" Apex wants). Writing ngModel afterwards
+    put the display text where that id belongs -- "Single or Married filing"
+    in a payroll field -- so the two routes must stay exclusive."""
+    js = drive._COMMIT_JS
+    i = js.index("const w = data.kendoComboBox")
+    j = js.index("const ctl = data.$ngModelController")
+    assert i < j, "the widget route must come first"
+    assert "return {name: arg.name, did: did," in js[i:j], (
+        "the Kendo route must return before the ngModel route, or a picker's "
+        "id gets overwritten with its label")
+    assert "w.select(i)" in js, "the row is never picked by its text"
