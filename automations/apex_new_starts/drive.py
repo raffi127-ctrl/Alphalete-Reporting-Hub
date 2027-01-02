@@ -3852,6 +3852,39 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         again = find_save(page, belongs_to=mine, log=log)
         if not again:
             log("    the Save is not on the tab after it settled")
+        # WHAT ACTUALLY HAPPENS WHEN WE CLICK. Three theories have each cost
+        # a live run -- the pick, the model, the timing -- because "nothing
+        # posted" is the same answer to three different questions: does the
+        # click even land on the button, does a submit event follow it, and
+        # does something cancel that submit. These listeners answer all
+        # three at once. They only WATCH: nothing here presses anything, so
+        # the routes below are still the real input they have to be.
+        try:
+            page.evaluate(
+                """() => {
+                     const b = document.querySelector('[data-ans-save]');
+                     if (!b) return;
+                     const f = b.form || b.closest('form');
+                     window.__ansSeen = {click: 0, submit: 0, stopped: '',
+                                         onTop: ''};
+                     b.addEventListener('click', (e) => {
+                       window.__ansSeen.click++;
+                       const r = b.getBoundingClientRect();
+                       const top = document.elementFromPoint(
+                         r.left + r.width / 2, r.top + r.height / 2);
+                       window.__ansSeen.onTop = top === b ? 'the Save itself'
+                         : (top ? (top.tagName.toLowerCase() + '.'
+                                   + String(top.className || '').slice(0, 40))
+                                : 'nothing');
+                     }, true);
+                     if (f) f.addEventListener('submit', (e) => {
+                       window.__ansSeen.submit++;
+                       if (e.defaultPrevented)
+                         window.__ansSeen.stopped = 'already prevented';
+                     }, true);
+                   }""")
+        except Exception:      # noqa: BLE001 -- a watcher is never fatal
+            pass
         for how, press in _press_routes():
             if posted:
                 break
@@ -3874,7 +3907,17 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
             if posted:
                 log("    the page answered the %s" % how)
                 break
-            log("    the %s sent nothing -- trying the next way in" % how)
+            seen = {}
+            try:
+                seen = page.evaluate("() => window.__ansSeen || {}") or {}
+            except Exception:  # noqa: BLE001
+                seen = {}
+            log("    the %s sent nothing -- the button saw %s click(s), the "
+                "form saw %s submit(s)%s%s -- trying the next way in"
+                % (how, seen.get("click", "?"), seen.get("submit", "?"),
+                   (", on top of it: %s" % seen["onTop"])
+                   if seen.get("onTop") else "",
+                   (", %s" % seen["stopped"]) if seen.get("stopped") else ""))
     except Exception as e:     # noqa: BLE001
         log("    NOT SAVED -- %r raised %s" % (which, type(e).__name__))
         return False
