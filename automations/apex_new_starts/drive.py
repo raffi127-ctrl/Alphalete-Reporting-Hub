@@ -3846,6 +3846,29 @@ def save_tab(page, apex_id, got=None, *, log=print, seconds: int = 60) -> bool:
         except Exception:      # noqa: BLE001 -- a quiet page is a bonus
             pass
         page.wait_for_timeout(1200)
+        # DO THE TWO SOCIAL BOXES AGREE? On a new record this tab wants
+        # exactly four things -- the Social, its confirmation, Marital
+        # Status and the tax state -- and the two pickers demonstrably
+        # hold the right values at the press. That leaves the pair: if
+        # Apex reads them as different its own handler stops before it
+        # sends anything, which is this failure exactly. Lengths and
+        # whether they match, never a digit of either.
+        try:
+            pair = page.evaluate(
+                '() => {'
+                '  const g = (n) => [...document.querySelectorAll("input")]'
+                '    .find(e => (e.getAttribute("name") || e.id) === n);'
+                '  const a = g("SSN"), b = g("ConfirmSSN");'
+                '  if (!a || !b) return "one of the Social boxes is absent";'
+                '  const av = String(a.value || ""), bv = String(b.value || "");'
+                '  return "Social " + av.length + " characters, confirm " +'
+                '    bv.length + ", " + (av === bv ? "the same" : "NOT THE SAME") +'
+                '    (/ng-invalid/.test(a.className + b.className)'
+                '      ? ", and Apex marks one of them invalid" : "");'
+                '}')
+            log("    %s" % pair)
+        except Exception:      # noqa: BLE001 -- a look is never fatal
+            pass
         # AND MARK THE SAVE AGAIN, NOW. The mark was put on a node before
         # the fields were filled; if the re-render replaced it, the routes
         # below click a node that is no longer the page's Save.
