@@ -3761,3 +3761,21 @@ def test_the_confirmation_is_filled_from_the_model_not_handed_in():
     fill = inspect.getsource(drive.fill_tax)
     i, j = fill.index("confirm_the_social"), fill.index("_boxes_that_went_blank")
     assert i < j, "the confirmation must be fixed before the Save"
+
+
+def test_the_tax_state_is_only_filled_when_it_is_unset():
+    """Picking the tax state writes StateWorkingIn and leaves
+    StateToBeTaxedIn at 0. A record Apex accepted holds 45 in both, so the
+    unset half is filled from the set one -- but never over a value that is
+    already there, and never when neither half is set."""
+    js = drive._TAXSTATE_JS
+    assert "b.StateToBeTaxedIn = b.StateWorkingIn" in js
+    i = js.index("b.StateToBeTaxedIn = b.StateWorkingIn")
+    before = js[:i]
+    assert "already" in before, "it would overwrite a tax state already set"
+    assert "neither half" in before, (
+        "it would write an empty or zero state into a payroll field")
+    import inspect
+    fill = inspect.getsource(drive.fill_tax)
+    a, b_ = fill.index("set_tax_state"), fill.index("_boxes_that_went_blank")
+    assert a < b_, "the tax state must be fixed before the Save"

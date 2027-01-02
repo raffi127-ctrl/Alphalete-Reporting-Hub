@@ -317,6 +317,61 @@ def confirm_the_social(page, log=print):
     log("    %s" % got)
     return "now matches" in str(got) or "already matched" in str(got)
 
+
+# THE TAX STATE LANDS IN THE WRONG HALF OF THE MODEL. Read from inside the
+# page on 1/2, with the confirmation already fixed:
+#
+#   StateToBeTaxedIn=0, StateWorkingIn=45
+#
+# Picking "Texas" in the State to be Taxed In combobox writes StateWorking-
+# In and leaves StateToBeTaxedIn at 0. A record Apex HAS accepted was read
+# the same way to see what it should be, rather than guessing a value into
+# a payroll field: on an Active record both halves hold 45, with
+# StateAbbrevation TX. So the one that stayed 0 is filled from the one that
+# was set, which is the state the run asked for in the first place.
+_TAXSTATE_JS = """
+const g = (n) => [...document.querySelectorAll('input,select')]
+  .find(e => (e.getAttribute('name') || e.id) === n);
+const $ = window.jQuery;
+if (!$) return 'no jQuery even in the page';
+let vm = null;
+for (const n of ['StateToBeTaxedIn', 'MaritalStatus', 'SSN']) {
+  const el = g(n);
+  if (!el) continue;
+  const c = ($(el).data() || {}).$ngModelController;
+  const sc = c && c.$$scope;
+  if (sc && sc.vm) { vm = sc.vm; break; }
+}
+if (!vm) return 'no model reachable';
+const b = vm.employeeBankInfo;
+if (!b) return 'the controller has no employeeBankInfo';
+const taxed = String(b.StateToBeTaxedIn === null ||
+                     b.StateToBeTaxedIn === undefined ? '' : b.StateToBeTaxedIn);
+const working = String(b.StateWorkingIn === null ||
+                       b.StateWorkingIn === undefined ? '' : b.StateWorkingIn);
+if (taxed && taxed !== '0') return 'the tax state was already ' + taxed;
+if (!working || working === '0') return 'neither half of the tax state is set';
+b.StateToBeTaxedIn = b.StateWorkingIn;
+const el = g('StateToBeTaxedIn');
+const ctl = el ? (($(el).data() || {}).$ngModelController) : null;
+if (ctl) { ctl.$setDirty(); ctl.$setTouched(); }
+try {
+  const sc2 = ctl && ctl.$$scope;
+  if (sc2 && sc2.$applyAsync) sc2.$applyAsync();
+} catch (e) {}
+return 'the tax state was 0 and is now ' + String(b.StateToBeTaxedIn);
+"""
+
+
+def set_tax_state(page, log=print):
+    """Fill StateToBeTaxedIn when the pick only wrote StateWorkingIn."""
+    got = in_page_world(page, _TAXSTATE_JS)
+    if isinstance(got, dict) and got.get("error"):
+        log("    could not set the tax state: %s" % got["error"])
+        return False
+    log("    %s" % got)
+    return "now" in str(got) or "already" in str(got)
+
 def commit_in_page(page, name, value, log=print, secret=False):
     """Put `value` into the field called `name` the way the page itself would.
 
@@ -2752,6 +2807,7 @@ def fill_tax(page, values, social=None, log=print) -> dict:
     # the Save to fail silently.
     if social:
         confirm_the_social(page, log=log)
+    set_tax_state(page, log=log)
     model_in_page(page, log=log)
     blank = _boxes_that_went_blank(page, [n for n, _k in TAX_PICKS
                                           if values.get(_k)])
