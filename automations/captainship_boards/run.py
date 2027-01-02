@@ -246,6 +246,15 @@ def values_batch_update(sh, data, raw=True):
 
 
 # ---------------------------------------------------------------- sales board
+def _week_ending(month: int, day: int, monday: dt.date) -> dt.date:
+    """A WeekData 'M.D' label has no year: it is the latest such date that is
+    not past this week's Sunday. In the week of 12/28/2026, '1.3' is 2027; a
+    week later '12.27' is 2026, not a date eleven months ahead."""
+    last = monday + dt.timedelta(days=6)
+    d = dt.date(last.year, month, day)
+    return d if d <= last else dt.date(last.year - 1, month, day)
+
+
 def update_board(label, board_id, rep_days, monday, upto, write):
     we = C.week_label(monday)
     sh = open_sheet(board_id, f"{label}'s sales board")
@@ -339,7 +348,7 @@ def update_board(label, board_id, rep_days, monday, upto, write):
         rep_, we_ = k_.rsplit("|", 1)
         try:
             mo_, dy_ = we_.strip().split(".")
-            d_ = dt.date(monday.year, int(mo_), int(dy_))
+            d_ = _week_ending(int(mo_), int(dy_), monday)
         except (ValueError, AttributeError):
             continue
         key_ = _n(rep_).lower()
