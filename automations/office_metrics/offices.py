@@ -473,7 +473,7 @@ OFFICE_TIMEZONES: dict = {
     "alex":    "America/Los_Angeles",          # Ascend Marketing Group (NDS), Alex Haberlach: Westminster CA per Tableau (11/29 pull) + his Slack clock -- PACIFIC
     "alex-roberts": "America/Los_Angeles",    # Alex Roberts (ATT Fiber, 17274), Portland OR (captainship zones.py) -- PACIFIC. Not alex (Haberlach).
     "algemar": "America/Denver",       # Se7en Summit Acquisitions (ATT Fiber, AppStream 24362), Algemar Kennel: El Paso TX -- MOUNTAIN (his Slack profile says Central; the office is in El Paso)
-    "jean": "America/Chicago",          # Jean Bueno (ATT Fiber assumed, AppStream 24459) -- PLACEHOLDER Central: city not known yet (2026-12-30)
+    "jean": "America/Chicago",          # Jean Bueno / Good Strategies, Inc. (ATT Fiber assumed, AppStream 24459), Kansas City MO (OwnerVille office address, read 2027-01-01) -- CENTRAL
     "zaid":   "America/New_York",              # Zaid Arabiyat / Aces Acquisitions (NDS, Khalil's captainship): Boston MA + southern NH by order-log zips (02124, 03103, 03060, 01841) and his Slack clock -- EASTERN
     "juan":   "America/Chicago",               # Juan Lucio / Lucio Marketing (NDS), Corpus Christi TX (order-log zips 784xx; OV address McAllen) -- CENTRAL
     "sahil":   "America/New_York",             # M Coast, Raleigh NC -- Eastern

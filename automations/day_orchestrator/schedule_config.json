@@ -24952,8 +24952,8 @@
   "jean_metrics": {
    "order": 36.9988,
    "machine": "Lucy 6",
-   "on_scheduler": false,
-   "display_name": "Jean's Daily Metrics (channel from ECO sign-up)",
+   "on_scheduler": true,
+   "display_name": "Jean's Daily Metrics",
    "source_type": "tableau",
    "data_sources": [
     "tableau:order_log"
@@ -24986,7 +24986,7 @@
     "report_id": "jean_metrics"
    },
    "_onboarded": true,
-   "_note": "Office metrics for jean. wired by hand 2026-12-30 (Megan: 'Jean Bueno and Algemar Kennel are enrolling in ECO - let's do their dry runs'). AT&T Fiber ASSUMED (he sells in Oren Shezaf's Omnia office, Tableau rep 'Jean Carlos Bueno'); AppStream office 24459 (Megan 2026-12-30; not on Lucy's AppStream Offices list yet, and not confirmed as his OwnerVille number); business name and city NOT known yet. Time zone Central is a PLACEHOLDER. Eleven fiber boards like hasan. No Slack channel yet: held on Megan's DM until the ECO sign-up names it. Sheet 'Jean Bueno - Lucy Metrics' 1xYABekv0Ydgda5tIObIWbqwPQwjnWQhn9Y8Zx69FDNw (Master Metrics Templates copy, writer alphaletereporting@). Scheduler OFF until the dry run is read and the office signs up."
+   "_note": "Office metrics for jean. wired by hand 2026-12-30 (Megan: 'Jean Bueno and Algemar Kennel are enrolling in ECO - let's do their dry runs'). AT&T Fiber ASSUMED (he sells in Oren Shezaf's Omnia office, Tableau rep 'Jean Carlos Bueno'); AppStream office 24459 (Megan 2026-12-30; not on Lucy's AppStream Offices list yet, and not confirmed as his OwnerVille number); Good Strategies, Inc., Kansas City MO = Central (OwnerVille office address, read 2027-01-01). Eleven fiber boards like hasan. Channel #goodstrategies C0D1LHTHS14 named by Megan 2027-01-02. Sheet 'Jean Bueno - Lucy Metrics' 1xYABekv0Ydgda5tIObIWbqwPQwjnWQhn9Y8Zx69FDNw (Master Metrics Templates copy, writer alphaletereporting@). Dry run passed 12/12 on 2027-01-01; scheduler ON 2027-01-02."
   },
   "alex_roberts_metrics": {
    "order": 34.09,

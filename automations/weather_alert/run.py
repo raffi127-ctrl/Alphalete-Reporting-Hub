@@ -177,6 +177,7 @@ METRICS_CITY = {
     "natalia": "san_leandro",   # Zora Industries (ATT Fiber 23431), Natalia Gwarda: San Leandro CA (captainship zones.py); Pacific; channel from ECO sign-up
     "hasan": "waco",            # Ascend Elite Marketing (ATT Fiber 24337), Hasan Salame: Waco TX (captainship zones.py); Central; channel from ECO sign-up
     "vincent": "lubbock",       # Relevant Specialized Connections (ATT Fiber 24332), Vincent Dodson: Lubbock TX (ad_photo_threads config); Central; #rsc-sales
+    "jean": "kansas_city",      # Good Strategies, Inc. (ATT Fiber 24459), Jean Bueno: Kansas City MO (OwnerVille office address, read 2027-01-01); Central; #goodstrategies
     "dana": "houston",          # Third Coast Events (NDS), Dana Iverson: Houston TX (OwnerVille office address, harvested 2026-12-10); Central; #thirdcoast-sales
     "juan": "corpus_christi",   # Juan Lucio / Lucio Marketing (NDS): customer zips 784xx Corpus Christi (NDS order log 2026-11-09; OV address says McAllen); Central; #juan-lucio-metrics
     "zaid": "boston",           # Zaid Arabiyat / Aces Acquisitions (NDS): zips 02124 Boston, 03103 Manchester NH, 03060 Nashua, 01841 Lawrence (NDS order log 2026-11-09); EASTERN; #zaid-arabiyat-metrics

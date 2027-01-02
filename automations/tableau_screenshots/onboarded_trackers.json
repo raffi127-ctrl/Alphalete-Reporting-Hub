@@ -842,9 +842,11 @@
   },
   {
     "key": "jean",
-    "label": "Jean's Local Office",
+    "label": "#goodstrategies",
     "owner": "Jean Bueno",
-    "channel_ids": [],
+    "channel_ids": [
+      "C0D1LHTHS14"
+    ],
     "trackers": [
       "att_country",
       "att_country_internet_only",
@@ -856,6 +858,6 @@
       "quantum_fiber",
       "vzftr"
     ],
-    "notes": "wired by hand 2026-12-30 (Lucy ECO enrollment); all 9 trackers like hasan; channel_ids filled once the ECO sign-up names the channel. Posts nothing until then."
+    "notes": "wired by hand 2026-12-30 (Lucy ECO enrollment); all 9 trackers like hasan; channel #goodstrategies named by Megan 2027-01-02."
   }
 ]
