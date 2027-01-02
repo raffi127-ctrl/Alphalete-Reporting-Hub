@@ -232,6 +232,13 @@ class Numbers(unittest.TestCase):
 
 
 class RafPays(unittest.TestCase):
+    def test_kinetic_is_off_the_page_from_1_2(self):
+        # Carlos 2027-01-02: "the ads on kinetic you can remove from the list"
+        self.assertIn("Kinetic", [a["account"] for a in B.ads_from_ledger(LEDGER, dt.date(2027, 1, 1))])
+        self.assertNotIn("Kinetic", [a["account"] for a in B.ads_from_ledger(LEDGER, dt.date(2027, 1, 2))])
+        self.assertFalse(B.retired("Kinetic", dt.date(2027, 1, 5), dt.date(2027, 1, 6)))   # a new posting shows
+        self.assertFalse(B.retired("Peak", dt.date(2026, 12, 1), dt.date(2027, 1, 6)))
+
     def test_maverick_is_rafs_from_12_21_only(self):
         self.assertTrue(B.raf_pays("Kinetic", dt.date(2026, 12, 9)))
         self.assertFalse(B.raf_pays("Maverick", dt.date(2026, 12, 14)))   # Carlos's AT&T Sales Rep

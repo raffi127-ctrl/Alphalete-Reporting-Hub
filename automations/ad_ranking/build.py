@@ -42,6 +42,20 @@ def raf_pays(account: str, posted: dt.date) -> bool:
         return False
     since = RAF_PAYS[account]
     return since is None or posted >= since
+
+
+# Accounts whose ads are off the page for good, from the day he said so.
+# Kinetic: Carlos 2027-01-02, "the ads on kinetic you can remove from the list.
+# Even if we fix the account we're not having those ads go live again". From
+# that day every Kinetic posting made before it is left out -- the tables, the
+# red "no spend since" box and the down list on his Slack copy. A posting made
+# on or after the day would show again.
+RETIRED = {"Kinetic": dt.date(2027, 1, 2)}
+
+
+def retired(account: str, posted: dt.date, today: dt.date) -> bool:
+    day = RETIRED.get(account)
+    return day is not None and today >= day and posted < day
 # Ads younger than this sit in "Too new to rank". Carlos 2026-12-19: "You tell me
 # when an ad should go from too new to rank to the table". Checked on his own ads
 # (Ad Daily spend x 'SL History' 2nds, 39 postings since 10/18 that spent $500+):
@@ -164,6 +178,8 @@ def ads_from_ledger(rows: Sequence[Sequence], today: dt.date,
         if not (live or closed_recent):
             continue
         acct = short_account(g(r, "Indeed Account"))
+        if retired(acct, posted, today):
+            continue
         out.append(Ad(account=acct, full_account=str(g(r, "Indeed Account")), title=str(g(r, "Ad Title")).strip(),
                       city=str(g(r, "City")).strip(), zip=str(g(r, "Zip")).strip(), posted=posted,
                       status=status, live=live, budget=_num(g(r, "Daily Budget")),
