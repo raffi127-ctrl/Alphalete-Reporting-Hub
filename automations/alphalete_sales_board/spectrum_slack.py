@@ -412,23 +412,33 @@ def headcount(stats, rows, teams=None, att_on_board: Sequence[str] = (),
 
 
 # --- today's posts --------------------------------------------------------------
-def _midnight(day: dt.date) -> float:
+# A SELLING DAY RUNS 4 AM TO 4 AM, NOT MIDNIGHT TO MIDNIGHT. The room's last
+# tally of the night is often posted after 12: on Sat 2027-01-02 Friday's final
+# post (29 Spectrum) went up at 12:56 AM, was read as Saturday's, and the noon
+# owners text showed Raf at 30 with 1 AT&T sale on the day (Raf: "That's for
+# sure wrong"). Nobody is on a door between midnight and 4, so a post in those
+# hours closes the day before -- and never opens the new one.
+DAY_STARTS_HOUR = 4
+
+
+def _day_start(day: dt.date) -> float:
     try:
         from zoneinfo import ZoneInfo
         tz = ZoneInfo(TZ)
     except Exception:  # noqa: BLE001 -- no tz database: the machine's own clock
         tz = None
-    start = dt.datetime.combine(day, dt.time(0, 0), tzinfo=tz)
+    start = dt.datetime.combine(day, dt.time(DAY_STARTS_HOUR, 0), tzinfo=tz)
     return start.timestamp()
 
 
 def fetch(day: dt.date, client=None) -> List[Dict]:
-    """The day's top-level posts in #alphalete-sales (Central time)."""
+    """The selling day's top-level posts in #alphalete-sales: 4 AM Central on
+    `day` to 4 AM the next morning (DAY_STARTS_HOUR)."""
     if client is None:
         from automations.shared import slack_metrics_post as smp
         client = smp._client()
-    oldest = _midnight(day)
-    latest = _midnight(day + dt.timedelta(days=1))
+    oldest = _day_start(day)
+    latest = _day_start(day + dt.timedelta(days=1))
     out, cursor = [], None
     for _ in range(20):                     # 4,000 posts: far past any real day
         kw = dict(channel=CHANNEL_ID, oldest="%.6f" % oldest,
