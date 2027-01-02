@@ -257,6 +257,37 @@ def _name_disagreement(person, hire) -> str:
             "packet is what gets typed — " + "; ".join(bad))
 
 
+
+def _on_the_obcl(name: str) -> bool:
+    """Is this person on a D2D OBCL chart at all?
+
+    The OBCL is the record of who turned up, and it is also what Blue Ink
+    sends packets from, so a name missing here explains a missing packet
+    without anybody having to guess. Read across the dated tabs rather than
+    one week's, because a person who starts mid-week lands on the chart for
+    the week they actually started.
+
+    A sheet that cannot be read answers True: "we could not check" must
+    never read as "they did not show".
+    """
+    try:
+        from automations.recruiting_report import fill as _fill
+        from automations.blueink_docs import config as _cfg
+        wb = _fill._client().open_by_key(_cfg.SHEET_ID)
+    except Exception:  # noqa: BLE001
+        return True
+    want = _fold(name)
+    try:
+        for title in [w.title for w in wb.worksheets()
+                      if "OBCL" in (w.title or "")][:6]:
+            rows = wb.worksheet(title).get_all_values()
+            for r in rows:
+                if want and want in _fold(" ".join(str(c) for c in r)):
+                    return True
+    except Exception:  # noqa: BLE001
+        return True
+    return False
+
 def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
          log=print, office_key: str = "", watched: bool = False,
          settings: Dict = None, ssn_i9_ok=None) -> Dict:
@@ -274,8 +305,26 @@ def plan(people: List[Starter], hires: Dict[str, BID.NewHire],
     for p in people:
         hire = hires.get(p.name)
         if hire is None or hire.missing_packet:
-            blocked.append({"name": p.name,
-                            "why": "no signed Blue Ink packet — type this one by hand"})
+            # WHICH OF THE TWO IT IS. "No signed Blue Ink packet" covered a
+            # packet nobody signed AND a packet that was never sent, and the
+            # second is not this report's problem to type around: WE send
+            # those (Megan, 1/2: "we are the ones who send them ... they
+            # can't just not have one at all").
+            #
+            # And when it was never sent, the reason is almost always that
+            # the person is not on the D2D OBCL at all. That sheet is what
+            # Blue Ink sends from, and it is the record of who actually
+            # turned up: six people on 12/31 sat on an office board marked
+            # showed up, were on no OBCL chart, and so were never sent
+            # anything. Megan, 1/2: "if they aren't on the OBCL then they
+            # didn't show." So say THAT, rather than sending somebody off to
+            # type a record for a person who was never there.
+            why = "no signed Blue Ink packet — type this one by hand"
+            if hire is None and not _on_the_obcl(p.name):
+                why = ("not on the D2D OBCL for this week, so they did not "
+                       "show — no packet was ever sent, and nothing should "
+                       "be typed until the OBCL says they turned up")
+            blocked.append({"name": p.name, "why": why})
             continue
         # THE NAME ON THE PACKET MUST MATCH APPSTREAM. Chrisjen Davis wrote
         # "Dav" in the Last Name box of his own I-9, so the packet said

@@ -1657,3 +1657,33 @@ def test_a_stale_status_does_not_hold_back_a_record_whose_pages_all_saved():
     assert '"why": "saved, but the status is' not in src, (
         "a complete save is still reported as a hold")
     assert "if False" not in src, "dead code in eco_run"
+
+
+def test_a_missing_packet_says_whether_they_were_ever_on_the_obcl(monkeypatch):
+    """Never sent and never signed are different failures. The OBCL is what
+    Blue Ink sends from and the record of who turned up, so a name missing
+    there explains the missing packet instead of sending somebody off to
+    type a record for a person who was never there."""
+    people = [eco_run.Starter(name="A Person")]
+
+    monkeypatch.setattr(eco_run, "_on_the_obcl", lambda _n: False)
+    out = eco_run.plan(people, {}, log=lambda *_a: None)
+    why = out["blocked"][0]["why"]
+    assert "did not show" in why and "OBCL" in why, why
+    assert "type this one by hand" not in why
+
+    monkeypatch.setattr(eco_run, "_on_the_obcl", lambda _n: True)
+    out = eco_run.plan(people, {}, log=lambda *_a: None)
+    assert "type this one by hand" in out["blocked"][0]["why"]
+
+
+def test_an_unreadable_obcl_never_reads_as_did_not_show(monkeypatch):
+    """"We could not check" must never become "they did not show" -- that
+    would drop a real person off payroll on a sheet outage."""
+    import automations.apex_new_starts.eco_run as E
+
+    def boom(*_a, **_k):
+        raise RuntimeError("sheets is down")
+
+    monkeypatch.setattr("automations.recruiting_report.fill._client", boom)
+    assert E._on_the_obcl("Anybody At All") is True
